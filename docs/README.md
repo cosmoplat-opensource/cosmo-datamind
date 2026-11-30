@@ -33,14 +33,27 @@
 
 ## 开发与测试
 
-在仓库根目录激活虚拟环境后执行下列命令。浏览器用例使用 Chromium，前端行为测试需要 Node.js，CI 使用 Node.js 22。
+在仓库根目录激活虚拟环境后执行下列命令。浏览器用例使用 Chromium、WebKit 和 Firefox，前端行为测试需要 Node.js，CI 使用 Node.js 22。
 
 ```bash
+python -m pip install --upgrade pip==26.2
 python -m pip install -r requirements-dev.txt -r requirements-ui.txt
-python -m playwright install chromium
+python -m playwright install chromium webkit firefox
 python scripts/check.py --suite all
 ```
 
 也可用 `--suite unit` 运行单元、前端行为、覆盖率和静态检查，用 `--suite integration` 运行隔离 HTTP 与十轮变序回归，用 `--suite ui` 运行桌面与窄屏浏览器验收。隔离检查的本地报告默认写入 `.check-results/`。要单独比对合成数据库场景与参考答案，可运行 `python scripts/scenario_bench.py`。[CI 工作流](../.github/workflows/ci.yml) · [场景基准](../specs/decisions/DR-067-scenario-regression-benchmark.md)
+
+要核对保存上限、会话并发、局部切库、服务恢复、CSV 回读和键盘导航，可单独运行状态切换回归。
+
+```bash
+python -m pytest tests/unit/test_state_transitions.py tests/frontend/state_transition_browser.py tests/frontend/navigation_transitions.py
+```
+
+要用同一组原始数据核对表格和图表读数、导出文件、外部驱动类型及页面业务数字，可运行以下测试。
+
+```bash
+python -m pytest tests/unit/test_representation_fidelity.py tests/frontend/representation_fidelity_browser.py tests/frontend/page_value_contracts.py
+```
 
 提交行为变更时，请对照需求与验收标准补充相应测试。系统分层、设计决策和贡献要求分别见[系统架构](../ARCHITECTURE.md)、[规格索引](../specs/map.md)、[需求与测试映射](../specs/acceptance.json)和[贡献约定](../AGENTS.md)。
