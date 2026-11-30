@@ -13,6 +13,54 @@ __all__ = ['no_network']
 pytestmark = pytest.mark.usefixtures('no_network')
 
 
+def test_fenced_design_preserves_structural_and_semantic_checks():
+    tbox = api('tbox')
+    state = tbox.new_design(bundle(), vocabulary(), namespace=NS)
+    proposal = classes(bundle()['evidence'][0]['id'])
+    def revise(value):
+        route = ScriptedRoute('```json\n' + json.dumps(value) + '\n```')
+        return tbox.revise(state, '说明技能输入参数', route, session_id='design-test', timeout=7)
+    assert revise(proposal)['result']['classes'] == proposal['classes']
+    proposal['classes'][0]['source_refs'] = ['MissingEvidence']
+    with pytest.raises(ValueError) as error:
+        revise(proposal)
+    assert error.value.code == 'model_semantics'
+
+
+def test_format_repair_names_schema_location_and_preserves_saved_prompt_version():
+    tbox = api('tbox')
+    state = tbox.new_design(bundle(), vocabulary(), namespace=NS)
+    proposal = classes(bundle()['evidence'][0]['id'])
+    proposal['classes'][0]['cq_refs'] = ['provider secret output', 1]
+    route = ScriptedRoute(proposal, proposal)
+    with pytest.raises(ValueError) as caught:
+        tbox.revise(state, '说明技能输入参数', route, session_id='design-test', timeout=7)
+    assert caught.value.code == 'model_format'
+    repair = route.calls[1]['prompt']
+    assert 'cq_refs' in repair[len(route.calls[0]['prompt']):]
+    assert 'provider secret output' not in repair and 'provider secret output' not in str(caught.value)
+    assert 'cq_refs' in str(caught.value)
+    assert '"object_properties":[' not in route.calls[0]['prompt']
+
+    state['prompt_version'] = 'datamind-tbox-v1'
+    legacy_route = ScriptedRoute(classes(bundle()['evidence'][0]['id']))
+    result = tbox.revise(state, '说明技能输入参数', legacy_route, session_id='design-old', timeout=7)
+    assert result['prompt_version'] == state['prompt_version']
+    assert '"object_properties":[' in legacy_route.calls[0]['prompt']
+
+
+def test_property_prompt_uses_only_terms_eligible_for_confirmed_classes():
+    tbox = api('tbox')
+    terms = vocabulary()
+    confirmed = [{'id': 'Atomic'}]
+    schema = tbox.response_schema(terms, 'properties', confirmed)
+    scoped = tbox._stage_terms(terms, 'properties', schema, confirmed)
+    assert [row['id'] for row in scoped['classes']] == ['Atomic']
+    assert scoped['object_properties'] == []
+    assert [row['id'] for row in scoped['data_properties']] == ['stepIndex']
+    assert terms == vocabulary()
+
+
 def test_confirmation_freezes_classes_and_questions():
     state, route = draft()
     before = deepcopy(state)

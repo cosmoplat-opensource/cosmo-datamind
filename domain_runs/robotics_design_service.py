@@ -7,7 +7,6 @@ import uuid
 
 from domains.robotics.modeling import abox, evidence, export, tbox, vocabulary
 from domains.robotics.modeling.common import ModelingError, digest as json_digest
-from domains.robotics.modeling.prompts import PROMPT_VERSION
 from ontology_assets import AssetStore
 from ontology_assets.payloads import json_text
 from ontology_assets.storage import digest
@@ -155,7 +154,7 @@ class DesignService:
         self._capacity(conn)
         model = {'invoked': operation == 'design_tbox', **record['state']['model']}
         components = {'profile_id': record['profile_id'], 'compiler_version': 'robotics-design-v1',
-            'rule_digest': contracts.mapping_digest(), 'prompt_version': PROMPT_VERSION, 'model': model}
+            'rule_digest': contracts.mapping_digest(), 'prompt_version': record['state']['prompt_version'], 'model': model}
         run = self.runs._insert(conn, {'ontology_id': None, 'version_id': None, 'operation': operation,
             'task': {}, 'mode': 'real', 'session_ref': record['session_ref'], 'components': components,
             'design_input': fixed or self._fixed(record, operation, text)}, None, retry_of=retry_of)
@@ -367,6 +366,9 @@ class DesignService:
             'design_timeout': '本轮设计超过时间预算，原有效修订已保留，可显式重试。',
             'unsupported_source': 'XML 包含当前抽取器不支持的结构。'}.get(code, '本轮设计失败，原有效修订已保留，可显式重试。')
         issues = deepcopy(getattr(exc, 'issues', None) or []) if code == 'unsupported_source' else []
+        if code == 'model_format' and isinstance(exc, ModelingError):
+            # tbox.revise supplies only positions and paths from the fixed response schema.
+            message = str(exc) + '原有效修订已保留，可显式重试。'
         if code=='model_request_failed':
             from llm_diagnostics import safe_diagnostic, describe
             issues=[safe_diagnostic(i) for i in (getattr(exc,'issues',None) or [])[:1]]
