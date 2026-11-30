@@ -49,6 +49,18 @@ def test_format_repair_names_schema_location_and_preserves_saved_prompt_version(
     assert '"object_properties":[' in legacy_route.calls[0]['prompt']
 
 
+def test_property_prompt_uses_only_terms_eligible_for_confirmed_classes():
+    tbox = api('tbox')
+    terms = vocabulary()
+    confirmed = [{'id': 'Atomic'}]
+    schema = tbox.response_schema(terms, 'properties', confirmed)
+    scoped = tbox._stage_terms(terms, 'properties', schema, confirmed)
+    assert [row['id'] for row in scoped['classes']] == ['Atomic']
+    assert scoped['object_properties'] == []
+    assert [row['id'] for row in scoped['data_properties']] == ['stepIndex']
+    assert terms == vocabulary()
+
+
 def test_confirmation_freezes_classes_and_questions():
     state, route = draft()
     before = deepcopy(state)
