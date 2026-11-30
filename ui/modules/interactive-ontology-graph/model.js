@@ -30,6 +30,34 @@ export function label(entity, lang = 'zh') {
   return shortIRI(entity.iri || entity.id);
 }
 
+const scopeClasses = {
+  skills: new Set(['Skill', 'AtomicSkill', 'CompositeSkill', 'TaskProcedure', 'SkillInvocation', 'SkillImplementation']),
+  business: new Set(['Workpiece', 'PartType', 'Workstation', 'Carrier', 'PlacementSlot', 'PerceptionProfile',
+    'PlacementProfile', 'CartesianPose', 'JointConfiguration', 'CoordinateFrame', 'CalibrationTransform',
+    'RobotArm', 'Gripper', 'Camera', 'Resource'])
+};
+
+function classScopes(model) {
+  const children = new Map();
+  for (const edge of model.edges) {
+    if (edge.kind !== 'subclass') continue;
+    if (!children.has(edge.target)) children.set(edge.target, []);
+    children.get(edge.target).push(edge.source);
+  }
+  const scopes = {};
+  for (const [name, roots] of Object.entries(scopeClasses)) {
+    const pending = model.nodes.filter(n => n.type === 'class' && roots.has(shortIRI(n.id))).map(n => n.id);
+    const members = new Set(pending);
+    while (pending.length) {
+      for (const child of children.get(pending.pop()) || []) {
+        if (!members.has(child)) { members.add(child); pending.push(child); }
+      }
+    }
+    scopes[name] = members;
+  }
+  return scopes;
+}
+
 function emptyModel() {
   return { schema: 'owl-workbench/1', metadata: {}, prefixes: {}, source: {}, warnings: [],
     triples: [], nodes: [], properties: [], edges: [], individuals: [], relations: [] };
@@ -43,6 +71,7 @@ export class GraphState {
     this.nodes = new Map(this.model.nodes.map(item => [item.id, item]));
     this.properties = new Map(this.model.properties.map(item => [item.id, item]));
     this.individuals = new Map(this.model.individuals.map(item => [item.id, item]));
+    this.scopes = classScopes(this.model);
     this.selectedId = null;
     this.expanded = new Set();
     this.focusId = null;
@@ -51,6 +80,17 @@ export class GraphState {
     this.showRelations = false;
     this.local = false;
     this.projected = { nodes: [], edges: [] };
+  }
+
+  inScope(entity, group) {
+    if (!group || group === 'all') return true;
+    const classes = this.scopes[group];
+    if (!entity || !classes) return false;
+    if (classes.has(entity.id)) return true;
+    const individual = this.individuals.get(entity.subject || entity.id);
+    if (individual?.types.some(id => classes.has(id))) return true;
+    const property = this.properties.get(entity.id);
+    return !!property?.domains.some(id => classes.has(id));
   }
 
   entity(id) {

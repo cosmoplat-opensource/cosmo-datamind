@@ -294,7 +294,8 @@
       for(const [attr,value] of Object.entries({'session-id':s?.session_id,'version-id':s?.version_id,'ontology-id':s?.ontology_id,mode:s?.mode,status:s?.status}))host.setAttribute('data-'+attr,value||'');
       // Replace, not hash navigation: keep this controller and any in-progress input alive.
       const route=link(s.ontology_id,s.version_id,s.mode)+'&session='+encodeURIComponent(s.session_id)+(matching?'&check='+encodeURIComponent(checked.report.check_id):'');
-      global.history.replaceState(null,'',route);
+      params=new URLSearchParams(route.split('?')[1]);
+      replaceRoute(params);
       global.RoboticsTaskApp?.changed(s);
       const model=view.capabilities?.model || s.model_status || {}, enabled=view.capabilities?.enabled!==false;
       const originalError=state.error || s.error;
@@ -352,7 +353,13 @@
       });
       host.querySelector('#rt_text').oninput=e=>{view.text=e.target.value;saveDraft(view);};
       host.querySelector('[data-send]').onclick=()=>view.controller.send(view.text);
-      host.querySelector('[data-new]').onclick=()=>{view.text='';view.creates={};view.controller.open({ontology_id:s.ontology_id,version_id:s.version_id,mode:s.mode});};
+      host.querySelector('[data-new]').onclick=()=>{
+        saveDraft(view);
+        view.text='';view.creates={};view.configEdit=null;view.checked=null;
+        params=new URLSearchParams({asset:s.ontology_id,version:s.version_id,mode:s.mode,prepare:'1',entry:global.dmRequestId()});
+        replaceRoute(params);
+        loadTask();
+      };
       host.querySelector('[data-save]')?.addEventListener('click',()=>view.controller.save());
       host.querySelector('[data-generate]')?.addEventListener('click',()=>view.controller.generate());
       host.querySelector('[data-retry-generation]')?.addEventListener('click',()=>view.controller.generate());
@@ -420,7 +427,10 @@
     async function loadTask(){
       if(active!==view)return;
       if(params.get('session'))await view.controller.restore(params.get('session'),params.get('asset') && params.get('version')?{ontology_id:params.get('asset'),version_id:params.get('version'),mode:params.get('mode')||'real'}:null);
-      else await view.controller.open({ontology_id:params.get('asset'),version_id:params.get('version'),mode:params.get('mode')||'real'},params.get('entry'));
+      else {
+        if(!params.get('entry')){params.set('entry',global.dmRequestId());replaceRoute(params);}
+        await view.controller.open({ontology_id:params.get('asset'),version_id:params.get('version'),mode:params.get('mode')||'real'},params.get('entry'));
+      }
     }
     async function prepareTask(){
       host.innerHTML='<p role="status">正在准备任务…</p>';

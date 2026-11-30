@@ -775,6 +775,39 @@ def test_import_demo_is_explicit_and_real_asset_cannot_use_demo_switch_to_fill_g
     done(site)
 
 
+@pytest.mark.parametrize('recovery', ['retry', 'reload'])
+def test_new_task_recovers_committed_creation_after_lost_reply(live, recovery):
+    site, page, _ = live
+    panel = open_task(page, site, site.submit()['output_asset_ref'], enable_model=False)
+    original = panel.get_attribute('data-session-id')
+    page.reload()
+    expect(panel).to_have_attribute('data-session-id', original)
+    created = {}
+    payloads = []
+    page.on('request', lambda r: payloads.append(r.post_data_json)
+            if r.method == 'POST' and r.url.endswith('/api/robotics/tasks') else None)
+
+    def lose_reply(route):
+        response = route.fetch()
+        assert response.status == 201
+        created.update(response.json())
+        route.abort('failed')
+
+    page.route('**/api/robotics/tasks', lose_reply, times=1)
+    panel.get_by_role('button', name='新任务', exact=True).click()
+    retry = panel.get_by_role('button', name='重试准备任务', exact=True)
+    expect(retry).to_be_visible()
+    assert created['session_id'] != original
+    if recovery == 'retry':
+        retry.click()
+    else:
+        page.reload()
+    expect(panel).to_have_attribute('data-session-id', created['session_id'])
+    assert len(payloads) == 2 and payloads[0] == payloads[1]
+    assert 'session=' + created['session_id'] in page.url
+    done(site)
+
+
 def test_new_task_during_slow_model_response_cannot_restore_old_form(live):
     site, page, _ = live
     entered, release = threading.Event(), threading.Event()

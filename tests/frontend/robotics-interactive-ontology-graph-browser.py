@@ -292,12 +292,23 @@ def test_blank_search_prompts_without_changing_selection_or_scope(live):
     """DR-192: an empty or whitespace query never selects the first object."""
     site, page, _ = live
     panel = probe(page, site, nodes=3, edges=2)
+    page.evaluate("""()=>{const {panel,doc}=interactiveGraphProbe;
+      doc.nodes[2].iri=doc.nodes[2].id='https://probe.test/#AtomicSkill';
+      doc.edges[1].target=doc.nodes[2].id;
+      doc.individuals=[{id:doc.nodes[2].id,type:'individual',types:[doc.nodes[0].id],data:[],labels:[]}];
+      doc.nodes[0].individuals=[doc.nodes[2].id];panel.present(doc);
+    }""")
     nodes = panel.get_by_label('节点详情', exact=True)
-    nodes.select_option('https://probe.test/#2')
+    nodes.select_option('https://probe.test/#AtomicSkill')
+    expect(panel.get_by_role('button', name='查看实例关系')).to_be_visible()
     details = panel.locator('.interactive-ontology-graph-entity h3')
     expect(details).to_have_text('类别 2')
     scope = panel.get_by_label('展示范围', exact=True)
     scope.select_option('skills')
+    expect(panel.locator('svg [data-node-id]')).to_have_count(1)
+    expect(panel.locator('svg [data-edge-id]')).to_have_count(0)
+    expect(nodes.locator('option')).to_have_count(2)
+    expect(nodes).to_have_value('https://probe.test/#AtomicSkill')
     search = panel.get_by_label('查找节点', exact=True)
     notice = panel.locator('.interactive-ontology-graph-notice')
     for term in ('', '   '):

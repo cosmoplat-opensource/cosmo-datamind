@@ -62,15 +62,18 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
       const props=current.properties.filter(p=>p.domains.includes(entity.id));
       if(props.length){text(details,'h4','关系与数据属性');for(const prop of props)text(details,'p',`${label(prop)} → ${prop.ranges.map(id=>label(controller.state.entity(id)||id)).join('、')}`);}
     }
-    if(controller.state.properties.has(entity.id)){
-      text(details,'p',`作用对象：${entity.domains.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
-      text(details,'p',`目标或类型：${entity.ranges.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
+    const property=controller.state.properties.get(entity.id);
+    if(property){
+      text(details,'p',`作用对象：${property.domains.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
+      text(details,'p',`目标或类型：${property.ranges.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
     }
-    if(entity.type==='individual'){
+    const individual=controller.state.individuals.get(entity.id);
+    if(individual){
+      if(entity.type!=='individual')text(details,'h4','实例');
       button(details,'查看实例关系',()=>{controller.state.toggleRelations();controller.draw();counts();});
       button(details,'展开数据值',()=>{controller.state.toggleData();controller.draw();counts();});
       const dl=document.createElement('dl');details.append(dl);
-      for(const value of entity.data||[]){text(dl,'dt',label(controller.state.properties.get(value.predicate)||value.predicate));text(dl,'dd',String(value.value));}
+      for(const value of individual.data||[]){text(dl,'dt',label(controller.state.properties.get(value.predicate)||value.predicate));text(dl,'dd',String(value.value));}
       const ul=document.createElement('ul');details.append(ul);
       for(const edge of current.relations.filter(e=>e.source===entity.id||e.target===entity.id))text(ul,'li',`${label(controller.state.entity(edge.source))} → ${label(controller.state.properties.get(edge.predicate)||edge.predicate)} → ${label(controller.state.entity(edge.target))}`);
     }
@@ -78,10 +81,12 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
   }
   function setOptions(){
     const group=q('select[aria-label="展示范围"]').value;
-    const skill=iri=>/\b(?:AtomicSkill|CompositeSkill|SkillInvocation|SkillImplementation|TaskProcedure)$/.test(iri.split('#').pop());
-    const items=[...current.nodes,...current.individuals,...current.properties].filter(n=>group==='all'||(group==='skills'?(n.types||[]).some(skill):!(n.types||[]).some(skill)));
+    const listed=new Set();
     nodeSelect.replaceChildren(new Option('选择对象查看详情',''));
-    for(const item of items)nodeSelect.add(new Option(label(item),item.id));
+    for(const item of [...current.nodes,...current.individuals,...current.properties]){
+      if(listed.has(item.id)||!controller.state.inScope(item,group))continue;
+      nodeSelect.add(new Option(label(item),item.id));listed.add(item.id);
+    }
   }
   function chooseObject(id,fromSearch=false){
     if(controller.overviewLimited && controller.state.nodes.get(id)?.type==='class'){
@@ -89,7 +94,7 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
       return;
     }
     if(fromSearch)controller.state.returnToClasses();
-    if(controller.state.individuals.has(id)){
+    if(controller.state.individuals.has(id)&&!controller.state.nodes.has(id)){
       const entity=controller.state.individuals.get(id);
       const owner=entity.types.find(t=>controller.state.nodes.has(t));
       if(owner&&!controller.expanded[owner])controller.toggleClass(owner);
@@ -97,11 +102,24 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
     controller.select(id);controller.graph.center(id);counts();
   }
   nodeSelect.onchange=()=>chooseObject(nodeSelect.value);
-  q('select[aria-label="展示范围"]').onchange=setOptions;
+  const scopeSelect=q('select[aria-label="展示范围"]');
+  function changeGroup(group){
+    scopeSelect.value=group;
+    controller.filters.group=group;
+    controller.state.returnToClasses();
+    if(!controller.state.inScope(controller.state.entity(selected),group))controller.state.select(null);
+    setOptions();
+    if(!controller.draw()){
+      controller.graph.setData({nodes:[],edges:[]});controller.overviewLimited=true;
+      notice.textContent='当前范围超出同屏上限，请选择或搜索类别查看局部关联。';
+    }else notice.textContent=current.warnings.join(' ');
+    show(controller.state.entity(controller.state.selectedId));counts();
+  }
+  scopeSelect.onchange=()=>changeGroup(scopeSelect.value);
   // DR-192: a blank query prompts instead of matching every label.
   q('form').onsubmit=e=>{e.preventDefault();if(!current)return;const input=q('input'),term=input.value.trim().toLocaleLowerCase();
     if(!term){notice.textContent='请输入要查找的类别、关系或实例名称。';input.focus();return;}const found=[...current.nodes,...current.individuals,...current.properties].find(n=>label(n).toLocaleLowerCase().includes(term));
-    if(found){q('select[aria-label="展示范围"]').value='all';setOptions();chooseObject(found.id,true);}else notice.textContent='未找到匹配对象。';};
+    if(found){if(scopeSelect.value!=='all')changeGroup('all');chooseObject(found.id,true);}else notice.textContent='未找到匹配对象。';};
   host.querySelectorAll('[data-op]').forEach(b=>{b.onclick=()=>{
     const op=b.dataset.op;
     if(op==='types'){controller.filters.datatypes=!controller.filters.datatypes;controller.draw();counts();b.textContent=controller.filters.datatypes?'隐藏属性类型':'显示属性类型';}
@@ -112,7 +130,7 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
   };});
   return {controller,present(document,{scope:nextScope=JSON.stringify([document.context.kind,document.context.key])}={}){
     if(dead)return;const fingerprint=JSON.stringify(document);
-    if(nextScope!==scope){scope=nextScope;epoch=controller.beginContext(document.context);controller.graph.options.readableMinimum=.9;selected=null;show(null);last=null;}
+    if(nextScope!==scope){scopeSelect.value='all';controller.filters.group='all';scope=nextScope;epoch=controller.beginContext(document.context);controller.graph.options.readableMinimum=.9;selected=null;show(null);last=null;}
     if(fingerprint===last)return;
     if(controller.update(document,{epoch})){
       host.dataset.stage=document.context.stage;host.dataset.kind=document.context.kind;host.dataset.revision=String(document.context.revision);

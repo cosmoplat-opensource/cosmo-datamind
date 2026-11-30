@@ -46,6 +46,7 @@
   function mount(host,params){
     const abort=new AbortController();let dead=false,timer=null,state=null,draft=null,dirty=false,busy=false,advancing=false,advanceFailed=false,failure='',failureCode='';
     const identities=new Map();
+    let reading=false;
     let continueRequested=params.get('continue')==='1'||!!params.get('revised');
     const endpoint=prefix+'/'+encodeURIComponent(params.get('adaptation'));
     const names={awaiting_role_confirmation:'确认已有内容',roles_confirmed:'已有定义已确认',needs_tbox_revision:'请补齐本体内容',queued:'正在准备应用版本',running:'正在提取执行结构',completed:'应用版本已保存',failed:'适配未完成',interrupted:'适配已中断'};
@@ -76,7 +77,7 @@
       }
     }
     function complete(){return Object.entries(state.role_proposal.required_roles||{}).every(([kind,roles])=>roles.every(role=>draft.some(b=>b.kind===kind&&b.role===role&&b.iri)));}
-    function later(){clearTimeout(timer);if(!dead&&['queued','running'].includes(state?.status))timer=global.setTimeout(load,300);}
+    function later(delay=300){clearTimeout(timer);if(!dead&&['queued','running'].includes(state?.status))timer=global.setTimeout(load,delay);}
     function render(){
       if(dead)return;
       draft=[...(state.role_map?.bindings||state.role_proposal.bindings)];
@@ -125,18 +126,32 @@
       later();
       if(done&&!failure)Promise.resolve().then(continueTask);
     }
-    async function load(){try{
-      const saved=await request(endpoint,null,abort.signal);if(dead||dirty)return;
-      const revised=params.get('revised');
-      const consumed=()=>{params.delete('revised');params.set('continue','1');global.history.replaceState(null,'','#robotics-task?'+params.toString());};
-      if(revised&&saved.asset_ref.version_id!==revised){
-        state=saved;const accepted=await operation('rebase',{asset_ref:{ontology_id:state.asset_ref.ontology_id,version_id:revised}});
-        if(!dead){if(accepted)consumed();render();}return;
-      }
-      if(revised)consumed();
-      if(state&&JSON.stringify(saved)===JSON.stringify(state)&&!failure){later();return;}
-      state=saved;failure='';failureCode='';render();
-    }catch(e){error(e);}}
+    async function load(){
+      if(dead||reading)return;
+      reading=true;clearTimeout(timer);
+      try{
+        const saved=await request(endpoint,null,abort.signal);if(dead||dirty)return;
+        const revised=params.get('revised');
+        const consumed=()=>{params.delete('revised');params.set('continue','1');global.history.replaceState(null,'','#robotics-task?'+params.toString());};
+        if(revised&&saved.asset_ref.version_id!==revised){
+          state=saved;const accepted=await operation('rebase',{asset_ref:{ontology_id:state.asset_ref.ontology_id,version_id:revised}});
+          if(!dead){if(accepted)consumed();render();}return;
+        }
+        if(revised)consumed();
+        if(state&&JSON.stringify(saved)===JSON.stringify(state)&&!failure){later();return;}
+        state=saved;failure='';failureCode='';render();
+      }catch(e){
+        if(dead||e.name==='AbortError')return;
+        error(e);
+        const notice=host.querySelector('[data-adaptation-error]')||host;
+        if(!host.querySelector('[data-retry-adaptation]')){
+          const retry=global.document.createElement('button');
+          retry.type='button';retry.dataset.retryAdaptation='';retry.textContent='重新读取准备状态';
+          retry.addEventListener('click',load);notice.append(retry);
+        }
+        later(3000);
+      }finally{reading=false;}
+    }
     host.innerHTML='<p role="status">正在读取应用准备记录…</p>';load();return {dispose};
   }
   global.RoboticsApplication={mount,issueText,requirementText,renderIssue};

@@ -1267,7 +1267,10 @@ def test_completed_adaptation_history_is_readonly_until_explicit_continue_and_re
     site, page, calls = live; flow = site.prepared
     before = db_rows(site.root)
     href = site.url + '/#robotics-task?adaptation=' + flow['adaptation_id']
+    page.route('**/api/robotics/application-adaptations/' + flow['adaptation_id'],
+               lambda route: route.abort('failed'), times=1)
     page.goto(href)
+    page.get_by_role('button', name='重新读取准备状态', exact=True).click()
     panel = page.get_by_test_id('robotics-application-adaptation')
     expect(panel).to_have_attribute('data-status', 'completed')
     expect(panel.get_by_role('button', name='继续准备任务', exact=True)).to_be_visible()

@@ -69,6 +69,30 @@ def fixed(raw=None):
             'payload_sha256': hashlib.sha256(raw).hexdigest(), 'publication_state': 'candidate'}, raw
 
 
+def test_explicit_memberships_on_implicit_classes_and_dual_role_iris():
+    source = TTL + """
+        s:Station rdfs:subClassOf s:Resource .
+        s:slotA a s:Station .
+        s:slotB a s:Station, owl:NamedIndividual .
+        s:Family a owl:Class, s:Station ; s:uses s:slotA .
+        s:code a s:Station .
+        s:stationCode a owl:DatatypeProperty ; rdfs:domain s:ImplicitDomain .
+        s:slotC a s:ImplicitDomain .
+        s:slotD a s:Undeclared .
+    """
+    graph = Graph().parse(data=source, format='turtle')
+    view = api().project_version(*fixed(graph.serialize(format='xml', encoding='utf-8')))
+    classes = {row['id']: row for row in view['nodes']}
+    instances = {row['id']: row for row in view['individuals']}
+    assert set(classes[NS + 'Station']['individuals']) == {NS + k for k in ('slotA', 'slotB', 'Family', 'code')}
+    assert classes[NS + 'ImplicitDomain']['individuals'] == [NS + 'slotC']
+    assert classes[NS + 'Resource']['individuals'] == []
+    assert classes[NS + 'Undeclared']['individuals'] == [NS + 'slotD']
+    assert NS + 'Family' in classes and NS + 'Family' in instances
+    assert NS + 'code' in instances and any(p['id'] == NS + 'code' for p in view['properties'])
+    assert any(e['source'] == NS + 'Family' and e['target'] == NS + 'slotA' for e in view['relations'])
+
+
 def test_design_stages_project_only_valid_revision_content():
     projector = api()
     for stage in ('classes', 'properties', 'abox'):

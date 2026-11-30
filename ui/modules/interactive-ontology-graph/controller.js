@@ -58,6 +58,12 @@ export class InteractiveOntologyGraphController {
       const ids=new Set(view.nodes.map(n=>n.id));view.edges=view.edges.filter(e=>ids.has(e.source)&&ids.has(e.target));
       for(const edge of this.document?.relations||[])if(ids.has(edge.source)&&ids.has(edge.target))view.edges.push({...edge,kind:'relation'});
     }
+    const group=this.filters?.group;
+    if(group && group!=='all'){
+      view.nodes=view.nodes.filter(node=>this.state.inScope(node,group));
+      const visible=new Set(view.nodes.map(node=>node.id));
+      view.edges=view.edges.filter(edge=>visible.has(edge.source)&&visible.has(edge.target));
+    }
     return view;
   }
   draw(){

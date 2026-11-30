@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from rdflib import BNode, Graph, Literal, OWL, RDF, RDFS, URIRef
+from rdflib import BNode, Graph, Literal, OWL, RDF, RDFS, URIRef, XSD
 from rdflib.collection import Collection
 from rdflib.compare import to_canonical_graph
 
@@ -111,9 +111,13 @@ def _project(source, context, name):
         return {'id': _id(term), 'iri': _id(term), 'type': kind, 'labels': labels(term),
                 'definition': str(next(iter(sorted(graph.objects(term, RDFS.comment), key=str)), ''))}
 
+    class_terms = set()
+
     def add_node(term, kind='class'):
         if term is None or isinstance(term, Literal):
             return None
+        if kind == 'class':
+            class_terms.add(term)
         key = _id(term)
         if key in nodes:
             return key
@@ -136,13 +140,11 @@ def _project(source, context, name):
                 warnings.add('存在尚未绘制的匿名 OWL 表达式；请查看原始本体。')
         return key
 
-    class_terms = set(graph.subjects(RDF.type, OWL.Class)) | set(graph.subjects(RDF.type, RDFS.Class))
-    for term in sorted(class_terms, key=_id):
+    declared = set(graph.subjects(RDF.type, OWL.Class)) | set(graph.subjects(RDF.type, RDFS.Class))
+    for term in sorted(declared, key=_id):
         add_node(term)
-    property_terms = set()
     for rdf_type, kind in ((OWL.ObjectProperty, 'object'), (OWL.DatatypeProperty, 'data')):
         for term in sorted(graph.subjects(RDF.type, rdf_type), key=_id):
-            property_terms.add(term)
             prop = base(term, kind)
             domains = sorted(set(graph.objects(term, RDFS.domain)), key=_id)
             ranges = sorted(set(graph.objects(term, RDFS.range)), key=_id)
@@ -162,10 +164,19 @@ def _project(source, context, name):
         for s, t in graph.subject_objects(predicate):
             add_node(s); add_node(t)
             add_edge(edges, kind, s, predicate, t)
-    subjects = set(graph.subjects(RDF.type, OWL.NamedIndividual))
-    for term in class_terms:
-        subjects.update(graph.subjects(RDF.type, term))
-    subjects = {s for s in subjects if isinstance(s, URIRef)} - class_terms - property_terms
+    # An explicit type assertion also identifies a class in declaration-free OWL.
+    # Vocabulary declarations (owl:Class, owl:Ontology, etc.) are not instance data.
+    reserved_namespaces = tuple(map(str, (RDF, RDFS, OWL, XSD)))
+    subjects = set()
+    for subject, kind in graph.subject_objects(RDF.type):
+        if not isinstance(subject, URIRef):
+            continue
+        if kind == OWL.NamedIndividual:
+            subjects.add(subject)
+        elif kind in class_terms or (isinstance(kind, URIRef)
+                and (kind in (OWL.Thing, RDFS.Resource) or not str(kind).startswith(reserved_namespaces))):
+            add_node(kind)
+            subjects.add(subject)
     for term in sorted(subjects, key=_id):
         check_budget(entities=1)
         item = base(term, 'individual')
