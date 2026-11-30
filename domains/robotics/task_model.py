@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .generation import _validate_task
+from .model_json import parse_model_json
 
 PROMPT_VERSION = 'datamind-robotics-task-v1'
 SYSTEM_PROMPT = """你是机器人任务解析器。根据用户消息识别任务，只输出一个JSON对象，不输出XML或代码。
@@ -158,8 +159,8 @@ class ModelClient:
         for attempt in range(2):
             content = self._request(context)
             try:
-                return validate_task(json.loads(content))
-            except (json.JSONDecodeError, ModelError):
+                return validate_task(parse_model_json(content))
+            except (ValueError, RecursionError):
                 if attempt:
                     raise ModelError('model_format', '一次格式修正后仍未得到合法任务 JSON，未生成 XML。') from None
                 context += [{'role': 'assistant', 'content': content}, {'role': 'user',

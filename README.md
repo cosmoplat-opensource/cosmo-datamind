@@ -4,7 +4,7 @@
 
 COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。它把数据库里的表、字段和连接键对应到订单、产品、产线等业务对象，记录对象之间的关系和指标的计算口径。业务人员可以用中文提问，再从答案查看实际执行的 SQL、用到的数据表和查询结果。
 
-[快速入门](QUICKSTART.md) · [文档目录](docs/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
+[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
 
 ## 在本机运行
 
@@ -37,7 +37,9 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 - **标准与系统接入。** 导出 RDF、JSON-LD 等格式，通过 SPARQL 查询图谱。外部智能体可按授权发起构建、查询进度，或提交 SQL 获取执行前的检查结果。
 - **领域应用。** 制造与能碳建模可选用领域技能。机器人示例从行为树 XML 和节点模型构建 OWL，根据任务生成候选行为树，供离线校验。
 
-不接模型即可构建本体、浏览图谱和运行只读 SQL。对自有数据进行自然语言问数，可在“引擎设置”中配置 OpenAI 兼容端点。外部本体引擎为可选组件。[功能与接入文档](docs/README.md)
+## 两种运行方式
+
+不接模型即可构建本体、浏览图谱和运行只读 SQL。对自有数据进行自然语言问数，可在“引擎设置”中配置 OpenAI 兼容端点。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
 
 ## 项目获奖
 
@@ -47,8 +49,10 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 在 2026 年“数据要素×”大赛中，DataMind 为“面向高价值工业场景的智能体集群研发与应用”项目提供工业本体构建能力。该项目获全国总决赛工业制造赛道二等奖。[获奖名单与现场照片](docs/awards/README.md)
 
+<a name="测试"></a>
+
 ## 开发与许可
 
-后端使用 Python 和 Flask，前端使用原生 JavaScript。提交代码前可用 `python scripts/check.py --suite unit` 运行单元、前端行为和静态检查。HTTP 回归与桌面、窄屏浏览器验收有独立入口。[开发与测试](docs/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [贡献约定](AGENTS.md)
+后端使用 Python 和 Flask，前端使用原生 JavaScript。提交代码前可用 `python scripts/check.py --suite unit` 运行单元、前端行为和静态检查。HTTP 回归与桌面、窄屏浏览器验收有独立入口。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
 
 项目采用 Apache License 2.0。随仓分发的第三方组件及标准资源保留各自许可。[许可证](LICENSE) · [第三方署名](NOTICE) · [标准资源与许可](ontology/standards/README.md)

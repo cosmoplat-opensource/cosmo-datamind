@@ -223,4 +223,4 @@ export DATAMIND_ENGINE_DIR=/path/to/ontology-engine
 
 ---
 
-[返回项目首页](README.md) · [功能与接入文档](docs/README.md) · [设计决策与验收记录](specs/map.md)
+[返回项目首页](README.md) · [功能与接入文档](docs/guide/README.md) · [设计决策与验收记录](specs/map.md)

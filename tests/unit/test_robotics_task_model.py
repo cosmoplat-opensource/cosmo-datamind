@@ -117,6 +117,23 @@ def test_six_field_contract_rejects_invalid_tasks(case):
     assert caught.value.code == 'model_format'
 
 
+def test_single_json_fence_uses_the_same_task_contract_on_first_attempt():
+    raw = json.dumps(task(), ensure_ascii=False)
+    transport = ScriptedTransport(envelope(content=f'```json\r\n{raw}\r\n```'))
+    assert client(transport).parse([{'role': 'user', 'content': '生成任务'}], []) == task()
+    assert len(transport.calls) == 1
+
+
+@pytest.mark.parametrize('body', [
+    '说明\n```json\n{}\n```', '```json\n{}\n```\n{}', '```xml\n{}\n```',
+    '```json\n{"slot":1,"slot":2}\n```', '```json\n{"x":NaN}\n```',
+])
+def test_fenced_response_must_contain_one_strict_json_value(body):
+    from domains.robotics.model_json import parse_model_json
+    with pytest.raises(ValueError):
+        parse_model_json(body)
+
+
 def test_invalid_json_gets_one_format_repair_without_losing_conversation():
     messages = [{'role': 'user', 'content': '把零件A放到工位B'}]
     transport = ScriptedTransport(envelope(content='not json'), envelope(task(slot=None)))
