@@ -86,3 +86,33 @@ def test_other_select_shapes_parse():
 def test_left_and_right_string_functions_in_on_are_not_join_words():
     r = S.analyze("SELECT a.x FROM t1 a JOIN t2 b ON left(a.code, 3) = b.code AND right(a.k, 2) = b.k")
     assert sorted(set(r["tables"])) == ["t1", "t2"]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 'unclosed",
+        "SELECT 1)",
+        "WITH 1 AS (SELECT 1) SELECT * FROM t",
+        "WITH x (a) (SELECT 1) SELECT a FROM x",
+        "WITH x AS SELECT 1",
+        "(SELECT 1) unexpected",
+        "VALUES(1)",
+        "SELECT * FROM 123",
+        "SELECT * FROM t AS",
+        "SELECT * FROM t JOIN y USING id",
+    ],
+)
+def test_malformed_query_is_not_partially_analyzed(sql):
+    with pytest.raises(S.ParseError):
+        S.analyze(sql)
+
+
+def test_index_hints_and_materialization_do_not_create_data_sources():
+    query = "WITH a AS NOT MATERIALIZED (SELECT * FROM src INDEXED BY idx) SELECT * FROM dest NOT INDEXED JOIN a USING(id);;"
+    result = S.analyze(query)
+    assert sorted(result["tables"]) == ["dest", "src"]
+    assert result["usings"] == []
+    assert _tables("((SELECT * FROM x))") == ["x"]
+    assert S.analyze("SELECT * FROM t WHERE absent.id=t.id")["pairs"] == []
+    assert _tables("SELECT * FROM t JOIN (a JOIN b USING(x)) USING(y)") == ["a", "b", "t"]

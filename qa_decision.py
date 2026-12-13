@@ -235,6 +235,18 @@ def _num(s):
     return None
 
 
+def _offset_date(today, value, unit, past=False):
+    """按问数约定每月折算 30 天。超出日历表示范围的时长不参与日期推断。"""
+    number = _num(value)
+    if not number:
+        return None
+    try:
+        interval = dt.timedelta(days=int(number * {"天": 1, "周": 7, "个月": 30}[unit]))
+        return today - interval if past else today + interval
+    except OverflowError:
+        return None
+
+
 def time_words(question, today, window_end=None):
     q, out = question or "", []
 
@@ -254,14 +266,10 @@ def time_words(question, today, window_end=None):
     if re.search(r"下个月|下月", q):
         add("下个月", *_month_range(today, 1))
     for m in re.finditer(r"(未来|接下来|最近|近)\s*([0-9]+|[一二两三四五六七八九十]{1,3})\s*(天|周|个月)", q):
-        n = _num(m.group(2))
-        if not n:
-            continue
-        days = int(n * (1 if m.group(3) == "天" else 7 if m.group(3) == "周" else 30))
-        if m.group(1) in ("最近", "近"):            # 过去的一段
-            add(m.group(0), today - dt.timedelta(days), today)
-        else:
-            add(m.group(0), today, today + dt.timedelta(days))
+        past = m[1] in ("最近", "近")
+        other = _offset_date(today, m[2], m[3], past)
+        if other:
+            add(m[0], other if past else today, today if past else other)
     if window_end and re.search(r"(演示|分析)?窗口", q):
         add("分析窗口", today, window_end)
     return out
@@ -952,9 +960,9 @@ def _date_slots(question, today):
         return " "
     q = re.sub(r"(\d{1,2})月(\d{1,2})[日号]", short, q)
     for m in re.finditer(r"([0-9]+|[一二两三四五六七八九十半]{1,3})\s*(个月|周|天)(以?后|之后)", q):
-        n = _num(m[1])
-        if n:
-            add(today + dt.timedelta(days=int(n * (30 if m[2] == "个月" else 7 if m[2] == "周" else 1))), m[0], f"从 {today.isoformat()} 起算")
+        offset = _offset_date(today, m[1], m[2])
+        if offset:
+            add(offset, m[0], f"从 {today.isoformat()} 起算")
     for m in re.finditer(r"下个?月底|(?:本|这个?)月底|(?<!月)月底|年底", q):
         d = dt.date(today.year, 12, 31) if m[0] == "年底" else _month_range(today, 1 if m[0].startswith("下") else 0)[1]
         add(d, m[0], f"按 {today.isoformat()} 推算")

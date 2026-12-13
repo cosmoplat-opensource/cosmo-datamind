@@ -37,3 +37,20 @@ def test_sanitize_ir_is_non_destructive_and_withholds_unsupported_example():
     assert obj["example"] == ""
     assert obj["example_provenance"]["status"] == "withheld_no_source"
     assert obj["counterexample_status"] == "illustrative_pending_review"
+
+
+def test_observed_examples_identify_the_actual_source_for_all_objects():
+    assert content_quality.sanitize_ir(None) is None
+    ir = {
+        "scenario": "订单",
+        "objects": [
+            None,
+            {"name": "item", "example": "产品编号 A123", "example_provenance": {"source": "未核实"}},
+            {"name": "dept", "example": "供应链部门"},
+        ],
+    }
+    sources = iter([("部门目录", "供应链部门"), ("台账", "产品编号 A123")])
+    clean = content_quality.sanitize_ir(ir, sources=sources)
+    assert clean["scenario"]["name"] == "订单"
+    assert [item["example_provenance"]["source"] for item in clean["objects"][1:]] == ["台账", "部门目录"]
+    assert ir["scenario"] == "订单"

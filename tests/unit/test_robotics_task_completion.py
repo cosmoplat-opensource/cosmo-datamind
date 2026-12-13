@@ -226,3 +226,14 @@ def test_same_gap_has_stable_identity_and_reinspection_after_fill_removes_it():
     after = inspect(graph)
     assert items_of(after, 'parameter') == []
     assert after['status'] == 'ready'
+
+
+def test_missing_intent_is_distinct_from_invalid_knowledge():
+    graph = ready_graph()
+    assert inspect(None)["issues"][0]["code"] == "invalid_knowledge"
+    assert inspect(graph, dict(TASK, operation=None))["issues"][0]["code"] == "missing_operation"
+    assert inspect(graph, dict(TASK, carrier=None, slot=None))["status"] == "needs_clarification"
+    for node in list(graph.subjects(RDF.type, S.PerceptionProfile)):
+        graph.add((node, S.profileValues, Literal("{}")))
+    result = inspect(graph)
+    assert result["status"] == "error" and "profileValues" in result["issues"][0]["message"]

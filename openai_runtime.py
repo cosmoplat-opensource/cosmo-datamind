@@ -172,48 +172,52 @@ class OpenAICompatRuntime:
             self.base + "/chat/completions", data=body,
             headers={"Authorization": "Bearer " + self.key,
                      "Content-Type": "application/json", "Accept": "text/event-stream"})
-        parts, reasoning = [], []
+        parts = []
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 ctype = (r.headers.get("Content-Type") or "").lower()
                 if "text/event-stream" not in ctype:
-                    # 端点不认 stream：整包回来，按非流式解析
-                    d = json.loads(r.read())
-                    msg = (d.get("choices") or [{}])[0].get("message") or {}
-                    txt = (msg.get("content") or "").strip()
-                    if txt and on_delta:
-                        on_delta(txt)
-                    return (True, txt) if txt else (False, "模型返回空 content")
-                for raw in r:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data)
-                    except Exception:
-                        continue
-                    delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
-                    piece = delta.get("content") or ""
-                    if piece:
-                        parts.append(piece)
-                        if on_delta:
-                            try: on_delta(piece)
-                            except Exception: pass
-                    elif delta.get("reasoning_content"):
-                        reasoning.append(delta["reasoning_content"])
-                        if on_reasoning:
-                            try: on_reasoning(delta["reasoning_content"])
-                            except Exception: pass
-        except Exception as e:
-            return False, f"{type(e).__name__}: {str(e)[:160]}"
+                    data = json.loads(r.read())
+                    txt = (data["choices"][0]["message"].get("content") or "").strip()
+                    if txt:
+                        parts.append(txt)
+                        _notify(on_delta, txt)
+                else:
+                    for raw in r:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                        except ValueError:
+                            continue
+                        delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                        piece = delta.get("content")
+                        if piece:
+                            if not isinstance(piece, str):
+                                raise ValueError("content")
+                            parts.append(piece)
+                            _notify(on_delta, piece)
+                        elif delta.get("reasoning_content"):
+                            _notify(on_reasoning, delta["reasoning_content"])
+        except Exception as exc:
+            return False, describe(transport_diagnostic(exc))
         txt = "".join(parts).strip()
         if not txt:
-            rc = "".join(reasoning)[:80]
-            return False, f"模型返回空 content(推理占满预算?){' · 思考片段: ' + rc if rc else ''}"
+            return False, "模型返回空 content"
         return True, txt
+
+
+def _notify(callback, text):
+    if callback:
+        try:
+            callback(text)
+        except Exception:
+            # A closed progress subscriber must not interrupt inference.
+            pass
 
 
 def register(agent_runtime):

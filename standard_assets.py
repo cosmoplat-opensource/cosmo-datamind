@@ -30,7 +30,7 @@ def clear_cache():
 def _manifest():
     with open(MANIFEST_PATH, encoding="utf-8") as fh:
         value = json.load(fh)
-    if value.get("schema_version") != 1 or not isinstance(value.get("assets"), dict):
+    if not isinstance(value, dict) or value.get("schema_version") != 1 or not isinstance(value.get("assets"), dict):
         raise ValueError("标准资产 manifest 格式无效")
     return value
 
@@ -42,14 +42,19 @@ def _confined(pattern):
 
 
 def _files(spec):
-    paths = []
-    for pattern in spec.get("files") or []:
+    patterns = spec.get("files", [])
+    if not isinstance(patterns, list):
+        raise ValueError("标准资产 files 必须为列表")
+    paths: dict[str, None] = {}
+    missing = []
+    for pattern in patterns:
         resolved = _confined(pattern)
         matches = sorted(glob.glob(resolved)) if glob.has_magic(pattern) else [resolved]
-        for path in matches:
-            if os.path.isfile(path) and path not in paths:
-                paths.append(path)
-    return paths
+        files = [path for path in matches if os.path.isfile(path)]
+        if not files:
+            missing.append(pattern)
+        paths.update(dict.fromkeys(files))
+    return list(paths), missing
 
 
 def _signature(paths):
@@ -124,18 +129,16 @@ def status(asset_id):
     spec = manifest["assets"].get(asset_id)
     if not isinstance(spec, dict):
         raise KeyError(asset_id)
-    paths = _files(spec)
-    expected_patterns = len(spec.get("files") or [])
-    signature = _signature(paths)
-    cache_key = (asset_id, signature)
+    paths, missing = _files(spec)
+    cache_key = (asset_id, json.dumps(spec, sort_keys=True), _signature(paths))
     if cache_key in _CACHE:
         return json.loads(json.dumps(_CACHE[cache_key], ensure_ascii=False))
 
     errors = []
     if not paths:
         errors.append("清单声明的文件不存在")
-    elif len(paths) < expected_patterns:
-        errors.append("部分清单文件或文件模式没有匹配到资产")
+    elif missing:
+        errors.append("未匹配到标准资产文件：" + "、".join(missing))
     parsed = {"triples": 0, "classes": 0, "properties": 0, "terms": [], "errors": []}
     if paths:
         try:
@@ -176,7 +179,7 @@ def status(asset_id):
 def catalog_status():
     try:
         ids = list((_manifest().get("assets") or {}).keys())
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         return {"_error": str(exc)[:200]}
     out = {}
     for asset_id in ids:

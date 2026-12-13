@@ -159,3 +159,18 @@ def test_scratch_comment_ignores_business_terms():
         assert not build_prep.SCRATCH_COMMENT.search(text), text
     for text in ("临时表,勿用", "测试数据", "演示用", "测试"):
         assert build_prep.SCRATCH_COMMENT.search(text), text
+
+
+def test_profile_with_comments_and_no_eligible_family(make_sqlite):
+    db = make_sqlite(
+        {
+            "inventory": ("id INTEGER,is_del INTEGER", [(1, 0)]),
+            "_dm_tables": ("table_name TEXT,comment TEXT,rows_est INTEGER", [("inventory", "库存", 1)]),
+        }
+    )
+    profile = bp.profile(db, deleted_share_cap=0)
+    assert profile["soft_delete"][0]["deleted_pct"] is None
+    assert not {"no_fk", "no_comments"}.intersection(item["id"] for item in bp.findings(profile))
+    assert not bp.plan(
+        profile, exclude=["inventory"], families=[{"representative": "inventory", "members": ["inventory"]}]
+    )

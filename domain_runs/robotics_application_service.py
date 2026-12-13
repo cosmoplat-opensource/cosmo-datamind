@@ -187,7 +187,8 @@ class ApplicationService:
         with self._atomic(write=True) as conn:
             state=self._get(conn,adaptation_id)
             replay,fp=self._request(conn,adaptation_id,request_id,'confirm',{'bindings':bindings,'revision':expected_revision})
-            if replay is not None:return replay
+            if replay is not None:
+                return replay
             self._revision(state,expected_revision)
             require(state['status'] in ('awaiting_role_confirmation','needs_tbox_revision','roles_confirmed'))
             _,_,core=design(self.root,state['asset_ref'])
@@ -215,7 +216,8 @@ class ApplicationService:
             args={'revision':expected_revision}
             if bindings is not None:args['bindings']=bindings
             replay,fp=self._request(conn,adaptation_id,request_id,'submit',args)
-            if replay is not None:return replay
+            if replay is not None:
+                return replay
             self._revision(state,expected_revision)
             if bindings is not None:
                 require(state['status'] in ('awaiting_role_confirmation','needs_tbox_revision','roles_confirmed'))
@@ -227,7 +229,8 @@ class ApplicationService:
     def claim_next(self):
         with self._atomic(write=True) as conn:
             row=conn.execute("SELECT run_id FROM runs WHERE operation='adapt_execution' AND status='queued' ORDER BY rowid LIMIT 1").fetchone()
-            if not row:return None
+            if not row:
+                return None
             self.runs._state(conn,row[0],'running'); return _run(conn,row[0])
 
     def execute(self, run_id):
@@ -236,7 +239,8 @@ class ApplicationService:
         try:
             with self._atomic(write=True) as conn:
                 run=_run(conn,run_id);require(run['operation']=='adapt_execution')
-                if run['status'] in ('completed','failed','interrupted'):return run
+                if run['status'] in ('completed','failed','interrupted'):
+                    return run
                 aid=run['session_ref']['id'];state=self._get(conn,aid)
                 require(state['run_id']==run_id)
                 if run['status']=='queued':runs._state(conn,run_id,'running')
@@ -279,7 +283,8 @@ class ApplicationService:
             if isinstance(exc,sqlite3.Error):code='system.save_failed'
             with self._atomic(write=True) as conn:
                 run=_run(conn,run_id)
-                if run['status']=='completed':return run
+                if run['status']=='completed':
+                    return run
                 state=self._get(conn,run['session_ref']['id'])
                 problems=getattr(exc,'issues',None) or [{'code':code,'message':'适配未完成，请检查来源、保存状态或当前修订后显式重试。'}]
                 outcome={'status':'error','issues':deepcopy(problems)}
@@ -292,7 +297,8 @@ class ApplicationService:
         with self._atomic(write=True) as conn:
             state=self._get(conn,adaptation_id)
             replay,fp=self._request(conn,adaptation_id,request_id,'rebase',{'asset_ref':asset_ref,'revision':expected_revision})
-            if replay is not None:return replay
+            if replay is not None:
+                return replay
             self._revision(state,expected_revision)
             require(state['status'] not in ('queued','running'))
             require(set(asset_ref)=={'ontology_id','version_id'} and asset_ref['ontology_id']==state['asset_ref']['ontology_id'])
@@ -309,7 +315,8 @@ class ApplicationService:
         with self._atomic(write=True) as conn:
             state=self._get(conn,adaptation_id)
             replay,fp=self._request(conn,adaptation_id,request_id,'resume',{'revision':expected_revision,'task_revision':expected_task_revision})
-            if replay is not None:return replay
+            if replay is not None:
+                return replay
             self._revision(state,expected_revision); require(state['status']=='completed' and state['task_ref'])
             task=tasks._get(conn,state['task_ref']['session_id'])
             require(type(expected_task_revision) is int and expected_task_revision==state['task_revision']==task['revision'],'session_conflict')

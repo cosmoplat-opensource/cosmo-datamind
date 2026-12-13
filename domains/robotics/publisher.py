@@ -2,8 +2,8 @@
 from copy import deepcopy
 import os
 from pathlib import Path
-import tempfile
 
+from file_publication import staged_bytes
 from rdflib import Literal, XSD
 
 from .artifact_contract import ARTIFACT_CONTRACT, trusted_shapes
@@ -40,17 +40,8 @@ def publish_ontology(graph, target, *, mode="real"):
             candidate.add((ONTOLOGY, prop, Literal(expected, datatype=XSD.string)))
     validate_graph(candidate, mode=mode)
     content = candidate.serialize(format="xml", encoding="utf-8")
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".owl", prefix=".robotics-", delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
+    with staged_bytes(target.parent, content, prefix=".robotics-", suffix=".owl") as temporary:
         context = load_ontology(temporary, mode=mode)
         # Same-directory hard link publishes complete bytes exclusively, even under races.
         os.link(temporary, target)
         return context["validation"]
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)

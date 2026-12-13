@@ -110,3 +110,49 @@ def test_extra_body_env_merges_into_request(monkeypatch):
     assert ok and captured["body"]["thinking"] == {"type": "disabled"}
     monkeypatch.setenv("DATAMIND_LLM_EXTRA_BODY", "not json")
     assert openai_runtime._extra_body() == {}
+
+
+def test_stream_ignores_control_lines_and_callback_failure(monkeypatch):
+    def fail(_):
+        raise OSError("client closed")
+
+    lines = [
+        b": keepalive\n",
+        b"data: damaged\n",
+        b'data: {"choices":[{"delta":{}}]}\n',
+        b'data: {"choices":[{"delta":{"reasoning_content":"internal"}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"answer"}}]}\n',
+    ]
+    for callbacks in ({}, {"on_reasoning": fail, "on_delta": fail}):
+        rt = _rt(monkeypatch, _FakeResp(lines, "text/event-stream"))
+        assert rt.run_turn_stream("s", "q", **callbacks) == (True, "answer")
+    seen = []
+    rt = _rt(monkeypatch, _FakeResp([b'{"choices":[{"message":{"content":"answer"}}]}'], "application/json"))
+    assert rt.run_turn_stream("s", "q", on_delta=seen.append) == (True, "answer")
+    assert seen == ["answer"]
+
+
+def test_stream_errors_do_not_expose_private_data(monkeypatch):
+    for line in [
+        b'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}',
+        b'data: {"choices":[{"delta":{"content":["private"]}}]}',
+        b"private",
+    ]:
+        rt = _rt(
+            monkeypatch, _FakeResp([line], "text/event-stream" if line.startswith(b"data") else "application/json")
+        )
+        ok, error = rt.run_turn_stream("s", "q")
+        assert not ok and "private" not in error
+
+
+def test_configuration_and_bad_message(monkeypatch):
+    from llm_diagnostics import safe_diagnostic
+
+    assert safe_diagnostic(None) == {"code": "model_runtime_error"}
+    rt = _rt(monkeypatch, _FakeResp([b'{"choices":[{"message":null}]}'], "application/json"))
+    monkeypatch.setenv("DATAMIND_LLM_MAX_TOKENS", "wrong")
+    assert not rt.run_turn("s", "q")[0]
+    assert not openai_runtime.register(object())
+    monkeypatch.setattr(rt, "available", lambda: False)
+    assert rt.run_turn_detailed("s", "q")[2]["code"] == "model_unconfigured"
+    assert not rt.run_turn_stream("s", "q")[0]

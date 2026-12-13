@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+import ir_shape
 import metric_contract as MC
 from ir_shape import rels as _rels
 
@@ -252,8 +253,8 @@ def semantic_model(ir, model_name=None):
                                            "certified_by": m.get("certified_by"), "provenance": m.get("provenance")}),
             }))
     model = _clean({
-        "name": model_name or (ir.get("scenario") or {}).get("name") or "datamind",
-        "description": (ir.get("scenario") or {}).get("description") or None,
+        "name": model_name or ir_shape.scenario(ir).get("name") or "datamind",
+        "description": ir_shape.scenario(ir).get("description") or None,
         "ai_context": {"instructions": "关系只包含 verified/asserted 且键齐全者;指标只包含有契约者。"
                                        "状态与证据见各元素 custom_extensions(vendor datamind)。"},
         "datasets": datasets,
@@ -295,7 +296,7 @@ def ontology(ir, name=None):
             "extends": [o["bfo"]] if o.get("bfo") else None,
             "relationships": relationships,
         }))
-    return _clean({"version": SPEC_VERSION, "name": name or (ir.get("scenario") or {}).get("name") or "datamind",
+    return _clean({"version": SPEC_VERSION, "name": name or ir_shape.scenario(ir).get("name") or "datamind",
                    "description": "由 COSMO DataMind 本体 IR 导出;仅包含 verified/asserted 关系", "ontology": comps})
 
 

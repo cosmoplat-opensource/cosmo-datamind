@@ -45,7 +45,8 @@ def adapt(*, design, role_map, mode='real'):
     try:
         if mode not in ('real','demo') or hashlib.sha256(design['ontology']).hexdigest()!=design['origin']['payload_sha256']:
             raise ValueError('origin')
-        if design['tbox']!=design['confirmation']['tbox']:raise ValueError('schema')
+        if design['tbox']!=design['confirmation']['tbox']:
+            raise ValueError('schema')
         # Validate selected instance assertions; host binding to v1 manifests remains a service responsibility.
         abox.validate_result(design['abox'],design['tbox'],design['evidence']['evidence'])
         extraction=extract_execution(confirmation=design['confirmation'],evidence_bundle=design['evidence'],role_map=role_map)
@@ -85,17 +86,21 @@ def export_bundle(product, *, output_asset_ref, parent_version_id):
 
 def restore_bundle(json_bytes):
     try:
-        if not isinstance(json_bytes,bytes) or len(json_bytes)>32*1024*1024:raise ValueError('size')
+        if not isinstance(json_bytes,bytes) or len(json_bytes)>32*1024*1024:
+            raise ValueError('size')
         d=json.loads(json_bytes)
         if d['contract']!=CONTRACT or digest(d['current'])!=d['current_sha256']:raise ValueError('current')
         raw=base64.b64decode(d['payload_base64'],validate=True)
         if hashlib.sha256(raw).hexdigest()!=d['payload_sha256']:raise ValueError('hash')
-        if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():raise ValueError('xml')
+        if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+            raise ValueError('xml')
         stored=parse_rdf(raw); current=Graph()
         for section in ('tbox','abox'):
-            if not isinstance(d['current'][section],list) or not d['current'][section]:raise ValueError('current')
+            if not isinstance(d['current'][section],list) or not d['current'][section]:
+                raise ValueError('current')
             for triple in d['current'][section]:current.add(tuple(_node(t) for t in triple))
-        if not isomorphic(stored,current) or list(stored.triples((None,OWL.imports,None))):raise ValueError('graph')
+        if not isomorphic(stored,current) or list(stored.triples((None,OWL.imports,None))):
+            raise ValueError('graph')
         inspect_structure(stored,d['validation']['mode'])
         return raw
     except Exception:raise AdaptationError() from None

@@ -156,3 +156,71 @@ class TestBuildIntegration:
             and relation["target_concept"] == "customers"
             for relation in second_ir["relations"]
         )
+
+def test_matching_fallbacks_without_primary_keys_and_empty_child_columns(make_sqlite, tmp_path):
+    db = make_sqlite(
+        {
+            "region": ("area_code TEXT", [("CN",)]),
+            "plant": ("label TEXT", [("A",)]),
+            "item": ("region TEXT, region2 TEXT, plant TEXT", [(None, None, "A")]),
+        }
+    )
+    result = quick_build.build(db, tmp_path / "out.json", "inventory", action_types=[])
+    assert quick_build.parent_key("region", "region", "region") == "area_code"
+    assert quick_build.parent_key("plant", "plant", "plant") is None
+    assert not result["relations"]
+
+
+def test_failed_publication_preserves_last_complete_file(make_sqlite, tmp_path, monkeypatch):
+    import pytest
+    import os
+
+    db = make_sqlite({"dept": ("id INTEGER PRIMARY KEY", [(1,)]), "emp": ("dept_id INTEGER", [(1,)])})
+    path = tmp_path / "existing.json"
+    path.write_text("{}")
+    for source, target, meta in [
+        (tmp_path / "absent", path, None),
+        (db, tmp_path / "absent" / "new", None),
+        (db, path, {"id": 1}),
+    ]:
+        with pytest.raises(ValueError):
+            quick_build.build(source, target, "test", source=meta)
+    original = os.replace
+
+    def reject_temp(src, dest):
+        if str(dest) == str(path):
+            raise OSError("storage full")
+        return original(src, dest)
+
+    monkeypatch.setattr(os, "replace", reject_temp)
+    with pytest.raises(OSError):
+        quick_build.build(db, path, "test")
+    assert path.read_text() == "{}" and not list(tmp_path.glob(".quick_build-*"))
+
+
+def test_partial_evidence_failure_is_recorded_without_exception_details(monkeypatch, make_sqlite, tmp_path):
+    db = make_sqlite({"dept": ("id INTEGER PRIMARY KEY", [(1,)]), "emp": ("dept_id INTEGER", [(1,)])})
+
+    def failure(*args):
+        raise sqlite3.OperationalError("details")
+
+    monkeypatch.setattr(quick_build, "relation_signals", failure)
+    result = quick_build.build(db, tmp_path / "out.json", "test")
+    assert not result["relations"] and quick_build.query_errors
+    assert "details" not in str(quick_build.query_errors)
+    monkeypatch.setattr(quick_build, "query_errors", [])
+    for i in range(101):
+        quick_build._record_query_error("table_info", str(i), "", ValueError())
+    assert len(quick_build.query_errors) == 100
+
+
+def test_invalid_command_line_returns_usage_error(monkeypatch, capsys):
+    import runpy
+    import sys
+    import pytest
+
+    for args in ([], ["db", "out", "name", "", "{}"]):
+        monkeypatch.setattr(sys, "argv", ["quick_build.py", *args])
+        with pytest.raises(SystemExit) as error:
+            runpy.run_path(quick_build.__file__, run_name="__main__")
+        assert error.value.code == 2 and capsys.readouterr().err

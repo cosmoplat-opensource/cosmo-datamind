@@ -71,3 +71,135 @@ def test_valid_restart_keeps_configured_target_and_stop_start_order(tmp_path, mo
     monkeypatch.setattr(service, "start", lambda env: calls.append(("start", env["DATAMIND_DB"], env["DATAMIND_PORT"])))
     assert service.main() == 0
     assert calls == ["stop", ("start", str(db), "18092")]
+
+
+@pytest.fixture
+def deployment(tmp_path, monkeypatch):
+    import socket
+    from unittest.mock import MagicMock, Mock
+
+    for name, path in {
+        "ROOT": tmp_path,
+        "STATE": tmp_path / "state",
+        "PIDFILE": tmp_path / "state/pid",
+        "MANIFEST": tmp_path / "state/service.json",
+    }.items():
+        monkeypatch.setattr(service, name, path)
+    monkeypatch.setenv("DATAMIND_DB", str(tmp_path / "local.db"))
+    monkeypatch.setenv("DATAMIND_HOST", "127.0.0.1")
+    monkeypatch.setenv("DATAMIND_PORT", "8092")
+    env = service.service_env(tmp_path / ".env")
+    (tmp_path / "local.db").touch()
+    (tmp_path / "server.py").write_text("release=1")
+    sock = MagicMock()
+    sock.return_value.__enter__.return_value.connect_ex.return_value = 1
+    monkeypatch.setattr(socket, "socket", sock)
+    monkeypatch.setattr(service, "urlopen", Mock(side_effect=OSError("offline")))
+    monkeypatch.setattr(service.subprocess, "run", Mock())
+    monkeypatch.setattr(service.os, "kill", Mock())
+    return env
+
+
+def test_invalid_environment_does_not_fall_back_to_defaults(deployment, tmp_path):
+    config = tmp_path / ".env"
+    for raw in ("# comment\n\nbad.key=invalid", "NAME=has spaces", "DATAMIND_HOST=remote.test", "DATAMIND_PORT=65536"):
+        config.write_text(raw)
+        with pytest.raises(ValueError):
+            service.service_env(config)
+    with pytest.raises(ValueError):
+        service.service_env(tmp_path / "missing", port=0)
+
+
+def test_source_changes_include_packages_but_exclude_tests(tmp_path, deployment):
+    package = tmp_path / "domains" / "robotics"
+    package.mkdir(parents=True)
+    (tmp_path / "domains" / "__init__.py").touch()
+    initial = service.source_digest()
+    (package / "model.py").write_text("revision=2")
+    changed = service.source_digest()
+    assert changed != initial
+    (tmp_path / "test_sample.py").touch()
+    assert service.source_digest() == changed
+
+
+def test_pid_check_rejects_similar_paths_and_unrelated_commands(deployment):
+    pid = service.PIDFILE
+    assert service.owned_pid() is None
+    pid.parent.mkdir()
+    pid.write_text("42")
+    run = service.subprocess.run
+    for command in (f"gunicorn --pid {pid}.other", f"gunicorn --log {pid}", f"othergunicorn --pid {pid}"):
+        run.return_value = SimpleNamespace(returncode=0, stdout=command)
+        assert service.owned_pid() is None
+    run.return_value = SimpleNamespace(returncode=1, stdout="")
+    assert service.owned_pid() is None
+
+
+def test_start_waits_for_database_and_reports_code_changes(deployment, monkeypatch, tmp_path, capsys):
+    import io
+    import json
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(service, "owned_pid", Mock(side_effect=[None, 42, 42]))
+    monkeypatch.setattr(
+        service,
+        "urlopen",
+        Mock(
+            side_effect=[
+                OSError("starting"),
+                io.BytesIO(b'{"ok":false}'),
+                io.BytesIO(b'{"ok":true}'),
+                io.BytesIO(b'{"ok":true}'),
+            ]
+        ),
+    )
+    monkeypatch.setattr(service.time, "sleep", lambda _: None)
+    service.start(deployment)
+    assert json.loads(capsys.readouterr().out)["database_ready"]
+    monkeypatch.setattr(service, "owned_pid", lambda: 42)
+    monkeypatch.setattr(service, "urlopen", Mock(side_effect=OSError("stopped")))
+    service.start(deployment)
+    assert not json.loads(capsys.readouterr().out)["database_ready"]
+    assert service.subprocess.run.call_count == 1
+    (tmp_path / "server.py").write_text("release=2")
+    with pytest.raises(RuntimeError, match="older"):
+        service.start(deployment)
+
+
+def test_start_prechecks_and_timeout(deployment, monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    with pytest.raises(ValueError):
+        service.start({**deployment, "DATAMIND_DB": str(tmp_path / "absent")})
+    probe = service.socket.socket.return_value.__enter__.return_value.connect_ex
+    probe.return_value = 0
+    with pytest.raises(RuntimeError, match="occupied"):
+        service.start(deployment)
+    probe.return_value = 1
+    monkeypatch.setattr(
+        service, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 31]), strftime=lambda _: "time")
+    )
+    with pytest.raises(RuntimeError, match="ready"):
+        service.start(deployment)
+
+
+def test_stop_waits_only_for_owned_service(deployment, monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(service, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 1, 2, 3, 49]), sleep=Mock()))
+    monkeypatch.setattr(service, "owned_pid", Mock(side_effect=[42, 42, None, 42]))
+    service.stop()
+    service.os.kill.assert_called_once_with(42, service.signal.SIGTERM)
+    with pytest.raises(RuntimeError, match="timed out"):
+        service.stop()
+    assert service.os.kill.call_count == 2
+
+
+@pytest.mark.parametrize(("action", "code"), [("status", 1), ("stop", 0), ("start", 0)])
+def test_cli_without_active_service(deployment, monkeypatch, action, code):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(service.sys, "argv", ["service.py", action])
+    monkeypatch.setattr(service, "start", Mock())
+    assert service.main() == code
+    assert service.start.call_count == int(action == "start")

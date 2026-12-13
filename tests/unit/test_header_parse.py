@@ -66,3 +66,12 @@ def test_a_lower_header_row_longer_than_the_first_keeps_its_last_column():
 def test_a_text_only_row_with_an_empty_first_cell_is_data_when_no_numbers_follow():
     r = H.parse([["name", "", "city"], ["", "foo", "bar"], ["x", "y", "z"]])
     assert r["header_rows"] == 1 and len(r["data"]) == 2
+
+
+def test_empty_input_duplicate_period_labels_and_sparse_cells():
+    assert H.parse([])["header_rows"] == 0
+    assert H.parse([["区域", "金额", ""], ["华东", "1", "2"], ["华北", "3", "4"]])["header_rows"] == 1
+    rows = [["地区", "2025年", ""], ["", "2025年", ""], ["", "数量", "金额"], ["华北", "2", ""]]
+    parsed = H.parse(rows)
+    assert parsed["columns"] == ["地区", "2025年_数量", "2025年_金额"]
+    assert len(parsed["long"]["rows"]) == 1

@@ -166,12 +166,14 @@ def tr_table(name):
     tail = ""
     if re.search(r"_daily$", lc): tail = "日"
     elif re.search(r"_monthly$", lc): tail = "月"
+    elif re.search(r"_weekly$", lc): tail = "周"
     elif re.search(r"_yearly$", lc): tail = "年"
     return body + tail + suf
 
 def main():
     ir_path = _checked_ir(IR)
-    ir = json.load(open(ir_path, encoding="utf-8"))
+    with open(ir_path, encoding="utf-8") as src:
+        ir = json.load(src)
     # 1) 收集 IR 内已有的权威列名翻译作精确覆盖
     exact: dict = {}
     for o in ir.get("objects", []):

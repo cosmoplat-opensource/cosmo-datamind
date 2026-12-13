@@ -51,11 +51,11 @@ jobs:
   unit:
     name: 单元 + 前端行为 + 覆盖率 + lint + 类型
     runs-on: ubuntu-24.04
-    needs: unit_tests
+    needs: [unit_tests, integration]
     if: ${{ !cancelled() }}
     timeout-minutes: 15
     steps:
-      - if: needs.unit_tests.result != 'success'
+      - if: needs.unit_tests.result != 'success' || needs.integration.result != 'success'
         run: exit 1
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -65,6 +65,10 @@ jobs:
       - run: pip install -r requirements-dev.txt -r requirements-ui.txt
       - uses: actions/download-artifact@v8
         with:
+          name: integration-results
+          path: ${{ runner.temp }}/datamind-shards/integration-results
+      - uses: actions/download-artifact@v8
+        with:
           pattern: unit-shard-*
           path: ${{ runner.temp }}/datamind-shards
       - id: checks
@@ -72,7 +76,7 @@ jobs:
         env:
           COUNT: ${{ needs.unit_tests.outputs.count }}
         run: |
-          inputs=()
+          inputs=("$RUNNER_TEMP/datamind-shards/integration-results/coverage-data")
           for ((i=1; i<=COUNT; i++)); do
             inputs+=("$RUNNER_TEMP/datamind-shards/unit-shard-$i/coverage-data")
           done

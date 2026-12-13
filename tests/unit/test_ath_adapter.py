@@ -48,6 +48,8 @@ def test_approve_cannot_add_unknown_scopes_or_skip_pkce():
     form = {"client_id": "ath-gateway", "redirect_uri": CB, "state": "s", "scope": "datamind:catalog.read evil:admin",
             "code_challenge": "x" * 43, "code_challenge_method": "S256", "username": creds["user"],
             "password": creds["password"], "decision": "approve", "grant": ["datamind:catalog.read", "evil:admin"]}
+    denied = client.post("/authorize/approve", data=dict(form, grant=[]))
+    assert denied.status_code == 302 and "access_denied" in denied.location
     r = client.post("/authorize/approve", data=form)
     assert r.status_code == 302
     code = r.headers["Location"].split("code=")[1].split("&")[0]
@@ -225,3 +227,43 @@ def test_mcp_server_forwards_source_actor_and_request_id_from_its_environment(mo
     M._http("GET", "/api/build/sources")
     assert sent["x-datamind-source"] == "conn_plant2" and sent["x-datamind-actor"] == "ath:agent-7:analyst"
     assert sent["x-request-id"] == "req-9"
+
+
+def test_consent_reports_invalid_parameters_without_contacting_data_source():
+    for parameters, error in [
+        ({"response_type": "unknown"}, "unsupported_response_type"),
+        ({"client_id": "missing"}, "invalid_client"),
+        ({"redirect_uri": "https://example.invalid/callback"}, "invalid_request"),
+        ({"code_challenge": ""}, "invalid_request"),
+        ({"scope": "unknown"}, "invalid_scope"),
+    ]:
+        rejected = _authorize(**parameters)
+        assert rejected.status_code == 400 and rejected.json["error"] == error
+    assert client.post("/authorize/approve", data={}).status_code == 400
+    denied = client.post(
+        "/authorize/approve", data={"client_id": "ath-gateway", "redirect_uri": CB, "decision": "deny", "state": "a"}
+    )
+    assert "access_denied" in denied.location and "state=a" in denied.location
+
+
+def test_expiration_and_grant_validation_use_local_records(monkeypatch):
+    monkeypatch.setattr(P, "PUBLIC_URL", "https://example.invalid")
+    assert client.get("/.well-known/oauth-authorization-server").json["issuer"] == P.PUBLIC_URL
+    assert client.get("/health").json["status"] == "ok"
+    monkeypatch.setattr(
+        P,
+        "_codes",
+        {
+            "expired": {"exp": 0},
+            "local": {"exp": time.time() + 60, "challenge": "other", "client_id": "ath-gateway", "redirect_uri": CB},
+        },
+    )
+    monkeypatch.setattr(P, "_tokens", {"stale": {"exp": 0}})
+    with P._lock:
+        P._purge()
+    assert not P._tokens and set(P._codes) == {"local"}
+    monkeypatch.setattr(P, "_client_ok", lambda cid, sec: cid == "ath-gateway")
+    form = {"client_id": "ath-gateway", "redirect_uri": CB}
+    assert client.post("/token", data=form).json["error"] == "unsupported_grant_type"
+    response = client.post("/token", data=dict(form, code="local", grant_type="authorization_code"))
+    assert response.json["error"] == "invalid_grant" and not P._codes

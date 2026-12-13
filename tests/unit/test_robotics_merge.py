@@ -204,3 +204,46 @@ def test_unresolved_merge_conflicts_cannot_create_candidate(tmp_path):
     assert caught.value.code == 'merge_conflict'
     assert db_rows(root) == before
     assert service.head(oid) == {'version_id': current['version_id'], 'revision': 1}
+
+
+def test_merge_checks_build_ancestry_mode_and_profile(tmp_path, monkeypatch):
+    api = module("ontology_assets.governance")
+    _, service, oid, base, current, incoming, inputs, _ = merge_setup(tmp_path, api)
+    with service._atomic() as conn:
+        versions = {
+            v["version_id"]: service._version(conn, v["ontology_id"], v["version_id"])
+            for v in (base, current, incoming)
+        }
+        pinned = {key: (v, service._graph(conn, v)) for key, v in versions.items()}
+        monkeypatch.setattr(service, "_pinned", lambda c, ref: pinned[ref["version_id"]])
+        for patch, match in [
+            ({"ontology_id": "foreign"}, "工作头"),
+            ({"parent_version_id": None}, "基线"),
+            ({"parent_version_id": current["version_id"]}, "基线"),
+            ({"publication_mode": "invalid"}, "模式"),
+            ({"metadata": {"profile_id": "foreign", "merge": {"incoming": inputs["base"]}}}, "模板"),
+        ]:
+            v, g = pinned[current["version_id"]]
+            with monkeypatch.context() as change:
+                change.setitem(pinned, v["version_id"], ({**v, **patch}, g))
+                with pytest.raises(api.GovernanceError, match=match):
+                    service._merge(conn, oid, inputs, {})
+        assert service._merge(conn, oid, inputs, {})[0]["conflicts"] == []
+
+
+def test_source_build_rejects_conflicting_snapshots_and_artifacts(tmp_path):
+    import json
+
+    api = module("ontology_assets.governance")
+    version, run = actual_build(tmp_path)
+    service = api.GovernanceService(tmp_path)
+    with service._atomic(write=True) as conn:
+        with pytest.raises(api.GovernanceError, match="产出"):
+            service._source_build(conn, {**version, "version_id": "foreign"})
+        for patch, match in [({"sources": []}, "快照"), ({"profile_id": "foreign"}, "模板"), ({}, "OWL")]:
+            conn.execute(
+                "UPDATE runs SET build_input=? WHERE run_id=?",
+                (json.dumps({**run["build_input"], **patch}), run["run_id"]),
+            )
+            with pytest.raises(api.GovernanceError, match=match):
+                service._source_build(conn, {**version, "byte_size": 0})

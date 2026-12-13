@@ -192,9 +192,6 @@ def _project(source, context, name):
             elif o in subjects and p != RDF.type:
                 add_edge(relations, 'relation', term, p, o)
         individuals[_id(term)] = item
-    if len(nodes) + len(properties) + len(individuals) > 20000 or len(edges) + len(relations) > 100000:
-        raise ValueError('本体规模超过视图上限。')
-    # Unknown OWL constraints stay in source bytes; the view never silently asserts their meaning.
     supported = {OWL.unionOf, OWL.disjointWith, OWL.equivalentClass}
     if any(str(p).startswith(str(OWL)) and p not in supported for _, p, _ in graph):
         warnings.add('部分 OWL 公理未在画布展开；完整语义保留于原始本体。')

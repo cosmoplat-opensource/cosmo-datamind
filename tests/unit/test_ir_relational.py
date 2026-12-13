@@ -102,3 +102,41 @@ def test_contract_columns_and_consumable_view():
     assert con.execute("SELECT status, agg FROM ont_metric WHERE metric_id='m2'").fetchone() == ("candidate", None)
     assert [r[0] for r in con.execute("SELECT name FROM v_consumable_metric")] == ["销售金额"]
     con.close()
+
+
+def test_file_export_replaces_only_complete_projection(tmp_path):
+    import pytest
+    from contextlib import closing
+
+    destination = tmp_path / "model.db"
+    assert R.project_to_file(IR, destination)["ont_object"] == 2
+    before = destination.read_bytes()
+    with pytest.raises(ValueError):
+        R.project_to_file({"objects": [None]}, destination)
+    assert destination.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [destination]
+    result = R.project_to_file(
+        {
+            "objects": [{"name": "cost", "definition": {"unit": "元"}}],
+            "relations": [{"source_concept": "cost", "target_concept": "cost"}],
+            "metric_layers": {"atomic": [{"id": "m", "name": "成本", "table": "cost", "measure": {"agg": "unknown"}}]},
+        },
+        destination,
+    )
+    assert result["ont_relation"] == 1 and result["ont_evidence"] == 0
+    with closing(sqlite3.connect(destination)) as db:
+        assert db.execute("SELECT COUNT(*) FROM ont_object").fetchone() == (1,)
+        assert db.execute("SELECT compiled_sql FROM ont_metric").fetchone() == (None,)
+
+
+def test_cli_round_trip(tmp_path, monkeypatch, capsys):
+    import json
+    import runpy
+    import sys
+
+    src = tmp_path / "ir.json"
+    out = tmp_path / "ir.db"
+    src.write_text(json.dumps(IR))
+    monkeypatch.setattr(sys, "argv", ["ir_relational.py", str(src), str(out)])
+    runpy.run_module("ir_relational", run_name="__main__")
+    assert out.is_file() and "ont_object" in capsys.readouterr().out

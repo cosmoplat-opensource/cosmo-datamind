@@ -14,6 +14,18 @@ intent_check 少收了 app 形状的 ``tables``,多表概念在意图核验里�
 from __future__ import annotations
 
 
+def scenario(ir):
+    """历史图谱仅保存场景名称，现行格式同时保存说明和构建依据。"""
+    value = ir.get("scenario") or {}
+    return value if isinstance(value, dict) else {"name": str(value)}
+
+
+def ensure_scenario(ir):
+    """更新构建信息前将旧场景名称转为对象，并保留原有名称。"""
+    ir["scenario"] = scenario(ir)
+    return ir["scenario"]
+
+
 def rels(ir, create=False):
     """关系列表 + 端点键名,兼容两种 IR 形状。
 

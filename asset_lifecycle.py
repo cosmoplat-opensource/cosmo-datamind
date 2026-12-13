@@ -28,7 +28,8 @@ def binding(host,key):
     if not existing(root):return None
     try:return LifecycleService(root,read_only=True).resolve_legacy(key)
     except LifecycleError as exc:
-        if exc.code=='not_found':return None
+        if exc.code=='not_found':
+            return None
         raise
 
 
@@ -211,12 +212,14 @@ def initialize(host):
                     if initialized:_rebind(host,service,key,names.get(key,key))
                     continue
                 except LifecycleError as exc:
-                    if exc.code!='not_found':raise
+                    if exc.code!='not_found':
+                        raise
                 service.bind_legacy(key,name=names.get(key,key),load_effective=lambda k:_raw(host,k),
                     provenance=lambda k:provenance(host,k),deleted=ledger['graphs'].get(key,{}).get('deleted',False))
             except LifecycleError as exc:
                 # 单张坏图(如缺 objects 列表)记下并跳过,不让整个迁移停在 migrating。
-                if exc.code not in ('legacy_snapshot_unavailable','legacy_changed'):raise
+                if exc.code not in ('legacy_snapshot_unavailable','legacy_changed'):
+                    raise
                 bad.add(key)
         _skipped(service,bad)
         with service._atomic(write=True) as conn:

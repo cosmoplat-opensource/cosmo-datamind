@@ -231,3 +231,28 @@ def test_saved_datamind_config_works_without_new_bt_environment_variables():
     assert request['url'] == 'https://saved.invalid/v1/chat/completions'
     assert request['payload']['model'] == 'saved-model'
     assert request['headers']['Authorization'] == 'Bearer saved-secret'
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"model": None},
+        {"timeout": 0},
+        {"timeout": float("nan")},
+        {"timeout": "invalid"},
+        {"base_url": "ftp://model.invalid"},
+        {"base_url": "https://model.invalid:bad"},
+    ],
+)
+def test_malformed_configuration_stops_before_request(options):
+    transport = ScriptedTransport()
+    with pytest.raises(api().ModelError) as error:
+        client(transport, **options).parse([{"role": "user", "content": "任务"}], [])
+    assert error.value.code == "model_configuration" and not transport.calls
+
+
+def test_incomplete_user_messages_are_not_sent():
+    transport = ScriptedTransport()
+    with pytest.raises(api().ModelError) as error:
+        client(transport).parse([{"role": "user", "content": ""}], [])
+    assert error.value.code == "invalid_messages" and not transport.calls

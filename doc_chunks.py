@@ -90,6 +90,8 @@ def chunk_text(text, source, max_chars=900, overlap=120):
 
 
 def _split_block(body, max_chars, overlap):
+    if max_chars < 1 or overlap < 0:
+        raise ValueError("分块长度必须为正数，重叠长度不能为负数。")
     if len(body) <= max_chars:
         return [body]
     lines = body.splitlines()
@@ -97,15 +99,23 @@ def _split_block(body, max_chars, overlap):
     table_hdr = next((ln for ln in lines if ln.startswith("|")), "")
     # 单行超过 max_chars(如 docx 里不换行的长段落)先按长度切开,不截断丢字
     lines = [ln[i:i + max_chars] for ln in lines for i in range(0, max(1, len(ln)), max_chars)]
-    pieces, buf = [], []
-    for ln in lines:
-        if buf and len("\n".join(buf)) + len(ln) + 1 > max_chars:
-            pieces.append("\n".join(buf))
-            tail = "\n".join(buf)[-overlap:] if overlap and not ln.startswith("|") else ""
-            buf = [x for x in (head, table_hdr if ln.startswith("|") and ln != table_hdr else "", tail) if x]
-        buf.append(ln)
-    if buf:
-        pieces.append("\n".join(buf))
+    pieces, current = [], ""
+    for line in lines:
+        if current and len(current) + len(line) + 1 > max_chars:
+            pieces.append(current)
+            # 正文优先。只有表头、标题和重叠片段放得下时才保留上下文。
+            is_row = line.startswith("|")
+            prefix = table_hdr if is_row and line != table_hdr else head
+            space = max_chars - len(line) - 1
+            context = prefix if len(prefix) <= space else ""
+            if is_row and context and head and len(head) + 1 + len(context) <= space:
+                context = head + "\n" + context
+            tail = min(overlap, space - len(context) - int(bool(context)))
+            if not is_row and tail > 0:
+                context = (context + "\n" if context else "") + current[-tail:]
+            current = context
+        current = current + "\n" + line if current else line
+    pieces.append(current)
     return pieces
 
 

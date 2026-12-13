@@ -56,3 +56,52 @@ def test_distinct_filenames_cannot_overwrite_same_normalized_table(uploads):
     assert not (directory / "uploads_order_data.csv").exists()
     with sqlite3.connect(directory / "uploads.db") as con:
         assert con.execute("SELECT * FROM order_data").fetchall() == [(1, 10)]
+
+
+@pytest.mark.parametrize("replace_existing", [False, True])
+def test_commit_failure_restores_file_and_database(uploads, monkeypatch, replace_existing):
+    work, send = uploads
+    path = work / "uploads_orders.csv"
+    original = b"id,amount\n1,10\n"
+    if replace_existing:
+        table = send(original)["tables"][0]["table"]
+    connect = sqlite3.connect
+
+    class Failure(sqlite3.Connection):
+        def commit(self):
+            raise sqlite3.OperationalError("commit failed")
+
+    def open_db(path, *args, **kwargs):
+        if str(path) == server.UPLOAD_DB:
+            kwargs["factory"] = Failure
+        return connect(path, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", open_db)
+    report = send(b"id,amount\n2,20\n")
+    assert "commit failed" in report["tables"][0]["error"]
+    assert not report["saved"]
+    db = connect(server.UPLOAD_DB)
+    try:
+        if replace_existing:
+            assert path.read_bytes() == original
+            assert db.execute(f'SELECT * FROM "{table}"').fetchall() == [(1, 10)]
+        else:
+            assert not path.exists()
+            assert not db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    finally:
+        db.close()
+
+
+def test_empty_upload_and_document_inventory(uploads):
+    work, send = uploads
+    assert send(b"")["tables"][0]["error"]
+    assert not (work / "uploads_orders.csv").exists()
+    send(b"dictionary", "terms.txt")
+    client = server.app.test_client()
+    assets = client.get("/api/build/sources").json["assets"]
+    assert len(assets) == 1 and assets[0]["name"] == "terms.txt" and assets[0]["usable"]
+    url = "/api/build/asset/delete"
+    assert client.post(url, json={}).status_code == 400
+    assert client.post(url, json={"name": "../terms.txt"}).status_code == 400
+    assert client.post(url, json={"name": "terms.txt"}).json["removed"] == "terms.txt"
+    assert not client.get("/api/build/sources").json["assets"]

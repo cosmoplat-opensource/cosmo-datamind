@@ -1,7 +1,6 @@
 """Fixed-version diagnostics with explicit registered repair actions — DR-153 / DR-154 / DR-156."""
 from copy import deepcopy
 import json
-import sqlite3
 from . import Registry
 from .models import ContractError, require
 
@@ -24,10 +23,11 @@ class Resolver:
                     'payload_kind': v['payload_kind'], 'payload': assets.read_payload(**ref), 'lifecycle_revision': life['revision']})
             task = None; policy = 'offline'
             if context.get('task_ref'):
-                with sqlite3.connect(self.root / 'domain.sqlite3') as conn:
+                with assets.storage.transaction() as conn:
                     row = conn.execute('SELECT record FROM robotics_task_sessions WHERE session_id=?',
                                        (context['task_ref']['session_id'],)).fetchone()
-                if row is None: raise KeyError('task')
+                if row is None:
+                    raise KeyError('task')
                 state = json.loads(row[0]); policy = state['generation_policy']
                 if not _history:
                     require(asset_refs == [{'ontology_id': state['ontology_id'], 'version_id': state['version_id']}])

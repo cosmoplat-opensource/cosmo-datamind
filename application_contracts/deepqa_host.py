@@ -1,5 +1,5 @@
 """Shared QA admission, content-bound cache and legacy deletion fence — DR-156."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -77,7 +77,7 @@ def _identities(host, keys, body):
     path = (Path(configured) if configured else Path(host.WORK) / 'domain_assets') / 'domain.sqlite3'
     if path.exists():
         try:
-            with sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True) as conn:
+            with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True)) as conn:
                 for key in identifiers:
                     if not isinstance(key, str):
                         raise ContractError('invalid_scope', '数据本体引用无效。')
@@ -253,7 +253,7 @@ class RequestGate:
 
     def _cached(self, answer):
         results = answer.get('results') or []
-        if not results or any(not isinstance(r.get('sql'), str) for r in results):
+        if not results or any(not isinstance(r, dict) or not isinstance(r.get('sql'), str) for r in results):
             return False
         for result in results:
             if not self.validate_sql(result['sql']):

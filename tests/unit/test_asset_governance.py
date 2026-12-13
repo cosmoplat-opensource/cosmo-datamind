@@ -387,3 +387,113 @@ def test_evidence_attachment_uses_registered_bytes_and_review_rechecks_integrity
         assert approved['version_id'] != pending['version_id']
         assert assets.read_source(proof['source_asset_id']) == b'SYNTHETIC evidence, not real measurement'
     assert assets.read_payload(oid, pending['version_id']) == pending_bytes
+
+def test_version_review_and_publication_retry_and_integrity(tmp_path, monkeypatch):
+    from ontology_assets.governance import GovernanceError, GovernanceService
+
+    root, _, oid, base = setup(tmp_path)
+    service = GovernanceService(root)
+    with pytest.raises(GovernanceError):
+        service.visualize(oid, base["version_id"], "unsupported")
+    with pytest.raises(GovernanceError):
+        service.save(oid, **save_args(base, revision=True))
+    with pytest.raises(GovernanceError):
+        service.preview_merge(oid, base={})
+    version = service.save(oid, **save_args(base))
+    vid = version["version_id"]
+    for decision in ("unknown", "accepted"):
+        with pytest.raises(GovernanceError):
+            review(service, oid, dict(version, payload_sha256="0" * 64), decision=decision)
+    reviewed = review(service, oid, version)
+    assert review(service, oid, version) == reviewed
+    args = publish_args(version, reviewed)
+    for overrides in ({"payload_sha256": "0" * 64}, {"version_id": base["version_id"]}):
+        with pytest.raises(GovernanceError):
+            service.publish(oid, **{**args, **overrides})
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_report", lambda *a: {"changed": True})
+        with pytest.raises(GovernanceError) as conflict:
+            service.publish(oid, **args)
+        assert conflict.value.code == "review_conflict"
+    published = service.publish(oid, **args)
+    assert service.publish(oid, **args) == published
+    assert service.publish(oid, **dict(args, request_id="renew")) == published
+    artifacts = service.artifacts(oid, vid)
+    assert len(artifacts) == 3
+    entry = artifacts[0]
+    aid = entry["artifact_id"]
+    for overrides in ({"payload_sha256": "1" * 64}, {"byte_size": 0}):
+        with sqlite3.connect(root / "domain.sqlite3") as con:
+            con.execute(
+                "UPDATE version_artifacts SET record=? WHERE artifact_id=?", (json.dumps({**entry, **overrides}), aid)
+            )
+        with pytest.raises(ValueError):
+            service.read_artifact(oid, vid, aid)
+        with pytest.raises(ValueError):
+            service.verify_artifact(oid, vid, aid)
+    with sqlite3.connect(root / "domain.sqlite3") as con:
+        con.execute("DELETE FROM version_artifacts WHERE artifact_id=?", (aid,))
+    with pytest.raises(GovernanceError) as conflict:
+        service.publish(oid, **dict(args, request_id="retry-broken"))
+    assert conflict.value.code == "integrity_conflict"
+
+
+def test_governance_attachment_reuse_and_revocation(tmp_path):
+    from ontology_assets.governance import GovernanceError, GovernanceService
+
+    root, assets, oid, base = setup(tmp_path)
+    service = GovernanceService(root)
+    data = b"local record"
+    original = assets.put_source(data, role="evidence", media_type="text/plain")
+    same = service.register_source(oid, data, "text/plain")
+    assert same["source_asset_id"] == original["source_asset_id"]
+    args = save_args(base, request_id="proof")
+    args.pop("operations")
+    spec = evidence_spec(source_asset_ids=[same["source_asset_id"]], valid_until="2999-01-01T00:00:00+00:00")
+    for invalid in ({"source_asset_ids": None}, {"source_asset_ids": "invalid"}):
+        with pytest.raises(GovernanceError):
+            service.register_evidence(oid, evidence={**spec, **invalid}, **args)
+    with pytest.raises(GovernanceError):
+        service.register_evidence(oid, evidence=spec, unexpected=True, **args)
+    pending = service.register_evidence(oid, evidence=spec, **args)
+    assert service.register_evidence(oid, evidence=spec, **args) == pending
+    revoke = dict(
+        version_id=pending["version_id"],
+        actor="评审人",
+        reason="附件已失效",
+        request_id="revoke",
+        evidence_iri=spec["iri"],
+    )
+    for invalid in ({"kind": "unknown"}, {"evidence_iri": str(S.Nonexistent)}):
+        with pytest.raises(GovernanceError):
+            service.revoke_evidence(oid, **{**revoke, **invalid})
+    first = service.revoke_evidence(oid, **revoke)
+    assert service.revoke_evidence(oid, **revoke) == first
+    check = save_args(pending, revision=1, request_id="approval")
+    check.pop("operations")
+    with pytest.raises(GovernanceError):
+        service.review_evidence(oid, evidence_iri=spec["iri"], decision="accepted", **check)
+    for entities in ([], [str(S.PartType_A)]):
+        with pytest.raises(GovernanceError):
+            service.review_knowledge(oid, entity_iris=entities, decision="accepted", **check)
+    assert service.head(oid)["version_id"] == pending["version_id"]
+
+
+def test_registry_length_and_merge_inputs_are_verified(tmp_path):
+    from ontology_assets.governance import GovernanceService, GovernanceError
+
+    root, _, oid, base = setup(tmp_path)
+    service = GovernanceService(root)
+    with service.storage.transaction() as conn:
+        with pytest.raises(ValueError):
+            service._pinned(conn, {"ontology_id": oid})
+        record = service._version(conn, oid, base["version_id"])
+        with pytest.raises(GovernanceError) as caught:
+            service._bytes(dict(record, byte_size=0))
+        assert caught.value.code == "integrity_conflict"
+    with sqlite3.connect(root / "domain.sqlite3") as db:
+        db.execute("update sources set byte_size=byte_size+1")
+    with service.storage.transaction() as conn:
+        with pytest.raises(GovernanceError) as caught:
+            service._sources(conn, record["source_asset_ids"])
+        assert caught.value.code == "integrity_conflict"

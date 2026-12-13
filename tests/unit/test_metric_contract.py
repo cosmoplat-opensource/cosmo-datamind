@@ -187,3 +187,163 @@ def test_roll_up_text_tolerates_contracts_that_were_not_normalised():
     assert M.algebra({"measure": {"agg": "SUM"}})["kind"] == "additive"
     assert M.algebra({"measure": {"agg": ["sum"]}}) == {"kind": "", "text": ""}
     assert M.algebra({"measure": "sum"}) == {"kind": "", "text": ""}
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        {},
+        {"name": "x", "measure": {"agg": "sum"}},
+        *[
+            {"name": "m", "filters": [f]}
+            for f in [
+                None,
+                {},
+                {"col": "amount", "value": float("inf")},
+                {"col": "amount", "op": "in", "value": list(range(51))},
+            ]
+        ],
+    ],
+)
+def test_incomplete_or_lossy_filters_are_not_compiled(bad):
+    with pytest.raises(ValueError):
+        M.normalize(bad)
+
+
+@pytest.mark.parametrize(
+    "grain,keys",
+    [("day", ["2025-03-01", "2025-03-15", "2025-04-20"]), ("year", ["2025"]), ("quarter", ["2025-Q1", "2025-Q2"])],
+)
+def test_distinct_customer_count_and_filter_sets(make_sqlite, grain, keys):
+    filters = [
+        dict(col="cust_id", op="in", value=[10, 11, 12]),
+        dict(col="status", op="not_in", value=["cancelled"]),
+        dict(col="order_date", op="not_null"),
+    ]
+    c = M.normalize(dict(CONTRACT, measure={"agg": "count_distinct", "col": "cust_id"}, filters=filters), IR)
+    db = _db(make_sqlite)
+    sql = M.compile_sql(c, grain=grain, order=False)
+    assert "ORDER BY" not in sql
+    assert sorted(r[0] for r in M.execute(db, sql)["rows"]) == keys
+    assert M.execute(db, M.compile_sql(c))["rows"][0][0] == 2
+    c["filters"] = [dict(col="status", op="is_null")]
+    assert M.execute(db, M.compile_sql(c))["rows"][0][0] == 0
+
+
+def test_bound_and_unbound_metric_metadata():
+    c = M.normalize(dict(CONTRACT, aliases=list(map(str, range(40))), filters=[dict(col="order_id", value=True)]), IR)
+    assert len(c["synonyms"]) == 20 and c["filters"][0]["value"] == 1
+    for fn in (
+        lambda: M.compile_sql(c, grain="weekend"),
+        lambda: M._time_bucket("t", "bad"),
+        lambda: M.compile_sql(dict(c, measure={})),
+    ):
+        with pytest.raises(ValueError):
+            fn()
+    assert M._lit(M._scalar(None)) == "NULL"
+    assert not M.normalize(dict(c, table="", entity="unknown"), IR)["table"]
+    assert M.allowed_dimensions({}, IR)["objects"] == []
+    assert M.describe({"name": "旧指标"})
+
+
+def test_relation_dimensions_require_bound_keys_and_strong_evidence():
+    rel = dict(
+        source_concept="sales_order", target_concept="customer", status="verified", evidence=IR["links"][0]["evidence"]
+    )
+    ir = {
+        "objects": [IR["objects"][0], {"id": "customer", "tables": ["dim_customer"]}, {}],
+        "relations": [
+            rel,
+            dict(rel, status="candidate"),
+            dict(rel, evidence={}),
+            dict(rel, target_concept="missing"),
+            dict(rel, source_concept="unknown", target_concept="absent"),
+        ],
+    }
+    (dim,) = M.allowed_dimensions({"table": "dim_customer"}, ir)["objects"]
+    assert dim["fan_out_risk"] and dim["table"] == "fact_sales_order"
+    assert [x["table"] for x in M.allowed_dimensions({"table": "fact_sales_order"}, ir)["objects"]] == ["dim_customer"]
+
+
+@pytest.mark.parametrize(
+    "left,right",
+    [
+        ([], [[0]]),
+        ([[]], [[1]]),
+        ([[True]], [[1]]),
+        ([["a", 1], ["a", 2], ["b", 1]], [["a", 1], ["b", 1], ["b", 2]]),
+        ([[1]], [["1"]]),
+        ([["A"]], [["B"]]),
+    ],
+)
+def test_malformed_or_different_reference_cannot_verify(left, right):
+    assert not M.compare_results({"rows": left}, {"rows": right}, allow_text=True)[0]
+    assert not M._close(None, 0, 0.1)
+    assert M._close(0.01, 0, 0.1)
+
+
+def test_missing_and_closed_databases_fail_without_creating_files(make_sqlite, tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "missing.db")
+    c = M.normalize(CONTRACT, IR)
+    assert M.schema_missing(path, {}) and M.schema_missing(path, c)
+    assert M.execute(path, "SELECT 1")["error"]
+    assert M.adjudicate(path, c)["status"] == "candidate"
+    assert M.adjudicate(path, dict(c, status="certified"))["status"] == "certified"
+    assert not (tmp_path / "missing.db").exists()
+    db = _db(make_sqlite)
+    closed = sqlite3.connect(db)
+    closed.close()
+    assert M.schema_missing(db, c, connection=closed)
+    assert M.schema_missing(db, dict(c, table="absent"))
+    assert M.execute(db, "SELECT 1", limit=True)["error"]
+    assert M.execute(db, "SELECT nonexistent FROM absent")["error"]
+
+
+@pytest.mark.parametrize("status", ["verified", "deprecated"])
+def test_sql_errors_preserve_only_explicit_review_status(make_sqlite, monkeypatch, status):
+    db = _db(make_sqlite)
+    c = M.normalize(dict(CONTRACT, status=status), IR)
+    monkeypatch.setattr(M, "execute", lambda *a, **kw: {"error": "interrupted"})
+    failed = M.adjudicate(db, c)
+    assert failed["status"] == ("candidate" if status == "verified" else status)
+    assert "interrupted" in failed["evidence"]["error"]
+    assert M.adjudicate(db, dict(c, table="missing", entity=""))["status"] == failed["status"]
+
+
+def test_invalid_references_and_legacy_metadata_are_not_lost(make_sqlite):
+    c = M.normalize(CONTRACT, IR)
+    db = _db(make_sqlite)
+    refs = [
+        {"kind": "other"},
+        {"kind": "sql", "sql": "SELECT unknown"},
+        {"kind": "sql", "sql": "SELECT 0"},
+        {"kind": "sql", "sql": "SELECT 1"},
+    ]
+    result = M.adjudicate(db, c, references=refs)
+    assert result["evidence"]["match"] is False and result["status"] == "candidate"
+    layers = {"atomic": [None, {}, dict(c, desc="税后口径")]}
+    ir = {"metric_layers": layers}
+    assert M.counts(ir)["candidate"] == 2 and not M.audit(ir)
+    merged, stats = M.upsert_layers(ir, [c])
+    assert stats["updated"] == 1 and merged["atomic"][-1]["desc"] == "税后口径"
+    assert not M._same_caliber({}, c)
+    passed = M.adjudicate(db, c, references=[{"kind": "value", "value": 170}])
+    assert not M.audit({"metric_layers": {"atomic": [passed]}}) and passed["status"] == "verified"
+
+
+def test_grouped_result_error_cannot_mask_a_non_scalar_total(make_sqlite, monkeypatch):
+    from unittest.mock import Mock
+
+    db = _db(make_sqlite)
+    c = M.normalize(CONTRACT, IR)
+    grouped = {"columns": ["month", "sales"], "rows": [["2025-01", 170]]}
+    execute = Mock(side_effect=[grouped, {"rows": [[170]]}, grouped, {"error": "interrupted"}])
+    monkeypatch.setattr(M, "execute", execute)
+    refs = [{"kind": "value", "value": 170}, {"kind": "sql", "sql": "SELECT 1"}]
+    wrong = M.adjudicate(db, c, IR, refs)
+    assert wrong["status"] == "candidate" and "单行单列" in wrong["evidence"]["error"]
+    checked = M.adjudicate(db, c, IR, [{"kind": "sql", "sql": "SELECT 1", "grain": "month"}])
+    assert "interrupted" in checked["evidence"]["reference"]["note"]
+    assert checked["status"] == "candidate"

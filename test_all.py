@@ -434,12 +434,11 @@ r=_rq2.post(B+"/api/diagnose/stream",json={"q":""},stream=True,timeout=30)
 _first=next(r.iter_lines(decode_unicode=True)); r.close()
 chk("诊断空问题→error 事件", "error" in _first)
 r=_rq2.post(B+"/api/diagnose/stream",json={"q":"随便聊聊天气怎么样呢今天"},stream=True,timeout=30)
-_lines=[]
-for _ln in r.iter_lines(decode_unicode=True):
-    if _ln: _lines.append(_ln)
-    if len(_lines)>=4: break
+_events = [json.loads(line[5:]) for line in r.iter_lines(decode_unicode=True) if line.startswith("data:")]
 r.close()
-chk("诊断无实体锚定→如实拒答(不臆造)", any("未命中实体" in x or "未在本体中识别" in x for x in _lines))
+chk("未识别诊断对象时报告意图识别失败并停止诊断",
+    [event.get("type") for event in _events] == ["step", "error"]
+    and _events[0].get("step") == "intent" and _events[0].get("ok") is False and bool(_events[1].get("error")))
 r=_rq2.post(B+"/api/chat/stream",json={"q":"各月销售收入的趋势,按员工维度拆分","nocache":True},stream=True,timeout=30)
 _steps=[]
 for _ln in r.iter_lines(decode_unicode=True):
@@ -1093,8 +1092,8 @@ chk("Z11b asset/delete 文件与表同步删除",
 r=po("/api/build/asset/delete",json={"name":"__zz_del.csv"},headers=H)
 chk("Z11c asset/delete 不存在→404", r.status_code==404)
 r=po("/api/build/asset/delete",json={"name":"../../etc/passwd"},headers=H)
-chk("Z11d asset/delete 穿越名被消解(404 而非越界删除)",
-    r.status_code==404 and _os.path.exists("/etc/passwd"))
+chk("Z11d asset/delete 拒绝带路径的文件名",
+    r.status_code==400 and _os.path.exists("/etc/passwd"))
 # Z 节自清理:上传测试会在 workdir 落文件、在 uploads.db 建表,不清理则每跑一次堆积一批
 import sqlite3 as _sq, glob as _gl
 _wd2=_WD0
@@ -1403,12 +1402,26 @@ chk("AO45 属性中文名为 None 时不渲染字面量 None(会被喂给模型)
 chk("AO44 本体缺 attrs 时列清单回落到库里现读(否则上下文只有表名,模型只能猜列)",
     "def _table_cols(" in open("server.py", encoding="utf-8").read()
     and _srvmod._obj_cols_text({"table": "dim_customer"}))
-# 「只 clone 本仓 + 配 OpenAI 兼容端点」是 README 承诺的路径:垫片必须能承载 driver 注册,
-# 否则 available() 恒空、配了 key 也拿不到运行时(实测曾如此)。
-_shim_src = open("server.py", encoding="utf-8").read()
-chk("QS1 无引擎垫片可承载 driver 注册", "_stub.register = lambda name, factory" in _shim_src)
-chk("QS2 OpenAI 驱动注册不依赖上游引擎在场",
-    _shim_src.index("import openai_runtime") > _shim_src.index('sys.modules["agent_runtime"] = _stub'))
+# 在独立进程内验证无上游引擎时的启动、注册和撤销，全程不访问端点。
+import tempfile as _tempfile
+with _tempfile.TemporaryDirectory() as _runtime_dir:
+    _shim = _sp.run([_sys.executable, "-c", """
+import server, agent_runtime as runtime
+runtime.register("local", lambda: 17)
+print("local", runtime.get_runtime("local"))
+print("compat", runtime.get_runtime("openai").model)
+runtime._REGISTRY.clear()
+try:
+    runtime.get_runtime()
+except RuntimeError:
+    print("unavailable")
+"""], env=dict(_os0.environ, DATAMIND_ENGINE_DIR=_runtime_dir, DATAMIND_WORKDIR=_runtime_dir,
+               DATAMIND_LLM_BASE="https://example.invalid", DATAMIND_LLM_KEY="offline-test",
+               DATAMIND_LLM_MODEL="local-model", CLAW_DRIVER=""), text=True,
+               capture_output=True, timeout=45, check=True)
+chk("QS1 本地运行时支持注册和按名调用", "local 17" in _shim.stdout.splitlines())
+chk("QS2 无上游引擎时仍能使用已配置的兼容驱动", "compat local-model" in _shim.stdout.splitlines())
+chk("QS3 未注册驱动时明确报告不可用", "unavailable" in _shim.stdout.splitlines())
 # 改签名漏改调用点:_anchor_ir 曾返回 2 元组,加了「缺失提示」后变 3 元组,
 # 本体约束校验那处未同步,表现为问数流中途 500(套件当时未覆盖到那条路径)
 import ast as _ast
@@ -1610,9 +1623,6 @@ chk("QS5 表名按标识符白名单校验后才拼进 PRAGMA",
     _srvmod._table_cols('x") UNION SELECT 1--') == [] and _srvmod._table_cols("dim_customer"))
 chk("QS6 库不可用时不缓存空结果(否则库恢复后仍返回空)",
     "只缓存成功结果" in open("server.py", encoding="utf-8").read())
-chk("QS3 垫片无可用 driver 时如实报错(不假装可用)",
-    "无可用运行时:未配置上游引擎" in _shim_src)
-
 # 任意图谱都能当锚定源之后,「对象有 table 键但值为 null」的概念本体会把 build_context 打崩
 # (o.get("table","") 的默认值只在键缺失时生效)。实测 built_bd2fec 9/10 对象 table=null。
 import glob as _glob

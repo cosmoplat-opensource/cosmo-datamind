@@ -124,7 +124,8 @@ def revise(state, text, route, *, session_id, timeout):
     if current_prompt:
         prompt += '\n' + STAGE_OUTPUT[stage] + '仅输出符合上面 Schema 的单个 JSON 对象。'
     validator = Draft202012Validator(structural_schema)
-    for attempt in range(2):
+    retried = False
+    while True:
         # DR-152 §13: transport errors propagate; no second provider or offline fallback.
         raw = route.request(session_id, prompt, timeout=timeout)
         try:
@@ -145,8 +146,9 @@ def revise(state, text, route, *, session_id, timeout):
                     missing = [key for key in error.validator_value if key not in error.instance]
                     problem += '，缺少字段 ' + '、'.join(missing)
         if problem:
-            if attempt:
+            if retried:
                 raise ModelingError('model_format', f'一次格式修正后仍未通过校验。{problem}。') from None
+            retried = True
             prompt += '\n上次响应不是符合契约的 JSON。仅修正格式，返回完整 JSON，不编造新信息。'
             if current_prompt:
                 prompt += f'{problem}。' + STAGE_OUTPUT[stage]
@@ -164,7 +166,6 @@ def revise(state, text, route, *, session_id, timeout):
             checked['clarifications'] = list(dict.fromkeys([*frozen['clarifications'], *checked['clarifications']]))
         updated['model'] = identity
         return _advance(updated, checked)
-    raise AssertionError('unreachable')
 
 
 def _check_confirmation(state, expected, stage):

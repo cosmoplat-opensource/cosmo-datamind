@@ -124,7 +124,7 @@ def register_evidence(graph, evidence, *, mode, now=None):
     if not isinstance(sources, list) or any(not isinstance(s,str) for s in sources) or len(sources) > 32 or len(set(sources)) != len(sources):
         raise ValueError('附件 ID 集合不合法。')
     for source in sources:
-        if not isinstance(source, str) or not re.fullmatch(r'src_[0-9a-f]{32}', source): raise ValueError('附件必须为登记来源 ID。')
+        if not re.fullmatch(r'src_[0-9a-f]{32}', source): raise ValueError('附件必须为登记来源 ID。')
     source_hash = value(graph, S.BehaviorTree_Source, 'sha256')
     models_hash = value(graph, S.NodeModels_Source, 'sha256')
     if any(not re.fullmatch('[0-9a-f]{64}', h) for h in (source_hash, models_hash)):

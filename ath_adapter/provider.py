@@ -217,8 +217,14 @@ def _locked(username):
 
 def _login_failed(username):
     with _lock:
-        if len(_login_failures) > 10000:  # unknown user names must not grow this without bound
-            _login_failures.clear()
+        # Retain active lockouts when evicting old counters at capacity.
+        if username not in _login_failures:
+            now = time.time()
+            while len(_login_failures) >= 10000:
+                expired = next((name for name, item in _login_failures.items() if item["until"] <= now), None)
+                if expired is None:
+                    return
+                del _login_failures[expired]
         rec = _login_failures.setdefault(username, {"n": 0, "until": 0})
         rec["n"] += 1
         if rec["n"] >= LOGIN_MAX_FAILURES:
@@ -441,17 +447,45 @@ def _mcp_call(messages, ctx=None):
     return res
 
 
-@app.post("/mcp")
-def mcp():
-    tok = _bearer()
-    if not tok:
-        return _deny(401, "invalid_token")
-    msg = request.get_json(force=True, silent=True)
-    if not isinstance(msg, dict):
-        return jsonify(jsonrpc="2.0", id=None, error={"code": -32700, "message": "parse error"}), 400
+def _tool_request(msg, ctx, client_name):
     init = {"jsonrpc": "2.0", "id": "_init", "method": "initialize",
-            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "datamind-ath-bridge", "version": "0.1"}}}
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": client_name, "version": "0.1"}}}
     note = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    return _mcp_call([init, note, msg], ctx)
+
+
+def _tool_text(response):
+    """Only a successful text result can serve as an A2A artifact or a job reference."""
+    result = response.get("result")
+    if not isinstance(result, dict) or result.get("isError"):
+        return ""
+    content = result.get("content")
+    if not isinstance(content, list) or not content or not isinstance(content[0], dict):
+        return ""
+    text = content[0].get("text")
+    return text if isinstance(text, str) else ""
+
+
+def _authenticated_rpc(handler):
+    """MCP 和 A2A 共用身份校验和 JSON-RPC 消息解析。"""
+    from functools import wraps
+
+    @wraps(handler)
+    def dispatch():
+        tok = _bearer()
+        if not tok:
+            return _deny(401, "invalid_token")
+        msg = request.get_json(force=True, silent=True)
+        if not isinstance(msg, dict):
+            return jsonify(jsonrpc="2.0", id=None, error={"code": -32700, "message": "parse error"}), 400
+        return handler(tok, msg)
+
+    return dispatch
+
+
+@app.post("/mcp")
+@_authenticated_rpc
+def mcp(tok, msg):
     ctx = _context(tok)
     bad = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32602, "message": "invalid params"}}
     if msg.get("method") == "tools/call":
@@ -479,14 +513,10 @@ def mcp():
         return jsonify(jsonrpc="2.0", id=msg.get("id"), error={"code": -32601, "message": "method not exposed"}), 404
     t0 = time.time()
     if "id" not in msg:  # a JSON-RPC notification: run it, answer nothing
-        _mcp_call([init, note, msg], ctx)
+        _tool_request(msg, ctx, "datamind-ath-bridge")
         return Response(status=204)
-    res = [r for r in _mcp_call([init, note, msg], ctx) if r.get("id") == msg.get("id")]
-    text = ""
-    try:
-        text = res[0]["result"]["content"][0]["text"] if res else ""
-    except (KeyError, IndexError, TypeError):
-        pass
+    res = [r for r in _tool_request(msg, ctx, "datamind-ath-bridge") if r.get("id") == msg.get("id")]
+    text = _tool_text(res[0]) if res else ""
     job = re.search(r"job_id=(bj_[0-9a-f]{10})", text or "")
     audit("mcp.allowed", method=msg.get("method"), tool=(msg.get("params") or {}).get("name"), user=tok["user"],
           client_id=tok.get("client_id"), ms=round(1000 * (time.time() - t0)),
@@ -528,24 +558,19 @@ def _a2a_run(skill, ctx=None):
     if skill == "ontology.graphs":
         with get("/api/graphs") as r:
             return {"graphs": json.loads(r.read())}
-    res = _mcp_call([{"jsonrpc": "2.0", "id": "_init", "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "datamind-a2a", "version": "0.1"}}},
-                     {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                     {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_built_graphs", "arguments": {}}}], ctx)
-    text = next((r["result"]["content"][0]["text"] for r in res if r.get("id") == 1 and "result" in r), "")
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "list_built_graphs", "arguments": {}}}
+    res = _tool_request(request, ctx, "datamind-a2a")
+    text = next((_tool_text(r) for r in res if r.get("id") == 1), "")
     if not text:
         raise ValueError("no response from the MCP build server")
     return {"summary": text.splitlines()[0], "text": text}
 
 
 @app.post("/a2a")
-def a2a():
+@_authenticated_rpc
+def a2a(tok, msg):
     """A2A JSON-RPC message/send. The skill is named in message.metadata.skill or in a data part."""
-    tok = _bearer()
-    if not tok:
-        return _deny(401, "invalid_token")
-    msg = request.get_json(force=True, silent=True)
-    if not isinstance(msg, dict):
-        return jsonify(jsonrpc="2.0", id=None, error={"code": -32700, "message": "parse error"}), 400
     if msg.get("method") != "message/send":
         return jsonify(jsonrpc="2.0", id=msg.get("id"), error={"code": -32601, "message": "method not supported"}), 404
     bad = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32602, "message": "invalid params"}}

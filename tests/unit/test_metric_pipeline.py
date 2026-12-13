@@ -52,3 +52,25 @@ def test_readjudicate_reuses_saved_reference(make_sqlite):
     again = MP.readjudicate(db, ir)
     assert again["report"]["verified"] == 1
     assert MC.counts({"metric_layers": again["metric_layers"]})["verified"] == 1
+
+
+def test_uncompilable_metrics_and_invalid_source_are_reported(monkeypatch, make_sqlite):
+    raw = {"name": "无聚合", "references": [{"kind": "value", "value": 2}]}
+    mined = {"sources": [], "skipped": [], "candidates": [raw, {}]}
+    monkeypatch.setattr(MP.MM, "collect", lambda *args: mined)
+    out = MP.run(_db(make_sqlite), IR)
+    assert len(out["report"]["rejected"]) == 1 and out["report"]["contracts"] == 1
+    assert "references" in raw
+
+
+def test_legacy_provenance_is_replayed_and_invalid_certified_contract_retains_status(make_sqlite):
+    db = _db(make_sqlite)
+    sql = "SELECT SUM(amount) AS s FROM fact_sales_order"
+    first = MP.run(db, IR, TAB, {"v.sql": sql})
+    saved = first["metric_layers"]["atomic"][-1]
+    saved.pop("evidence")
+    saved["provenance"] = [{"kind": "description"}, {"kind": "sql", "snippet": sql}]
+    assert MP.readjudicate(db, dict(IR, metric_layers=first["metric_layers"]))["report"]["verified"] == 1
+    saved.update(status="certified", measure={"agg": "invalid"})
+    rejected = MP.readjudicate(db, dict(IR, metric_layers=first["metric_layers"]))
+    assert rejected["report"]["verified"] == 0 and rejected["metric_layers"]["atomic"][-1]["status"] == "certified"

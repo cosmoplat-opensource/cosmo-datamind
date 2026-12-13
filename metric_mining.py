@@ -88,25 +88,24 @@ def parse_sql(text, source, tab_cols=None):
         gm = _GROUP_RE.search(st)
         dims, grain, tcol = [], None, ""
         if gm:
-            for g in gm.group(1).split(","):
-                g = g.strip()
-                tb = _TIME_BUCKET_RE.search(g)
-                if tb:
-                    tcol, grain = tb.group(1), {"4": "year", "7": "month", "10": "day"}[tb.group(2)]
-                elif re.match(r"^\d+$", g):
-                    continue                      # GROUP BY 1 这类序号无法还原列,交给参照比对
-                elif re.match(r"^`?\"?[A-Za-z_][A-Za-z0-9_]*\"?`?$", g):
-                    dims.append(_strip(g))
-        if gm and not tcol:
-            # GROUP BY 1 这类序号写法:时间分桶表达式只出现在 SELECT 列表里
-            tb = _TIME_BUCKET_RE.search(st)
+            group = gm.group(1)
+            # 先提取时间分桶，避免把 substr 的实参当成分组列。
+            # 按序号分组时，分桶表达式可能只出现在 SELECT 列表中。
+            tb = _TIME_BUCKET_RE.search(group) or _TIME_BUCKET_RE.search(st[:gm.start()])
             if tb:
                 tcol, grain = tb.group(1), {"4": "year", "7": "month", "10": "day"}[tb.group(2)]
+            for part in _TIME_BUCKET_RE.sub("", group).split(","):
+                g = part.strip()
+                if re.fullmatch(r'[`"]?[A-Za-z_][A-Za-z0-9_]*[`"]?', g):
+                    dims.append(_strip(g))
         wm = _WHERE_RE.search(st)
         filters, unparsed = _filters(wm.group(1).strip() if wm else "")
         for am in aggs:
             fn, distinct, col, alias = am.group(1).lower(), bool(am.group(2)), _strip(am.group(3)), am.group(4)
-            agg = "count_distinct" if (fn == "count" and distinct) else fn
+            if distinct and (fn != "count" or col == "*"):
+                skipped.append({"source": stmt_src, "reason": "仅支持对指定列执行 COUNT(DISTINCT ...)"})
+                continue
+            agg = "count_distinct" if distinct else fn
             if col == "*":
                 if fn != "count":
                     continue

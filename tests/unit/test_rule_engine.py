@@ -74,3 +74,25 @@ class TestConsistency:
         res = rule_engine.consistency_check(rules)
         assert res["healthy"] is False
         assert any(i["type"] == "contradiction" for i in res["issues"])
+
+
+def test_rule_validation_rejects_incomplete_conditions_and_invalid_decisions():
+    base = dict(
+        id="temperature",
+        cn="温度",
+        on="设备",
+        when=[{"field": "temp", "op": ">", "value": 37}],
+        then={"decision": "报警"},
+    )
+    assert rule_engine.validate_rule(base) is None
+    for bad in [
+        None,
+        dict(base, on=""),
+        dict(base, when=[]),
+        dict(base, when=[{}]),
+        dict(base, then={"severity": "unrated", "decision": "报警"}),
+        dict(base, when=[{"field": "temp", "op": []}]),
+    ]:
+        assert rule_engine.validate_rule(bad)
+    hit, trace = rule_engine._eval_cond(base["when"][0], {})
+    assert not hit and trace["actual"] is None

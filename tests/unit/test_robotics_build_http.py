@@ -509,3 +509,64 @@ def test_actual_invalid_xml_is_rejected_before_admission_with_location(tmp_path)
         assert db_rows(root) == before and blob_bytes(root) == files
         assert 'run_id' not in body
         assert_public(body, root)
+
+
+def test_robotics_configuration_and_read_only_empty_storage(tmp_path, monkeypatch):
+    from flask import Flask
+    import bp_robotics as routes
+    from domain_runs.build_service import BuildRequestError
+
+    app = Flask(__name__)
+    app.config.update(DATAMIND_ROBOTICS_TIMEOUT_SECONDS=True, DATAMIND_ROBOTICS_MAX_TRIPLES=0)
+    with pytest.raises(ValueError):
+        routes._config(app, tmp_path)
+    with pytest.raises(ValueError):
+        routes._guards(app)
+    with http_app(tmp_path, enabled=False) as (app, c, runtime, root):
+        assert routes.init_app(app, workdir=tmp_path, legacy_catalog=lambda: []) is runtime
+        for path, status in [
+            ("domain-runs", 200),
+            ("domain-runs?operation=unknown", 400),
+            ("domain-runs/absent", 404),
+            ("ontology-assets", 200),
+            ("ontology-assets?state=unknown", 400),
+            ("ontology-assets?domain=other", 400),
+            ("ontology-assets/a/versions/b", 404),
+            ("ontology-assets/a/versions/b/exports/xml", 400),
+        ]:
+            result = c.get("/api/" + path, base_url=BASE_URL)
+            assert result.status_code == status, (path, result.text)
+        assert not (root / "domain.sqlite3").exists()
+
+    def unavailable():
+        raise BuildRequestError("configuration_error", "配置缺失", 503)
+
+    monkeypatch.setattr(routes, "resolve_route", unavailable)
+    with http_app(tmp_path) as (_, c, _, _):
+        response = c.get("/api/robotics/capabilities", base_url=BASE_URL)
+        assert response.json["configuration_issue"]["code"] == "configuration_error"
+        assert not response.json["build_ready"]
+        assert c.post("/api/domain-runs/r/retry", base_url=BASE_URL).status_code == 400
+
+
+def test_review_input_validation_precedes_writes(tmp_path):
+    import bp_robotics_review as review
+    from domain_runs.build_service import BuildRequestError
+
+    with pytest.raises(ValueError):
+        review.checked_path(tmp_path, "../missing")
+    for operation in ([{}], [{"op": "set_field"}]):
+        with pytest.raises(BuildRequestError):
+            review.operations(operation)
+    with pytest.raises(BuildRequestError):
+        review.string_list(["a"], limit=0)
+    with pytest.raises(BuildRequestError):
+        review.shape({"payload_sha256": "bad"}, {"payload_sha256"})
+    data = {key: "a" for key in review.CONDITION}
+    data.update(base_payload_sha256="1" * 64, expected_revision=0, evidence={})
+    with http_app(tmp_path) as (app, c, runtime, root):
+        with app.test_request_context(json=data):
+            with pytest.raises(BuildRequestError):
+                review.edit_body({"evidence"})
+        response = c.get("/api/ontology-assets/a/versions/b/knowledge?bad=1", base_url=BASE_URL)
+        assert response.status_code == 400

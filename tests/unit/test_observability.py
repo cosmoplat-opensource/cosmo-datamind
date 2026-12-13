@@ -114,3 +114,28 @@ def test_closed_generator_inside_run_is_recorded_as_aborted():
     next(g)
     g.close()
     assert any(e["event"] == "finish" and e["status"] == "aborted" for e in _events())
+
+
+def test_recent_reads_valid_events_and_run_finishes_once(monkeypatch, tmp_path):
+    with obs.run("load") as active:
+        active.finish("ok")
+        active.finish("error")
+    with obs.run("read"):
+        pass
+    path = next((tmp_path / "obs").glob("events-*.jsonl"))
+    initial = obs.recent(kind="load")
+    assert len(initial) == 2 and initial[-1]["status"] == "ok"
+    with path.open("a") as stream:
+        stream.write('load\n["load"]\n{"kind":"other","msg":"load"}\n')
+    assert obs.recent(kind="load") == initial
+    monkeypatch.setattr(obs, "open", lambda *a, **kw: (_ for _ in ()).throw(OSError()), raising=False)
+    assert obs.recent() == []
+
+
+def test_histogram_keeps_latest_samples(monkeypatch):
+    monkeypatch.setattr(obs, "_HIST_CAP", 2)
+    for value in [300, 1, 2]:
+        obs.observe("duration", value)
+    hist = obs.snapshot()["histograms"][0]
+    assert hist["count"] == 2 and hist["max"] == 2
+    assert obs._pct([], 0.5) is None

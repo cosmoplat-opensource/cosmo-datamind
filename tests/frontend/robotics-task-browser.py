@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 from rdflib import Graph, RDF
 
 from ontology_assets import AssetStore
@@ -24,7 +24,6 @@ from tests.storage_pipeline_support import fresh_payload
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable  # noqa: E402
 
 
 class TaskSite(LiveSite):
@@ -45,15 +44,6 @@ class TaskSite(LiveSite):
         if not self.model_enabled:
             self.model_enabled = True
             self.restart()
-
-
-@pytest.fixture(scope='session')
-def browser():
-    with sync_playwright() as pw:
-        executable = browser_executable()
-        instance = pw.chromium.launch(executable_path=executable)
-        yield instance
-        instance.close()
 
 
 @pytest.fixture

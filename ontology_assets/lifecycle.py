@@ -147,7 +147,8 @@ class LifecycleService:
                         conn.execute('INSERT INTO asset_lifecycle VALUES (?,?,?,1) ON CONFLICT(ontology_id) '
                                      'DO UPDATE SET protected=1', (oid,state['state'],state['revision']))
         except (OSError, sqlite3.Error, ValueError) as exc:
-            if isinstance(exc, LifecycleError): raise
+            if isinstance(exc, LifecycleError):
+                raise
             raise LifecycleError('storage_unavailable') from None
 
     @contextmanager
@@ -228,15 +229,20 @@ class LifecycleService:
     def delete(self, oid, **args): return self._change(oid, 'delete', **args)
     def restore(self, oid, **args): return self._change(oid, 'restore', **args)
 
-    def _legacy(self, conn, key):
+    def _find_legacy(self, conn, key):
         require(identifier(key))
         row = conn.execute('SELECT * FROM legacy_assets WHERE legacy_key=?',(key,)).fetchone()
         if row:
             return {'legacy_key':key,'ontology_id':row['ontology_id'],'version_id':row['version_id'],
                     'lifecycle':state_in(conn,row['ontology_id']),'restore_available':True}
         row = conn.execute('SELECT record FROM legacy_tombstones WHERE legacy_key=?',(key,)).fetchone()
-        if row: return decode(row[0])
-        raise LifecycleError('not_found')
+        return decode(row[0]) if row else None
+
+    def _legacy(self, conn, key):
+        record = self._find_legacy(conn, key)
+        if record is None:
+            raise LifecycleError('not_found')
+        return record
 
     def _put_base(self, value):
         raw = json_text(value).encode()
@@ -259,11 +265,9 @@ class LifecycleService:
         require(not self.read_only, 'read_only')
         if deleted: require(key not in ('demo','app'), 'protected_asset')
         with self._atomic() as conn:
-            try:
-                old = self._legacy(conn,key)
-                if old['lifecycle']['state']=='deleted': return old
-            except LifecycleError as exc:
-                if exc.code!='not_found': raise
+            old = self._find_legacy(conn, key)
+            if old and old['lifecycle']['state'] == 'deleted':
+                return old
         missing = False
         try:
             before = json_text(provenance(key))
@@ -275,11 +279,9 @@ class LifecycleService:
         except LifecycleError: raise
         except (OSError,ValueError,TypeError,KeyError): raise LifecycleError('legacy_snapshot_unavailable') from None
         with self._atomic(write=True) as conn:
-            try:
-                old = self._legacy(conn,key)
-                if old['lifecycle']['state']=='deleted': return old
-            except LifecycleError as exc:
-                if exc.code!='not_found': raise
+            old = self._find_legacy(conn, key)
+            if old and old['lifecycle']['state'] == 'deleted':
+                return old
             if missing:
                 result = {'legacy_key':key,'ontology_id':None,'version_id':None,
                           'lifecycle':{'ontology_id':None,'state':'deleted','revision':1,'protected':False},'restore_available':False}

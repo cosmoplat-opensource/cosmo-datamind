@@ -59,7 +59,8 @@ def discover(roots):
             if not os.path.isdir(directory) or not os.path.isfile(skill_md):
                 continue
             try:
-                text = open(skill_md, encoding="utf-8", errors="replace").read()
+                with open(skill_md, encoding="utf-8", errors="replace") as stream:
+                    text = stream.read()
             except OSError:
                 continue
             # 摘要只从 front matter 取,不在全文里搜:技能正文里以 `description:` 开头的
@@ -91,7 +92,9 @@ def method_text(names, roots, custom_loader=None, per_skill_cap=3500, total_cap=
     返回 ``(文本, 已注入技能名)``。总长有硬上限,防止技能内容挤掉数据库与业务证据。
     """
     entries = {item["name"]: item for item in discover(roots)}
-    parts, used, total = [], [], 0
+    parts: list[str] = []
+    used: list[str] = []
+    total = 0
     for name in names or []:
         if name in used:
             continue
@@ -105,7 +108,8 @@ def method_text(names, roots, custom_loader=None, per_skill_cap=3500, total_cap=
             entry = entries.get(name)
             if entry:
                 try:
-                    text = open(entry["skill_md"], encoding="utf-8", errors="replace").read()
+                    with open(entry["skill_md"], encoding="utf-8", errors="replace") as stream:
+                        text = stream.read()
                 except OSError:
                     text = ""
         if not text and fallback_loader:
@@ -115,12 +119,13 @@ def method_text(names, roots, custom_loader=None, per_skill_cap=3500, total_cap=
         body = skill_body(text)[:per_skill_cap]
         if not body:
             continue
-        segment = f"〔技能 {name}〕\n{body}"
-        room = total_cap - total
+        header = f"〔技能 {name}〕\n"
+        separator = 2 if parts else 0
+        room = total_cap - total - separator - len(header)
         if room <= 0:
             break
-        segment = segment[:room]
+        segment = header + body[:room]
         parts.append(segment)
         used.append(name)
-        total += len(segment)
+        total += separator + len(segment)
     return "\n\n".join(parts), used

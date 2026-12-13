@@ -34,7 +34,7 @@ def test_uniqueness_semantics_match_quick_build(tmp_path):
     _, _, uniq = hallucination_eval._signals(ro, "p", "k")
     ro.close()
 
-    # 与 quick_build.is_key_unique 的判定对齐:COUNT(*)=4 ≠ COUNT(DISTINCT)=3 → 不唯一
+    # 与 sqlite_evidence.relation_signals 的判定对齐:COUNT(*)=4 ≠ COUNT(DISTINCT)=3 → 不唯一
     assert uniq is False
 
 
@@ -107,3 +107,17 @@ def test_dr038_adaptive_theta_recovers_highcard_recall(tmp_path):
     assert adap["hallucination_leak_rate"] <= fixed["hallucination_leak_rate"]
     hi = next(r for r in adap["rows"] if r["cat"] == "dr038_highcard_partial")
     assert hi["verified"] is True
+
+
+def test_reference_omission_and_weak_cardinality_are_reported(make_sqlite):
+    import sqlite3
+    from contextlib import closing
+
+    db = make_sqlite(
+        {"dept": ("dept_id integer primary key", [(1,), (2,), (3,)]), "emp": ("dept_id int", [(1,), (2,), (2,), (3,)])}
+    )
+    candidate = {"child_table": "emp", "child_col": "dept_id", "parent_table": "dept", "parent_col": "dept_id"}
+    with closing(sqlite3.connect(db)) as connection:
+        assert hallucination_eval._signals(connection, "dept", "absent") == (set(), 0, False)
+    assert hallucination_eval.evaluate_proposals(db, [candidate], set())["leaked"] == 1
+    assert hallucination_eval.evaluate_proposals(db, [candidate], set(), low_card_floor=4)["contained"] == 1

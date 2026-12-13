@@ -87,3 +87,91 @@ def test_source_and_archive_files_remain_unchanged(tmp_path):
     result = demo.apply_demo_supplement(graph, SUPPLEMENT)
     api("publisher").publish_ontology(result["graph"], tmp_path / "published.owl", mode="demo")
     assert before == {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+
+
+def test_demo_rejects_invalid_references_and_preserves_original_graph(tmp_path):
+    from tests.robotics_support import build
+
+    demo = api("demo")
+    g = build()
+    before = set(g)
+    data = json.loads(SUPPLEMENT.read_text())
+    path = tmp_path / "supplement.json"
+    for changes in (
+        {"unexpected": None},
+        {"evidence_reference": "demo-only:"},
+        {"valid_until": "1999-01-01T00:00:00Z"},
+        {"entities": {}},
+        {"perception_profile": "invalid name"},
+        {"perception_profile": "Unknown"},
+    ):
+        path.write_text(json.dumps({**data, **changes}))
+        with pytest.raises(ValueError):
+            demo.apply_demo_supplement(g, path)
+    assert set(g) == before
+    for delete, triple in [
+        (True, (S.Part_A_001, S.hasPartType, None)),
+        (True, (S.Perception_Current, S.hasCaptureJoints, None)),
+        (False, (S.Part_A_001, RDF.type, S.AtomicSkill)),
+        (False, (S.Demo_Grasp_Compatibility, RDF.type, S.ReadinessEvidence)),
+    ]:
+        copy = deepcopy(g)
+        if delete:
+            copy.remove(triple)
+        else:
+            copy.add(triple)
+        with pytest.raises(ValueError):
+            demo.apply_demo_supplement(copy, SUPPLEMENT)
+
+
+def test_candidate_requires_matching_structure_status_and_provenance(tmp_path):
+    from tests.robotics_support import build
+
+    offline = api("offline_demo")
+    path = tmp_path / "candidate.xml"
+    report = {"candidate_path": str(path), "candidate_written": True}
+    g = build()
+    config = json.loads(SUPPLEMENT.read_text())["config"]
+    with pytest.raises(ValueError):
+        offline._verify_candidate({}, tmp_path, g, config)
+    for content in ("<root/>", "<root><!--DEMO--></root>"):
+        path.write_text(content)
+        with pytest.raises(ValueError):
+            offline._verify_candidate(report, tmp_path, g, config)
+    template = offline.semantics.xml_from_graph(g)
+    candidate = offline.compiler.instantiate(
+        template,
+        config,
+        baseline=template,
+        models_root=offline.semantics.node_models_from_graph(g),
+        config_paths=offline.semantics.configuration_paths(g),
+    )
+    path.write_bytes(b"<!--DEMO-->" + ET.tostring(candidate))
+    with pytest.raises(ValueError, match="来源"):
+        offline._verify_candidate(report, tmp_path, g, config)
+
+
+def test_draft_validation_cannot_write_partial_candidates(tmp_path):
+    from rdflib.compare import to_isomorphic
+    from tests.robotics_support import build
+
+    g = build()
+    context = {"graph": g, "graph_digest": to_isomorphic(g).graph_digest()}
+    gen = api("generation")
+    for source, data in ((None, {}), (context, {"missing": {}}), (context, {"Perception": {"missing": True}})):
+        result = gen.create_authoring_draft(source, data, output_dir=tmp_path)
+        assert result["issues"][0]["code"] == "validation_error" and not result["draft_path"]
+    file = tmp_path / "file"
+    file.touch()
+    failed = gen.create_authoring_draft(context, {}, output_dir=file)
+    assert failed["issues"][0]["code"] == "artifact_write" and not failed["draft_path"]
+
+
+def test_demo_entrypoints_refuse_unknown_cases(tmp_path):
+    from domain_runs import offline_demo, robotics_task_demo
+
+    for module in [offline_demo, api("offline_demo")]:
+        with pytest.raises(ValueError):
+            module.run_demo("unknown", tmp_path, source=SOURCE, models=MODELS, supplement=SUPPLEMENT)
+    with pytest.raises(ValueError):
+        robotics_task_demo.run_demo(case="unknown", output=tmp_path)

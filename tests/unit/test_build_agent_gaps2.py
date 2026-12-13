@@ -682,3 +682,253 @@ def test_identical_columns_never_form_a_self_relation(make_sqlite, monkeypatch):
                      {"cat": ["category_id", "category_name", "parent_id"]}, monkeypatch)
     assert not any(r["status"] == "verified" and str(r["evidence"].get("child_key")).lower()
                    == str(r["evidence"].get("parent_key")).lower() for r in ir["relations"])
+
+
+def test_missing_sources_produce_no_query_evidence(tmp_path):
+    missing = str(tmp_path / "missing")
+    assert server._mark_sample_limited({}, missing) == 0
+    assert not server._value_link_proposals(missing, {}, [], [], {})
+    assert not server._column_comments(missing)
+    probe = server._overlap_probe(missing)
+    assert probe("x", "bad key", "y", "id") is None
+    assert probe("x", "code", "y", "id") is None
+    assert server._intent_repair("", "", "", {}) is None
+
+
+def test_sample_statistics_and_unknown_columns(make_sqlite):
+    import sqlite3
+    from contextlib import closing
+
+    db = make_sqlite(
+        {
+            "_dm_tables": ("table_name text, rows_est int", [("missing", 2), ("none", 0), ("sales", 1)]),
+            "sales": ("code text, name text", [("A", "")]),
+        }
+    )
+    assert server._mark_sample_limited({}, db) == 0
+    with closing(sqlite3.connect(db)) as con:
+        for table, col in (("bad table", "code"), ("missing", "id"), ("sales", "unknown")):
+            assert not server._distinct_values(con, {}, table, col)
+        for table in ("missing", "bad table", "sales"):
+            assert server._poly_condition(con, table, "code", "sales", "code", "name") is None
+    ir = {"objects": [None, {"table": "sales"}, {"cn": "销售", "tables": ["sales"], "attrs": [{"col": "code"}]}]}
+    assert server._bind_fallback_objects(ir, _ev({"sales": ["code"]}))["objects"][-1]["cn"] == "销售"
+
+
+def test_value_link_proposals_require_round_membership_and_report_measured_fraction(make_sqlite):
+    rows = [(f"D{i:04d}",) for i in range(5)]
+    db = make_sqlite({"device": ("device_code text", rows[:4]), "log": ("ref text", rows)})
+    objects = [{"name": t, "table": t} for t in ("device", "log")]
+    ev = _ev({"device": ["device_code"], "log": ["ref"]})
+    assert not server._value_link_proposals(db, ev, objects, [], set())
+    links = server._value_link_proposals(db, ev, objects, ["log"], set(), cap=1)
+    assert len(links) == 1 and links[0]["parent_table"] == "device"
+    assert "80" in links[0]["rationale"]
+    assert server._overlap_probe(db)("log", "missing", "device", "device_code") is None
+    assert not server._value_link_proposals(
+        db, _ev({"missing": ["device_code"]}), [{"name": "other", "table": "missing"}], ["missing"], set()
+    )
+
+
+def test_scoped_keys_reject_ambiguous_versions_and_sparse_children(make_sqlite):
+    import sqlite3
+    from contextlib import closing
+
+    db = make_sqlite(
+        {
+            "meta_index": (
+                "obj_code text, index_code text, index_name text, other_no text",
+                [(v, "1", str(i), str(i)) for v in ("SYS", "PV", "METE") for i in range(10)],
+            ),
+            "inst_index": ("obj_code text,index_code text", [("SYS", "1")]),
+        }
+    )
+    with closing(sqlite3.connect(db)) as con:
+
+        def check(*extra, table="meta_index", child="inst_index"):
+            return server._scoped_key(
+                con,
+                {},
+                child,
+                "index_code",
+                table,
+                "index_code",
+                ["index_code", "obj_code"],
+                ["index_code", "obj_code", *extra],
+            )
+
+        assert check(table="bad name") is None
+        assert check() is None
+        assert check("index_name") is None
+        con.execute("UPDATE meta_index SET index_name='common'")
+        assert check("index_name", "other_no") is None
+        assert check("index_name") is None
+        assert check("index_name", child="missing") is None
+        con.execute("UPDATE meta_index SET index_code=NULL")
+        assert check() is None
+
+
+def test_codebook_rechecks_real_values_before_upgrading_a_candidate(make_sqlite):
+    db = make_sqlite(
+        {
+            "dicts": ("kind text, v text", [("A", "x"), ("B", "y"), ("B", "y")]),
+            "orders": ("code text, other text, empty text", [("x", "z", None)]),
+        }
+    )
+    rule = {
+        "kind": "codebook",
+        "table": "orders",
+        "column": "code",
+        "coverage": 1,
+        "dict_table": "dicts",
+        "group_column": "kind",
+        "value_column": "v",
+        "group": "A",
+        "book": "dicts:A",
+    }
+    rules = [
+        dict(rule, **patch)
+        for patch in [{"dict_table": "missing"}, {"group": "B"}, {"column": "empty"}, {"column": "other"}]
+    ]
+    edge = {"source_concept": "order", "target_concept": "dict", "status": "candidate"}
+    ir = {
+        "objects": [
+            {"name": "order", "table": "orders", "evidence": {"cleaning": rules}},
+            {"name": "dict", "table": "dicts"},
+        ],
+        "relations": [edge],
+    }
+    assert server._codebook_relations(ir, db) == 0
+    rules.append(rule)
+    assert server._codebook_relations(ir, db) == 1
+    assert len(ir["relations"]) == 1 and edge["status"] == "verified"
+
+
+def test_exhausted_relation_evidence_is_never_verified(make_sqlite, monkeypatch):
+    import sqlite_evidence
+    import sqlite3
+
+    def fail(*args):
+        raise sqlite3.OperationalError("unavailable")
+
+    monkeypatch.setattr(sqlite_evidence, "relation_signals", fail)
+    db = _orphan_db(make_sqlite)
+    out = _adjudicate(
+        db,
+        [{"name": "rel", "table": "measure_rel"}, {"name": "sys", "table": "inst_system"}],
+        [{"source": "rel", "target": "sys", "child_key": "sys_no", "parent_key": "sys_no"}],
+        {"measure_rel": ["id", "sys_no"], "inst_system": ["sys_no", "sys_name"]},
+        monkeypatch,
+    )
+    assert out["scenario"]["query_errors"]
+    assert not any(r["status"] == "verified" for r in out["relations"])
+
+
+def test_acceptance_question_single_expectation_and_route_limits():
+    assert server._normalize_build_cqs(None) == []
+    assert server._normalize_build_cqs(" 第一题 \n第二题", limit=1) == ["第一题"]
+    question = {
+        "question": "供应商与订单的关系",
+        "route": [" 供应商", "订单 "],
+        "roles": ["供货", "多余"],
+        "expect": "订单号",
+    }
+    assert server._normalize_build_cqs([{}, question]) == [
+        {"q": question["question"], "route": ["供应商", "订单"], "roles": ["供货"], "expect": ["订单号"]}
+    ]
+
+
+def test_budget_expired_or_invalid_table_never_establishes_a_join(make_sqlite, monkeypatch):
+    from unittest.mock import Mock
+
+    db = _orphan_db(make_sqlite)
+    objects = [{"name": "rel", "table": "measure_rel"}, {"name": "sys", "table": "inst_system"}]
+    keys = [
+        {
+            "source": "rel",
+            "target": "sys",
+            "child_key": "sys_no",
+            "parent_key": "sys_no",
+            "alt_keys": [[], ["invalid", "missing"]],
+        }
+    ]
+    tables = {"measure_rel": ["id", "sys_no"], "inst_system": ["sys_no", "sys_name"]}
+    from types import SimpleNamespace
+
+    clock = Mock(side_effect=[0] + [61] * 100)
+    monkeypatch.setattr(server, "time", SimpleNamespace(monotonic=clock))
+    out = _adjudicate(db, objects + objects, keys, tables, monkeypatch)
+    assert len(out["objects"]) == 2 and any(
+        e["operation"] == "evidence_budget" for e in out["scenario"]["query_errors"]
+    )
+    assert not any(r["status"] == "verified" for r in out["relations"])
+    monkeypatch.setattr(server, "_safe_ident", lambda name: "")
+    out = _adjudicate(db, objects, [], tables, monkeypatch)
+    assert all(e["operation"] == "table_info" for e in out["scenario"]["query_errors"])
+
+
+def test_build_rejects_invalid_role_shapes_without_losing_route():
+    out = server._normalize_build_cqs([None, {"question": "查询订单", "route": ["客户", "订单"], "roles": 4}])
+    assert out[0]["route"] == ["客户", "订单"] and not out[0].get("roles")
+
+
+def test_scoped_keys_preserve_embedded_delimiters_and_reject_unavailable_fields(make_sqlite):
+    from contextlib import closing
+    import sqlite3
+
+    pairs = [("A\x1fB", "C"), ("A", "B\x1fC"), ("SYS", "P"), ("SYS", "Q")]
+    db = make_sqlite(
+        {
+            "meta_index": ("obj_code TEXT,index_code TEXT", pairs),
+            "inst_index": ("obj_code TEXT,index_code TEXT,alt_code TEXT", [(a, b, a) for a, b in pairs]),
+        }
+    )
+    with closing(sqlite3.connect(db)) as con:
+
+        def check(child="index_code", parent="index_code"):
+            return server._scoped_key(
+                con,
+                {},
+                "inst_index",
+                child,
+                "meta_index",
+                parent,
+                [child, "obj_code", "alt_code"],
+                [parent, "obj_code"],
+            )
+
+        result = check()
+        assert result["evidence"]["scope"]["distinct"] == len(pairs)
+        assert result["overlap"] == 100
+        assert check(child="missing") is None and check(parent="missing") is None
+        con.execute("UPDATE inst_index SET index_code='unrelated'")
+        assert check() is None
+        con.execute("UPDATE meta_index SET obj_code='only'")
+        assert check() is None
+
+
+def test_duplicate_index_instances_are_not_versions(make_sqlite):
+    from contextlib import closing
+    import sqlite3
+
+    rows = [(f"type{i % 3}", "Z", "电流", i) for i in range(24)]
+    db = make_sqlite(
+        {
+            "meta_index": ("obj_code TEXT,index_code TEXT,index_name TEXT,device_no INT", rows),
+            "inst_index": ("obj_code TEXT,index_code TEXT", [(f"type{i}", "Z") for i in range(3)]),
+        }
+    )
+    with closing(sqlite3.connect(db)) as con:
+        assert (
+            server._scoped_key(
+                con,
+                {},
+                "inst_index",
+                "index_code",
+                "meta_index",
+                "index_code",
+                ["index_code", "obj_code"],
+                ["index_code", "obj_code", "index_name", "device_no"],
+            )
+            is None
+        )

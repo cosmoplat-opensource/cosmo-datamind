@@ -18,7 +18,7 @@ INVALID_TEXT = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]
 
 def load_vocabulary():
     """Return independent checked terms and the bundled file fingerprint."""
-    path, include_properties = VOCABULARY_PATH, True
+    path = VOCABULARY_PATH
     try:
         raw = Path(path).read_bytes()
         document = json.loads(raw)
@@ -49,7 +49,7 @@ def load_vocabulary():
         if not isinstance(term, dict) or not isinstance(term.get('kind'), str):
             raise ValueError('术语词表 terms 中的条目必须有实体种类 kind。')
         kind = term['kind']
-        if kind not in groups or not include_properties and kind != 'class':
+        if kind not in groups:
             continue
         identifier = term.get('id')
         if not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,95}', identifier):
@@ -91,27 +91,26 @@ def load_vocabulary():
     for key in ('version', 'term_changes'):
         if key in metadata:
             vocabulary[key] = metadata[key]
-    if include_properties:
-        class_iris = {row['iri']: row['id'] for row in classes}
-        class_iris['http://www.w3.org/2002/07/owl#Thing'] = 'owl:Thing'
-        source = {row['id']: row for row in document['terms']
-                  if row['kind'] in ('object_property', 'data_property')}
-        for kind, key in [('object_property', 'object_properties'), ('data_property', 'data_properties')]:
-            vocabulary[key] = groups[kind]
-            for row in groups[kind]:
-                term = source[row['id']]
-                row['domain_ids'] = _class_expression(term.get('domains'), class_iris, row['id'])
-                if kind == 'object_property':
-                    row['range_ids'] = _class_expression(term.get('ranges'), class_iris, row['id'])
-                    if not row['range_ids']:
-                        raise ValueError(f'术语词表关系 {row["id"]} 缺少类别值域。')
-                else:
-                    ranges = term.get('ranges')
-                    xsd = 'http://www.w3.org/2001/XMLSchema#'
-                    if not isinstance(ranges, list) or len(ranges) != 1 or ranges[0] not in (
-                            xsd+'string', xsd+'boolean', xsd+'integer'):
-                        raise ValueError(f'术语词表数据属性 {row["id"]} 的数据类型无效；当前支持 xsd:string、xsd:boolean、xsd:integer。')
-                    row['datatype'] = 'xsd:'+ranges[0][len(xsd):]
+    class_iris = {row['iri']: row['id'] for row in classes}
+    class_iris['http://www.w3.org/2002/07/owl#Thing'] = 'owl:Thing'
+    source = {row['id']: row for row in document['terms']
+              if row['kind'] in ('object_property', 'data_property')}
+    for kind, key in [('object_property', 'object_properties'), ('data_property', 'data_properties')]:
+        vocabulary[key] = groups[kind]
+        for row in groups[kind]:
+            term = source[row['id']]
+            row['domain_ids'] = _class_expression(term.get('domains'), class_iris, row['id'])
+            if kind == 'object_property':
+                row['range_ids'] = _class_expression(term.get('ranges'), class_iris, row['id'])
+                if not row['range_ids']:
+                    raise ValueError(f'术语词表关系 {row["id"]} 缺少类别值域。')
+            else:
+                ranges = term.get('ranges')
+                xsd = 'http://www.w3.org/2001/XMLSchema#'
+                if not isinstance(ranges, list) or len(ranges) != 1 or ranges[0] not in (
+                        xsd+'string', xsd+'boolean', xsd+'integer'):
+                    raise ValueError(f'术语词表数据属性 {row["id"]} 的数据类型无效；当前支持 xsd:string、xsd:boolean、xsd:integer。')
+                row['datatype'] = 'xsd:'+ranges[0][len(xsd):]
     return vocabulary
 
 

@@ -155,21 +155,23 @@ def test_ci_unit_job_installs_dependencies_required_by_all_collected_tests(ci_jo
 
 def test_ci_aggregate_requires_successful_partitions_and_all_coverage_inputs(ci_jobs):
     job = ci_jobs['unit']
-    assert job['needs'] == 'unit_tests'
+    assert set(job['needs']) == {'unit_tests', 'integration'}
     assert '!cancelled()' in job['if']
     guard = job['steps'][0]
-    assert guard['if'] == "needs.unit_tests.result != 'success'"
+    assert guard['if'] == "needs.unit_tests.result != 'success' || needs.integration.result != 'success'"
     assert guard['run'].strip() == 'exit 1'
     commands = [step.get('run', '') for step in job['steps']]
     assert any('-r requirements-dev.txt' in command and '-r requirements-ui.txt' in command
                for command in commands)
     download = next(step for step in job['steps']
-                    if step.get('uses', '').startswith('actions/download-artifact@'))
+                    if step.get('uses', '').startswith('actions/download-artifact@') and 'pattern' in step['with'])
     assert download['with']['pattern'] == 'unit-shard-*'
     checks = next(step for step in job['steps'] if step.get('id') == 'checks')
     assert checks['env']['COUNT'] == '${{ needs.unit_tests.outputs.count }}'
     assert 'i<=COUNT' in checks['run']
     assert 'unit-shard-$i/coverage-data' in checks['run']
+    assert 'integration-results/coverage-data' in checks['run']
+    assert any(step.get('with', {}).get('name') == 'integration-results' for step in job['steps'])
     assert '--suite unit --combine-unit "${inputs[@]}"' in checks['run']
 
 
@@ -204,13 +206,24 @@ def test_normal_unit_entry_honors_workers_and_keeps_failure_and_coverage_gates(
     assert calls[2][1] == module.unit_command(sys.executable, reports.resolve(), workers)
     expected = ['lint', 'types', 'unit']
     if exit_code != 2:
-        expected += ['coverage', 'coverage-core', 'coverage-routes', 'coverage-governance']
+        expected += ['http-coverage', 'coverage-combine', 'coverage', 'coverage-core', 'coverage-routes', 'coverage-governance']
     assert [name for name, _, _ in calls] == expected
     if exit_code != 2:
-        assert '--fail-under=87' in calls[4][1]
-        assert '--fail-under=61' in calls[5][1]
-        assert '--fail-under=99' in calls[6][1]
-        assert '--include=' + module.GOVERNANCE_MODULES in calls[6][1]
+        assert '--suite' in calls[3][1] and 'integration' in calls[3][1]
+        assert str(reports / 'unit-data') in calls[4][1]
+        assert str(reports / 'http' / 'coverage-data') in calls[4][1]
+        assert '--fail-under=87' in calls[6][1]
+        assert '--fail-under=61' in calls[7][1]
+        assert '--fail-under=99' in calls[8][1]
+        assert '--include=' + module.GOVERNANCE_MODULES in calls[8][1]
+
+
+def test_failed_service_suite_cannot_publish_combined_totals(tmp_path, monkeypatch, check_stage_calls):
+    module, calls, exit_codes = check_stage_calls
+    exit_codes["http-coverage"] = 1
+    monkeypatch.setattr(sys, "argv", ["check.py", "--suite", "unit", "--report-dir", str(tmp_path)])
+    assert module.main() == 1
+    assert calls[-1][0] == "http-coverage"
 
 
 @pytest.mark.parametrize('exit_code', [0, 1])
@@ -225,9 +238,7 @@ def test_ci_partition_entry_runs_only_its_tests_and_propagates_failure(
     assert len(calls) == 1
     name, command, env = calls[0]
     assert name == 'unit-shard'
-    assert command[:8] == [sys.executable, '-m', 'coverage', 'run', '-m', 'pytest', 'tests/', '-ra']
-    assert command[8:11] == ['--ci-shard', '2', '8']
-    assert command[11:] == ['--junitxml', str(reports / 'unit.xml')]
+    assert command == [*module.unit_command(sys.executable, reports, 1), '--ci-shard', '2', '8']
     assert env['COVERAGE_FILE'] == str(reports / 'coverage-data')
 
 

@@ -64,8 +64,11 @@ def engine_config_get():
 def engine_config_set():
     """部分更新:driver / 各运行时模型 / hermes provider / API keys(空串=清除)。持久化+即时生效。"""
     from agent_runtime import available
-    body = request.json or {}
+    body = request.json
+    if not isinstance(body, dict):
+        return jsonify({"error": "配置必须为 JSON 对象"}), 400
     cfg = _load_engine_cfg()
+    removed_keys = []
     if "driver" in body:
         if body["driver"] not in available():
             return jsonify({"error": f"无此运行时: {body['driver']}", "available": available()}), 400
@@ -83,15 +86,16 @@ def engine_config_set():
         lm = cfg.setdefault("llm", {})
         for fld in LLM_ENV:
             if fld not in body["llm"]: continue
-            v = str(body["llm"][fld] or "").strip()
+            raw = body["llm"][fld]
+            v = "" if raw is None else str(raw).strip()
             if fld in ("timeout", "max_tokens") and v:
-                if not v.isdigit() or int(v) <= 0:
+                if len(v) > 400 or not v.isascii() or not v.isdecimal() or int(v) <= 0:
                     return jsonify({"error": f"{fld} 需为正整数"}), 400
             if fld == "base" and v and not v.startswith(("http://", "https://")):
                 return jsonify({"error": "端点地址须以 http:// 或 https:// 开头"}), 400
             if v: lm[fld] = v[:400]
             else:
-                lm.pop(fld, None); os.environ.pop(LLM_ENV[fld], None)
+                lm.pop(fld, None)
     # 端点配好却仍指向未注册的运行时,是最常见的「配了没反应」:自动切过去,并告知已切
     _switched = ""
     if isinstance(body.get("llm"), dict) and "driver" not in body:
@@ -106,8 +110,11 @@ def engine_config_set():
             val = str(val or "").strip()
             if val: ks[var] = val[:200]
             else:
-                ks.pop(var, None); os.environ.pop(var, None)   # 清除须同步弹出进程 env
+                ks.pop(var, None)
+                removed_keys.append(var)   # 清除须同步弹出进程 env
     _save_engine_cfg(cfg)
+    for var in removed_keys:
+        os.environ.pop(var, None)
     _apply_engine_cfg(cfg)
     resp = engine_config_get()
     if _switched:

@@ -94,3 +94,40 @@ def test_yaml_round_trips_through_pyyaml_when_available():
     yaml = pytest.importorskip("yaml")
     doc = OE.semantic_model(IR, "g")
     assert yaml.safe_load(OE.emit(doc) + "\n") == doc
+
+
+def test_yaml_empty_containers_and_scalar():
+    assert OE.emit({"map": {}, "items": []}) == "map: {}\nitems: []"
+    assert OE.emit({}) == "{}" and OE.emit([]) == "[]"
+    assert OE.emit(42) == "42"
+
+
+def test_count_expressions_preserve_filter_semantics():
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.executescript("create table t(k text,n int);insert into t values ('a',1),('a',2),('b',3),(null,4);")
+
+        def count(agg, col=None, *filters):
+            expr = OE._metric_expression({"table": "t", "measure": {"agg": agg, "col": col}, "filters": filters})
+            return con.execute("SELECT " + expr + " FROM t").fetchone()[0]
+
+        assert count("count") == 4
+        assert count("count", "k") == 3
+        assert count("count_distinct", "k") == 2
+        assert count("count", None, {"col": "k", "op": "is_null"}) == 1
+        assert count("count", "n", {"col": "k", "op": "not_null"}, {"col": "n", "op": "not_in", "value": [1]}) == 2
+        assert count("count_distinct", "k", {"col": "k", "op": "in", "value": ["a", "o'neil"]}) == 1
+
+
+def test_unbound_nodes_and_duplicate_field_names():
+    doc = OE.semantic_model(
+        {
+            "objects": [{"id": "a"}, {"id": "b", "table": "orders", "attrs": [{}, {"col": "cost"}, {"col": "cost"}]}],
+            "links": [{"source": "a", "target": "missing"}],
+            "metric_layers": {"atomic": [None]},
+        }
+    )["semantic_model"][0]
+    assert len(doc["datasets"]) == 1
+    assert [f["name"] for f in doc["datasets"][0]["fields"]] == ["cost", "cost_2"]

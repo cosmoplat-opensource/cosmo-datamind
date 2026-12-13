@@ -287,3 +287,50 @@ def test_repair_context_adds_tables_whose_verified_terms_share_words_with_the_fa
     failed = [({"name": "MagnetSchool", "table": "tb001"}, "name_or_column_missing")]
     groundings = [{"term": "magnet school", "table": "tb009", "column": "cl1"}, {"term": "county", "table": "tb004", "column": "c"}]
     assert workload_concepts._related_tables(failed, groundings) == ["tb001", "tb009"]
+
+def test_profile_handles_incomplete_tables_and_excludes_missing_values():
+    con = _db()
+    con.execute("create table extra(name text, empty text)")
+    con.executemany("insert into extra values (?,null)", [("Fresno",), (None,)])
+    prof = G.profile_db(con, ["extra", "missing"])
+    assert "missing" not in prof and "50% null" in G.profile_brief(prof, tables=["extra", "missing"])
+    index = G.value_index(con, prof)
+    result = G.value_groundings(con, ["Fresno", "Fresno", "Unknown"], index)
+    assert len(result) == 1 and result[0]["column"] == "name"
+    assert not G.value_groundings(con, ["Fresno"], index, max_cols=0)
+    con.execute("drop table extra")
+    assert not G.value_index(con, prof) and not G.value_groundings(con, ["Fresno"], index)
+    assert G._count(con, "extra", "") is None
+
+
+def test_workload_evidence_rejects_empty_duplicate_and_unexecutable_constraints(monkeypatch):
+    con = _db()
+    wl = [
+        "Question\nEvidence: bad clause; x means cl0001; county refers to cl0002; unknown means missing; ratio means cl0002 / cl0003"
+    ] * 2
+    prof = G.profile_db(con)
+    assert G._strip_ident("[name]") == "name"
+    report = G.evidence_groundings(con, wl, prof)
+    terms = G.as_concepts(report["groundings"] * 2)
+    assert [c["name"] for c in terms] == ["county"]
+    monkeypatch.setattr(G, "_count", lambda *args: None)
+    result = G.evidence_groundings(con, wl, prof)
+    assert not result["groundings"] and result["rejected"][0]["why"] == "filter not executable"
+
+
+def test_profile_does_not_name_a_column_from_unrelated_values():
+    import json
+
+    con = _db()
+    prof = G.profile_db(con)
+    values = G.value_groundings(con, ["Fresno"], G.value_index(con, prof))
+    ir = {"objects": [{"table": "tb001", "cn": "tb001", "attrs": [{"col": "cl0002"}, {"col": "cl0001", "cn": "编号"}]}]}
+
+    def ask(prompt):
+        assert "Fresno" in prompt
+        return json.dumps(
+            {"tables": [{"table": "tb001", "columns": [{"column": "cl0002", "name_en": "County", "basis": ""}]}]}
+        )
+
+    report = G.name_objects(ir, prof, [], values, ask, json.loads)
+    assert report["columns_named"] == 0 and report["rejected"][0]["column"] == "cl0002"

@@ -17,7 +17,7 @@ def run(db_path, ir, tab_cols=None, sql_texts=None, glossary_rows=None, qa_skill
     mined = MM.collect(tab_cols, sql_texts, glossary_rows, qa_skills, gold_items)
     contracts, rejected = [], []
     for raw in mined["candidates"][:max_candidates]:
-        refs = raw.pop("references", []) or []
+        refs = raw.get("references", []) or []
         try:
             c = MC.normalize(raw, ir)
         except ValueError as exc:

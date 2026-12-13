@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""IR → 关系型语义层投影 —— DR-049。
+"""本体关系表投影（DR-049）。
 
-**为什么要这一层。** 现有导出是 OWL2 / SHACL / SKOS / JSON-LD(`_ir_to_turtle`),
-面向互操作与标准合规;但下游业务系统(BI、指标平台、SQL 生成服务)要消费语义时,
-接一个 RDF 图并写 SPARQL 的成本远高于查几张表。兄弟团队的语义层实践即直接把
-概念/指标/映射/规则落在关系库里供 Agent 查询——这条工程判断是对的。
+从本体中间表示（IR）生成 SQLite 数据库或 SQL 脚本，供报表和指标服务查询。
+投影只读。对象、关系和指标的变更统一通过本体编辑接口写入 IR，再重新导出。
 
-故本模块提供**同源双形态**:同一份 IR,既可导出 OWL(标准出口),也可投影成关系表
-(消费出口)。两者从同一 IR 生成,不存在第二份事实源;投影是**只读派生物**,
-不接受回写——回写一律走 IR 的既有编辑路径(`/api/ont/apply`),避免双写漂移。
-
-**与 OWL 导出的对应**:
+关系表与 OWL 导出项的对应关系如下。
   ont_object      ← owl:Class(含 BFO 上层归类、IOF-AV 注释:定义/正例/反例/成熟度)
   ont_attribute   ← owl:DatatypeProperty(字段级)
   ont_relation    ← owl:ObjectProperty(含 founded_relation 接地与时间指标)
@@ -20,13 +14,16 @@
   ont_evidence    ← 关系的证据明细(裁决规则:子键/父键/重叠率/来源)——OWL 侧以注释承载,
                     关系型侧单列一表,便于按证据强度过滤
 
-**设计约束**(与本仓一贯规范一致):
-- 纯函数、确定性:同一 IR 反复投影结果逐字节一致(便于 diff 与回归);
-- 不调 LLM、不访问业务库:只吃 IR;
-- 状态与证据**原样带出**,不在投影层做任何"提升"(candidate 不会变成 verified)。
+投影只读取 IR，按原顺序导出，保留证据和审核状态。
 """
+from contextlib import closing
 import json
+import os
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
+
+import ir_shape
 
 SCHEMA = """
 CREATE TABLE ont_object (
@@ -123,6 +120,8 @@ def project(ir, con):
     objs = ir.get("objects") or []
     n_attr = 0
     for o in objs:
+        if not isinstance(o, dict):
+            raise ValueError("本体对象必须为字典")
         oid = _s(o.get("id") or o.get("name"))
         con.execute(
             "INSERT OR REPLACE INTO ont_object VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -136,11 +135,11 @@ def project(ir, con):
                          _s(a.get("sources"))))
             n_attr += 1
 
-    links = ir.get("links") or []
+    links, source_key, target_key = ir_shape.rels(ir)
     n_ev = 0
     for i, l in enumerate(links, 1):
         con.execute("INSERT OR REPLACE INTO ont_relation VALUES (?,?,?,?,?,?,?,?,?)",
-                    (i, _s(l.get("source")), _s(l.get("target")), _s(l.get("verb")),
+                    (i, _s(l.get(source_key)), _s(l.get(target_key)), _s(l.get("verb")),
                      _s(l.get("founded_relation")), _s(l.get("temporal")),
                      _s(l.get("status")) or "candidate",
                      1 if l.get("candidate") else 0, _s(l.get("note"))))
@@ -179,30 +178,26 @@ def project(ir, con):
 
 
 def project_to_file(ir, path):
-    """投影到 sqlite 文件(存在则覆盖)。"""
-    import os
-    if os.path.exists(path):
-        os.remove(path)
-    con = sqlite3.connect(path)
-    try:
-        return project(ir, con)
-    finally:
-        con.close()
+    """先写入临时库，成功关闭数据库后再原子替换目标文件。"""
+    destination = Path(path)
+    with TemporaryDirectory(dir=destination.parent) as directory:
+        staging = Path(directory) / "projection.db"
+        with closing(sqlite3.connect(staging)) as con:
+            counts = project(ir, con)
+        os.replace(staging, destination)
+    return counts
 
 
 def project_to_sql(ir):
     """投影为纯 SQL 文本(DDL + INSERT),供导入 MySQL/PG 等非 sqlite 下游。"""
-    con = sqlite3.connect(":memory:")
-    try:
+    with closing(sqlite3.connect(":memory:")) as con:
         project(ir, con)
         return "\n".join(con.iterdump())
-    finally:
-        con.close()
 
 
 if __name__ == "__main__":
     import sys
     src = sys.argv[1] if len(sys.argv) > 1 else "workdir/demo_ir.json"
     out = sys.argv[2] if len(sys.argv) > 2 else "workdir/semantic_layer.db"
-    ir = json.load(open(src, encoding="utf-8"))
+    ir = json.loads(Path(src).read_text(encoding="utf-8"))
     print(json.dumps(project_to_file(ir, out), ensure_ascii=False), "→", out)

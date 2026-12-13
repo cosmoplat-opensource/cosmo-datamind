@@ -116,3 +116,50 @@ def test_metric_cards_prefer_certified_and_expose_caliber():
     assert [c["name"] for c in cards] == ["销售金额", "计划产量"]
     assert cards[0]["caliber"].startswith("SUM(amount)") and cards[0]["status"] == "certified"
     assert cards[1]["status"] == "candidate" and "caliber" not in cards[1]
+
+
+def test_lookup_and_certification_share_identity_checks(monkeypatch, tmp_path):
+    ir = _ir()
+    ir["metric_layers"]["atomic"].append(dict(CONTRACT, id="m2", measure={"agg": "wrong", "col": "amount"}))
+    writes = _wire(monkeypatch, tmp_path, ir)
+    c = server.app.test_client()
+
+    def view(key, name):
+        return c.get("/api/metric/contract", query_string={"graph": key, "name": name})
+
+    def certify(key, name):
+        return c.post(
+            "/api/metric/status", json={"graph": key, "metric": name, "status": "certified", "reviewer": "复核员"}
+        )
+
+    for key, name, status in [("x", "m1", 404), ("g", "missing", 404), ("g", CONTRACT["name"], 409)]:
+        assert view(key, name).status_code == certify(key, name).status_code == status
+    assert "compile_error" in view("g", "m2").json
+    assert certify("g", "m2").status_code == 400
+    assert not writes
+
+
+def test_recheck_saves_only_if_graph_remains_writable(monkeypatch, tmp_path):
+    ir = _ir()
+    writes = _wire(monkeypatch, tmp_path, ir)
+    client = server.app.test_client()
+
+    def check(key):
+        return client.post("/api/metric/adjudicate", json={"graph": key})
+
+    assert check("missing").status_code == 404
+    opener = bp_metrics._deps["open_writable"]
+    bp_metrics._deps.update(db_for_source=lambda _: "local.db")
+
+    def readjudicate(db, copy):
+        assert copy is not ir
+        copy["metric_layers"]["atomic"][0]["status"] = "verified"
+        return {"metric_layers": copy["metric_layers"], "report": {"checked": 1}}
+
+    monkeypatch.setattr(bp_metrics.metric_pipeline, "readjudicate", readjudicate)
+    keys = iter(["g", "removed"])
+    bp_metrics._deps["open_writable"] = lambda _: opener(next(keys))
+    assert check("g").status_code == 404 and not writes
+    bp_metrics._deps["open_writable"] = opener
+    assert check("g").json["checked"] == 1
+    assert writes[-1][1]["metric_layers"]["atomic"][0]["status"] == "verified"

@@ -89,9 +89,7 @@ class GovernanceService:
 
     def _bytes(self, record):
         try:
-            content = self.storage.read_bytes(record['path'], record['payload_sha256'])
-            if len(content) != record['byte_size']: raise ValueError('size mismatch')
-            return content
+            return self.storage.read_record(record, 'payload_sha256')
         except (ValueError,OSError) as exc:
             raise GovernanceError('integrity_conflict', '本体字节与固定版本不一致。') from exc
 
@@ -100,20 +98,19 @@ class GovernanceService:
         for sid in ids:
             row = _required(conn, 'SELECT * FROM sources WHERE source_asset_id=?', (sid,))
             try:
-                content = self.storage.read_bytes(row['path'], row['sha256'])
-                if len(content) != row['byte_size']: raise ValueError('size mismatch')
+                self.storage.verify_file(row['path'], row['sha256'], row['byte_size'])
             except (ValueError, OSError) as exc:
                 raise GovernanceError('integrity_conflict', '来源或证据附件已经损坏。') from exc
             rows.append(row)
         return rows
 
     def _graph(self, conn, record):
-        content = self._bytes(record)
         from .robotics_application import is_application, load, verify_sources
         if is_application(record):
             content = load(self.storage, conn, record)[0]
             verify_sources(self.storage, conn, record)
         else:
+            content = self._bytes(record)
             self._sources(conn, record['source_asset_ids'])
         validate_payload('robotics', 'robotics_rdf', content)
         graph = Graph().parse(data=content, format='xml')
@@ -210,7 +207,8 @@ class GovernanceService:
             raise GovernanceError('invalid_request','条件写入字段不完整或包含不支持的字段。')
         with self._atomic(write=True) as conn:
             fingerprint, replay = self._retry(conn,oid,operation,args)
-            if replay is not None: return replay
+            if replay is not None:
+                return replay
             base, graph = self._base(conn,oid,args)
             changed, sources = transform(conn,base,graph)
             result = self._candidate(conn,oid,base,changed,args,sources=sources,operation=operation)
@@ -404,11 +402,14 @@ class GovernanceService:
         args = {key:value for key,value in locals().items() if key not in ('self','ontology_id')}
         with self._atomic(write=True) as conn:
             fingerprint,replay = self._retry(conn,ontology_id,'review',args)
-            if replay is not None: return replay
-            if decision not in ('accepted','rejected'): raise ValueError('审核结论不合法。')
+            if replay is not None:
+                return replay
+            if decision not in ('accepted','rejected'):
+                raise ValueError('审核结论不合法。')
             reviewer = self._reviewer(actor)
             version = self._version(conn,ontology_id,version_id)
-            if version['payload_sha256'] != payload_sha256: raise GovernanceError('integrity_conflict','审核摘要不一致。')
+            if version['payload_sha256'] != payload_sha256:
+                raise GovernanceError('integrity_conflict','审核摘要不一致。')
             if _person(reviewer) in self._authors(conn,ontology_id,version_id):
                 raise GovernanceError('self_review','版本作者不能评审自己的版本，请由其他人评审。')
             report = self._report(conn,ontology_id,version,self._graph(conn,version))
@@ -438,12 +439,15 @@ class GovernanceService:
         args = {key:value for key,value in locals().items() if key not in ('self','ontology_id')}
         with self._atomic(write=True) as conn:
             fingerprint,replay = self._retry(conn,ontology_id,'publish',args)
-            if replay is not None: return replay
+            if replay is not None:
+                return replay
             self._reviewer(actor)
             self._cas(conn,ontology_id,expected_head_version_id,expected_revision)
-            if expected_head_version_id != version_id: raise GovernanceError('head_conflict','只能发布当前工作头。')
+            if expected_head_version_id != version_id:
+                raise GovernanceError('head_conflict','只能发布当前工作头。')
             version = self._version(conn,ontology_id,version_id)
-            if version['payload_sha256'] != payload_sha256: raise GovernanceError('integrity_conflict','发布摘要不一致。')
+            if version['payload_sha256'] != payload_sha256:
+                raise GovernanceError('integrity_conflict','发布摘要不一致。')
             row = conn.execute('SELECT record FROM governance_reviews WHERE ontology_id=? AND version_id=? AND review_id=?',
                                (ontology_id,version_id,review_id)).fetchone()
             reviewed = json.loads(row[0]) if row else None
@@ -479,25 +483,23 @@ class GovernanceService:
             return [json.loads(row[0]) for row in conn.execute('SELECT record FROM version_artifacts WHERE ontology_id=? AND version_id=? ORDER BY rowid',
                                                              (ontology_id,version_id))]
 
+    def _artifact_record(self, conn, ontology_id, version_id, artifact_id):
+        version = self._version(conn,ontology_id,version_id)
+        row = _required(conn,'SELECT record FROM version_artifacts WHERE ontology_id=? AND version_id=? AND artifact_id=?',
+                        (ontology_id,version_id,artifact_id))
+        item = json.loads(row['record'])
+        if item['payload_sha256'] != version['payload_sha256']: raise ValueError('工件不属于当前固定载荷。')
+        return item
+
     def read_artifact(self, ontology_id, version_id, artifact_id):
         with self._atomic() as conn:
-            version = self._version(conn,ontology_id,version_id)
-            row = _required(conn,'SELECT record FROM version_artifacts WHERE ontology_id=? AND version_id=? AND artifact_id=?',
-                            (ontology_id,version_id,artifact_id))
-            item = json.loads(row['record'])
-            if item['payload_sha256'] != version['payload_sha256']: raise ValueError('工件不属于当前固定载荷。')
-            raw = self.storage.read_bytes(item['path'],item['sha256'])
-            if len(raw) != item['byte_size']: raise ValueError('工件长度不一致。')
-            return raw
+            item = self._artifact_record(conn, ontology_id, version_id, artifact_id)
+            return self.storage.read_record(item)
 
     def verify_artifact(self, ontology_id, version_id, artifact_id):
         """DR-191: the read_artifact checks, with the file hashed in bounded chunks."""
         with self._atomic() as conn:
-            version = self._version(conn,ontology_id,version_id)
-            row = _required(conn,'SELECT record FROM version_artifacts WHERE ontology_id=? AND version_id=? AND artifact_id=?',
-                            (ontology_id,version_id,artifact_id))
-            item = json.loads(row['record'])
-            if item['payload_sha256'] != version['payload_sha256']: raise ValueError('工件不属于当前固定载荷。')
+            item = self._artifact_record(conn, ontology_id, version_id, artifact_id)
             return self.storage.verify_file(item['path'],item['sha256'],item['byte_size'])
 
     def _revocations(self, conn, oid):
@@ -512,11 +514,14 @@ class GovernanceService:
         args = {key:value for key,value in locals().items() if key not in ('self','ontology_id')}
         with self._atomic(write=True) as conn:
             fingerprint,replay = self._retry(conn,ontology_id,'revoke_evidence',args)
-            if replay is not None: return replay
-            if kind not in ('revoked','superseded'): raise ValueError('未知失效类型。')
+            if replay is not None:
+                return replay
+            if kind not in ('revoked','superseded'):
+                raise ValueError('未知失效类型。')
             version = self._version(conn,ontology_id,version_id)
             graph = self._graph(conn,version)
-            if (authoring.iri(evidence_iri),RDF.type,S.ReadinessEvidence) not in graph: raise ValueError('该版本未登记此证据。')
+            if (authoring.iri(evidence_iri),RDF.type,S.ReadinessEvidence) not in graph:
+                raise ValueError('该版本未登记此证据。')
             record = {'revocation_id':_uid('revoke_'),'ontology_id':ontology_id,'version_id':version_id,
                       'evidence_iri':evidence_iri,'kind':kind,'actor':actor,'reason':reason,'created_at':evidence.utc_now()}
             conn.execute('INSERT INTO evidence_revocations VALUES (?,?,?,?,?)',
@@ -549,7 +554,7 @@ class GovernanceService:
         artifact = conn.execute("SELECT * FROM run_artifacts WHERE run_id=? AND kind='ontology'",(rid,)).fetchone()
         if artifact is None or artifact['sha256'] != version['payload_sha256'] or artifact['byte_size'] != version['byte_size']:
             raise GovernanceError('integrity_conflict','版本不是原构建登记的实际 OWL 字节。')
-        self.storage.read_bytes(artifact['path'],artifact['sha256'])
+        self.storage.verify_file(artifact['path'],artifact['sha256'],artifact['byte_size'])
         return row['run_id']
 
     def _merge(self, conn, oid, inputs, decisions):
@@ -592,7 +597,8 @@ class GovernanceService:
         args = {key:value for key,value in locals().items() if key not in ('self','ontology_id')}
         with self._atomic(write=True) as conn:
             fingerprint,replay = self._retry(conn,ontology_id,'merge',args)
-            if replay is not None: return replay
+            if replay is not None:
+                return replay
             preview,graph,current,incoming,baseline_run,incoming_run = self._merge(conn,ontology_id,inputs,decisions)
             if merge_token != preview['merge_token'] or graph is None:
                 raise GovernanceError('merge_conflict','预览过期、输入被修改或仍有未解决冲突。')

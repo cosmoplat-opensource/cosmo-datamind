@@ -263,36 +263,25 @@ def _column(cols, name):
 def _table_matcher(tab_cols):
     """代码表名 → 库表名。库表名的每个「词根后缀」(至少两个词,或一个 ≥5 字母的词)建索引,
     代码表名按最长后缀匹配;小样本库学不出前缀时,t_line_zone 仍能对上 dim_line_zone。"""
-    tables = list(tab_cols)
-    exact = {t.lower(): t for t in tables}
+    def suffix(name):
+        parts = concept_hints.clean_name(name).split("_")
+        if len(parts[-1]) >= 5:
+            return parts[-1]
+        return "_".join(parts[-2:]) if len(parts) >= 2 else None
+
+    exact = {t.lower(): t for t in tab_cols}
     by_suffix = defaultdict(set)
-    for t in tables:
-        tk = concept_hints.clean_name(t).split("_")
-        for i in range(len(tk)):
-            suf = tk[i:]
-            if len(suf) >= 2 or len(suf[0]) >= 5:
-                by_suffix["_".join(suf)].add(t)
+    for table in tab_cols:
+        key = suffix(table)
+        if key:
+            by_suffix[key].add(table)
 
     def tables_for(name):
         n = _bare_ident(name).lower()
         if n in exact:
             return [exact[n]]
-        tk = concept_hints.clean_name(n).split("_")
-        found = None
-        for i in range(len(tk)):
-            key = "_".join(tk[i:])
-            if not (len(tk) - i >= 2 or len(tk[i]) >= 5) or not by_suffix.get(key):
-                continue
-            hit = by_suffix[key]
-            if found is None:
-                found = hit
-            elif hit >= found:
-                # 更短的后缀覆盖了更多表(同一实体的整族):取整族。否则 t_line_zone 只会对上
-                # 保留了 t_ 约定的贴源副本 ods_x_t_line_zone,漏掉维度表 dim_line_zone
-                found = hit
-            else:
-                break
-        return sorted(found or [])
+        # 同一张表的较长后缀匹配集总是最短有效后缀匹配集的子集。
+        return sorted(by_suffix.get(suffix(n), ()))
     return tables_for
 
 

@@ -224,3 +224,135 @@ def test_source_listing_is_limited_to_the_bound_source(monkeypatch):
     monkeypatch.delenv("DATAMIND_SOURCE")
     text, _ = M.call_tool("list_build_sources", {})
     assert "demo" in text and "uploads" in text
+
+
+def test_upstream_error_is_relayed_with_its_status(monkeypatch):
+    import io
+
+    def unavailable(req, timeout):
+        raise urllib.error.HTTPError(
+            req.full_url, 503, "offline", {"Content-Type": "application/json"}, io.BytesIO(b'{"error":"offline"}')
+        )
+
+    monkeypatch.setattr(P.urllib.request, "urlopen", unavailable)
+    result = client.get("/api/tables", headers=_tok(["datamind:catalog.read"]))
+    assert result.status_code == 503 and result.json["error"] == "offline"
+
+
+@pytest.mark.parametrize("endpoint", ["/a2a", "/mcp"])
+def test_protocol_auth_parse_and_method_errors(endpoint):
+    assert client.post(endpoint, json={}).status_code == 401
+    headers = _tok([])
+    assert client.post(endpoint, json=[], headers=headers).json["error"]["code"] == -32700
+    assert client.post(endpoint, json={"method": "unexpected"}, headers=headers).json["error"]["code"] == -32601
+
+
+@pytest.mark.parametrize("skill", ["catalog.tables", "ontology.graphs", "build.list"])
+def test_skills_check_scope_and_forward_context(monkeypatch, skill):
+    import subprocess
+
+    scope = P.A2A_SKILLS[skill][0]
+    requests = []
+    _upstream(monkeypatch, b'[{"name":"orders"},"items"]', calls=requests)
+
+    def run(args, **kwargs):
+        assert kwargs["env"]["DATAMIND_SOURCE"] == "uploads"
+        msg = json.loads(kwargs["input"].splitlines()[-1])
+        assert msg["params"]["name"] == "list_built_graphs"
+        reply = {"id": msg["id"], "result": {"content": [{"text": "orders"}]}}
+        return subprocess.CompletedProcess(args, 0, stdout="log\n{invalid\n" + json.dumps(reply))
+
+    monkeypatch.setattr(P.subprocess, "run", run)
+    message = {
+        "contextId": "batch",
+        "parts": [{"kind": "text", "text": "list"}, {"kind": "data", "data": {"skill": skill}}],
+    }
+    envelope = {"id": 1, "method": "message/send", "params": {"message": message}}
+    assert client.post("/a2a", headers=_tok([]), json=envelope).status_code == 403
+    response = client.post("/a2a", headers=_tok([scope], "uploads"), json=envelope)
+    task = response.json["result"]
+    assert task["contextId"] == "batch" and task["status"]["state"] == "completed"
+    assert "orders" in str(task["artifacts"])
+    if skill == "catalog.tables":
+        assert task["artifacts"][0]["parts"][0]["data"] == {"count": 2, "tables": ["orders", "items"]}
+
+
+def test_bridge_failures_return_protocol_errors(monkeypatch):
+    import subprocess
+
+    def expired(*args, **kwargs):
+        raise subprocess.TimeoutExpired("mcp", 1)
+
+    monkeypatch.setattr(P.subprocess, "run", expired)
+    assert P._mcp_call([]) == []
+    headers = _tok(["datamind:build.read"])
+    assert client.post("/mcp", headers=headers, json={"method": "tools/list", "id": 2}).status_code == 502
+    assert client.post("/mcp", headers=_tok([], "demo", "other"), json={"method": "tools/list"}).status_code == 403
+    for name, status in [("unknown", 400), ("build.list", 200)]:
+        reply = client.post(
+            "/a2a",
+            headers=headers,
+            json={"method": "message/send", "params": {"message": {"metadata": {"skill": name}}}},
+        )
+        assert reply.status_code == status
+        if status == 200:
+            assert reply.json["result"]["status"]["state"] == "failed"
+
+
+@pytest.mark.parametrize("content", [None, [{}], [{"text": 5}]])
+def test_malformed_tool_output_returns_a_failed_task(monkeypatch, content):
+    monkeypatch.setattr(P, "_mcp_call", lambda *a: [{"id": 1, "result": {"content": content}}])
+    reply = client.post(
+        "/a2a",
+        headers=_tok(["datamind:build.read"]),
+        json={"method": "message/send", "params": {"message": {"metadata": {"skill": "build.list"}}}},
+    )
+    assert reply.json["result"]["status"]["state"] == "failed"
+
+
+def test_tool_permissions_and_optional_text(monkeypatch):
+    monkeypatch.setattr(P, "_tool_request", lambda *a: [{"id": 9, "result": {"isError": True}}])
+    body = {"method": "tools/call", "id": 9, "params": {"name": "list_built_graphs", "arguments": {}}}
+    assert client.post("/mcp", headers=_tok([]), json=body).status_code == 403
+    result = client.post("/mcp", headers=_tok(["datamind:build.read"]), json=body)
+    assert result.status_code == 200 and result.json["result"]["isError"]
+    message = {"parts": [{"kind": "text", "text": "查看"}]}
+    res = client.post(
+        "/a2a",
+        headers=_tok(["datamind:catalog.read"]),
+        json={"id": 2, "method": "message/send", "params": {"message": message}},
+    )
+    assert res.json["error"]["code"] == -32602
+
+
+def test_capacity_eviction_keeps_active_account_limits(monkeypatch):
+    failures = {str(i): {"n": 1, "until": 0} for i in range(10000)}
+    failures["limited"] = {"n": 0, "until": time.time() + 60}
+    monkeypatch.setattr(P, "_login_failures", failures)
+    P._login_failed("new")
+    assert len(failures) <= 10000 and P._locked("limited") > 0 and failures["new"]["n"] == 1
+
+
+def test_at_capacity_no_active_counter_is_discarded(monkeypatch):
+    until = time.time() + 60
+    failures = {str(i): {"n": 0, "until": until} for i in range(10000)}
+    monkeypatch.setattr(P, "_login_failures", failures)
+    P._login_failed("another")
+    assert len(failures) == 10000 and "another" not in failures and P._locked("0") > 0
+
+
+def test_local_entrypoint_bootstraps_once_before_listening(tmp_path, monkeypatch):
+    import runpy
+    from flask import Flask
+
+    calls = []
+
+    def listen(app, **args):
+        calls.append(args)
+        assert (tmp_path / "users.json").is_file()
+
+    monkeypatch.setenv("DATAMIND_ATH_STATE", str(tmp_path))
+    monkeypatch.setenv("DATAMIND_ATH_PORT", "15982")
+    monkeypatch.setattr(Flask, "run", listen)
+    runpy.run_path(P.__file__, run_name="__main__")
+    assert calls == [{"host": "127.0.0.1", "port": 15982, "threaded": True}]

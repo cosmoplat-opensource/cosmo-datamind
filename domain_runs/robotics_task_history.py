@@ -20,9 +20,13 @@ def _title(state, run=None):
         (m['content'] for m in state.get('messages', []) if m['role'] == 'user'), '未开始的任务')
 
 
+def _has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
 def _legacy_titles(conn, sessions):
     """Recover original descriptions from durable responses without rewriting old data."""
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='robotics_task_requests'").fetchone():
+    if not _has_table(conn, 'robotics_task_requests'):
         return
     for row in conn.execute("SELECT response FROM robotics_task_requests WHERE json_extract(response, '$.run_id') IS NOT NULL ORDER BY rowid"):
         saved = json.loads(row[0])
@@ -48,7 +52,7 @@ class TaskHistory:
             return empty
         assets = AssetStore(self.root, read_only=True)
         with assets.storage.transaction() as conn:
-            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='robotics_task_sessions'").fetchone():
+            if not _has_table(conn, 'robotics_task_sessions'):
                 return empty
             sessions = {row['session_id']: json.loads(row['record']) for row in conn.execute(
                 'SELECT * FROM robotics_task_sessions ORDER BY rowid')}
@@ -91,6 +95,8 @@ class TaskHistory:
         assets, runs = AssetStore(self.root, read_only=True), RunStore(self.root, read_only=True)
         try:
             with assets.storage.read_snapshot() as conn:
+                if not _has_table(conn, 'robotics_task_sessions'):
+                    raise KeyError(session_id)
                 row = conn.execute('SELECT record FROM robotics_task_sessions WHERE session_id=?', (session_id,)).fetchone()
                 if row is None:
                     raise KeyError(session_id)

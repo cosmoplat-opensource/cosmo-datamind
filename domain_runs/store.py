@@ -64,17 +64,19 @@ class RunStore:
             require_active(conn,ontology_id)
         version = _version(_required(conn, "SELECT * FROM versions WHERE ontology_id=? AND version_id=?",
                                     (ontology_id, version_id)))
-        self.storage.read_bytes(version["path"], version["payload_sha256"])
         sources = []
         from ontology_assets.robotics_application import is_application, load, verify_sources
         application = is_application(version)
         if application:
             load(self.storage, conn, version)
-            verify_sources(self.storage, conn, version)
-        for sid in version["source_asset_ids"]:
-            source = _required(conn, "SELECT * FROM sources WHERE source_asset_id=?", (sid,))
-            if not application or source['role'] not in ('behavior_tree', 'node_models'):
-                self.storage.read_bytes(source["path"], source["sha256"])
+            records = verify_sources(self.storage, conn, version)
+        else:
+            self.storage.verify_file(version["path"], version["payload_sha256"], version["byte_size"])
+            records = [_required(conn, "SELECT * FROM sources WHERE source_asset_id=?", (sid,))
+                       for sid in version["source_asset_ids"]]
+            for record in records:
+                self.storage.verify_file(record["path"], record["sha256"], record["byte_size"])
+        for source in records:
             sources.append({key: source[key] for key in ("source_asset_id", "role", "media_type", "sha256", "byte_size")})
         validation = version["validation"] or {}
         return {"ontology_id": ontology_id, "version_id": version_id, "domain": asset["domain"],
@@ -317,19 +319,18 @@ class RunStore:
             return [dict(row) for row in conn.execute("SELECT * FROM run_artifacts WHERE run_id=? ORDER BY rowid",
                                                      (run_id,))]
 
-    def read_artifact(self, run_id, artifact_id):
+    def _artifact_record(self, run_id, artifact_id):
         with self.storage.transaction() as conn:
             _run(conn, run_id)
-            record = dict(_required(conn, "SELECT * FROM run_artifacts WHERE run_id=? AND artifact_id=?",
-                                    (run_id, artifact_id)))
-        return self.storage.read_bytes(record["path"], record["sha256"])
+            return dict(_required(conn, "SELECT * FROM run_artifacts WHERE run_id=? AND artifact_id=?",
+                                  (run_id, artifact_id)))
+
+    def read_artifact(self, run_id, artifact_id):
+        return self.storage.read_record(self._artifact_record(run_id, artifact_id))
 
     def verify_artifact(self, run_id, artifact_id):
-        """DR-191: check a registered artifact's digest and length without loading it whole."""
-        with self.storage.transaction() as conn:
-            _run(conn, run_id)
-            record = dict(_required(conn, "SELECT * FROM run_artifacts WHERE run_id=? AND artifact_id=?",
-                                    (run_id, artifact_id)))
+        """Check the registered file in bounded chunks."""
+        record = self._artifact_record(run_id, artifact_id)
         return self.storage.verify_file(record["path"], record["sha256"], record["byte_size"])
 
     def manifest(self, run_id):
@@ -343,9 +344,10 @@ class RunStore:
         if len(manifests) != 1:
             raise ValueError("运行缺少唯一的产物清单。")
         record = manifests[0]
-        value = json.loads(self.storage.read_bytes(record["path"], record["sha256"]))
+        value = json.loads(self.storage.read_record(record))
         if value != _manifest(run, records):
             raise ValueError("清单与登记的运行或工件不一致。")
         for item in records:
-            self.storage.read_bytes(item["path"], item["sha256"])
+            if item["kind"] != "manifest":
+                self.storage.verify_file(item["path"], item["sha256"], item["byte_size"])
         return value

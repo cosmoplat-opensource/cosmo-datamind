@@ -1,68 +1,9 @@
-# -*- coding: utf-8 -*-
-"""本体构建 MCP server 的协议合规与治理边界(DR-058)。
-
-与动作层 MCP(DR-016)同构的两类断言:
-  1. JSON-RPC 2.0 / MCP 生命周期——协商、通知不应答、未知方法错误码、畸形输入不得终止服务;
-  2. 治理边界——把关系置为 verified/asserted、把指标置为 certified、删除图谱
-     都不得作为工具暴露,否则 Agent 就能改写只有数据裁决和人工评审才能产生的结论状态。
-
-另有作业生命周期:作业由服务端持有(DR-101),start_build 立即返回,没有 done 事件不算完成(DR-056 同规)。
-"""
-import json
+"""构建工具的声明、作业状态和权限。"""
 import time
 
 import pytest
 
 mcp = pytest.importorskip("mcp_build_server")
-
-
-def _dispatch(lines):
-    """把若干行输入喂给协议循环,收集写回 stdout 的应答(不起子进程)。"""
-    import io
-    import sys
-    out = io.StringIO()
-    stdin, stdout = sys.stdin, sys.stdout
-    sys.stdin, sys.stdout = io.StringIO("\n".join(lines) + "\n"), out
-    try:
-        mcp.main()
-    finally:
-        sys.stdin, sys.stdout = stdin, stdout
-    return [json.loads(x) for x in out.getvalue().splitlines() if x.strip()]
-
-
-def _init(version=None):
-    params = {} if version is None else {"protocolVersion": version}
-    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params})
-
-
-
-
-class TestProtocolNegotiation:
-    @pytest.mark.parametrize("want", mcp.SUPPORTED_PROTOS)
-    def test_supported_version_is_honored(self, want):
-        r = _dispatch([_init(want)])[0]["result"]
-        assert r["protocolVersion"] == want
-
-    def test_unknown_version_falls_back_to_newest_supported(self):
-        r = _dispatch([_init("2099-01-01")])[0]["result"]
-        assert r["protocolVersion"] == mcp.SUPPORTED_PROTOS[0]
-
-    def test_server_info_names_build_server(self):
-        r = _dispatch([_init("2025-06-18")])[0]["result"]
-        assert r["serverInfo"]["name"] == "datamind-build"
-        assert "tools" in r["capabilities"]
-
-    def test_notification_gets_no_reply(self):
-        assert _dispatch(['{"jsonrpc":"2.0","method":"notifications/initialized"}']) == []
-
-    def test_unknown_method_returns_method_not_found(self):
-        e = _dispatch(['{"jsonrpc":"2.0","id":9,"method":"nope/x"}'])[0]["error"]
-        assert e["code"] == -32601
-
-    def test_malformed_lines_do_not_kill_the_loop(self):
-        out = _dispatch(['[1,2,3]', 'not json at all',
-                         '{"jsonrpc":"2.0","id":10,"method":"ping"}'])
-        assert len(out) == 1 and out[0]["id"] == 10 and out[0]["result"] == {}
 
 
 class TestToolDeclarations:

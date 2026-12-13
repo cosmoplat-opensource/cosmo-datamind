@@ -42,7 +42,11 @@ python -m playwright install chromium webkit firefox
 python scripts/check.py --suite all
 ```
 
-也可用 `--suite unit` 运行单元、前端行为、覆盖率和静态检查，用 `--suite integration` 运行隔离 HTTP 与十轮变序回归，用 `--suite ui` 运行桌面与窄屏浏览器验收。隔离检查的本地报告默认写入 `.check-results/`。要单独比对合成数据库场景与参考答案，可运行 `python scripts/scenario_bench.py`。[CI 工作流](../../.github/workflows/ci.yml) · [场景基准](../../specs/decisions/DR-067-scenario-regression-benchmark.md)
+本地运行 `--suite unit` 时，检查脚本执行静态检查、单元测试、前端行为测试和隔离 HTTP 回归。持续集成将单元测试拆分为多个并行任务，待各组及 HTTP 回归完成后合并覆盖数据。同一条语句或分支出口即使在多个进程执行，也只计一次。可用 `--suite integration` 单独运行 HTTP 与十轮变序回归，用 `--suite ui` 验收桌面和窄屏页面。
+
+Python 生产代码的综合覆盖率下限为 **99%**。分子为已执行的语句数与已覆盖的分支出口数之和，分母为全部可执行语句数与分支出口数之和。统计范围包括服务、部署入口和运行时加载的 Python 技能脚本。测试代码、样例数据生成脚本和开发检查工具不参与统计。浏览器测试单独报告运行结果，前端 JavaScript 执行情况不计入该百分比。具体范围见 [覆盖率配置](../../pyproject.toml)。
+
+隔离检查的本地报告默认写入 `.check-results/`。要单独比对合成数据库场景与参考答案，可运行 `python scripts/scenario_bench.py`。[CI 工作流](../../.github/workflows/ci.yml) · [场景基准](../../specs/decisions/DR-067-scenario-regression-benchmark.md)
 
 要核对保存上限、会话并发、局部切库、服务恢复、CSV 回读和键盘导航，可单独运行状态切换回归。
 

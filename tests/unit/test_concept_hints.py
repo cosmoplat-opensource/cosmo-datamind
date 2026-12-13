@@ -218,3 +218,37 @@ def test_build_attaches_family_members_and_reports_hints(make_sqlite, tmp_path, 
     ir = server.load_ir(done["graph_key"])
     fam = [o for o in ir["objects"] if (o.get("evidence") or {}).get("family")]
     assert fam and all(len(o["tables"]) >= 2 for o in fam)
+
+
+def test_table_core_recognizes_site_and_variant_suffixes():
+    names = [base + "_" + suffix for base in ("product", "machine", "inventory") for suffix in ("xa", "xb")]
+    names += ["factory_17_work_order", "23_machine"]
+    cores, pre, suf = ch.name_cores(names, rounds=1)
+    assert cores["factory_17_work_order"] == "work_order"
+    assert cores["23_machine"] == "machine" and "23" in pre
+    assert cores["inventory_xb"] == "inventory" and "xb" in suf
+
+
+def test_split_skips_stale_catalogs_and_ambiguous_categories():
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+        create table meta_device_type(dev_type_code,dev_type_name);
+        insert into meta_device_type values ('A','变频器'),('B','电能表');
+        create table devices(mete_dev_type_code);
+        insert into devices values ('A'),('B'),('C');
+        create view devices_copy as select * from devices;
+        """)
+        cols = {k: ["mete_dev_type_code"] for k in ("devices", "devices_copy", "missing")}
+        cols["meta_device_type"] = ["dev_type_code", "dev_type_name"]
+        rows = {k: 3 for k in cols}
+        assert not ch.category_splits(db, cols, rows)
+        db.execute("delete from devices where mete_dev_type_code='C'")
+        assert len(ch.category_splits(db, cols, rows)) == 2
+        db.execute("update meta_device_type set dev_type_name='设备'")
+        assert not ch.category_splits(db, cols, rows)
+        db.execute("drop table meta_device_type")
+        assert not ch.category_splits(db, cols, rows)
+        assert not ch.version_duplicates(db, {"device": ["device_code", "update_time"]}, {"device": 40})

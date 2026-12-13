@@ -19,6 +19,7 @@ import importlib.util
 import json
 import os
 import re
+import ir_shape
 import sys
 import time
 
@@ -74,7 +75,7 @@ def run_after_build(ir, db, skill_dir):
     for r in cleaning["rules"]:
         counts[r["kind"]] = counts.get(r["kind"], 0) + 1
     summary["cleaning"] = counts
-    ir.setdefault("scenario", {})["cross_check"] = {**summary, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    ir_shape.ensure_scenario(ir)["cross_check"] = {**summary, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     return summary
 
 

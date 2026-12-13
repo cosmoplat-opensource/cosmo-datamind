@@ -130,3 +130,25 @@ class TestFrontMatter:
         """解析元数据不得吃掉正文——正文是真正注入构建 prompt 的东西。"""
         text = "---\nname: a\ndescription: d\n---\n\n## 步骤\n\n正文内容\n"
         assert skill_registry.skill_body(text).startswith("## 步骤")
+
+
+def test_discovery_and_injection_tolerate_unreadable_files(tmp_path, monkeypatch):
+    (tmp_path / "empty").mkdir()
+    _skill(tmp_path, "broken", "内容")
+
+    def fail(*a, **kw):
+        raise PermissionError()
+
+    monkeypatch.setattr(skill_registry, "open", fail, raising=False)
+    assert skill_registry.discover([tmp_path]) == []
+    monkeypatch.setattr(skill_registry, "discover", lambda roots: [{"name": "broken", "skill_md": "removed"}])
+    assert skill_registry.method_text(["broken"], [tmp_path]) == ("", [])
+
+
+def test_total_cap_includes_separators_and_only_reports_injected_skills():
+    names = ["a", "a", "b", "c"]
+    for budget in (11, 16, 22):
+        text, used = skill_registry.method_text(names, [], custom_loader=lambda key: key * 4, total_cap=budget)
+        assert len(text) <= budget
+        assert used == (["a"] if budget < 22 else ["a", "b"]) and text.count("〔技能 a〕") == 1
+        assert all("〕\n" + key in text for key in used)

@@ -190,3 +190,41 @@ def test_server_failure_is_reported_and_marks_the_connection(hive_source):
     body = client.post("/api/query", json={"src": source, "sql": "SELECT 'OOM'"})
     assert body.status_code == 400 and "内存不足" in body.json["error"]
     assert status(client, source)["live_status"] == "failed"
+
+
+def test_bridge_compiler_cache_and_failed_publish(tmp_path, monkeypatch):
+    from pathlib import Path
+    from unittest.mock import Mock
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(shutil, "which", lambda *a, **kw: None)
+    assert hive_bridge._compiled("java") is None
+    monkeypatch.setattr(shutil, "which", lambda *a, **kw: "javac")
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=Done({}, 1)))
+    assert hive_bridge._compiled("java") is None
+    assert not list(tmp_path.glob("hive-bridge-*"))
+
+    def compile(args, **kwargs):
+        (Path(args[args.index("-d") + 1]) / "HiveJdbcBridge.class").write_bytes(b"class")
+        return Done({})
+
+    monkeypatch.setattr(subprocess, "run", compile)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", Mock(side_effect=OSError("failed publication")))
+        assert hive_bridge._compiled("java") is None
+    published = hive_bridge._compiled("java")
+    assert (published / "HiveJdbcBridge.class").is_file()
+    assert hive_bridge._compiled("java") == published
+    compiled = published / "HiveJdbcBridge.class"
+    compiled.unlink()
+
+    class ConcurrentCompiler:
+        def __enter__(self):
+            compiled.write_bytes(b"concurrent")
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(hive_bridge, "_COMPILE_LOCK", ConcurrentCompiler())
+    assert hive_bridge._compiled("java") == published and compiled.read_bytes() == b"concurrent"

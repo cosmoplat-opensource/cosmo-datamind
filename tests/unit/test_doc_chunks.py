@@ -43,7 +43,7 @@ class TestChunking:
         rows = "\n".join(f"| col_{i} | int | 说明{i} |" for i in range(200))
         text = "### big_table —— 大表\n| 字段名 | 数据类型 | 说明 |\n| --- | --- | --- |\n" + rows
         cs = dc.chunk_text(text, "d.md", max_chars=500)
-        assert len(cs) > 3 and all(len(c["text"]) <= 500 + 200 for c in cs)
+        assert len(cs) > 3 and all(len(c["text"]) <= 500 for c in cs)
         assert all(c["text"].count("| 字段名 |") >= 1 for c in cs[1:])
 
     def test_bold_subtitle_is_a_heading_but_label_lines_are_not(self):
@@ -134,3 +134,21 @@ def test_long_single_line_is_split_not_truncated():
     chunks = dc.chunk_text(text, "d.docx", max_chars=900, overlap=0)
     assert sum(c["text"].count("句") for c in chunks) == 400           # 不重叠时每个字恰好出现一次
     assert all(len(c["text"]) <= 900 + len("# 标题") + 1 for c in chunks)
+
+
+def test_bold_description_shared_anchor_and_tail_budget():
+    chunks = dc.chunk_text("# sales orders\n**说明文字**\n按月统计\n" + "turnover " * 45, "metrics")
+    assert len(chunks) == 1 and "说明文字" not in chunks[0]["path"]
+    items, stats = dc.select(chunks, anchors=["sales", "orders"], budget=1000)
+    assert len(items) == 1 and stats["anchors_covered"] == 2
+    assert dc.select(chunks, query="turnover", budget=110)[0] == []
+    assert dc.select(chunks, query="turnover", budget=500)[1]["selected"] == 1
+
+
+def test_oversized_first_line_does_not_repeat_in_every_piece():
+    text = "x" * 600
+    assert dc._split_block(text, 100, 0) == ["x" * 100] * 6
+    with pytest.raises(ValueError):
+        dc._split_block(text, 0, 0)
+    sections = dc._split_block("# Test\nalpha 123\nbeta 456\ngamma 789", 19, 5)
+    assert max(map(len, sections)) <= 19 and "gamma 789" in sections[-1]

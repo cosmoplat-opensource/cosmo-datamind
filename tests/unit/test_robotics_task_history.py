@@ -104,3 +104,56 @@ def test_legacy_generated_title_comes_from_saved_response_without_migration(tmp_
         path = f"/{saved['session_id']}/generations/{saved['run_id']}"
         assert get(client, path).get_json()['title'] == TEXT
         assert db_rows(root) == before
+
+
+def test_read_only_history_before_first_task(tmp_path):
+    import sqlite3
+    import pytest
+    from domain_runs.robotics_task_history import TaskHistory, TaskError, _legacy_titles, _title
+    from ontology_assets import AssetStore
+
+    history = TaskHistory(tmp_path)
+    with pytest.raises(TaskError) as caught:
+        history.list(q="工" * 201)
+    assert caught.value.code == "invalid_request"
+    for initialize in [False, True]:
+        if initialize:
+            AssetStore(tmp_path)
+        assert history.list()["total"] == 0
+        with pytest.raises(TaskError) as caught:
+            history.get("missing", "missing")
+        assert caught.value.code == "not_found"
+    assert _title({}, {"run_id": "old", "task": {"part": "urn:part#零件", "station": "工位"}}) == "将零件放到工位"
+    with sqlite3.connect(":memory:") as conn:
+        state = {"s": {}}
+        _legacy_titles(conn, state)
+        conn.execute("CREATE TABLE robotics_task_requests(response text)")
+        conn.execute("INSERT INTO robotics_task_requests VALUES (?)", (json.dumps({"run_id": "r", "session_id": "s"}),))
+        _legacy_titles(conn, state)
+        assert state == {"s": {}}
+
+
+def test_missing_candidate_and_session_have_distinct_errors(tmp_path, monkeypatch):
+    import pytest
+    from domain_runs.robotics_task_history import TaskHistory, TaskError
+
+    _, version, _ = fixture(tmp_path, ready=True)
+    service = TaskService(tmp_path, model()[0], generation_policy="offline")
+    result = message(service, start(service, version))
+    history = TaskHistory(tmp_path)
+    with pytest.raises(TaskError) as caught:
+        history.get("unknown", result["run_id"])
+    assert caught.value.code == "not_found"
+    import domain_runs.robotics_task_history as history_api
+
+    for invalid in ({"session_ref": None}, {"ontology_id": "missing"}):
+        with monkeypatch.context() as patch:
+            decode = history_api._decode
+            patch.setattr(
+                history_api, "_decode", lambda row, decode=decode, invalid=invalid: dict(decode(row), **invalid)
+            )
+            assert all(x["kind"] != "generation" for x in history.list()["items"])
+    monkeypatch.setattr(RunStore, "manifest", lambda *_: {"artifacts": []})
+    with pytest.raises(TaskError) as caught:
+        history.get(result["session_id"], result["run_id"])
+    assert caught.value.code == "artifact_integrity"

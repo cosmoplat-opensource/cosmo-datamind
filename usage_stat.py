@@ -64,12 +64,11 @@ def report(workdir, ir, graph):
     weak: dict = {}
     for r in rels:
         st = (r.get("status") or "")
+        counts = strong if st in ("verified", "asserted") else weak
         for side in (r.get(sk), r.get(tk)):
             if not side:
                 continue
-            (strong if st in ("verified", "asserted") else weak)[side] = \
-                (strong if st in ("verified", "asserted") else weak).get(side, 0) + 1
-
+            counts[side] = counts.get(side, 0) + 1
     rows = []
     for i, o in enumerate(objs):
         key = o.get("id") or o.get("name") or f"_obj{i}"

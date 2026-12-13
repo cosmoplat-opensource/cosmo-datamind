@@ -157,3 +157,108 @@ def test_malformed_model_list_has_a_readable_error(monkeypatch):
     _capture(monkeypatch, {"data": [None, {}, {"id": "a"}, {"id": "a"}, {"id": "b"}]})
     data = server.app.test_client().post("/api/engine/llm/models", json={}).get_json()
     assert data == {"count": 2, "models": ["a", "b"]}
+
+
+def test_config_edit_is_atomic_and_preserves_locked_endpoint(monkeypatch, runtime_queue):
+    import os
+    from copy import deepcopy
+
+    runtime_queue()
+    saved = {"driver": "hermes", "llm": {"model": "before"}}
+    _saved(monkeypatch)
+    monkeypatch.setattr(bp_engine, "_load_engine_cfg", lambda: deepcopy(saved))
+    monkeypatch.setattr(bp_engine, "_save_engine_cfg", saved.update)
+    monkeypatch.setattr(bp_engine, "_apply_engine_cfg", lambda cfg: None)
+    monkeypatch.setattr(bp_engine, "_ENV_LOCKED_AT_BOOT", {"DATAMIND_LLM_BASE"})
+
+    def save(**settings):
+        return server.app.test_client().post("/api/engine/config", json=settings)
+
+    for invalid in (0, False, "²", "1" * 4500):
+        assert save(llm={"base": "", "timeout": invalid}).status_code == 400
+        assert os.getenv("DATAMIND_LLM_BASE") == SAVED_BASE
+        assert saved["driver"] == "hermes"
+    result = save(llm={"base": SAVED_BASE, "key": SAVED_KEY, "timeout": 7, "max_tokens": 256})
+    assert result.json["switched_from"] == "hermes"
+    assert saved["driver"] == "openai" and saved["llm"]["timeout"] == "7"
+    assert SAVED_KEY not in result.text
+    assert save(llm={"base": "", "model": ""}).status_code == 200
+    assert "model" not in saved["llm"]
+    assert os.getenv("DATAMIND_LLM_BASE") == SAVED_BASE
+    assert save(driver="openai").status_code == 200
+
+
+def test_test_endpoints_handle_http_errors_without_echoing_credentials(monkeypatch):
+    import io
+    from urllib.error import HTTPError
+
+    _saved(monkeypatch)
+    monkeypatch.delenv("DATAMIND_LLM_MODEL")
+    c = server.app.test_client()
+    url = "/api/engine/llm/test"
+    assert c.post(url, json={}).status_code == 400
+    assert c.post(url, json={"base": "file:///invalid", "key": "unused"}).status_code == 400
+
+    def unavailable(req, timeout):
+        if req.data:
+            assert json.loads(req.data)["max_tokens"] == 1024
+            raise HTTPError(req.full_url, 429, "limited", {}, io.BytesIO(SAVED_KEY.encode()))
+        raise OSError("unavailable " + SAVED_KEY)
+
+    monkeypatch.setattr(bp_engine.urllib.request, "urlopen", unavailable)
+    response = c.post(url, json={"model": "m", "max_tokens": "invalid"})
+    assert response.json["error"] == "HTTP 429" and SAVED_KEY not in response.text
+    listing = c.post("/api/engine/llm/models", json={})
+    assert listing.json["models"] == [] and SAVED_KEY not in listing.text
+
+
+def test_driver_connection_needs_a_usable_response(runtime_queue):
+    _, calls = runtime_queue("OK", "", OSError("offline"))
+    client = server.app.test_client()
+    results = [client.post("/api/engine/test", json={"driver": "openai"}).json for _ in range(3)]
+    assert [r["ok"] for r in results] == [True, False, False]
+    assert len(calls) == 3
+
+
+def test_runtime_reuse_and_key_precedence(monkeypatch):
+    import os
+
+    _clean_llm_env(monkeypatch)
+    monkeypatch.setattr(srv_engine, "_RT_CACHE", {})
+    monkeypatch.setattr(sys.modules["agent_runtime"], "get_runtime", lambda name: object())
+    instance = srv_engine.runtime_cached("hermes")
+    assert instance is srv_engine.runtime_cached("hermes")
+    monkeypatch.delenv("DATAMIND_PIN_DRIVER", raising=False)
+    monkeypatch.setenv("CLAW_DRIVER", "unknown")
+    assert srv_engine._drv_order(["a", "b"]) == ("a", "b")
+    monkeypatch.setenv("OPENAI_API_KEY", "deployment")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("ZHIPU_API_KEY", "")
+    monkeypatch.delattr(openai_runtime, "register")
+    srv_engine._apply_engine_cfg(
+        {
+            "keys": {
+                "OPENAI_API_KEY": "local",
+                "ANTHROPIC_API_KEY": "configured",
+                "ZHIPU_API_KEY": "",
+                "UNSUPPORTED_KEY": "ignored",
+            }
+        }
+    )
+    assert os.environ["OPENAI_API_KEY"] == "deployment" and os.environ["ANTHROPIC_API_KEY"] == "configured"
+    assert "ZHIPU_API_KEY" not in os.environ and os.getenv("UNSUPPORTED_KEY") != "ignored"
+    assert instance is not srv_engine.runtime_cached("hermes")
+
+
+def test_clear_saved_key_and_invalid_config_shape(monkeypatch):
+    import os
+
+    saved = {}
+    monkeypatch.setattr(bp_engine, "_load_engine_cfg", lambda: {"keys": {"OPENAI_API_KEY": "previous"}})
+    monkeypatch.setattr(bp_engine, "_save_engine_cfg", saved.update)
+    monkeypatch.setattr(bp_engine, "_apply_engine_cfg", lambda cfg: None)
+    monkeypatch.setenv("OPENAI_API_KEY", "previous")
+    client = server.app.test_client()
+    assert client.post("/api/engine/config", json=[]).status_code == 400
+    assert client.post("/api/engine/config", json={"keys": {"OPENAI_API_KEY": ""}}).status_code == 200
+    assert saved["keys"] == {} and "OPENAI_API_KEY" not in os.environ

@@ -135,3 +135,12 @@ def test_confirmation_phrase_does_not_choose_missing_objects_or_create_knowledge
     assert request == {'part': 'urn:factory:part-a', 'station': 'urn:factory:station-a',
                        'carrier': None, 'slot': None}
     assert (proposed, conversation, directory) == before
+
+
+def test_revocation_clears_prior_selection_even_without_entity_words():
+    entries = catalog()
+    entries[0]["aliases"] += ["", "  "]
+    for message, field in [("取消之前的任务。", "operation"), ("撤销之前的选择。", "task")]:
+        selected, issues = api().grounded_mentions(task(), messages("选择零件A。", message), entries)
+        assert all(value is None for value in selected.values())
+        assert [issue["code"] for issue in issues] == ["uncertain_" + field]

@@ -220,3 +220,63 @@ def test_partial_extraction_report_survives_persistence_without_invented_asserti
     assert document['coverage'] == detail['report'] and document['abox'] == detail['abox']
     assert all(r['property'] != 'hasBinding' for r in detail['abox']['object_assertions'])
     assert len(h.runtime.calls) == 2
+
+
+def test_design_candidate_checks_semantics_after_digest_verification(tmp_path):
+    from domain_runs import robotics_design_contracts as contracts
+    from ontology_assets import interactive_ontology_graph_view as view
+
+    h = Harness(tmp_path)
+    state = h.candidate()
+    store = RunStore(h.root)
+    run = store.get_run(state["run_id"])
+    files = {a["name"]: store.read_artifact(run["run_id"], a["artifact_id"]) for a in store.artifacts(run["run_id"])}
+    document = json.loads(files["design.json"])
+    content = files["candidate.owl"]
+    assert contracts.validate_candidate(document, content, run) == document
+    with pytest.raises(ValueError):
+        contracts.validate_candidate(dict(document, revision=-1), content, run)
+    with pytest.raises(ValueError):
+        contracts.validate_candidate(dict(document, validation={}), content, run)
+    other = Graph().serialize(format="xml", encoding="utf-8")
+    with pytest.raises(ValueError):
+        contracts.validate_candidate(dict(document, payload_sha256=sha(other)), other, run)
+    changed = deepcopy(document["state"])
+    changed["schema_confirmation"]["tbox"]["data_properties"] = []
+    changed["schema_confirmation"]["tbox"]["classes"] = []
+    changed["schema_confirmation"]["sha256"] = contracts.json_digest(changed["schema_confirmation"]["tbox"])
+    with pytest.raises(ValueError):
+        contracts.check_state(changed)
+    for bad in (changed, dict(changed, stage="other")):
+        with pytest.raises(ValueError):
+            view.project_design(bad)
+
+
+def test_fixed_design_requires_both_artifacts_and_matching_bytes(tmp_path, monkeypatch):
+    from ontology_assets.robotics_design import DesignAssets
+
+    h = Harness(tmp_path)
+    state = h.candidate()
+    reader = DesignAssets(h.root)
+    ref = reader.runs.get_run(state["run_id"])["output_asset_ref"]
+    with monkeypatch.context() as patch:
+        patch.setattr(reader.runs, "manifest", lambda rid: {"artifacts": []})
+        with pytest.raises(ValueError, match="完整"):
+            reader.detail(**ref)
+    read = reader.runs.read_artifact
+    for record in reader.runs.artifacts(state["run_id"]):
+        if record["name"] == "manifest.json":
+            continue
+        damaged = record["artifact_id"]
+
+        def changed(rid, aid, damaged=damaged):
+            data = read(rid, aid)
+            if aid != damaged:
+                return data
+            if data.startswith(b"{"):
+                return json.dumps(dict(json.loads(data), output_asset_ref={})).encode()
+            return b"bad"
+
+        monkeypatch.setattr(reader.runs, "read_artifact", changed)
+        with pytest.raises(ValueError, match="不一致"):
+            reader.detail(**ref)

@@ -207,6 +207,14 @@ def _related_tables(failed, groundings, k=8):
     return list(dict.fromkeys(out))[:k]
 
 
+def _proposal_key(kind, item):
+    """保留筛选条件的大小写，避免合并编码值不同的概念。"""
+    if not item:
+        return None
+    return (kind, item.get("table"), item.get("column"), item.get("filter"), item.get("name_col"),
+            tuple(x["code"] for x in item.get("codes", [])), item.get("name"), item.get("statement"))
+
+
 def _repair_concepts(con, failed, repair, ask, extract, tables, entity_of, result, seen, deadline):
     """DR-138 未通过核验的概念带着原因和真实结构重提,至多 REPAIR_ROUNDS 轮(做法来自对比实验)。"""
     for rnd in range(1, REPAIR_ROUNDS + 1):
@@ -231,7 +239,7 @@ def _repair_concepts(con, failed, repair, ask, extract, tables, entity_of, resul
             mark = len(result["rejected"])
             v = verify_concept(con, c, tables, entity_of.get(str(c.get('table') or '').casefold()),
                                rejected=result["rejected"], deadline=deadline)
-            sig = ('concepts', v.get('table'), v.get('column'), v.get('filter'), None, (), v.get('name'), None) if v else None
+            sig = _proposal_key('concepts', v)
             if v and sig not in seen:
                 seen.add(sig)
                 v["repaired_round"] = rnd
@@ -282,9 +290,7 @@ def build(con, ir, docs, questions, ask, extract, deadline=None, brief=None, rep
                 if (kind == 'concepts' and not v and len(result['rejected']) > mark
                         and result['rejected'][-1]['reason'] in REPAIRABLE):
                     failed.append((c, result['rejected'][-1]['reason']))
-                # Preserve SQL literal case; code='A' and code='a' may differ.
-                sig = (kind, v.get('table'), v.get('column'), v.get('filter'), v.get('name_col'),
-                       tuple(x['code'] for x in v.get('codes', [])), v.get('name'), v.get('statement')) if v else None
+                sig = _proposal_key(kind, v)
                 if v and sig not in seen:
                     seen.add(sig)
                     result[kind].append(v)

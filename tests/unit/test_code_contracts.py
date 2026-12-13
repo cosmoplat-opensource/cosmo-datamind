@@ -380,3 +380,76 @@ def test_build_with_uploaded_code_fills_labels_and_records_contracts(make_sqlite
     wip = next(o for o in ir["objects"] if o["name"] == "过站")
     assert any(a.get("cn") == "线别ID" and a.get("cn_source") == "代码注释" for a in wip.get("attrs", []))
     assert ir["scenario"]["code_contracts"]["joins"]
+
+def test_unreadable_and_oversized_evidence_has_no_contracts(monkeypatch):
+    assert cc.read_zip(b"broken") == cc.read_docx(b"broken") == ""
+    archive = _zip({"中文.sql": "select 1", "notes.sql": "select 2"})
+    assert "中文.sql" in cc.read_zip(archive)
+    with monkeypatch.context() as patch:
+        patch.setattr(cc, "TOTAL_CAP", 5)
+        assert "select" not in cc.read_zip(archive)
+
+    def fail(*args, **kwargs):
+        raise OSError("damaged")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", fail)
+    assert not cc.read_zip(archive)
+
+
+def test_repeated_and_reversed_bindings_resolve_only_physical_columns():
+    sql = """SELECT * FROM orders o JOIN sys_dict d ON o.status=d.code AND o.tenant_id=d.tenant_id
+           AND d.dict_code='STATUS' AND o.flag='x' AND o.id=o.other AND stale.id=o.id;
+           SELECT * FROM orders o JOIN sys_dict d ON o.absent=d.code;
+           SELECT * FROM where;"""
+    js = 'const request="/api/sales/orders";const args={dictCode:"STATUS"}'
+    sources = [("r.sql", sql), ("view.js", js)]
+    contract = cc.extract(sources * 2)
+    cols = {"orders": [("status", "TEXT")], "sys_dict": [("code", "TEXT"), ("dict_code", "TEXT")]}
+    resolved = cc.resolve(contract, cols)
+    assert len(resolved) == len(contract["apis"]) == len(contract["dicts"]) == 1
+    assert len(cc.resolve_codebooks(contract, cols)) == 1
+    assert cc.hit(resolved, "orders", "status", "sys_dict", "code")
+    assert not cc.hit(resolved, "orders", "wrong", "sys_dict", "code")
+    prompt = cc.text_for_prompt(contract, resolved)
+    assert "STATUS" in prompt and "/api/sales/orders" in prompt
+    assert not cc.text_for_prompt({}, resolved, scope=["products"])
+
+
+def test_column_comments_require_a_resolvable_parent():
+    tables = {"orders": [("emp", "INT")], "staff": [("id", "INT")], "details": [("name", "TEXT")]}
+    notes = {
+        ("unknown", "emp"): "引用 staff",
+        ("orders", "emp"): "引用 orders, 引用 staff, 引用 staff, 引用 details, 引用 retired",
+    }
+    (link,) = cc.comment_contracts(notes, tables)
+    assert link["a"] == ["orders", "emp"] and link["b"] == ["staff", "id"]
+
+
+def test_table_family_and_loose_parent_must_match_child_key():
+    lookup = cc._table_matcher(["ods_north_work_order", "ods_south_work_order", "dim_work_order", "dim_item"])
+    assert lookup("erp_north_work_order") == ["dim_work_order", "ods_north_work_order", "ods_south_work_order"]
+    relation = {"a": ["work_order", "item_code"], "b": ["item", "id"], "any_parent_col": True}
+    assert not cc.hit([relation], "work_order", "other", "item", "id")
+    assert cc.hit([relation], "work_order", "item_code", "item", "code") == relation
+
+
+def test_unrelated_join_alias_is_not_a_dictionary_mapping():
+    sql = """SELECT * FROM orders o JOIN stores s ON o.store_id=s.id
+           JOIN sys_dict d ON d.code=o.status AND d.dict_code='STATUS'"""
+    contracts = cc.extract([("status.sql", sql)])
+    (book,) = contracts["codebooks"]
+    assert book["column"] == "status"
+    cols = {"orders": [("status", "TEXT")], "sys_dict": [("dict_code", "TEXT")]}
+    assert len(cc.resolve_codebooks({"codebooks": [book, book]}, cols)) == 1
+
+
+def test_duplicate_labels_and_legacy_zip_names(monkeypatch):
+    import zipfile
+    from unittest.mock import Mock
+
+    java = "/** 物料编码\n */\nprivate String itemCode;\n/** 主键\n */\nprivate String id;"
+    contract = cc.extract([("Item.java", java)] * 2)
+    assert [x["column"] for x in contract["labels"]] == ["item_code"]
+    archive = Mock()
+    archive.infolist.return_value = [zipfile.ZipInfo("é.txt")]
+    assert not cc._read_members(archive)

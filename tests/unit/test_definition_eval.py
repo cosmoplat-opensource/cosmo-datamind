@@ -87,3 +87,12 @@ class TestBatch:
         assert rep["scored"] == 2
         assert 0.0 <= rep["mean_score"] <= 1.0
         assert rep["weak"] >= 1        # 空定义那条应计入待改进
+
+
+def test_short_or_incomplete_definitions_and_english_relative_clause():
+    assert not de._has_genus_differentia("短语")
+    assert not de._has_genus_differentia("零件的完整生产流程")
+    assert de._has_genus_differentia("A machine that measures pressure.")
+    assert de._overlap("", "设备") == 0
+    report = de.score_definition("压力计", "测量介质压力的仪表", "温度探头", judge=lambda *_: 0.2)
+    assert report["dims"]["semantic"] == 0.2 and any("语义" in s for s in report["issues"])

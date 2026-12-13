@@ -201,3 +201,33 @@ def test_existing_legacy_compiler_is_an_independent_six_parameter_oracle():
     result = compiler.instantiate(baseline, config(), models_root=semantics.node_models_from_graph(g),
                                  config_paths=paths, baseline=baseline)
     assert trees(result) == trees(source_root())
+
+
+def test_bundle_integrity_is_checked_even_with_recomputed_digests(sample):
+    import base64
+    import hashlib
+    from domains.robotics import _application_bundle as bundle
+
+    product = adapt(sample)
+    ref = product["origin"]["asset_ref"]
+    for parent, output in [("unknown", ref), (ref["version_id"], ref)]:
+        with pytest.raises(ValueError):
+            bundle.export_bundle(product, output_asset_ref=output, parent_version_id=parent)
+    doc = json_document(exported(product))
+    with pytest.raises(ValueError):
+        bundle.restore_bundle("invalid")
+    for case in ("missing", "term", "mismatch", "xml"):
+        data = deepcopy(doc)
+        if case == "missing":
+            data["current"]["tbox"] = []
+        elif case == "term":
+            data["current"]["abox"][0][0]["kind"] = "invalid"
+        elif case == "mismatch":
+            data["current"]["abox"].pop()
+        else:
+            content = b"<!DOCTYPE root><root/>"
+            data["payload_base64"] = base64.b64encode(content).decode()
+            data["payload_sha256"] = hashlib.sha256(content).hexdigest()
+        data["current_sha256"] = bundle.digest(data["current"])
+        with pytest.raises(bundle.AdaptationError):
+            bundle.restore_bundle(json.dumps(data).encode())

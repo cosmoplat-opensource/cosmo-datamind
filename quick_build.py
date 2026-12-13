@@ -11,7 +11,6 @@ from pathlib import Path
 import tempfile
 import threading
 import time
-from collections import OrderedDict as _OrderedDict
 import dao_core   # DR-035:裁决决策与命名/重叠原语的集中实现
 import build_quality
 import action_ontology
@@ -23,12 +22,9 @@ qi = lambda s: '"' + str(s).replace('"', '""') + '"'   # 安全转义 SQL 标识
 _KIND_BFO = ontology_grounding.KIND_DEFAULTS
 
 
-def _local_relation_reason(source):
-    if source == "declared_fk":
-        return "数据库外键证明可连接性，但不能单独确定 BFO/IOF 关系语义"
-    return "字段命名和取值重叠支持候选连接，但不能单独确定 BFO/IOF 关系语义"
+_KEY_OVERLAP_REASON = "字段命名和取值重叠支持候选连接，但不能单独确定 BFO/IOF 关系语义"
 
-# 模块级可变状态:由 build() 填充,供 DB 相关 helper(distinct/is_key_unique/parent_key)闭包引用。
+# 以下连接和表结构只在一次持锁构建期间使用。
 con: sqlite3.Connection | None = None
 cols_of: dict[str, list[tuple[str, str]]] = {}
 pk_of: dict[str, str | None] = {}
@@ -48,34 +44,6 @@ def _record_query_error(operation, table, column, exc):
         query_errors.append({"operation": operation, "table": str(table)[:120],
                              "column": str(column or "")[:120], "error_type": type(exc).__name__})
 
-
-_UNIQ_CACHE_MAX = 4096          # 容量上限:超出按 LRU 逐出最久未用项
-_uniq_cache: _OrderedDict[tuple[str, str], bool] = _OrderedDict()
-def is_key_unique(t, c):
-    """父连接键须为候选键(值唯一)才构成真 FK。
-
-    COUNT 结果按 (表,列) 缓存——同一父键会被多个子表反复探测,
-    18 万行级大表上避免重复全表扫描。
-
-    每轮 build 清空缓存并开启只读事务,保证全部证据来自同一个快照。
-    只读连接本身不能阻止其他连接写库;因此不能省略该事务。
-    容量按 (表,列) 天然受 schema 规模约束;另设上限,防止极端宽表库占用过多内存,
-    满时按 LRU 逐出单个最久未用项(而非整体清空):同一父键会被多个子表连续探测,
-    命中即刷新为最近使用,热点键因此不会被逐出重建。"""
-    k = (t, c)
-    if k in _uniq_cache:
-        _uniq_cache.move_to_end(k)           # 命中即刷新为最近使用 —— 这才是 LRU
-        return _uniq_cache[k]
-    try:
-        r = con.execute(f'SELECT COUNT(*) n, COUNT(DISTINCT {qi(c)}) d FROM {qi(t)}').fetchone()
-        out = r[0] > 0 and r[0] == r[1]
-    except Exception as exc:
-        _record_query_error("unique", t, c, exc)
-        out = False
-    if len(_uniq_cache) >= _UNIQ_CACHE_MAX:
-        _uniq_cache.popitem(last=False)      # 逐出最久未用项,避免整体清空造成的反复重建
-    _uniq_cache[k] = out
-    return out
 
 # 命名校验/词根原语统一收敛到 dao_core(DR-035),此处再导出保持既有引用不破。
 key_stem = dao_core.key_stem
@@ -132,7 +100,6 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
     """数据驱动构建一张图谱 IR,写入 out 并返回 ir(供测试/编程调用)。"""
     global con, cols_of, pk_of
     db, out = _checked_paths(db, out)
-    _uniq_cache.clear()  # 模块可被重复调用；不同数据库之间不得复用唯一性结论。
     query_errors.clear()
     # 只读打开(mode=ro):建本体只取数、绝不改源库;缺库时显式报错而非静默新建空库
     con = sqlite3.connect(Path(db).as_uri() + "?mode=ro", uri=True, timeout=2.0)
@@ -288,7 +255,7 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
                         "semantic": "not_reviewed", "semantic_status": "not_reviewed",
                         "overlap": round(ov, 1), "note": note, "evidence": ev,
                         "founded_relation": "", "grounding_iri": "", "grounding_status": "unmapped",
-                        "grounding_reason": _local_relation_reason("key_overlap"), "temporal": ""}
+                        "grounding_reason": _KEY_OVERLAP_REASON, "temporal": ""}
                 if self_ref:                                # DR-036:有意的层级自引用,语义化并标记
                     link["verb"] = "上级"
                     link["self_ref"] = True

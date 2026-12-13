@@ -437,3 +437,107 @@ def test_corrupt_executable_structure_cannot_be_treated_as_fillable_parameter(tm
         assert current['status'] == 'error' and current['error']['code'] == 'invalid_ontology'
         assert_no_result(current)
     assert assets.get_version(version['ontology_id'], version['version_id'])['publication_state'] == 'candidate'
+
+
+def test_task_replay_bounds_and_exhausted_dialogue(tmp_path):
+    api = task_api()
+    with pytest.raises(ValueError, match="策略"):
+        api.TaskService(tmp_path, generation_policy="invalid")
+    _, _, version, _, service, session, transport = setup(tmp_path)
+    sid = session["session_id"]
+    assert start(service, version) == session
+    with pytest.raises(api.TaskError) as caught:
+        start(service, version, mode="invalid", request_id="other")
+    assert caught.value.code == "invalid_request"
+    for revision, code in [(True, "invalid_request"), (session["revision"], "invalid_answer")]:
+        with pytest.raises(api.TaskError) as caught:
+            service.generate(sid, expected_revision=revision, request_id="early")
+        assert caught.value.code == code
+    with service._atomic() as conn:
+        current = service._get(conn, sid)
+        current["messages"] = [{"role": "user", "content": "重试"}] * 100
+        service._put(conn, current)
+    with pytest.raises(api.TaskError) as caught:
+        message(service, session)
+    assert caught.value.code == "invalid_request"
+    assert not transport.calls
+    with pytest.raises(api.TaskError) as caught:
+        service._finish({**current, "revision": session["revision"] + 1}, "stale")
+    assert caught.value.code == "session_conflict"
+
+
+def test_clarification_requires_a_matching_entity(tmp_path, monkeypatch):
+    api = task_api()
+    root, _, _, _, service, session, _ = setup(tmp_path, ready=True)
+    issue = {"field": "part", "message": "请选择零部件"}
+    monkeypatch.setattr(api, "grounded_mentions", lambda *_: ({"part": None}, [issue]))
+    state = message(service, session)
+    assert state["issues"] == [issue]
+    graph = graph_of(root, state)
+    part = str(next(graph.subjects(RDF.type, S.Workpiece)))
+
+    def choose(field="part", **kw):
+        return service.choose(
+            state["session_id"], field=field, expected_revision=state["revision"], request_id="choose", **kw
+        )
+
+    for args in ({"field": "station"}, {}, {"target": str(S.missing)}):
+        with pytest.raises(api.TaskError) as caught:
+            choose(**args)
+        assert caught.value.code == "invalid_answer"
+    monkeypatch.setattr(service, "_project", lambda *_: "error")
+    chosen = choose(target=part)
+    assert chosen["task"]["part"] == part
+    assert chosen["error"]["code"] == "invalid_ontology"
+
+
+def test_shacl_diagnostic_preserved_after_retry(tmp_path, monkeypatch):
+    from rdflib import BNode, Graph, SH
+
+    api = task_api()
+    _, _, _, _, service, session, _ = setup(tmp_path, ready=True)
+    graph = Graph()
+    graph.add((S.part, RDFS.label, Literal("部件甲")))
+    report = Graph()
+    for _ in range(2):
+        result = BNode()
+        report.add((result, RDF.type, SH.ValidationResult))
+        report.add((result, SH.focusNode, S.part))
+        report.add((result, SH.resultPath, S.rawValue))
+
+    def fail(state):
+        raise api.consumer.GraphValidationError("internal detail", graph, report)
+
+    monkeypatch.setattr(service, "_evaluate", fail)
+    first = message(service, session)
+    assert first["error"]["code"] == "ontology_validation_failed"
+    assert len(first["issues"]) == 1 and "部件甲" in first["issues"][0]["message"]
+    second = service.generate(first["session_id"], expected_revision=first["revision"], request_id="retry")
+    assert second["issues"] == first["issues"]
+    offline = api.TaskService(service.root, service.model, generation_policy="offline")
+    with offline._atomic() as conn:
+        state = offline._get(conn, first["session_id"])
+        state["generation_policy"] = "offline"
+        offline._put(conn, state)
+    assert offline.get(first["session_id"])["issues"] == first["issues"]
+
+
+def test_generation_failures_with_and_without_issues(tmp_path, monkeypatch):
+    api = task_api()
+    _, _, _, _, service, session, _ = setup(tmp_path, ready=True)
+
+    def unavailable(*a, **kw):
+        raise OSError("sensitive storage detail")
+
+    monkeypatch.setattr(api, "generate_application", unavailable)
+    first = message(service, session)
+    assert first["error"]["code"] == "generation_error"
+    assert "sensitive" not in first["error"]["message"]
+    issues = [{"message": "能力不匹配"}]
+    monkeypatch.setattr(
+        api,
+        "generate_application",
+        lambda *a, **kw: {"run_id": "failed", "result": {"status": "unsupported", "issues": issues}},
+    )
+    after = service.generate(first["session_id"], expected_revision=first["revision"], request_id="retry")
+    assert after["issues"] == issues and after["status"] == "unsupported"

@@ -149,7 +149,9 @@ def _known(results, extra=()):
             derived += [(total, u, f"「{col}」合计"), (max(series), u, f"「{col}」最大值"), (min(series), u, f"「{col}」最小值"),
                         (total / len(series), u, f"「{col}」平均值"), (max(series) - min(series), u, f"「{col}」最大值与最小值之差")]
             head = series[:MAX_PAIR_ROWS]
-            pairs = [(i, i + 1) for i in range(len(head) - 1)] + [(0, len(head) - 1)]
+            pairs = [(i, i + 1) for i in range(len(head) - 1)]
+            if len(head) > 2:
+                pairs.append((0, len(head) - 1))
             for i, j in pairs:
                 x, y = head[i], head[j]
                 where = f"「{col}」第 {i + 1} 行与第 {j + 1} 行"

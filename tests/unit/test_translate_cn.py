@@ -30,3 +30,36 @@ def test_main_translates_and_publishes_complete_json(tmp_path, monkeypatch):
     assert saved["objects"][0]["cn"]
     assert saved["objects"][0]["attrs"][0]["cn"]
     assert [path.name for path in tmp_path.iterdir()] == ["ir.json"]
+
+
+def test_phrases_periods_and_authoritative_labels(tmp_path, monkeypatch):
+    assert translate_cn.tr_col("NET_BOOK_VALUE") == "账面净值"
+    assert translate_cn.tr_col("___") is None
+    assert translate_cn.tr_table("DWS_IN_SALES_DAILY") == "内销日汇总"
+    for unit, label in [("daily", "日"), ("monthly", "月"), ("weekly", "周")]:
+        assert label in translate_cn.tr_table("fact_price_" + unit)
+    target = tmp_path / "ir.json"
+    target.write_text(
+        json.dumps(
+            {
+                "objects": [
+                    {"name": "dim_business_unit", "cn": "组织", "attrs": [{"col": "CODE", "cn": "组织编码"}]},
+                    {"name": "other", "attrs": [{"col": "code"}]},
+                ]
+            }
+        )
+    )
+    monkeypatch.setattr(translate_cn, "IR", str(target))
+    translate_cn.main()
+    first, second = json.loads(target.read_text())["objects"]
+    assert first["cn"] == "组织" and second["attrs"][0]["cn"] == "组织编码"
+
+
+def test_cli_rejects_missing_file(monkeypatch, tmp_path, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["translate_cn", str(tmp_path / "unknown.json")])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(translate_cn.__file__, run_name="__main__")
+    assert exc.value.code == 2 and "IR" in capsys.readouterr().err

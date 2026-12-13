@@ -9,6 +9,7 @@ pass/review/fail 三态结果。它只读 IR、
 from __future__ import annotations
 
 import cq_check
+import ir_shape
 import build_references
 import ontology_domain
 import metric_contract
@@ -193,7 +194,7 @@ def evaluate(ir, cqs=None, definition_threshold=0.6):
     grounding = audit_grounding(ir)
     raw_references = (ir.get("build_manifest") or {}).get("references")
     if not isinstance(raw_references, dict):
-        raw_references = (ir.get("scenario") or {}).get("build_references")
+        raw_references = ir_shape.scenario(ir).get("build_references")
     try:
         reference_profile = build_references.normalize(raw_references, legacy_default=False)
     except ValueError:
@@ -255,7 +256,7 @@ def evaluate(ir, cqs=None, definition_threshold=0.6):
         review_queue.append({"type": "candidate_metrics", "count": metric_counts["candidate"],
                              "desc": f"{metric_counts['candidate']} 个指标尚未通过执行核验或未绑定计算规则",
                              "fix": "补参照 SQL/参考基准后重跑指标核验;计算规则经业务确认后人工置 certified"})
-    query_errors = list((ir.get("scenario") or {}).get("query_errors") or [])
+    query_errors = list(ir_shape.scenario(ir).get("query_errors") or [])
     if query_errors:
         review_queue.append({"type": "adjudication_query_errors", "count": len(query_errors),
                              "desc": f"构建取证过程中有 {len(query_errors)} 项查询失败，不能解释为没有证据",

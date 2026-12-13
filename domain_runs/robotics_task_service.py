@@ -504,20 +504,30 @@ class TaskService:
     def _imported(self, conn, *, name, mode, sha):
         """同名、同模式、同字节的有效导入直接复用。"""
         from ontology_assets.lifecycle import state_in
-        rows = conn.execute("""SELECT v.ontology_id, v.version_id FROM versions v JOIN assets a ON a.ontology_id=v.ontology_id
+        rows = conn.execute("""SELECT v.ontology_id, v.version_id, v.path, v.byte_size,
+            s.path AS source_path, s.byte_size AS source_size
+            FROM versions v JOIN assets a ON a.ontology_id=v.ontology_id
+            JOIN sources s ON s.source_asset_id=json_extract(v.source_asset_ids,'$[0]')
+                AND s.role='imported_ontology' AND s.sha256=v.payload_sha256
             WHERE a.domain='robotics' AND a.name=? AND v.payload_sha256=? AND v.parent_version_id IS NULL
             AND json_extract(v.metadata,'$.build_recipe')='owl_import' AND json_extract(v.metadata,'$.mode')=?
             ORDER BY v.rowid""", (name, sha, mode)).fetchall()
         for row in rows:
-            if state_in(conn, row['ontology_id'])['state'] == 'active':
-                return {'ontology_id': row['ontology_id'], 'version_id': row['version_id'], 'mode': mode}
+            if state_in(conn, row['ontology_id'])['state'] != 'active':
+                continue
+            try:
+                self.storage.verify_file(row['path'], sha, row['byte_size'])
+                self.storage.verify_file(row['source_path'], sha, row['source_size'])
+            except (ValueError, OSError):
+                continue
+            return {'ontology_id': row['ontology_id'], 'version_id': row['version_id'], 'mode': mode}
         return None
 
     def _import_source(self, conn, content, sha):
         for row in conn.execute("SELECT * FROM sources WHERE role='imported_ontology' AND sha256=? AND byte_size=? "
                                 'ORDER BY rowid', (sha, len(content))).fetchall():
             try:
-                self.storage.read_bytes(row['path'], row['sha256'])
+                self.storage.verify_file(row['path'], sha, row['byte_size'])
                 return dict(row)
             except (ValueError, OSError):
                 continue
@@ -530,12 +540,12 @@ class TaskService:
             consumer.load_ontology_bytes(content, mode=mode)
         except (ValueError, TypeError) as exc:
             raise TaskError('invalid_ontology', 'OWL 文件损坏、模式不匹配或不符合平台契约。') from exc
+        sha = digest(content)
         with self._atomic() as conn:
             replay = self._request(conn, 'import', request_id, 'import',
-                {'name': name, 'mode': mode, 'sha256': digest(content)})
+                {'name': name, 'mode': mode, 'sha256': sha})
             if replay is not None:
                 return replay
-            sha = digest(content)
             existing = self._imported(conn, name=name, mode=mode, sha=sha)
             if existing is not None:
                 return self._reply(conn, 'import', request_id, existing)

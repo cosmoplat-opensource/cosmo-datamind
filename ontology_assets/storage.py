@@ -5,8 +5,8 @@ import hashlib
 import os
 from pathlib import Path
 import sqlite3
-import tempfile
 
+from file_publication import staged_bytes
 from srv_context import confine
 
 SCHEMA_VERSION = 9
@@ -204,13 +204,7 @@ class Storage:
             raise ValueError("只读存储不能写入文件。")
         target = Path(confine(self.root, relative))
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".asset-", delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
+        with staged_bytes(target.parent, content, prefix=".asset-") as temporary:
             os.link(temporary, target)
             created = _TRANSACTION_FILES.get()
             if created is not None:
@@ -220,9 +214,6 @@ class Storage:
                 os.fsync(directory)
             finally:
                 os.close(directory)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
         expected = digest(content)
         self.read_bytes(relative, expected)
         return expected
@@ -231,6 +222,13 @@ class Storage:
         content = Path(confine(self.root, relative)).read_bytes()
         if digest(content) != expected:
             raise ValueError("载荷文件摘要与登记记录不一致。")
+        return content
+
+    def read_record(self, record, digest_key="sha256"):
+        """读取登记文件，同时核对摘要和字节数。"""
+        content = self.read_bytes(record["path"], record[digest_key])
+        if len(content) != record["byte_size"]:
+            raise ValueError("文件长度与登记记录不一致。")
         return content
 
     def verify_file(self, relative, expected, size, *, chunk_size=1 << 20):

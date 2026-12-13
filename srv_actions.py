@@ -17,20 +17,21 @@ ACTION_LOG_F = os.path.join(WORK, "action_log.json")
 ACTION_PARAM_TYPES = ("text", "textarea", "select")
 
 
-def load_action_types():
+def _read_list(path):
     try:
-        with open(ACTION_TYPES_F, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError, TypeError):
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f)
+        return value if isinstance(value, list) else []
+    except (OSError, ValueError):
         return []
+
+
+def load_action_types():
+    return _read_list(ACTION_TYPES_F)
 
 
 def load_action_log():
-    try:
-        with open(ACTION_LOG_F, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError, TypeError):
-        return []
+    return _read_list(ACTION_LOG_F)
 
 
 def valid_action_params(params):
@@ -53,9 +54,11 @@ def valid_action_params(params):
             "required": bool(param.get("required")),
         }
         if typ == "select":
+            if not isinstance(param.get("options"), list):
+                return None
             options = [
                 str(option).strip()[:40]
-                for option in (param.get("options") or [])
+                for option in param["options"]
                 if str(option).strip()
             ][:12]
             if not options:

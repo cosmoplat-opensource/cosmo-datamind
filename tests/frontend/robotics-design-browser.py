@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
 from domain_runs import RunStore
 from domain_runs.robotics_design_service import DesignService
@@ -27,16 +27,6 @@ from tests.robotics_seed_support import SeedCache
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable  # noqa: E402
-
-
-@pytest.fixture(scope='session')
-def browser():
-    with sync_playwright() as pw:
-        executable = browser_executable()
-        instance = pw.chromium.launch(executable_path=executable)
-        yield instance
-        instance.close()
 
 
 @pytest.fixture
