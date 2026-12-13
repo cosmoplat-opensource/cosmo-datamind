@@ -293,7 +293,7 @@
 - [IR-013 · 标准资产本地化与目录加载恢复](iterations/IR-013-reference-assets-and-loader-recovery.md)
 - [IR-012 · 恢复行业参照与本体标准构建配置](iterations/IR-012-build-reference-profiles.md)
 - [IR-011 · 单体路由蓝图化](iterations/IR-011-blueprint-modularization.md)
-- [IR-009 · 反幻觉评测台与门槛量化](iterations/IR-009-eval-and-definition-quality.md)
+- [IR-009 · 外键关系识别与概念定义质量评测](iterations/IR-009-eval-and-definition-quality.md)
 - [IR-008 · 裁决核收敛与算法强化](iterations/IR-008-adjudication-core-convergence.md)
 - [IR-007 · 工程校验与 TDD 基础设施](iterations/IR-007-tdd-foundation.md)
 - [IR-006 · IOF/BFO 语义工程层](iterations/IR-006-iof-bfo-semantic-layer.md)

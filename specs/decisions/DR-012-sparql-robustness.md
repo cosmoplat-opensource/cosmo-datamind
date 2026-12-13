@@ -21,7 +21,7 @@ rdflib 的 SPARQL 解析基于 pyparsing,其语法为**进程级全局单例**,�
 乃至假的 `Expected SelectQuery, found 'OPTIONAL'`。**12 并发复现:12/12 全败**。
 - **修复**:`_RDF_LOCK = threading.Lock()` 串行化两个 SPARQL 语法使用点——SPARQL `g.query()` 与
   `pyshacl.validate()`(其内部跑 SPARQL)。Turtle 解析/序列化是独立递归下降解析器,实测不受影响,不加锁。
-  修复后 live 端点 16/32 并发全绿。锁在 `with` 块内,异常也释放,不因解析失败而死锁。
+  修复后 live 端点 16/32 并发测试均通过。锁在 `with` 块内,异常也释放,不因解析失败而死锁。
 
 ### 3. 页面内置默认示例本身是非法 SPARQL
 `ui/index.html` 的默认查询把 `rdf-schema#label>?label` 写成 **`>` 紧贴 `?label`、缺空格**,

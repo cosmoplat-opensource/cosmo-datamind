@@ -40,7 +40,7 @@
 
 ## 验收 Acceptance
 
-- [x] `pytest tests/` 全绿:**43 passed**(单测 40 + 元测试 3)。
+- [x] `pytest tests/` 通过 43 项（40 项单元测试、3 项元测试）。
 - [x] `coverage report`:确定性模块 **72.0%** 基线(此前无覆盖率度量)。
 - [x] `ruff check .`:F/B 规则 **25 条**真 bug 类 findings(F601 重复键 13 条经核验值相同无害;B023 闭包捕获 4 条列为 IR-008 前置排查项)。
 - [x] `test_quick_build.py` 的 git diff 可证「先红(IndexError)后绿(5 passed)」。

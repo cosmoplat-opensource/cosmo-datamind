@@ -53,3 +53,17 @@ def test_governance_guides_amounts_and_exceptions():
         assert len(groups) == 3
         for status, orders, low, exceptions, negatives in groups:
             assert f"（{status}） | {orders:,} | {low:,.2f} | {exceptions} | {negatives} |" in review
+
+
+def test_shipped_database_row_and_table_counts():
+    doc = (ROOT / "examples/README-demo.md").read_text(encoding="utf-8")
+    uri = (ROOT / "examples/demo_metrics.db").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as con:
+        tables = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'"
+        ).fetchall()
+        count = sum(
+            con.execute('SELECT COUNT(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0]
+            for (name,) in tables
+        )
+    assert f"{len(tables)} 张业务表合计 {count:,} 行" in doc

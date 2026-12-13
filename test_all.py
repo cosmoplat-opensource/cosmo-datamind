@@ -250,7 +250,7 @@ chk("前端 cell() 去浮点噪声助手存在", "const cell=" in _ui and "toPre
 chk("数据预览值格统一走 cell()", _ui.count("<td>${cell(")>=5)
 # 错误信息如实:语法错报"查询错误"而非伪装成"超时"(_bounded_ex 区分异常/超时)
 r=po("/api/sparql",json={"query":"SELECT ?x WHERE { ?x <p>?y }","graph":"demo"}); chk("sparql 语法错报『查询错误』非『超时』", r.status_code==400 and "超时" not in r.json().get("error",""))
-# 并发安全:rdflib SPARQL 解析器非线程安全,_RDF_LOCK 串行化后 12 并发须全绿(防 pyparsing 语法污染回归)
+# 同时发起 12 个请求，检查 _RDF_LOCK 保护下的 SPARQL 解析结果。
 import concurrent.futures as _cf
 def _one_sparql(_): return po("/api/sparql",json={"query":_defq,"graph":"demo"}).status_code
 with _cf.ThreadPoolExecutor(max_workers=12) as _ex: _codes=list(_ex.map(_one_sparql, range(12)))
@@ -1001,8 +1001,7 @@ chk("X8c 删后不再注入构建", "ontology-semi-auto" not in _sv2._skill_meth
 chk("X8d 重复删→404", po("/api/build/skill/delete",json={"name":"ontology-semi-auto"}).status_code==404)
 r=po("/api/build/skill/restore",json={"name":"ontology-semi-auto"})
 chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in {x["name"] for x in g("/api/build/skills").json()})
-# 「非空」不足以说明注入正确:一行硬编码摘要也非空。曾因回退摘要覆盖 SKILL.md,
-# 注入量从 1876 字掉到 70 字而全套测试仍全绿——故按「与默认内容实际内容一致」判定。
+# 将实际加载的技能内容与 SKILL.md 正文比对，避免只有摘要时也通过测试。
 _sk_md = open("skills_seed/ontology-semi-auto/SKILL.md", encoding="utf-8").read()
 _sk_probe = [ln.strip() for ln in _sk_md.split("\n")
              if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description:"))][:1]
