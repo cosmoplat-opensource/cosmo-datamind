@@ -91,6 +91,8 @@ const cases = {
     await f.ctx.bcInquire();
     assert.deepEqual(body.workload,['产量是多少','能耗趋势']);
     assert.deepEqual(body.cqs,['哪些工单关联订单']);
+    assert.equal(f.$('#bc_send').disabled,false);
+    assert.equal(f.$('#bc_log').getAttribute('aria-busy'),'false');
   },
   async upload_failure_is_not_success() {
     const f=fixture(); f.ctx.FormData=class {append(){}};
@@ -131,6 +133,7 @@ const cases = {
     await f.ctx.bcResume();
     assert.equal(f.state.rendered.length, 0);
     assert.match(f.$('#bc_log').children[0].innerHTML, /服务重启/);
+    assert.equal(f.$('#bc_log').getAttribute('aria-busy'),'false');
     assert.equal(f.state.saved.get('bc_job') || '', ''); assert.equal(f.$('#bc_send').disabled, false);
   },
   async reload_with_nothing_pending_does_nothing() {

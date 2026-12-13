@@ -172,12 +172,17 @@ def test_stream_rejects_unavailable_ontology_and_keeps_execution_errors(planned,
         assert events()[-1]["code"] == "ontology_not_queryable"
     planned("SELECT abs(-9223372036854775808)", "SELECT COUNT(*) AS n FROM fact_sales_order")
     monkeypatch.setattr(server, "narrative_llm", Mock(side_effect=TimeoutError()))
+    verify = Mock(return_value=None)
+    monkeypatch.setattr(server, "_verify_answer", verify)
     stream = events()
     assert any(step.get("step") == "exec_sql" and not step["ok"] for step in stream)
     assert stream[-1]["type"] == "done" and stream[-1]["narrative"]
     for result in (stream, chat().json):
         assert "integer overflow" not in str(result)
         assert "查询执行失败" in str(result)
+    verify.assert_called_once()
+    detail = verify.call_args.args[-1]["error"]
+    assert "查询执行失败" in detail and "integer overflow" not in detail
 
 
 def test_plan_parser_recovers_wrapped_reply_and_failed_stream_uses_template(runtime_queue, planned, monkeypatch):

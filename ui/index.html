@@ -729,7 +729,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/catalog.js?v=3"></script>
 <script src="/assets/modules/database-scope.js?v=3"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
-<script src="/assets/modules/build-stream.js?v=5"></script>
+<script src="/assets/modules/build-stream.js?v=6"></script>
 <script src="/assets/modules/review.js?v=3"></script>
 <script src="/assets/modules/build-prep.js?v=5"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
@@ -906,18 +906,42 @@ function graphOptions(gs,label){
   if(!items.length)return '';
   return `<optgroup label="${gl}">`+items.map(g=>`<option value="${esc(g.id)}">${esc(label(g))}</option>`).join('')+`</optgroup>`;}).join('');
 }
-let G_DELETED_SELECTION=false; window.addEventListener('ontology-lifecycle-changed',e=>{DQ_GRAPHS=null;loaded.graph=0;if(e.detail.state==='deleted'&&(e.detail.legacy_keys||[]).includes($('#g_sel')?.value)){G_DELETED_SELECTION=true;$('#g_sel').value='';gQaSync(null);if(gChart){gChart.destroy();gChart=null;}GRAPH_CUR={key:'',nodes:[],edges:[]};GRAPH_HL=null;$('#g_canvas').textContent='当前本体已移到回收站，请明确选择本体后继续。';$('#g_info').textContent='';$('#g_legend').textContent='';$('#g_detail').style.display='none';$('#g_hlbar').style.display='none';}if(e.detail.state==='deleted'&&(e.detail.legacy_keys||[]).includes(BC.base))bcIterClear();});
-let G_LIST_SEQ=0;
+let G_DELETED_SELECTION=false, G_LIST_SEQ=0;
+function clearGraphSelection(message,info=''){
+ G_DELETED_SELECTION=true;
+ $('#g_sel').value='';
+ gQaSync(null);
+ if(gChart){gChart.destroy();gChart=null;}
+ GRAPH_CUR={key:'',nodes:[],edges:[]};
+ GRAPH_HL=null;
+ $('#g_canvas').textContent=message;
+ $('#g_info').textContent=info;
+ $('#g_legend').textContent='';
+ $('#g_detail').style.display='none';
+ $('#g_hlbar').style.display='none';
+}
+window.addEventListener('ontology-lifecycle-changed',e=>{
+ DQ_GRAPHS=null;
+ loaded.graph=0;
+ if(e.detail.state!=='deleted')return;
+ const keys=e.detail.legacy_keys||[];
+ if(keys.includes($('#g_sel')?.value)){
+  ++G_LIST_SEQ;  // 删除前发出的列表请求不再更新当前选择。
+  clearGraphSelection('当前本体已移到回收站，请重新选择本体。');
+ }
+ if(keys.includes(BC.base))bcIterClear();
+});
 async function graphs(pref){const seq=++G_LIST_SEQ;const got=await JL('/api/graphs');const gs=got||[];
  if(seq!==G_LIST_SEQ)return;            // 只认最后一次调用:重访重取与「在本体图谱中查看」先后返回不定
  if(got)DQ_GRAPHS=gs;                   // 请求失败时保留原来的列表,不用空列表顶替
  $('#g_sel').innerHTML=graphOptions(gs,g=>`${g.name}(${g.nodes}节点/${g.edges}关系)`);
  $('#g_sel').onchange=()=>{G_DELETED_SELECTION=false;const k=$('#g_sel').value;gQaSync(k);drawGraph(k);};
- if(pref&&!gs.some(g=>g.id===pref)){G_DELETED_SELECTION=true;$('#g_sel').value='';gQaSync(null);
-  if(gChart){gChart.destroy();gChart=null;}GRAPH_CUR={key:'',nodes:[],edges:[]};GRAPH_HL=null;
-  $('#g_canvas').textContent='所选本体当前不可用。';$('#g_info').textContent='所选本体不在当前数据库的可用列表中；请切换数据库或重新选择本体。';
-  $('#g_legend').textContent='';$('#g_detail').style.display='none';$('#g_hlbar').style.display='none';return;}
- if(G_DELETED_SELECTION&&!pref){$('#g_sel').value='';gQaSync(null);return;} const want=(pref&&gs.some(g=>g.id===pref))?pref:(gs[0]&&gs[0].id);
+ if(pref&&!gs.some(g=>g.id===pref)){
+  clearGraphSelection('所选本体当前不可用。','当前数据库中没有该本体，请切换数据库或重新选择本体。');
+  return;
+ }
+ if(G_DELETED_SELECTION&&!pref){$('#g_sel').value='';gQaSync(null);return;}
+ const want=pref||gs[0]?.id;
  if(want){G_DELETED_SELECTION=false;$('#g_sel').value=want;gQaSync(want);drawGraph(want);}}
 // 与平台原版一致的 G6 渲染:dagre 分层 + 圆角矩形四色节点 + 折线边(按 status 分色虚实)
 const GKIND=Object.fromEntries(Object.keys(KIND).map(k=>[k,{fill:KCOL(k)+'12',stroke:KCOL(k),text:KCOL(k)}]));
@@ -1459,7 +1483,12 @@ async function instantQ(){const n=$('#iq_sel').value;if(!n)return;
 // 对外统一引擎名：不暴露底层多智能体库(hermes/claude-code/openclaw)
 function engName(r){return {hermes:'智能引擎','claude-code':'智能引擎(备选)',claude:'智能引擎(备选)',openclaw:'经典引擎'}[r]||'智能引擎';}
 let DQ_CONV=null, DQ_UID=0, DQ_ATTS=[], DQ_ABORT=null;
-function dqAbort(){if(DQ_ABORT){try{DQ_ABORT.abort()}catch(_){}DQ_ABORT=null;}}
+function dqAbort(){
+ if(!DQ_ABORT)return;
+ DQ_ABORT.abort();
+ DQ_ABORT=null;
+ $('#chat_btn').disabled=false;
+}
 const EG_Q=['毛利为什么下降?收入有什么变化?产量趋势如何?','最近几个月毛利率的变化趋势','各月收入与实际毛利额对比'];
 async function dqUpload(input){const fs=[...(input.files||[])];if(!fs.length)return;
  const fd=new FormData();fs.forEach(f=>fd.append('files',f));input.value='';
@@ -1682,18 +1711,40 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
   return;}
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
  if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}
-// ── 根因诊断(P21 前三步实演)：意图 → 沿关系召回 → 本体边界内约束生成 ──
-async function diagAsk(){const inp=$('#chat_q');const q=inp.value.trim();if(!q)return;inp.value='';$('#chat_btn').disabled=true;
- DQ_ANC_LAST=null;dqAncBar(null);        // 根因诊断走的是另一条链路，不能挂着深度问数上一轮的锚定条
+function dqQuestionCard(q){
  $('#dqv_deep').classList.remove('dqv-empty');
  const stream=$('#dq_stream');const hero=stream.querySelector('.dq-hero');if(hero)hero.remove();
  stream.insertAdjacentHTML('beforeend',`<div class="dq-usermsg">${esc(q)}</div>`);
  const card=document.createElement('div');card.className='dq-card';stream.appendChild(card);stream.scrollTop=1e9;
+ return {stream,card};
+}
+async function ask(){
+ const input=$('#chat_q'), q=input.value.trim();
+ if(!q)return;
+ input.value='';
+ dqAbort();
+ const ac=new AbortController();
+ DQ_ABORT=ac;
+ $('#chat_btn').disabled=true;
+ try{
+  if(DQ_MODE==='diag')await diagAsk(q,ac);
+  else await dqAsk(q,ac);
+ }finally{
+  if(DQ_ABORT===ac){
+   DQ_ABORT=null;
+   $('#chat_btn').disabled=false;
+  }
+ }
+}
+async function diagAsk(q,ac){
+ DQ_ANC_LAST=null;dqAncBar(null);        // 根因诊断走的是另一条链路，不能挂着深度问数上一轮的锚定条
+ const {stream,card}=dqQuestionCard(q);
  card.innerHTML=`<div class="dq-tags"><span class="dq-t idx">根因诊断</span><span class="dq-t def">限定在本体范围内</span></div>
   <details class="dq-exec" open><summary>执行记录</summary><div class="dq-log" id="_dglog"></div></details><div id="_dgres"></div>`;
  const log=card.querySelector('#_dglog');const res=card.querySelector('#_dgres');
  try{
-  const resp=await appFetch('/api/diagnose/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q})});
+  const resp=await appFetch('/api/diagnose/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ac.signal,body:JSON.stringify({q})});
+  if(!resp.ok){res.textContent='诊断请求失败（HTTP '+resp.status+'）。';return;}
   const rd=resp.body.getReader();const dec=new TextDecoder();let buf='';
   while(true){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
@@ -1713,17 +1764,16 @@ async function diagAsk(){const inp=$('#chat_q');const q=inp.value.trim();if(!q)r
       +`<div class="dq-foot" style="margin-top:8px"><span>仅使用本体内的对象与字段</span><span style="flex:1"></span>
         <span class="dq-react"><span title="有帮助" onclick="dqFb(this,${jsAttr(q)},'useful','diagnose')">有用</span><span title="待改进" onclick="dqFb(this,${jsAttr(q)},'needs_work','diagnose')">待改进</span></span></div>`;
     }}}
- }catch(e){res.innerHTML=`<div class="step" style="color:#b91c1c">诊断请求失败:${esc(''+e)}</div>`;}
- $('#chat_btn').disabled=false;stream.scrollTop=1e9;}
-async function ask(){if(DQ_MODE==='diag')return diagAsk();
- const inp=$('#chat_q');const q=inp.value.trim();if(!q)return;inp.value='';$('#chat_btn').disabled=true;
- if(DQ_ABORT){try{DQ_ABORT.abort()}catch(_){}}DQ_ABORT=new AbortController();const ac=DQ_ABORT;
+ }catch(e){
+  if(ac.signal.aborted)return;
+  res.textContent='诊断请求失败，请稍后重试。';
+ }
+ stream.scrollTop=1e9;
+}
+async function dqAsk(q,ac){
  const started=dqBeginQuestion(),myConv=started.conv;
  if(started.branched)toast('已从历史记录新建分析，原记录保持不变',true);
- $('#dqv_deep').classList.remove('dqv-empty');
- const stream=$('#dq_stream');const hero=stream.querySelector('.dq-hero');if(hero)hero.remove();
- stream.insertAdjacentHTML('beforeend',`<div class="dq-usermsg">${esc(q)}</div>`);
- const card=document.createElement('div');card.className='dq-card';stream.appendChild(card);stream.scrollTop=1e9;
+ const {stream,card}=dqQuestionCard(q);
  const live=[];let status='正在连接引擎…';const pr=[];const scroll=()=>{if(!ac.signal.aborted)stream.scrollTop=1e9;};
  card.innerHTML=`<div class="dq-tags"><span class="dq-t idx">本次新分析 · 引擎运行中</span><span class="dq-t def">demo-deep-qa</span></div>`+
   `<details class="dq-exec" open><summary>执行记录</summary><div class="dq-log" id="_dqlog"></div></details><div id="_dqanc"></div><div id="_dqres"></div>`;
@@ -1735,7 +1785,7 @@ async function ask(){if(DQ_MODE==='diag')return diagAsk();
   const skill=DQ_SKILL||'demo-deep-qa';
   const requestId='qa_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
   const resp=await appFetch('/api/chat/stream',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Cache-Control':'no-cache'},signal:ac.signal,body:JSON.stringify({q,history:CHAT_HIST.slice(-2),skill,graphs:DQ_DS.graphs,tables:DQ_DS.tables,attachments:DQ_ATTS.map(a=>a.name),cache_policy:'bypass',nocache:1,request_id:requestId})});
-  if(!resp.ok){card.innerHTML=`<span class="dq-t warn">请求失败: HTTP ${resp.status}</span>`;$('#chat_btn').disabled=false;return;}
+  if(!resp.ok){card.innerHTML=`<span class="dq-t warn">请求失败: HTTP ${resp.status}</span>`;return;}
   const rd=resp.body.getReader();const dec=new TextDecoder();let buf='',done=null;
   while(true){const {done:fin,value}=await rd.read();if(fin)break;if(ac.signal.aborted)return;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const line=buf.slice(0,i).replace(/^data: /,'');buf=buf.slice(i+2);if(!line.trim())continue;
@@ -1764,7 +1814,6 @@ async function ask(){if(DQ_MODE==='diag')return diagAsk();
    if(live.length||pr.length)rs.insertAdjacentHTML('beforeend',
      `<div class="dq-t warn" style="display:block;margin-top:8px">流中断:${esc(''+e)} —— 以上为中断前已完成的部分</div>`);
    else card.innerHTML=`<span class="dq-t warn">请求失败: ${esc(''+e)}</span>`;}}
- finally{if(DQ_ABORT===ac)DQ_ABORT=null;$('#chat_btn').disabled=false;}
  scroll();}
 // ══════ 本体构建·问询台 ══════
 const BC={src:'demo',srcName:'示例主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};

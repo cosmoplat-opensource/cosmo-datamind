@@ -144,3 +144,17 @@ def test_failed_followup_can_be_saved_again_without_losing_the_previous_turn(pag
     page.reload()
     history_entry(page, CUSTOMERS).click()
     expect(page.locator("#dq_stream .dq-insight")).to_have_text([previous, newest])
+
+
+def test_diagnosis_preserves_plain_question_and_reports_http_failure(page):
+    page.route("**/api/diagnose/stream", lambda route: route.fulfill(status=503, body="private server detail"))
+    page.locator("#mode_diag").click()
+    page.locator("#chat_q").fill("  检查 <b>订单</b>  ")
+    page.locator("#chat_btn").click()
+    stream = page.locator("#dq_stream")
+    expect(stream.locator(".dq-usermsg")).to_have_text("检查 <b>订单</b>")
+    expect(stream.locator(".dq-usermsg b")).to_have_count(0)
+    expect(stream.locator(".dq-card")).to_contain_text("HTTP 503")
+    expect(stream).not_to_contain_text("private server detail")
+    expect(page.locator("#chat_q")).to_be_empty()
+    expect(page.locator("#chat_btn")).to_be_enabled()

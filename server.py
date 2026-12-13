@@ -6112,9 +6112,9 @@ def _chat_impl():
             steps.append({"step": "exec_sql", "ok": True, "info": f'{a.get("title","")} → {len(data["rows"])}行'})
         except QAContractError as exc:
             return jsonify(gate.failure(exc)), 409
-        except Exception as e:
-            err = str(e)[:200]
-            steps.append({"step": "exec_sql", "ok": False, "info": review.execution_failure(a.get("title", ""))})
+        except Exception:
+            err = review.execution_failure(a.get("title", ""))
+            steps.append({"step": "exec_sql", "ok": False, "info": err})
         # DR-080 按结果核对:精确作答每次核对;报告式只在出错或空结果时核对。改写后照样过本体约束校验
         if review.engine_plan and (exact or err or (data is not None and not data["rows"])):
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
@@ -7497,13 +7497,19 @@ def _load_conns():
     v = _load_json(_BUILD_CONN_F)
     return v if isinstance(v, list) else []
 
-_DSN_PREFIX = re.compile(r"(?:(?:jdbc:)?[A-Za-z][A-Za-z0-9+.-]*:)?//")
+
+def _dsn_authority_start(dsn):
+    if dsn.startswith("//"):
+        return 2
+    prefix, sep, _ = dsn.partition("://")
+    if not sep or any(mark in prefix for mark in "/?#@"):
+        return 0
+    return len(prefix) + len(sep)
 
 
 def _without_dsn_userinfo(dsn, marker=""):
     """仅处理地址部分。以最后一个 @ 为界，保留路径、查询参数和片段。"""
-    prefix = _DSN_PREFIX.match(dsn)
-    start = prefix.end() if prefix else 0
+    start = _dsn_authority_start(dsn)
     authority = re.split(r"[/?#]", dsn[start:], maxsplit=1)[0]
     at = authority.rfind("@")
     return dsn if at < 0 else dsn[:start] + marker + dsn[start + at + 1:]
@@ -11398,7 +11404,7 @@ def _parse_dsn(dsn):
     """jdbc:mysql://host:port/db 或 mysql://user:pass@host/db → 部件字典"""
     from urllib.parse import urlsplit
     s = re.sub(r"^jdbc:", "", (dsn or "").strip())
-    u = urlsplit(s if _DSN_PREFIX.match(s) else "//" + s)
+    u = urlsplit(s if _dsn_authority_start(s) else "//" + s)
     return {"scheme": (u.scheme or "").lower(), "host": u.hostname or "", "port": u.port,
             "db": (u.path or "/").lstrip("/"), "user": u.username or "", "password": u.password or ""}
 

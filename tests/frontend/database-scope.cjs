@@ -24,8 +24,9 @@ const cases={
   f.c.graphOptions=()=>'<option value="demo">current source</option>';
   f.c.gQaSync=k=>scopes.push(k);f.c.drawGraph=k=>drawn.push(k);
   f.c.gChart={destroy(){destroyed++;}};
-  f.run("let G_LIST_SEQ=0,G_DELETED_SELECTION=false,GRAPH_CUR={key:'demo'},GRAPH_HL={old:true};");
-  vm.runInContext(ui.slice(ui.indexOf('async function graphs(pref)'),ui.indexOf('// 与平台原版一致的 G6 渲染')),f.ctx);
+  f.run("let loaded={},GRAPH_CUR={key:'demo'},GRAPH_HL={old:true};");
+  f.c.addEventListener=(name,handler)=>{if(name==='ontology-lifecycle-changed') f.changed=handler;};
+  vm.runInContext(ui.slice(ui.indexOf('let G_DELETED_SELECTION'),ui.indexOf('// 与平台原版一致的 G6 渲染')),f.ctx);
   f.$('#g_sel').value='demo';
   await f.c.graphs('built_other_database');
   assert.deepEqual(drawn,[]);assert.equal(f.$('#g_sel').value,'');
@@ -33,6 +34,13 @@ const cases={
   assert.equal(f.run('GRAPH_CUR.key'),'');assert.equal(f.run('GRAPH_HL'),null);
   assert.match(f.$('#g_info').textContent,/数据库/);assert.equal(scopes.at(-1),null);
   await f.c.graphs('demo');assert.deepEqual(drawn,['demo']);
+  const refresh=f.c.graphs('demo');
+  f.changed({detail:{state:'deleted',legacy_keys:['demo']}});
+  await refresh;
+  assert.deepEqual(drawn,['demo']);
+  assert.equal(f.$('#g_sel').value,'');
+  assert.match(f.$('#g_canvas').textContent,/回收站/);
+  assert.equal(f.$('#g_info').textContent,'');
  },
  async scalar_kpi_does_not_invent_a_period(){
   const f=fixture();f.run("VZ_DATA={columns:['n'],rows:[{n:200}]}");
