@@ -235,9 +235,8 @@ async def main():
         (ok if "变更" in aud else bad)("claw 审计面板出数", aud[:40])
         (ok if ("需复核" in aud or "来源" in aud) else bad)("claw 审计含来源/风险维度")
 
-        # ══ 全站布局检查:把"元素都在、就是没法看"这类故障变成可判定的几何量 ══
-        # 起因是技能编排面板 —— 全局 input{width:100%} 把勾选框撑到 224px,同排文本
-        # 被挤成 0 宽、逐字竖排;而当时的计数断言 25 个元素全绿。
+        # 检查控件和文字的实际宽度。仅统计元素数量，无法发现复选框占满整行导致的文字挤压。
+
         SQUEEZE = """(()=>{const bad=[];
           document.querySelectorAll('.page').forEach(pg=>{
             if(getComputedStyle(pg).display==='none')return;

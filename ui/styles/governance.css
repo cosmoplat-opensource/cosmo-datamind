@@ -1,0 +1,91 @@
+#gov_workspace { margin: 0 0 16px; padding: 18px 20px; font-size:13px; line-height:1.65 }
+#gov_workspace .gv-head, #gov_workspace .gv-tools { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+#gov_workspace .gv-tools {justify-content:flex-start}
+#gov_workspace .gv-head strong { font-size:16px; color:#1e3550 }
+#gov_workspace .gv-tools button, #gov_workspace .gv-head button { font-size:13px; padding:7px 13px; min-height:34px }
+#gov_workspace .gv-form {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px 16px; margin:12px 0}
+#gov_workspace :is(input:not([type=checkbox]),select,textarea) {width:100%;margin:3px 0 0;box-sizing:border-box;display:block;min-width:0;background:white;color:#233b52}
+#gov_workspace :is(input,select,textarea):focus-visible {outline:2px solid #3865e8}
+#gov_workspace .gv-form label {display:block; font-size:13px; font-weight:500;color:#38506a;overflow-wrap:anywhere}
+#gov_workspace details {margin-top:11px;border-top:1px solid #e5ebf4;padding-top:11px; overflow-wrap:anywhere}
+#gov_workspace summary {font-weight:600;cursor:pointer; color:#1e476a}
+#gov_workspace .gv-details {background:#f6f9fd;padding:12px 15px;border-radius:8px; margin:8px 0;}
+#gov_workspace .gv-result:not(:empty) {color:#1d4d7c;background:#eff6ff; padding:9px 12px;border-radius:7px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#gov_workspace .gv-warn {color:#99460a;font-weight:600}
+#gov_workspace .gv-ok {color:#05705d;font-weight:600}
+#gov_workspace .gv-badge {font-size:13px; background:#ecf1f8;color:#38506a;border-radius:5px;padding:3px 7px;margin-right:6px}
+#gov_workspace button[disabled] {opacity:.55;cursor:wait}
+#gov_workspace code {white-space:pre-wrap;overflow-wrap:anywhere}
+#gov_workspace .gv-note {font-size:13px;color:#576e83}
+#gov_workspace .gv-reviews {max-height:440px;overflow:auto}
+#gov_workspace .gv-reviews:has(details[open]:not([hidden]) .gvr-review:not([hidden])) {max-height:none}
+#qe_body table {width:100%; min-width:760px; table-layout:fixed}
+#qe_body table th:first-child {width:24%}
+#qe_body table th:nth-child(2) {width:12%}
+#qe_body table :is(td,th,code) {white-space:normal; overflow-wrap:anywhere;word-break:break-word;vertical-align:top}
+#qe_body small {display:block; font-size:13px; color:#58718e;line-height:1.6;margin:4px 0}
+#qe_body small[data-alert] {color:#9a4706}
+#qe_kpis .l { white-space:normal; line-height:1.65;overflow-wrap:anywhere }
+@media(max-width:760px){ #gov_workspace {padding:13px} #qe_kpis {grid-template-columns:1fr!important} }
+
+#gv_schedule {text-align:right; margin-top:6px}
+#gv_alerts:not(:empty) {margin:14px 0; overflow-wrap:anywhere}
+#gv_alerts section {padding:12px 16px;margin:8px 0;background:#fff8ed;border-left:3px solid #d97706;color:#864015;border-radius:6px}
+#gv_alerts section .gv-tools,#gv_records .gv-tools {margin:10px 0;align-items:flex-end}
+#gov_workspace :is(.gv-tools label,fieldset) {min-width:0;max-width:100%;box-sizing:border-box}
+#gv_records fieldset {border:1px solid #cadbeb;padding:8px 12px;margin:10px 0;border-radius:6px}
+#gv_records fieldset label {display:inline-block;margin-right:14px}
+#gv_records fieldset small {color:#576e83}
+#gov_workspace [data-op=publish][disabled] {cursor:not-allowed}
+#gov_workspace [hidden] {display:none}
+#g_evidence:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:#f0f5fb;color:#284971;padding:10px 12px;margin-bottom:10px;border-radius:8px;max-height:110px;overflow:auto;font-size:13px}
+#g_evidence button {font-size:13px;white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:left}
+#g_detail .step {overflow-wrap:anywhere}
+@media(max-width:760px){#gv_schedule{text-align:left}#gv_records .gv-tools label{width:100%}}
+
+
+/* Give the evidence panel its own column so it cannot cover an output node. */
+#g_evidence:not([hidden]) ~ div:has(> #g_detail) {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;align-items:start}
+#g_evidence:not([hidden]) ~ div #g_detail {position:static!important;max-height:calc(100vh - 286px)!important;box-shadow:none!important;width:min(320px,32vw)!important;box-sizing:border-box}
+#g_evidence:not([hidden]) ~ div #g_canvas {height:clamp(320px,calc(100vh - 314px),800px)}
+@media(max-width:900px){
+ #g_evidence:not([hidden]) ~ div:has(> #g_detail){grid-template-columns:minmax(0,1fr)}
+ #g_evidence:not([hidden]) ~ div #g_detail {grid-row:1;width:100%!important;max-height:40vh!important}
+}
+#g_evidence:not([hidden]) ~ div #g_detail .step {font-size:14px;line-height:1.6}
+#g_evidence:not([hidden]) ~ div #g_detail .gd-h {font-size:15px;margin-right:64px}
+@media(min-width:901px){
+ #g_evidence:not([hidden]) ~ div #g_canvas {height:clamp(390px,52vh,680px)}
+}
+
+#gov_workspace :is(.gvr-panel,.gvr-review){font-size:14px;line-height:1.6;overflow-wrap:anywhere;min-width:0}
+#gov_workspace .gvr-panel[open]{padding:15px 17px;border:1px solid #d9e3ef;border-radius:9px;background:#f7faff;color:#263e58}
+#gov_workspace .gvr-panel summary{font-size:15px}
+#gov_workspace .gvr-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:15px 0}
+#gov_workspace .gvr-fields label{min-width:0}
+#gov_workspace .gvr-fields :is(select,input){height:38px;font-size:14px}
+#gov_workspace #gvr_fields{font-size:14px;line-height:1.5;margin:7px 0 12px}
+#gov_workspace #gvr_impact > label{display:block;margin-top:12px}
+#gov_workspace .gvr-review{margin:10px 0 0;padding:15px 18px;border:1px solid #d6e2ef;border-radius:8px;background:white}
+#gov_workspace .gvr-review h4{color:#1e476a;margin:14px 0 7px;font-size:15px}
+#gov_workspace .gvr-review h4:first-child{margin-top:0}
+#gov_workspace [data-review]{margin:10px 0 5px}
+#gov_workspace .gvr-diff{display:grid;grid-template-columns:minmax(8em,1fr) 2fr 2fr;border-bottom:1px solid #e1e8f1}
+#gov_workspace .gvr-diff > *{min-width:0;padding:8px 10px;white-space:pre-wrap}
+#gov_workspace h4 + .gvr-diff{font-weight:600;background:#edf3fa;color:#214365}
+#gov_workspace .gvr-path{background:#f2f7fb;border-left:3px solid #367b88;padding:8px 12px;margin:7px 0}
+#gov_workspace #gvr_paths .gvr-path{background:white}
+#gov_workspace .gvr-path > div{margin-top:5px;color:#295674}
+#gov_workspace .gvr-review .gv-note{display:block;margin-top:7px}
+#gov_workspace #gv_records > details[hidden],#gov_workspace .gvr-review[hidden]{display:none}
+@media(max-width:720px){
+ #gov_workspace .gvr-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ #gov_workspace .gvr-diff{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #gov_workspace .gvr-diff b{grid-column:1/-1;padding:8px 5px 0}
+ #gov_workspace .gvr-diff span{padding:4px 5px 8px}
+ #gov_workspace :is(.gvr-panel[open],.gvr-review){padding:10px}
+}
+@media(max-width:450px){
+ #gov_workspace .gvr-fields{grid-template-columns:minmax(0,1fr)}
+ #gov_workspace .gvr-fields :is(select,input){font-size:16px}
+}

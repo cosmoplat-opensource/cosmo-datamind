@@ -1,14 +1,14 @@
 # DR-060 · 构建前预处理:外部库只读抽样、构建体检与分轮构建
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-050-executable-ontology-build-gate]]、[[DR-052-build-industry-and-standard-references]]、
-  [[DR-059-long-document-evidence-and-energy-carbon-reference]];
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-050](DR-050-executable-ontology-build-gate.md)、[DR-052](DR-052-build-industry-and-standard-references.md)、
+  [DR-059](DR-059-long-document-evidence-and-energy-carbon-reference.md);
   实证=`build_prep.py`、`ext_sample.py`、`server.py:/api/build/prep|/api/build/connect/sample|_gather_evidence|build_inquire`、
   `ui/modules/build-prep.js`、`ui/modules/build-stream.js:bcInquire`、
   `tests/unit/test_build_prep.py`、`tests/unit/test_ext_sample.py`、`tests/unit/test_build_prep_api.py`
 
-## 上下文 / Context
+## 背景
 
 能碳平台 5 个业务库(594 张表)的建模,在正式构建前做了一整套手工预处理:
 只读画像全部库、和设计文档对照、按业务域分轮、把外部库抽样到本地用于数据验证。
@@ -23,7 +23,7 @@
 
 这些手工步骤需要沉淀成产品能力,并且放在使用者建模时实际经过的地方——构建对话台。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 外部库只读抽样(`ext_sample.py`,`POST /api/build/connect/sample`)
 

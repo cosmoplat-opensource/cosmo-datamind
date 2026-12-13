@@ -40,3 +40,13 @@ def test_duplicate_metric_labels_resolve_by_id(results):
     mine = [c for c in results if c.scenario == "同名班次指标"]
     assert {c.id for c in mine} == {"east_total", "west_total"}
     assert all(c.ok for c in mine), [(c.id, c.detail) for c in mine]
+
+
+def test_governed_orders(results):
+    checks=[c for c in results if c.scenario=="订单取数依据"]
+    assert len(checks)==7 and all(c.ok for c in checks),checks
+
+
+def test_governance_cycle(results):
+    checks = [c for c in results if c.scenario == "跨域术语与上游质量"]
+    assert len(checks) == 5 and all(c.ok for c in checks), checks

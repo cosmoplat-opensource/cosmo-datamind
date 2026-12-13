@@ -153,7 +153,7 @@
         <button type="submit" class="dq-send rb-submit">构建机器人本体</button><a class="rb-history-link" href="#jobs">查看构建历史 →</a>
       </form></div>
       <section class="rb-workbench card"><div class="rb-section-title"><h3>构建工作区</h3><span id="rb_stage" class="rb-soft-tag" role="status">等待上传</span></div>
-        <div id="rb_welcome" class="rb-welcome"><div class="rb-empty-mark" aria-hidden="true">◇</div><h3>让已有流程成为可复用的知识</h3><p>在左侧选择两份 XML，点击构建。<br>完成后可查看本体、下载 OWL，并开始描述机器人任务。</p><div class="rb-feature-list"><div><b>技能与流程</b><span>保留原行为树的执行结构</span></div><div><b>配置与参数</b><span>整理已有参数及其来源</span></div><div><b>任务生成</b><span>复用本体，按需补齐信息</span></div></div></div>
+        <div id="rb_welcome" class="rb-welcome"><div class="rb-empty-mark" aria-hidden="true">◇</div><h3>从行为树和节点模型构建本体</h3><p>在左侧选择两份 XML，点击构建。<br>完成后可查看本体、下载 OWL，并开始描述机器人任务。</p><div class="rb-feature-list"><div><b>技能与流程</b><span>保留原行为树的执行结构</span></div><div><b>配置与参数</b><span>整理已有参数及其来源</span></div><div><b>任务生成</b><span>复用本体，按需补齐信息</span></div></div></div>
         <section class="rb-content" data-testid="robotics-run" hidden></section>
       </section></div>`;
     const form = doc.getElementById('rb_form'), runPanel = panel.querySelector('[data-testid="robotics-run"]');

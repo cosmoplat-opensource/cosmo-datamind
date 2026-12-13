@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""intent_check 单测(DR-026)—— 双盲意图检测:两通道各判后比对。"""
+"""核对问题所指的业务对象与 SQL 查询范围（DR-026）。"""
 import intent_check
 
 
@@ -18,7 +18,7 @@ def test_mismatch_when_sql_hits_unrelated_table(ir_healthy):
 
 def test_near_miss_table_name_is_not_fuzzy_matched(ir_healthy):
     """表名须精确匹配:`departments_xyz` 不得被当作 `departments`。
-    若这里放宽成子串/模糊匹配,通道 B 会把没查的对象算成查了,双盲比对随之失真。"""
+    子串匹配会把未查询的表也计入查询范围。"""
     res = intent_check.cross_check("员工有多少", "SELECT count(*) FROM departments_xyz", ir_healthy)
     assert res["actual"]["tables"] == ["departments_xyz"]
     assert res["actual"]["objects"] == []          # 未映射到任何本体对象
@@ -43,6 +43,39 @@ def test_actual_intent_ignores_cte(ir_healthy):
     b = intent_check.actual_intent(sql, ir_healthy)
     assert "employees" not in b["tables"]
     assert "departments" in b["tables"]
+
+
+def test_query_comments_and_projected_labels_cannot_substitute_for_an_object(ir_healthy):
+    for sql in (
+        "WITH unused AS (SELECT * FROM employees WHERE role='员工') SELECT * FROM departments",
+        "SELECT * FROM departments /* JOIN employees */",
+        "SELECT '员工' AS title, count(*) FROM departments",
+        "SELECT * FROM departments -- '员工'",
+        "SELECT * FROM departments WHERE '员工' = '员工'",
+    ):
+        result = intent_check.cross_check("员工有多少", sql, ir_healthy)
+        assert result["actual"]["tables"] == ["departments"]
+        assert result["verdict"] == "mismatch"
+
+
+def test_intent_uses_physical_sources_for_ctes_commas_and_quoted_identifiers(ir_healthy):
+    sql = "WITH src(x) AS (SELECT 1 FROM up.employees) SELECT x FROM src, departments"
+    assert intent_check.actual_intent(sql, ir_healthy)["tables"] == ["departments", "employees"]
+    assert intent_check.actual_intent('SELECT * FROM "工单 明细"', ir_healthy)["tables"] == ["工单 明细"]
+    assert intent_check.actual_intent("SELECT * FROM", ir_healthy)["tables"] == []
+
+
+def test_filter_literals_still_qualify_names():
+    ir = {"objects": [{"id": "fault", "cn": "设备故障", "table": "failures"}]}
+    sql = "SELECT * FROM t WHERE reason IN ('设备故障', '其他')"
+    assert intent_check.cross_check("设备故障", sql, ir)["verdict"] == "unknown"
+    assert intent_check.cross_check("设备故障", "SELECT * FROM (", ir)["verdict"] == "mismatch"
+
+
+def test_nested_query_sources_include_filters_and_set_operands(ir_healthy):
+    sql = ("SELECT * FROM (SELECT id FROM employees UNION SELECT id FROM departments) "
+           "WHERE EXISTS (SELECT 1 FROM sites)")
+    assert intent_check.actual_intent(sql, ir_healthy)["tables"] == ["departments", "employees", "sites"]
 
 
 def test_step_of_marks_mismatch_not_ok(ir_healthy):

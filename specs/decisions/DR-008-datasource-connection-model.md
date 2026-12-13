@@ -1,15 +1,14 @@
 # DR-008 · 数据源与连接模型(内置 / SQLite 校验 / 外部库登记)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-07
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: `server.py` `build_sources`/`build_connect`/`_resolve_src`/`_sqlite_tables`;对齐平台『配置数据源』
+- **状态**　accepted
+- **日期**　2026-07-07
+- **关联**　`server.py` `build_sources`/`build_connect`/`_resolve_src`/`_sqlite_tables`;对齐平台『配置数据源』
 
-## 上下文 / Context
-本体构建、数据连接、数据可视化都需选数据源;要支持「连接多个数据库」,但 DataMind 本地执行(见 [[DR-001-local-readonly-execution]]),
+## 背景
+本体构建、数据连接、数据可视化都需选数据源;要支持「连接多个数据库」,但 DataMind 本地执行(见 [DR-001](DR-001-local-readonly-execution.md)),
 无法在离线环境直连远端 MySQL/Doris/Hive。需在「可用」与「诚实」间取舍。
 
-## 决定 / Decision
+## 设计决定
 - **三类源**,统一经 `_resolve_src(id)` 解析为 (sqlite 路径, 名称):
   - **内置**:`demo`(主库)、`uploads`(上传库),随系统就绪。
   - **SQLite 文件**:登记时**实时校验可读表**(`_sqlite_tables`),就绪即可作构建/取数/浏览源。
@@ -17,7 +16,7 @@
 - 连接持久化于 `workdir/build_connections.json`(`_atomic_json`);默认选中源为**就绪源**(空的上传库自动兜底到首个就绪源,避免「无可读表」报错)。
 
 ## 后果 / Consequences
-- (+) 「连接多个数据库」可用:SQLite 真实可接、外部库可登记展示;取数只在本地可读源发生(安全,见 [[DR-001-local-readonly-execution]])。
+- (+) 「连接多个数据库」可用:SQLite 真实可接、外部库可登记展示;取数只在本地可读源发生(安全,见 [DR-001](DR-001-local-readonly-execution.md))。
 - (+) 诚实:外部库如实标注需驱动,不假装联通。
 - (−) 生产远端库实际取数需另接驱动(planned);当前外部库仅登记元数据。
 

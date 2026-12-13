@@ -267,7 +267,8 @@ def run_business(tmp):
 
 def run_all(tmp):
     return (run_lakehouse(tmp) + run_business(tmp) + run_semantic_catalog(tmp)
-            + run_multi_database(tmp) + run_merge_contract(tmp) + run_shift_metrics(tmp))
+            + run_multi_database(tmp) + run_merge_contract(tmp) + run_shift_metrics(tmp)
+            + run_governed_orders(tmp) + run_governance_cycle(tmp))
 
 
 def run_shift_metrics(tmp):
@@ -442,3 +443,88 @@ def run_merge_contract(tmp):
                 checks.append(Check(name, '删除后阻断查询' if operation == 'delete' else '恢复后从固定版本正常查询',
                                     response.status_code == 200 and ok, str(answer.get('error') or _rows(answer))))
     return checks
+
+
+def run_governed_orders(tmp):
+    server=_server()
+    fx=fixtures.governed_orders(str(Path(tmp)/"contract_order.db"))
+    ir={"objects":[{"id":t,"table":t,"name":t} for t in ("orders","work_orders")],
+        "links":[],"metric_layers":{"atomic":[fx["contract"]]}}
+    name="订单取数依据"
+    with _patched(server,DB=fx["db"],WORK=str(tmp),_anchor_ir=lambda keys:(ir,["demo"],""),
+                  _match_qa_skill=lambda q:None,_repair_sql=lambda *a,**k:None,
+                  _verify_answer=lambda *a,**k:None,narrative_llm=lambda *a,**k:"结果"):
+        client=server.app.test_client()
+        def ask(q,*plans):
+            with _patched(server,agent_sql_plan=lambda *a,**k:{"analyses":[{"title":str(i),"sql":s} for i,s in enumerate(plans)]}):
+                return client.post("/api/chat",json={"q":q,"nocache":True}).get_json()
+        all_sales="select sum(amount) as value from orders"
+        correct=ask(fx["question"],all_sales+" where state='done'")
+        wrong=ask("核对"+fx["question"],all_sales)
+        trace=ask("逐笔追溯工单","select w.id from orders o join work_orders w on o.id=w.id")
+        r=client.post("/api/governance",json=dict(op="draft",table="orders",column="margin",name="毛利",owner="审核",kind="required")).get_json()
+        client.post("/api/governance",json=dict(op="publish",id=r["item"]["id"],reviewer="审核"))
+        partial=ask("订单金额和毛利",all_sales,"select sum(margin) from orders")
+        example = fixtures.product_line_orders(str(Path(tmp)/"lines.db"))
+        with _patched(server,DB=example["db"],_anchor_ir=lambda keys:(example["ir"],["demo"],"")):
+            missing_scope=ask("按产品线看销售额和实际毛利率")
+            all_lines=ask("按产品线看全部订单销售额和实际毛利率")
+            delivered_lines=ask("按产品线看已交付订单销售额和实际毛利率")
+        total_row=(_rows(all_lines) or [{}])[0]
+        rate_row=(_rows(delivered_lines) or [{}])[0]
+        return [Check(name,"产品线范围有歧义时明确追问",not missing_scope["results"] and "全部订单" in missing_scope["narrative"]),
+                Check(name,"分产品线保留金额并指出缺失笔数",total_row.get("销售额_元")==example["all"] and
+                      total_row.get("缺毛利笔数")==1 and total_row.get("实际毛利率_pct") is None),
+                Check(name,"已交付订单的加权实际毛利率",rate_row.get("销售额_元")==example["delivered"] and
+                      rate_row.get("实际毛利率_pct")==example["margin_pct"]),
+                Check(name,"已确认口径正确汇总",(_rows(correct) or [{}])[0].get(fx["contract"]["name"])==fx["delivered"]),
+                Check(name,"漏交付状态时不出数",not wrong["results"] and "口径" in wrong["narrative"]),
+                Check(name,"同名编号无证据不可追溯",not trace["results"]),
+                Check(name,"毛利缺失保留订单金额",partial["answer_status"]["state"]=="partial" and
+                      (_rows(partial) or [{}])[0].get("value")==fx["total"])]
+
+
+def run_governance_cycle(tmp):
+    import data_governance
+
+    server = _server()
+    name = "跨域术语与上游质量"
+    fx = fixtures.governance_cycle(str(Path(tmp) / "gov_cycle.db"))
+    ir = {"objects":[{"id":t,"table":t,"name":t} for t in ("raw_lines","summary","jobs")], "links":[]}
+    reg = data_governance.Registry(tmp, fx["db"])
+    with _patched(server, DB=fx["db"], WORK=str(tmp), _active_ir=lambda: ir, _anchor_ir=lambda keys:(ir,["demo"],""),
+                  _match_qa_skill=lambda q:None, _repair_sql=lambda *a,**k:None, _verify_answer=lambda *a,**k:None,
+                  narrative_llm=lambda *a,**k:"结果"):
+        client = server.app.test_client()
+        def publish(table, column, title, **opts):
+            args = dict(table=table, column=column, name=title, owner="业务", kind="reference", domain="销售")
+            draft = client.post("/api/governance", json={**args,**opts,"op":"draft"}).get_json()["item"]
+            return client.post("/api/governance", json=dict(op="publish", id=draft["id"],reviewer="复核")).get_json()["item"]
+        def ask(q, sql):
+            with _patched(server, agent_sql_plan=lambda *a,**k:{"analyses":[{"title":q,"sql":sql}]}):
+                return client.post("/api/chat",json={"q":q,"nocache":True}).get_json()
+        publish("summary","id","销售订单编号",aliases=[fx["term"]])
+        publish("jobs","id","生产工单编号",aliases=[fx["term"]],domain="生产")
+        ambiguous = ask("查"+fx["term"],"SELECT id FROM summary")
+        scoped = ask("生产域查"+fx["term"],"SELECT id AS result FROM jobs")
+        publish("raw_lines","amt","明细金额",kind="required")
+        publish("summary","total","已交付订单金额",sql=fx["mapping"],asset_type="指标",actions=["review"])
+        def sales():
+            return ask(fx["sales_question"],"SELECT sum(total) AS result FROM summary")
+        blocked = sales()
+        stop = reg.blocking(action="review")
+        untouched = reg.blocking(sql="SELECT id FROM summary")
+        # Simulate the source owner completing a missing value in the synthetic fixture.
+        with sqlite3.connect(fx["db"]) as con:
+            con.execute("UPDATE raw_lines SET amt=? WHERE amt IS NULL",(fx["recovered_amount"],))
+        recovered = sales()
+        alerts = client.get("/api/governance").get_json()["alerts"]
+        return [
+            Check(name,"无关字段保持可用",not untouched),
+            Check(name,"同名术语先追问",not ambiguous["results"] and "业务域" in ambiguous["narrative"]),
+            Check(name,"选定业务域再取数",(_rows(scoped) or [{}])[0].get("result")==fx["job_id"]),
+            Check(name,"上游缺值阻止下游汇总和动作",not blocked["results"] and "raw_lines.amt" in blocked["narrative"]
+                  and "raw_lines.amt" in stop),
+            Check(name,"修复后自动关闭预警并恢复取数和动作",(_rows(recovered) or [{}])[0].get("result")==fx["after_repair"]
+                  and not reg.blocking(action="review") and len(alerts)==1 and alerts[0]["state"]=="resolved"),
+        ]

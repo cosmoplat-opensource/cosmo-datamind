@@ -1,7 +1,7 @@
 # IR-003 · 本体构建问询台(多模态 LLM 自动建模)
 
 - **状态**: delivered
-- **关联**: [[DR-002-multimodal-llm-anti-hallucination-build]]、[[DR-003-runtime-neutral-naming]]、[[DR-008-datasource-connection-model]]、[[DR-009-object-cn-display]]、[[DR-052-build-industry-and-standard-references]]
+- **关联**: [DR-002](../decisions/DR-002-multimodal-llm-anti-hallucination-build.md)、[DR-003](../decisions/DR-003-runtime-neutral-naming.md)、[DR-008](../decisions/DR-008-datasource-connection-model.md)、[DR-009](../decisions/DR-009-object-cn-display.md)、[DR-052](../decisions/DR-052-build-industry-and-standard-references.md)
 
 ## 目标 / Goal
 把「本体构建」重做为对话式**多模态 LLM × 多智能体自动建模**问询台(算法亮点):上传多模态数据 / 连接多库 / 编排技能,

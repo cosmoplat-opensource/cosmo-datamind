@@ -5,7 +5,7 @@
 - **状态 / Status**: delivered
 - **日期 / Date**: 2026-11-04
 - **当前环节**：2026-11-04 用户明确确认整轮交付；T01～T08 完成，Deliverables 与 RBU-01～10 已验收。
-- **关联 / Refs**: [[DR-141-unified-domain-semantic-graph]]、[[DR-142-robotics-source-recipes-and-reverse-build]]、[[DR-145-local-domain-registration-and-application-ui]]、[[DR-146-persistent-build-runs-and-artifact-manifests]]、[[DR-147-robotics-migration-and-compatibility-validation]]。
+- **关联 / Refs**: [DR-141](../decisions/DR-141-unified-domain-semantic-graph.md)、[DR-142](../decisions/DR-142-robotics-source-recipes-and-reverse-build.md)、[DR-145](../decisions/DR-145-local-domain-registration-and-application-ui.md)、[DR-146](../decisions/DR-146-persistent-build-runs-and-artifact-manifests.md)、[DR-147](../decisions/DR-147-robotics-migration-and-compatibility-validation.md)。
 - **前置**：[IR-017](IR-017-ontology-assets-and-persistent-runs.md) 于 2026-11-04 经用户确认 delivered；IR-016 业务内核已交付。
 - **范围**：机器人来源构建 API、UI 及浏览器联动。
 - **流程依据**：先登记需求与验收映射，再依次运行失败测试、实现及回归；本轮范围确认不替代各批新测试覆盖审查。
@@ -279,7 +279,7 @@ T04 已审 70 项全部通过；116 份已跟踪测试/夹具摘要保持不变�
 完整九段检查退出 0：1158 单元通过、5 可选上游跳过；覆盖率 85.0%（保留 81% 门槛）；551 HTTP 通过、8 可选上游跳过；严格 10/10；旧 UI 64、UI 实操 50（3 未配置真实模型跳过）、旧浏览器 10 项通过。
 单元段实际耗时 806.106 秒，保留全部检查与门槛，将原 720 秒预算调整为有界 1200 秒；其他段仍为 360 秒。
 额外完成真实旧 schema 3 库的升级/回滚/只读验证，以及实际 Gunicorn 网络上传、工件摘要核对和整服务重启回查；临时存储和服务均已清理。
-历史 API 指南及 T05 GREEN 记录仅保留本地；公开请求与响应契约见[构建接口测试](../../tests/unit/test_robotics_build_http.py)，隔离检查入口见[仓库测试说明](../../README.md#测试)。
+历史 API 指南及 T05 GREEN 记录仅保留本地；公开请求与响应契约见[构建接口测试](../../tests/unit/test_robotics_build_http.py)，隔离检查入口见[仓库测试说明](../../docs/guide/README.md#开发与测试)。
 T05 的网络验证仅覆盖后端。浏览器联动与整轮验收分别见 T07 和 T08。
 下一任务 T06 编写 UI 行为及真实后端浏览器失败测试，再按 skill 第⑤步提交覆盖审查。
 
@@ -384,7 +384,7 @@ T06 时复跑了 T05 后端的 70 项回归及静态、规约检查，均通过�
 | 全量入口 | 十段全部退出 0，新增 robotics-browser 真正进入 --suite all / ui |
 | 来源保护 | 119 份测试/夹具完全不变；另一份仅有用户明确授权的 lambda 回调修正，全部断言不变 |
 
-历史 UI 指南仅保留本地；公开操作与测试映射见本记录 T07，当前检查入口见[仓库测试说明](../../README.md#测试)。
+历史 UI 指南仅保留本地；公开操作与测试映射见本记录 T07，当前检查入口见[仓库测试说明](../../docs/guide/README.md#开发与测试)。
 T07 在空工作目录启动服务，通过桌面及窄屏页面完成构建。
 本任务只完成 T07，不代替整轮人审；下一步 T08 汇总本轮交付、复核清单及遗留边界，当时尚待整轮确认。
 

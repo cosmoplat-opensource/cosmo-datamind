@@ -1,13 +1,5 @@
 # -*- coding: utf-8 -*-
-"""深度问数链路显式编排文档(docs/pipelines/deep_qa.yaml)与源码的一致性自检。
-
-该 YAML 不参与运行,是给评审对照代码看的。文档最容易在重构后悄悄失真——
-本测试把每个 `code:` 锚点回打到源码:文件必须存在、符号必须还在。
-改了函数名而忘了改文档,这里的测试即不通过。
-
-刻意不引入 yaml 解析器:pyyaml 未在 requirements 中声明,
-测试依赖它会让「按 requirements 装完就能全绿」这条承诺失效。
-"""
+"""核对深度问数流程说明引用的源码文件、符号和执行前检查项。"""
 import pathlib
 import re
 
@@ -57,7 +49,7 @@ def test_every_code_anchor_resolves():
 
 
 def test_gates_documented():
-    """三道执行前关卡必须都在文档里——这是评审最关心的部分,不允许漏写。"""
+    """流程说明应列出四类执行前检查。"""
     text = DOC.read_text(encoding="utf-8")
-    for kw in ("只读", "本体约束拦截", "双盲意图检测"):
-        assert kw in text, f"关卡「{kw}」未在链路文档中说明"
+    for kw in ("只读", "本体约束拦截", "业务依据与字段质量", "查询对象核对"):
+        assert kw in text, f"问数流程说明缺少「{kw}」"

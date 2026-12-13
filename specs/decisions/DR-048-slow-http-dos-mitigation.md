@@ -1,11 +1,10 @@
 # DR-048 · HTTP 慢速攻击缓解(Slowloris)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-08-14
-- **决策者 / Deciders**: Boss(用户,漏洞扫描报告)+ Writer(Claude)
-- **关联 / Refs**: [[DR-006-security-model]];实证=`srv_hardening.py`、`server.py`、`tests/unit/test_srv_hardening.py`、实连复现记录
+- **状态**　accepted
+- **日期**　2026-08-14
+- **关联**　[DR-006](DR-006-security-model.md);实证=`srv_hardening.py`、`server.py`、`tests/unit/test_srv_hardening.py`、实连复现记录
 
-## 上下文 / Context
+## 背景
 
 漏洞扫描系统 2026-08-14 对本服务部署实例(`http://<host>:8092/`)的扫描,
 在 0 紧急 / 0 高危 / **1 中危** / 10 低危 / 7 信息中,唯一中危为:
@@ -21,7 +20,7 @@
 **请求处理器不设任何 socket 超时**、线程数无上限——只发半截请求头即可长期占用连接与线程。
 本地复现:连接存活 **75s+** 未被切断。
 
-## 决定 / Decision
+## 设计决定
 
 新增 `srv_hardening.py`,在 `app.run(request_handler=...)` 处装上三道约束:
 
@@ -56,7 +55,7 @@
 收到 n 字节才把截止时间延后 n/500 秒。滴入式换来的时间微乎其微,正常上传则源源不断地「挣」到时间。
 
 **坑三:检测到了却切不断,而切得太狠又会掐死 SSE。**
-速率闸触发后日志确有 `Request timed out`,但客户端**直到 70s 仍在发**——
+最低速率限制触发后日志确有 `Request timed out`,但客户端**直到 70s 仍在发**——
 因为 Python 3.10+ 里 `socket.timeout` 即 `TimeoutError`,被 Werkzeug 的 `handle()`
 捕获后只记一行日志。且一次 `read(100000)` 会长时间阻塞,夹在读前后的检查根本轮不到执行。
 于是加了「超时即主动 shutdown」+ 看门狗定时器;
@@ -80,7 +79,7 @@
 (> 30s socket 超时)完整结束**,无提前中断。
 中间版本曾因看门狗常挂而把 SSE 打断,已由 `test_watchdog_idle_when_not_reading` 锁住。
 
-## 影响 / Consequences
+## 影响
 
 - (+) 中危漏洞已修复:慢速连接由「无限占用」变为 ~10s 内被切断,且并发有硬上限。
 - (+) 参数全部可经环境变量按部署环境调整,启动横幅如实打印生效值供运维核对。

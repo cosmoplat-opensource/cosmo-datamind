@@ -85,7 +85,7 @@ LLM_PRESETS = [   # 常见服务商的端点前缀,供界面一键填入;模型�
 ENGINE_KEY_VARS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
                    "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY"]
 ENGINE_MODEL_OPTS = {
-    # 全部经 claude CLI 实测可用(2026-07-25);别名 opus/sonnet/haiku 自动跟踪最新版(opus 现解析到 claude-opus-5)
+    # 以下是界面候选项。实际可用的模型和别名取决于本机运行时、账号和服务端配置。
     "claude-code": ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-fable-5",
                     "claude-haiku-4-5-20251001", "opus", "sonnet", "haiku"],
     "hermes": ["gpt-5.5", "gpt-5.3-codex", "glm-4.6", "deepseek-v3", "kimi-k2"],

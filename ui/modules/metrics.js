@@ -91,7 +91,7 @@ async function lineage(name){
  el.innerHTML=`<h3>${esc(m.name||name)} ${mstTag(st)}<span class="tag ok">${esc(LAYER_CN[ly]||ly)}</span>${m.unit?`<span class="tag" style="background:#F4F4F5;color:#606266">${esc(m.unit)}</span>`:''}${m.certified_by?`<span class="muted" style="font-size:12px">确认人 ${esc(m.certified_by)}${m.certified_at?' · '+esc(m.certified_at):''}</span>`:''}</h3>
   ${isC?`<div class="step"><b>计算规则</b>: <code>${esc(c.caliber||'')}</code></div><div class="step"><b>编译 SQL</b>: <code style="font-size:12px;white-space:pre-wrap">${esc(c.compiled_sql||c.compile_error||'')}</code></div>`:''}
   ${m.desc?`<div class="step"><b>业务说明</b>: ${esc(m.desc)}</div>`:''}
-  <div class="step">${srcLine}</div>${d.formula?`<div class="step"><b>计算公式</b>: ${esc(d.formula)}</div>`:''}
+  <div class="step">${srcLine}</div>${govMetric(d)}${d.formula?`<div class="step"><b>计算公式</b>: ${esc(d.formula)}</div>`:''}
   ${evLine}${dimLine}
   ${prov?`<div class="step"><b>来源</b>: <span class="muted">${prov}</span></div>`:''}
   ${(d.inputs||[]).length?`<div class="step"><b>输入指标</b>: ${d.inputs.map(i=>`<a href="#" onclick="event.preventDefault();lineage(${esc(JSON.stringify(i))})">${esc(i)}</a>`).join('、')}</div>`:''}

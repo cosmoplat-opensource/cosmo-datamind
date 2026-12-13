@@ -9,7 +9,7 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
     <button type="button" data-op="in" aria-label="放大">＋</button><button type="button" data-op="out" aria-label="缩小">−</button>
     <button type="button" data-op="types">显示属性类型</button><label>展示范围<select aria-label="展示范围"><option value="all">全部对象</option><option value="business">业务对象与配置</option><option value="skills">技能与流程</option></select></label></div>
     <p class="interactive-ontology-graph-notice" role="status"></p><div class="interactive-ontology-graph-workspace"><div class="interactive-ontology-graph-plot"><svg aria-label="机器人交互式本体图谱"></svg>
-    <div class="interactive-ontology-graph-legend">蓝色圆圈：类别 · 橙色方框：实例 · 绿色：数据值<br>双击类别展开实例，拖动节点联动布局；拖动画布查看其它节点</div></div>
+    <div class="interactive-ontology-graph-legend">蓝色圆圈：类别 · 橙色方框：实例 · 绿色：数据值<br>双击类别展开实例，拖动节点调整位置，拖动画布查看其他节点</div></div>
     <aside class="interactive-ontology-graph-details"><label>节点详情<select aria-label="节点详情"><option value="">选择对象查看详情</option></select></label><div class="interactive-ontology-graph-entity">点击类别或连线，查看定义、属性和来源。</div></aside></div>
     <p class="interactive-ontology-graph-counts"></p>`;
   const q=s=>host.querySelector(s),svg=q('svg'),plot=q('.interactive-ontology-graph-plot'),details=q('.interactive-ontology-graph-entity'),notice=q('.interactive-ontology-graph-notice'),nodeSelect=q('select[aria-label="节点详情"]');

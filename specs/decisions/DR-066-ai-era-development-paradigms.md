@@ -1,20 +1,20 @@
 # DR-066 · 开发范式取舍:哪些对本项目有用、哪些不用
 
-- **状态 / Status**: accepted(修订版:最初按七种范式各落一个产物,评估后删去维护成本高于作用的部分)
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-045-engineering-harness-and-tdd]]、[[DR-046-deterministic-module-unit-tests]]、
-  [[DR-065-end-to-end-parity-code-contracts-and-scoped-keys]];
+- **状态**　accepted(修订版:最初按七种范式各落一个产物,评估后删去维护成本高于作用的部分)
+- **日期**　2026-10-01
+- **关联**　[DR-045](DR-045-engineering-harness-and-tdd.md)、[DR-046](DR-046-deterministic-module-unit-tests.md)、
+  [DR-065](DR-065-end-to-end-parity-code-contracts-and-scoped-keys.md);
   实证=`ontology_domain.py`、`specs/models/valid_rows_rules.json`、`observability.py`、`docs/pipelines/ontology_build.yaml`、
   `tests/meta/test_models.py`、`tests/meta/test_architecture.py`、`tests/unit/test_properties.py`、`tests/unit/test_observability.py`、`AGENTS.md`
 
-## 上下文 / Context
+## 背景
 
 曾尝试把 SDD、STDD、BDD、TDD、DDD、MDD、ODD 七种范式都用上,每种落一个产物(约 2,500 行)。
 按「能防止哪类缺陷、由谁使用、维护成本多少」三项逐一评估,只有一部分产生了实际作用。
 取舍依据本项目的实际情况:一人加 AI 开发,没有独立的产品与测试角色;单进程部署;
 主要风险在裁决与问数口径,而不在跨团队沟通。
 
-## 决定 / Decision
+## 设计决定
 
 ### 保留(有实际作用)
 
@@ -56,7 +56,7 @@
 ## 修订:场景回归基准
 
 保留下来的几项作用有限。DR-063…065 期间发现的缺陷均不是由上述做法发现的,而是通过「用真实数据端到端运行、
-与直接查库的结果比对」发现的。因此把这一做法改为随提交运行的场景回归基准,见 [[DR-067-scenario-regression-benchmark]]。
+与直接查库的结果比对」发现的。因此把这一做法改为随提交运行的场景回归基准,见 [DR-067](DR-067-scenario-regression-benchmark.md)。
 该基准首次运行即检出一个缺陷,并能检出此前修复过的 6 个缺陷。
 
 ## 备选与不做 / Alternatives

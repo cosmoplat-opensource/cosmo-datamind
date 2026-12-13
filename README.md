@@ -6,6 +6,8 @@ COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。�
 
 [快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
 
+[字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
+
 ## 在本机运行
 
 在 macOS 或 Linux 上安装 Python 3.10 或更高版本，在终端执行以下命令。第一次试用可直接打开随仓库提供的制造运营示例库，无需配置模型密钥。
@@ -27,7 +29,7 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 ![六表示例的本体图谱。灰色实线表示已验证的表间关系，橙色虚线表示待复核的候选关系。](docs/img/01-ontology-graph.png)
 
-六张表可在本地生成六个对象和六条关系，其中四条通过数据验证，两条保留为候选。例如，产品编号与产出记录编号都是从 1 开始的整数，即便取值完全重合，也不足以认定它们指向同一对象。接入兼容的模型端点后，可在“深度问数”中提问“最近几个月毛利率的变化趋势”，查看答案所用的表和 SQL。[模型配置与问数教程](docs/TUTORIAL-llm-build-qa.md)
+六张表可在本地生成六个对象和六条关系，其中四条通过数据验证，两条保留为候选。例如，产品编号与产出记录编号都是从 1 开始的整数，即便取值完全重合，也不足以认定它们指向同一对象。从图谱进入“深度问数”，输入“按订单月份统计销售毛利率”，即可在未配置模型的情况下查看查询结果和 SQL。[模型配置与问数教程](docs/TUTORIAL-llm-build-qa.md)
 
 ## 主要功能
 
@@ -39,7 +41,7 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 ## 两种运行方式
 
-不接模型即可构建本体、浏览图谱和运行只读 SQL。对自有数据进行自然语言问数，可在“引擎设置”中配置 OpenAI 兼容端点。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
+本地模式可构建本体、浏览图谱、执行只读 SQL，并按内置模板查询结构匹配的数据。需要按其他业务问题生成 SQL 时，可在“引擎设置”中配置 OpenAI 兼容端点。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
 
 ## 项目获奖
 
@@ -47,7 +49,7 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 <a href="docs/img/awards/oscar_prize.jpeg"><img src="docs/img/awards/oscar_prize.jpeg" width="330" alt="COSMO DataMind 的 2026 OSCAR 尖峰实践奖牌，底座刻有中国信息通信研究院名称"></a>
 
-在 2026 年“数据要素×”大赛中，DataMind 为“面向高价值工业场景的智能体集群研发与应用”项目提供工业本体构建能力。该项目获全国总决赛工业制造赛道二等奖。[获奖名单与现场照片](docs/awards/README.md)
+卡奥斯工业智能研究院（青岛）有限公司参与的“面向高价值工业场景的智能体集群研发与应用”项目获 2026 年“数据要素×”大赛全国总决赛工业制造赛道二等奖。[获奖名单与现场照片](docs/awards/README.md)
 
 <a name="测试"></a>
 

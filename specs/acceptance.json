@@ -983,7 +983,7 @@
     },
     {
       "id": "DEMO-GRAPHS-01",
-      "criterion": "随仓分发的构建产物里,verified 关系都带完整证据(质量闸不判不通过);演示说明只列出实际存在的图谱",
+      "criterion": "随仓本体中标记为 verified 的关系均有完整证据，演示说明只列出实际存在的图谱",
       "tests": [
         "tests/unit/test_shipped_graphs.py::test_every_shipped_graph_has_evidence_behind_its_verified_relations",
         "tests/unit/test_shipped_graphs.py::test_the_demo_readme_lists_only_graphs_that_exist"
@@ -3773,7 +3773,7 @@
       "id": "PR1-LIFECYCLE-01",
       "decision": "DR-159",
       "status": "delivered",
-      "criterion": "本体生命周期:工作目录经符号链接时编辑仍生效;迁移跳过坏图谱并完成;启动时对齐外部改写;基线按内容寻址只存一份;已删除本体只在历史视图可读;开关与机器人功能同一配置来源;问数闸门不与写锁/RDF 锁形成死锁,SQL 在锁外执行后复核,数据写入不使进行中的问答失效,空白图谱项被忽略;执行器不丢刚返回的结果,设计运行有总时限;修复请求在锁外核对新鲜度时,若同号请求已先完成修复,返回其受理结果",
+      "criterion": "本体生命周期:工作目录经符号链接时编辑仍生效;迁移跳过坏图谱并完成;启动时对齐外部改写;基线按内容寻址只存一份;已删除本体只在历史视图可读;开关与机器人功能同一配置来源;问数约束检查不与写锁/RDF 锁形成死锁,SQL 在锁外执行后复核,数据写入不使进行中的问答失效,空白图谱项被忽略;执行器不丢刚返回的结果,设计运行有总时限;修复请求在锁外核对新鲜度时,若同号请求已先完成修复,返回其受理结果",
       "tests": [
         "tests/unit/test_deepqa_host_integration.py::test_legacy_delete_during_sql_is_not_blocked_and_discards_result",
         "tests/unit/test_lifecycle_gate_review_fixes.py::test_symlinked_workdir_edit_and_rewrite_publish_new_versions",
@@ -4708,6 +4708,304 @@
         "tests/frontend/state_transition_browser.py::test_metadata_review_count_tracks_selected_graph_and_revisits",
         "tests/frontend/state_transition_browser.py::test_metadata_coverage_ignores_late_response",
         "tests/frontend/state_transition_browser.py::test_metadata_coverage_times_out_and_refreshes"
+      ]
+    },
+    {
+      "id": "GOV-QA-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "显式命中已确认指标时核对来源、计算和筛选条件。普通、精确、流式问数都应拒绝错误口径。简单指标可在离线时编译，多个同名口径要求澄清。",
+      "tests": [
+        "tests/unit/test_governance.py::test_certified_contract_blocks_wrong_scope_in_all_modes",
+        "tests/unit/test_governance.py::test_simple_metric_offline_and_ambiguous_name",
+        "tests/unit/test_governance.py::test_simple_metric_is_compiled_before_engine_or_saved_skill",
+        "tests/unit/test_governance.py::test_product_line_ambiguity_and_partial_margin",
+        "tests/unit/test_governance.py::test_annual_question_keeps_year_and_distinguishes_cost_basis",
+        "tests/unit/test_governance.py::test_contract_disambiguation_and_wrong_filters",
+        "tests/unit/test_properties.py::test_contract_only_equivalent_mandatory_predicates_pass",
+        "tests/scenarios/test_scenarios.py::test_governed_orders"
+      ]
+    },
+    {
+      "id": "GOV-QA-02",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "按下单月份汇总订单金额和毛利。同步和流式问数采用同一计算口径，时间倒置或超出查询范围时提示核对，缺少必要值或分母为零时毛利率留空。",
+      "tests": [
+        "tests/unit/test_monthly_metrics.py::test_monthly_margin_contract",
+        "tests/unit/test_monthly_metrics.py::test_scoped_months_and_partial_margin",
+        "tests/unit/test_monthly_metrics.py::test_engine_cannot_confirm_a_margin_from_its_own_label",
+        "tests/unit/test_monthly_metrics.py::test_unsupported_time_or_table_never_becomes_an_all_orders_report",
+        "tests/unit/test_monthly_metrics.py::test_incomplete_amounts_never_estimate_profit"
+      ]
+    },
+    {
+      "id": "GOV-REL-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "同名键也要有证据。检查复合键、有效行与父侧重复汇总。仅共用上级对象不能逐单追溯，范围外的外键不生成悬空关系。",
+      "tests": [
+        "tests/unit/test_governance.py::test_relation_needs_evidence_and_trace_needs_business_key",
+        "tests/unit/test_governance.py::test_cte_join_still_needs_a_verified_key",
+        "tests/unit/test_governance.py::test_quick_build_respects_scope_and_conflicting_identifiers",
+        "tests/unit/test_governance.py::test_scoped_join_rejects_comments_and_disjunctions_as_evidence",
+        "tests/unit/test_governance.py::test_join_checks_actual_scope_and_fanout_even_when_quoted"
+      ]
+    },
+    {
+      "id": "GOV-DQ-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "字段画像和候选规则只供复核，发布后仅阻止涉及异常字段和适用范围的查询及已关联动作，审批重新核验。检查区分未检查、执行失败、异常和通过。",
+      "tests": [
+        "tests/unit/test_governance.py::test_rule_review_quality_partial_and_action",
+        "tests/unit/test_governance.py::test_checks_show_real_coverage_and_are_separate_from_row_counts",
+        "tests/unit/test_governance.py::test_governance_footprint_in_api_and_operator_review",
+        "tests/unit/test_governance.py::test_profile_and_candidate_never_auto_publish",
+        "tests/unit/test_governance.py::test_rule_scope_blocks_only_matching_partition",
+        "tests/unit/test_governance.py::test_reference_values_and_field_quality_are_separate"
+      ]
+    },
+    {
+      "id": "GOV-ASSET-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "术语、规则与资产按数据源隔离。解析加工查询，保留计算和过滤依据，按字段查影响范围。已发布卡片用于对应的构建与指标详情，源字段变化提示复核。",
+      "tests": [
+        "tests/unit/test_governance.py::test_governance_lineage_and_scope_isolation",
+        "tests/unit/test_governance.py::test_published_cards_feed_only_matching_build_and_metric",
+        "tests/unit/test_governance.py::test_card_terms_and_impact_read_only",
+        "tests/unit/test_governance.py::test_sql_evidence_is_structural_and_handles_ctes",
+        "tests/unit/test_governance.py::test_lineage_keeps_predicates_and_invalidates_changed_inputs"
+      ]
+    },
+    {
+      "id": "GOV-EVAL-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "用当前数据回算参考答案，区分中文召回覆盖、题设命中、严格一致与范围一致。暂时占用有限重试，编码或内容损坏明确报错。",
+      "tests": [
+        "tests/unit/test_governance.py::test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese",
+        "tests/unit/test_governance.py::test_evaluation_reports_corrupt_input_and_history",
+        "tests/unit/test_governance.py::test_early_read_failure_is_retried_but_corruption_is_not"
+      ]
+    },
+    {
+      "id": "GOV-UI-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "在桌面和窄屏页面核对画像、草稿、复核、发布、血缘、影响范围、历史检查和停用。评测分列呈现范围差异。",
+      "tests": [
+        "tests/unit/test_governance.py::test_review_and_query_ui",
+        "tests/frontend/governance-journey.py::test_governance_journey"
+      ]
+    },
+    {
+      "id": "GOV-MONITOR-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "服务端据各来源的计划检查，异常或字段漂移生成预警，认领保留限制，通过或停用关闭。上游异常阻止受影响的问数与动作。",
+      "tests": [
+        "tests/unit/test_governance_cycle.py::test_alert_lifecycle_and_server_schedule",
+        "tests/unit/test_governance_cycle.py::test_quality_refresh_reconciles_alerts_and_graph_including_upstream",
+        "tests/unit/test_governance_cycle.py::test_monitor_loop_only_runs_enabled_sources",
+        "tests/unit/test_governance_cycle.py::test_transitive_lineage_action_and_change_alert"
+      ]
+    },
+    {
+      "id": "GOV-CDE-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "从主键、已确认指标和绑定词条识别候选，按加工输出提取可编辑口径。关键数据元须有业务域、类型、版本、口径依据和可执行约束。经技术复核及不同人员业务确认后替换生效版本，继承的加工输入再次校验。",
+      "tests": [
+        "tests/unit/test_governance_cycle.py::test_cde_review_and_atomic_replacement",
+        "tests/unit/test_governance_cycle.py::test_profile_recommends_cde_from_local_evidence_and_etl_offers_editable_calibers",
+        "tests/unit/test_governance_cycle.py::test_revision_preserves_reviewed_lineage_and_revalidates_binding"
+      ]
+    },
+    {
+      "id": "GOV-TERM-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "按业务域审核术语和候选别名。提取别名时区分同段内不同字段及名称相近的字段。同名跨域时先澄清，表名、相近业务域及同字段不同取值范围均需避免误解，执行时再查来源。",
+      "tests": [
+        "tests/unit/test_governance_boundaries.py::test_aliases_stay_with_the_named_field_within_a_sentence",
+        "tests/unit/test_governance_cycle.py::test_domain_choice_before_planning_and_wrong_binding_rejected",
+        "tests/unit/test_governance_cycle.py::test_qualified_homonym_keeps_its_scope_and_explicit_table",
+        "tests/unit/test_governance_cycle.py::test_same_domain_scope_needs_corresponding_sql_predicate"
+      ]
+    },
+    {
+      "id": "GOV-LAYERS-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "按来源、有效字段和本体范围保留建模依据。区分业务逻辑、治理标注、加工血缘与规则约束。计算结果与原始输入分开，变更影响可跨多层，遇环终止。",
+      "tests": [
+        "tests/unit/test_governance_cycle.py::test_governance_layers_and_build_provenance",
+        "tests/unit/test_governance_cycle.py::test_metric_input_is_not_overwritten_by_its_own_aggregate",
+        "tests/unit/test_governance_cycle.py::test_metric_paths_include_nested_metrics_and_flag_unbound_inputs",
+        "tests/unit/test_governance_cycle.py::test_transitive_lineage_action_and_change_alert",
+        "tests/unit/test_properties.py::test_governance_paths_do_not_cross_disconnected_or_retired_branches"
+      ]
+    },
+    {
+      "id": "GOV-CYCLE-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "在合成库和浏览器验证分域取数、复核、不同层次的图谱、异常阻断、预警认领、恢复与窄屏修订。",
+      "tests": [
+        "tests/scenarios/test_scenarios.py::test_governance_cycle",
+        "tests/frontend/governance-cycle.py::test_governance_cycle",
+        "tests/frontend/governance-candidates.py::test_governance_candidates"
+      ]
+    },
+    {
+      "id": "GOV-BOUNDARY-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "检查空分区、跨域术语和限定动作的适用范围。只追踪参与计算的字段与条件，区分输入字段、指标结果及其版本。",
+      "tests": [
+        "tests/unit/test_governance_review.py::test_empty_partition_does_not_escape_an_applicable_check",
+        "tests/unit/test_governance_review.py::test_cross_partition_action_only_checks_bound_rule",
+        "tests/unit/test_governance_review.py::test_no_physical_backflow_from_a_logical_metric",
+        "tests/unit/test_governance_review.py::test_cde_metadata_scoped_alias_and_build_require_evidence",
+        "tests/unit/test_governance_review.py::test_profile_is_not_a_business_dictionary",
+        "tests/unit/test_governance_review.py::test_lineage_ignores_unused_ctes_and_handles_row_count",
+        "tests/unit/test_governance_review.py::test_no_stale_or_external_evidence_in_build",
+        "tests/unit/test_governance_review.py::test_unresolvable_count_and_caliber_are_explicit",
+        "tests/unit/test_governance_review.py::test_scope_comparison_detects_limits_and_join_direction",
+        "tests/unit/test_governance_review.py::test_required_alias_cannot_be_satisfied_by_disjoint_source",
+        "tests/unit/test_governance_review.py::test_contract_rejects_unapproved_group_and_hidden_filter",
+        "tests/unit/test_governance_review.py::test_parent_conditional_aggregates_follow_values_and_join_keys",
+        "tests/unit/test_governance_review.py::test_scalar_measure_rejects_unrelated_join_and_filter",
+        "tests/unit/test_governance_review.py::test_scoped_role_key_needs_the_same_live_row_constraint"
+      ]
+    },
+    {
+      "id": "GOV-REGISTER-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "在相同筛选范围核对治理台账与导出文件，按版本查看规则、异常原因和同名术语。检查期间发生变更时要求刷新。",
+      "tests": [
+        "tests/unit/test_governance_register.py::test_quality_reason_counts_partition_failures",
+        "tests/unit/test_governance_register.py::test_enum_dates_spaces_and_empty_range_are_distinct",
+        "tests/unit/test_governance_register.py::test_recheck_updates_diagnosis_even_when_error_count_is_constant",
+        "tests/unit/test_governance_register.py::test_register_filter_csv_one_snapshot_and_ambiguity",
+        "tests/unit/test_governance_register.py::test_revision_differences_include_removed_actions_and_pending_synonyms",
+        "tests/unit/test_governance_register.py::test_review_detects_superseded_base_and_incomplete_revision_chain",
+        "tests/unit/test_governance_register.py::test_batch_impact_combines_paths_without_drafts_or_duplicate_actions",
+        "tests/unit/test_governance_register.py::test_status_change_invalidates_display_without_count_change"
+      ]
+    },
+    {
+      "id": "GOV-DEPENDENCY-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "区分物理依赖、已登记资产和指标输入。上下游遇环终止，多字段变更合并下游路径。",
+      "tests": [
+        "tests/unit/test_governance_dependencies.py::test_diamond_dependencies_and_cycles_stop_at_known_fields",
+        "tests/unit/test_governance_dependencies.py::test_physical_cycle_and_retired_record",
+        "tests/unit/test_governance_dependencies.py::test_candidate_never_inherits_units_from_filter_columns",
+        "tests/unit/test_governance_dependencies.py::test_only_published_in_scope_dependencies_are_drawn"
+      ]
+    },
+    {
+      "id": "GOV-OPERATIONS-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "按数据源调度质量检查，隔离故障、重复领取与过期结果。拒绝无效规则和不完整的复核。",
+      "tests": [
+        "tests/unit/test_governance_operations.py::test_monitor_recovers_after_inventory_failure",
+        "tests/unit/test_governance_operations.py::test_broken_inventory_entry_does_not_skip_other_schedules",
+        "tests/unit/test_governance_operations.py::test_older_catalog_and_concurrent_claim",
+        "tests/unit/test_governance_operations.py::test_profile_without_valid_suggestion_preserves_statistics",
+        "tests/unit/test_governance_operations.py::test_storage_or_parse_errors_never_return_private_paths",
+        "tests/unit/test_governance_operations.py::test_broken_version_ancestry_is_reported",
+        "tests/unit/test_governance_boundaries.py::test_invalid_draft_leaves_no_partial_record",
+        "tests/unit/test_governance_boundaries.py::test_profile_handles_non_json_values_and_date_columns",
+        "tests/unit/test_governance_boundaries.py::test_only_matching_document_lines_give_reviewable_aliases",
+        "tests/unit/test_governance_boundaries.py::test_review_rejects_duplicate_releases_and_outdated_checks",
+        "tests/unit/test_governance_boundaries.py::test_second_standard_cannot_bypass_replacement",
+        "tests/unit/test_governance_boundaries.py::test_unavailable_checks_never_count_as_passes",
+        "tests/unit/test_governance_boundaries.py::test_scope_respects_sqlite_affinity",
+        "tests/unit/test_governance_boundaries.py::test_upload_is_not_attributed_to_local_fields",
+        "tests/unit/test_governance_boundaries.py::test_cannot_acknowledge_missing_or_already_handled_alert",
+        "tests/unit/test_governance_review.py::test_governance_exposes_only_validation_hints"
+      ]
+    },
+    {
+      "id": "GOV-MEASURE-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "核对月度金额、产量和产品线毛利率。缺失值、非数值和无穷值不能按零计入汇总，另需核对维表主键及字段。",
+      "tests": [
+        "tests/unit/test_governance_metrics.py::test_invalid_measurements_are_never_aggregated_as_zero",
+        "tests/unit/test_governance_boundaries.py::test_numeric_rule_rejects_nonfinite_storage",
+        "tests/unit/test_governance_boundaries.py::test_blank_values_are_missing_in_profiles_and_cannot_prove_uniqueness",
+        "tests/unit/test_governance_metrics.py::test_actual_profit_precedes_cost_and_incomplete_month_is_partial",
+        "tests/unit/test_governance_metrics.py::test_bad_month_ranges_and_missing_fields",
+        "tests/unit/test_governance_metrics.py::test_monthly_output_on_either_schema",
+        "tests/unit/test_governance_metrics.py::test_sales_by_line_clarification_and_unverified_answers",
+        "tests/unit/test_governance_metrics.py::test_line_query_requires_keys_columns_and_requested_scope"
+      ]
+    },
+    {
+      "id": "GOV-TRACE-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "追溯时核对关联两端、复合键及有效行范围，拒绝混用同名键、跨租户记录和缺乏依赖依据的计算。",
+      "tests": [
+        "tests/unit/test_governance_query_evidence.py::test_contract_names_overlap_and_grouping_is_scoped",
+        "tests/unit/test_governance_query_evidence.py::test_live_row_checks_do_not_expand_null_scope",
+        "tests/unit/test_governance_query_evidence.py::test_nullable_live_values_require_explicit_null_handling",
+        "tests/unit/test_governance_query_evidence.py::test_join_needs_every_part_of_declared_scope",
+        "tests/unit/test_governance_query_evidence.py::test_composite_keys_projections_and_aggregate_grain",
+        "tests/unit/test_governance_query_evidence.py::test_trace_needs_a_connected_path_with_the_actual_join_keys",
+        "tests/unit/test_governance_query_evidence.py::test_untraceable_projections_are_rejected",
+        "tests/unit/test_governance_query_evidence.py::test_join_conditions_projection_aliases_and_cross_products",
+        "tests/unit/test_governance_query_evidence.py::test_context_and_scope_with_unresolved_sources",
+        "tests/unit/test_governance_query_evidence.py::test_result_comparison_preserves_duplicates_and_column_order",
+        "tests/unit/test_governance_query_evidence.py::test_trace_rejects_broken_or_missing_parent_evidence_and_uses_compound_keys",
+        "tests/unit/test_live_rows.py::test_char_null_is_live_only_when_the_source_confirms_it"
+      ]
+    },
+    {
+      "id": "GOV-ENTRY-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "问数、流式响应和指标快捷查询按同一规则检查数据。追溯按完整的关联键组匹配，文件暂不可读、历史记录缺项和数据源离线时给出相应处理。",
+      "tests": [
+        "tests/unit/test_governance_entrypoints.py::test_busy_and_invalid_records_have_distinct_errors",
+        "tests/unit/test_governance_entrypoints.py::test_broken_registry_prevents_query_without_disclosing_source",
+        "tests/unit/test_governance_entrypoints.py::test_table_focus_and_unavailable_source_restrict_plans",
+        "tests/unit/test_governance_entrypoints.py::test_quick_metrics_apply_the_same_quality_restrictions",
+        "tests/unit/test_governance_entrypoints.py::test_graph_snapshot_failure_and_empty_projection",
+        "tests/unit/test_governance_entrypoints.py::test_configured_catalog_and_monitor_respect_source_types",
+        "tests/unit/test_governance_entrypoints.py::test_saved_query_skill_list_is_scoped_to_current_source",
+        "tests/unit/test_governance_entrypoints.py::test_compound_role_keys_retain_their_effective_row_constraints",
+        "tests/unit/test_governance_entrypoints.py::test_bad_history_cannot_change_an_order_question",
+        "tests/unit/test_governance_entrypoints.py::test_repair_rechecks_the_new_query_before_returning_rows",
+        "tests/unit/test_governance_entrypoints.py::test_role_keys_with_a_shared_component_offer_complete_alternatives",
+        "tests/unit/test_governance_entrypoints.py::test_skipped_standard_from_an_unselected_table"
       ]
     }
   ],

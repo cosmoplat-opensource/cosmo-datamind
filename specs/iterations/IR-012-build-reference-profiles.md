@@ -2,8 +2,8 @@
 
 - **状态 / Status**: delivered
 - **日期 / Date**: 2026-09-01
-- **关联 / Refs**: [[DR-052-build-industry-and-standard-references]]、
-  [[DR-050-executable-ontology-build-gate]]
+- **关联 / Refs**: [DR-052](../decisions/DR-052-build-industry-and-standard-references.md)、
+  [DR-050](../decisions/DR-050-executable-ontology-build-gate.md)
 
 ## 目标 Goal
 
@@ -38,5 +38,5 @@
 - [x] 同一行业缺口在 reference 模式为 review，在 constraint 模式为 fail。
 - [x] 迭代历史保存每轮配置；未显式覆盖时继承最近一轮。
 - [x] 非法配置在调用模型和读取外部业务系统前拒绝。
-- [x] 针对性单元/接口/UI 契约测试全绿；全量 `pytest` 381 项通过，隔离 WSGI
+- [x] 针对性单元/接口/UI 契约测试均通过；全量 `pytest` 381 项通过，隔离 WSGI
   系统回归 545 项通过、0 失败、8 项因上游引擎未配置而条件跳过。

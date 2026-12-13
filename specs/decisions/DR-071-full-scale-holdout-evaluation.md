@@ -1,11 +1,11 @@
 # DR-071 · 全量分轮与留出评估:键匹配排序、同名概念消歧与方向反证
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-069-build-agent-real-model-gaps]]、[[DR-070-orphans-scoped-codes-codebooks-kinds]];
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-069](DR-069-build-agent-real-model-gaps.md)、[DR-070](DR-070-orphans-scoped-codes-codebooks-kinds.md);
   实证=`tests/unit/test_build_agent_gaps2.py`
 
-## 上下文 / Context
+## 背景
 
 DR-069、DR-070 的复测只用了第 1、2、12 轮(122 张表)与据此确定的 14 条核心关系、6 道问数题,调参与评估在同一份数据上。
 本次改为按界面流程把 15 轮全部构建完(576 张表),并在建库前从未参与调参的轮次里另定 15 条参考关系与 6 道问数题

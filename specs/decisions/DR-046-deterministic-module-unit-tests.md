@@ -1,11 +1,10 @@
 # DR-046 · 确定性模块的隔离单测
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[IR-007-tdd-foundation]]、[[DR-045-engineering-harness-and-tdd]];实证=`tests/unit/*`、`tests/conftest.py`
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[IR-007](../iterations/IR-007-tdd-foundation.md)、[DR-045](DR-045-engineering-harness-and-tdd.md);实证=`tests/unit/*`、`tests/conftest.py`
 
-## 上下文 / Context
+## 背景
 
 11 个确定性无 LLM 模块(`health_check`/`cq_check`/`drift_check`/`intent_check`/`rule_engine`/
 `module_split`/`compat_check`/`usage_stat`/`quick_build`/`openai_runtime`/`translate_cn`)是本系统
@@ -14,7 +13,7 @@
 空图、环、复合键、状态矛盾、CTE 混入等边角一旦回归,集成套件未必覆盖到。
 且 `quick_build.py` 在 import 时解析 `sys.argv` 并连库,**根本无法被 import**,纯函数不可测。
 
-## 决定 / Decision
+## 设计决定
 
 1. **为确定性模块建离线单测**(`tests/unit/`),用手搓夹具(最小 IR / 规则集 / 临时 SQLite)直接调纯函数,不起服务。
 2. **`quick_build` 可测化**:把 CLI/构建逻辑收进 `build()` + `if __name__=="__main__"` 守卫,

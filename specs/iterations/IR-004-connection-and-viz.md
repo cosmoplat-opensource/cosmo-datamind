@@ -1,7 +1,7 @@
 # IR-004 · 数据连接 + 数据可视化模块
 
 - **状态**: delivered
-- **关联**: [[DR-008-datasource-connection-model]]、[[DR-001-local-readonly-execution]]、[[DR-005-frontend-design-system]];对齐平台『配置数据源』『数据看板/大屏』
+- **关联**: [DR-008](../decisions/DR-008-datasource-connection-model.md)、[DR-001](../decisions/DR-001-local-readonly-execution.md)、[DR-005](../decisions/DR-005-frontend-design-system.md);对齐平台『配置数据源』『数据看板/大屏』
 
 ## 目标 / Goal
 参照 `iip.iiot-platform.com/bigdata` 的「配置数据源·连接原始数据库」与「数据看板/数据大屏」,新增数据连接与数据可视化两模块。

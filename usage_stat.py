@@ -1,21 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""本体使用度统计 —— DR-026。
+"""按本体记录对象和指标使用情况（DR-026）。
 
-《本体智能研究报告》阶段六:"定期评估本体的**业务调用频次**与决策支撑效果,
-以使用数据驱动优化迭代,形成『建设—应用—反馈—优化』的反馈流程。"
-
-价值不在于统计本身,而在于**反向指导建模**——把使用数据与证据状态交叉,
-能直接产出建模优先级:
-
-  高频 × 低证据(candidate)  → 优先补数据裁决:业务天天在用,证据却不足
-  零调用 × 已建模             → 建模过度的嫌疑:下一轮可考虑裁剪
-  高频 × 已 verified          → 核心资产:变更时需重点回归
-
-埋点规范(与本系统的可用性原则一致):
-- **只读旁路**。记录失败一律静默吞掉,绝不因统计问题影响问数主流程。
-- **不引入新锁竞争**。落盘走 workdir JSON,与既有运行时产物同一套路径与 gitignore。
-- **不记录问句原文**,只记对象键与计数——避免把业务问句保存成需要脱敏的资产。
+统计从开始记录时累计，不保存问题原文。对象在统计期内没有调用记录，
+可能与统计时长、业务周期或对象匹配规则有关。
 """
 import json
 import os
@@ -104,14 +92,14 @@ def report(workdir, ir, graph):
             advice.append({
                 "priority": "high", "object": r["key"], "cn": r["cn"],
                 "reason": f"高频使用({r['calls']} 次)但仍有 {r['weak_rels']} 条候选关系",
-                "action": "优先对该对象的候选关系做数据裁决或人审——业务天天在用,证据却不足",
+                "action": "优先核对该对象的候选关系，补充数据验证或人工评审记录。",
             })
     zero = [r for r in rows if r["calls"] == 0]
     if zero and called:
         advice.append({
             "priority": "low", "object": None, "cn": None,
             "reason": f"{len(zero)}/{len(rows)} 个对象自统计以来零调用",
-            "action": "疑似建模过度,下一轮可评估裁剪;但需先确认统计窗口足够长",
+            "action": "结合统计窗口和业务周期核对未调用原因。",
         })
     # 指标使用度(DR-054):键以 metric: 开头;高频 × candidate 的指标优先补核验/人工确认计算规则
     mstat = {}
@@ -140,6 +128,5 @@ def report(workdir, ir, graph):
         "called": len(called), "uncalled": len(rows) - len(called),
         "coverage": round(len(called) * 100.0 / len(rows), 1) if rows else 0.0,
         "top": rows[:20], "advice": advice,
-        "note": "调用统计为只读旁路,自埋点起累计;零调用不等于无用——"
-                "须结合统计窗口长度判断,窗口过短时不应据此裁剪",
+        "note": "调用次数自启用统计时起累计。请结合统计窗口和业务周期核对未调用的对象。",
     }

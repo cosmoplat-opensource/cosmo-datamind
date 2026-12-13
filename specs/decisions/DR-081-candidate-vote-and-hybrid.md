@@ -1,16 +1,16 @@
 # DR-081 · 精确作答的多路候选投票;本体约束校验作为智能体工具;跨方法投票
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-05
-- **关联 / Refs**: [[DR-080-qa-probe-verify-and-role-keys]];实证=`tests/unit/test_qa_vote.py`;实验=`../08_对比实验/结果报告.md` 第 10 节
+- **状态**　accepted
+- **日期**　2026-10-05
+- **关联**　[DR-080](DR-080-qa-probe-verify-and-role-keys.md);实证=`tests/unit/test_qa_vote.py`;实验=`../08_对比实验/结果报告.md` 第 10 节
 
-## 上下文 / Context
+## 背景
 
 DR-080 之后,DataMind 问数在 BIRD Mini-Dev 测试集上与 ReAct 智能体持平(42.2% 对 42.6%),
 但两者答对的题有相当一部分不重合。目标:在同一骨干模型(DeepSeek-V4-Flash)下超过 EvoOntology(44.6%)。
 方法选择只用开发集(构建 174 + 验证 75 = 249 题;DataMind 不读题目,用这两部分开发不泄漏测试集),测试集每个最终方法只运行一次。
 
-## 决定 / Decision
+## 设计决定
 
 1. **精确作答的多路候选与执行结果投票**(`/api/chat` 的 `candidates: k`,k ≤ 3):
    - 按三种规划策略(默认、先探查、先写出所需表列与条件)各走一遍完整问数链路,并行执行;

@@ -93,3 +93,30 @@ def test_catalog_unit_sets_match_actual_data_with_quoted_identifiers(seed):
         assert e['rows'] == sum(r[0] == e['value'] for r in rows)
         assert e['unit'] == (next(iter(units)) if len(units) == 1 else '')
     con.close()
+
+
+def test_contract_only_equivalent_mandatory_predicates_pass():
+    import query_evidence as qe
+    rng=random.Random(813)
+    for _ in range(45):
+        word=rng.choice(WORDS)
+        n=rng.randrange(100)
+        metric={"name":"总量","table":"facts","measure":{"col":"v","agg":"sum"},
+                "filters":[{"col":"kind","op":"=","value":word},{"col":"n","op":">=","value":n}]}
+        sql=f"SELECT SUM(x.v) FROM facts x WHERE (x.n >= {n}) AND x.kind='{word}'"
+        assert not qe.contract_problem(sql,[metric])
+        assert qe.contract_problem(sql+" OR 1=1",[metric])
+        assert qe.contract_problem(sql.replace(f">= {n}", f">= {n+1}"),[metric])
+
+def test_governance_paths_do_not_cross_disconnected_or_retired_branches():
+    import governance_model
+    rng=random.Random(8057)
+    for _ in range(24):
+        n=rng.randrange(3,14)
+        cut=rng.randrange(1,n)
+        items=[{"id":str(i),"table":"t","column":str(i),"inputs":[f"t.{i-1}"],
+                "state":"retired" if i==cut else "published"} for i in range(1,n)]
+        items.append({"id":"z","table":"t","column":"0","inputs":["t.0"],"state":"published"})
+        rng.shuffle(items)
+        paths=governance_model.upstream(items,{f"t.{n-1}"})
+        assert set(paths)=={f"t.{i}" for i in range(cut,n)}

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""随仓分发的构建产物本身要过得了质量闸(DR-113):示例里出现「已验证」却拿不出证据的关系,
-等于用示例否定了「verified 只来自可回放的数据证据」这条原则。"""
+"""核对随仓图谱的已验证关系依据和示例说明中的数量。"""
 import glob
 import json
 import os
+import re
 
 import build_quality
 
@@ -27,8 +27,17 @@ def test_every_shipped_graph_has_evidence_behind_its_verified_relations():
 
 
 def test_the_demo_readme_lists_only_graphs_that_exist():
-    import re
-    text = open(os.path.join(ROOT, "examples", "README-demo.md"), encoding="utf-8").read()
-    listed = set(re.findall(r"`(built_\w+\.json)`", text))
-    have = {os.path.basename(p) for p in _shipped()}
-    assert listed and listed <= have, listed - have
+    with open(os.path.join(ROOT, "examples", "README-demo.md"), encoding="utf-8") as file:
+        text = file.read()
+    listed = re.findall(r"^\| `(built_\w+\.json)` \| (\d+) \| (\d+) \|$", text, re.M)
+    have = {os.path.basename(p): p for p in _shipped()}
+    names = {name for name, _, _ in listed}
+    assert names and len(names) == len(listed)
+    assert set(re.findall(r"`(built_\w+\.json)`", text)) == names
+    assert names <= have.keys(), names - have.keys()
+    assert f"{len(names)} 份构建结果" in text
+    for name, objects, relations in listed:
+        with open(have[name], encoding="utf-8") as file:
+            ir = json.load(file)
+        assert len(ir["objects"]) == int(objects), name
+        assert len(ir.get("relations", ir.get("links", []))) == int(relations), name

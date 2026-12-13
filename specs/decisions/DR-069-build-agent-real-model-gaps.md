@@ -1,12 +1,12 @@
 # DR-069 · 真实模型评估暴露的构建缺口:跨轮键匹配、多态引用与问数维度核对
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-060-build-preflight-sampling-and-rounds]]、[[DR-063-auto-cross-check-and-qa-cleaning]]、
-  [[DR-065-end-to-end-parity-code-contracts-and-scoped-keys]]、[[DR-067-scenario-regression-benchmark]];
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-060](DR-060-build-preflight-sampling-and-rounds.md)、[DR-063](DR-063-auto-cross-check-and-qa-cleaning.md)、
+  [DR-065](DR-065-end-to-end-parity-code-contracts-and-scoped-keys.md)、[DR-067](DR-067-scenario-regression-benchmark.md);
   实证=`key_links.py`、`tests/unit/test_build_agent_gaps.py`
 
-## 上下文 / Context
+## 背景
 
 场景回归基准(DR-067)录制了一份理想的模型提议,衡量不了模型提议本身的质量。用真实模型(DeepSeek)按界面流程
 在能碳实库抽样上构建三轮(第 1、2、12 轮,共 122 张表)、在电子制造业务采样上构建一轮,并用直接查库的结果核对问数,
@@ -21,7 +21,7 @@
 - 问数:最基础的「按设备类型、按系统类型计数」因缺关系被拦下;按能源类型统计只给编码;
   制造问「各线别过站数」时模型把轨道列当成线别,答案错误且没有任何提示。
 
-## 决定 / Decision
+## 设计决定
 
 1. **按键名补提关系候选**(`key_links.py`):在模型提议之后、数据裁决之前,按「列属于哪张表」补提候选——
    列的词根(去后缀、展开缩写)与表的核心名一致即为该表的标识键;子键 = 修饰词 + 父表标识键,或子键词根指向父表名。

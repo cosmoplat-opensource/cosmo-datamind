@@ -1,11 +1,10 @@
 # DR-036 · 自引用与角色键发现
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[DR-035-unified-adjudication-core]]、[[DR-030-ontology-health-check]]、[[IR-008-adjudication-core-convergence]];实证=`dao_core.py`(role_targets/name_ok)、`quick_build.py`(枚举)、`health_check.py`(自反豁免)、`tests/unit/test_dao_core.py`/`test_quick_build.py`/`test_health_check.py`;108 表 demo 新增 1 条真自引用边
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[DR-035](DR-035-unified-adjudication-core.md)、[DR-030](DR-030-ontology-health-check.md)、[IR-008](../iterations/IR-008-adjudication-core-convergence.md);实证=`dao_core.py`(role_targets/name_ok)、`quick_build.py`(枚举)、`health_check.py`(自反豁免)、`tests/unit/test_dao_core.py`/`test_quick_build.py`/`test_health_check.py`;108 表 demo 新增 1 条真自引用边
 
-## 上下文 / Context
+## 背景
 
 两份裁决实现都**结构性发现不了自引用外键**(论文点名的 relaxed key matching 盲区):
 
@@ -15,7 +14,7 @@
 
 结果:`Employees.ReportsTo→EmployeeId`、`BOM.ParentPart`、类别树 `parent_id` 等**整类层级/组织/BOM 边**不可见。
 
-## 决定 / Decision
+## 设计决定
 
 1. **角色键词典**(dao_core `role_targets`):`reports_to/manager/supervisor/mgr/boss`→(self+员工属类词);
    `parent/predecessor/successor/prior/prev/next`→(self)。先驼峰归一(`ReportsTo→reports_to`)+ 剥后缀,

@@ -179,22 +179,25 @@ def engine_llm_test():
     except Exception as e:
         return jsonify({"ok": False, "ms": int((time.time() - t0) * 1000),
                         "error": f"{type(e).__name__}: {_mask_in_text(str(e)[:200], key)}"})
-    _ch = (d.get("choices") or [{}])[0]
-    msg = _ch.get("message") or {}
+    choices = d.get("choices") if isinstance(d, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    msg = choice.get("message")
+    if not isinstance(msg, dict) or not isinstance(msg.get("content"), (str, type(None))):
+        return jsonify({"ok": False, "error": "服务未返回预期的消息格式，请核对端点和模型。"})
     txt = (msg.get("content") or "").strip()
-    _fin = _ch.get("finish_reason")
-    think = len(msg.get("reasoning_content") or "")
-    usage = d.get("usage") or {}
+    finish = choice.get("finish_reason")
+    reasoning = msg.get("reasoning_content")
+    think = len(reasoning) if isinstance(reasoning, str) else 0
+    usage = d.get("usage") if isinstance(d.get("usage"), dict) else {}
+    warn = ""
+    if finish == "length":
+        warn = f"回复被额度截断（finish_reason=length）。本次回复上限为 {_mt} tokens，请核对服务限制后调整。"
+    elif not txt:
+        warn = "模型未返回正文，请检查模型配置和回复上限。"
     return jsonify({"ok": bool(txt), "ms": int((time.time() - t0) * 1000),
-                    "reply": txt[:80], "reasoning_chars": think,
+                    "reply": _mask_in_text(txt, key)[:80], "reasoning_chars": think,
                     "usage": {k: usage.get(k) for k in ("prompt_tokens", "completion_tokens")},
-                    # 正文为空多半是推理占满了额度,直接把处置写出来,免得配置者从头猜
-                    "finish_reason": _fin,
-                    "warn": (("回复被额度截断(finish_reason=length,本次上限 %d):"
-                              "推理型模型的思维链占用同一份额度,请把「回复上限」调大" % _mt)
-                             if _fin == "length" else
-                             ("正文为空而思维链 %d 字:模型未产出正文,可尝试调大回复上限或换模型" % think)
-                             if (not txt and think) else "")})
+                    "finish_reason": finish, "warn": warn, **({} if txt else {"error": warn})})
 
 
 @bp_engine.post("/api/engine/llm/models")
@@ -211,7 +214,13 @@ def engine_llm_models():
     except Exception as e:
         return jsonify({"models": [], "error": "%s: %s" % (type(e).__name__,
                                                            _mask_in_text(str(e)[:160], key))})
-    ids = sorted({str(m.get("id")) for m in (d.get("data") or []) if m.get("id")})
+    models = d.get("data") if isinstance(d, dict) else None
+    if not isinstance(models, list):
+        return jsonify({"models": [], "error": "服务返回的模型列表格式无效，请手动填写模型名。"})
+    ids = sorted({m["id"].strip() for m in models
+                  if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"].strip()})
+    if models and not ids:
+        return jsonify({"models": [], "error": "列表中没有有效的模型名，请手动填写。"})
     return jsonify({"models": ids[:200], "count": len(ids)})
 
 

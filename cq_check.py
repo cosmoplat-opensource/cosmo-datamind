@@ -35,9 +35,15 @@ def relation_is_strong(relation):
     用作业务可回答性的证明。旧 IR 没有语义字段时保持兼容，待复核关系仍由质量报告
     提醒；人工 ``asserted`` 表示已经完成业务裁定，优先于模型软标注。
     """
+    if relation.get("relation_kind", "business") not in ("business", "业务逻辑"):
+        return False
+    if relation.get("human_review") == "rejected":
+        return False
     status = relation.get("status") or relation.get("evidence_status") or ""
     if status == "asserted":
         return True
+    if ((relation.get("evidence") or {}).get("cross_check") or {}).get("verdict") == "refuted":
+        return False
     if status != "verified":
         return False
     semantic = relation.get("semantic_status") or relation.get("semantic") or ""
@@ -229,6 +235,15 @@ def check_one(question, ir, expect=None):
                 "reason": "连通路径包含候选、证据不足或语义存疑的关系: " +
                           "、".join(f"{a}↔{b}" for a, b in weak_pairs),
                 "fix": "补证据或完成语义人审:只有数据证据成立且语义无争议的 verified/asserted 关系才计入强路径"}
+    import query_evidence
+    rels, sk, tk = _rels(ir)
+    pairs = {(x,y) for path in paths for x,y in zip(path,path[1:])}
+    used = [(r.get(sk),r.get(tk)) for r in rels if relation_is_strong(r)
+            and ((r.get(sk),r.get(tk)) in pairs or (r.get(tk),r.get(sk)) in pairs)]
+    if query_evidence.trace_conflict(question,used):
+        return {"question":question,"verdict":"partial","anchors":anchors,"path":paths,
+                "reason":"路径只证明共用上级对象，不能证明逐笔追溯关系",
+                "fix":"补充订单分配、批次等直接业务证据"}
     return {"question": question, "verdict": "answerable",
             "anchors": anchors, "path": paths,
             "reason": "全部对象已锚定,且路径仅经 verified/asserted 边",

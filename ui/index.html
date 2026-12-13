@@ -195,7 +195,7 @@ a{color:var(--acc)}
 .sk-card.sel{border-color:var(--acc);background:#F7F9FF}
 .sk-card .nm{font-size:14px;font-weight:600;color:var(--txt)} .sk-card .badge{font-size:12px;background:#EEF2FF;color:var(--acc);border-radius:4px;padding:1px 6px;margin-left:6px}
 .sk-card .ds{font-size:12px;color:var(--sub);margin-top:4px}
-</style><link rel="stylesheet" href="/assets/styles/responsive.css?v=2"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=2"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=2"><link rel="stylesheet" href="/assets/styles/robotics.css?v=16"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=1"></head><body>
+</style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=2"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=2"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=2"><link rel="stylesheet" href="/assets/styles/robotics.css?v=16"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=1"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small>数据智脑 · 治理 × 本体 × 问数</small></div>
  <div class="tools">
@@ -307,13 +307,15 @@ a{color:var(--acc)}
        连字符或斜杠，是浏览器的合法断行点，一旦容器压缩就会拆成「JSON-」「LD」两行。
        当前视口(1180~1600px)下未观察到该现象，此处是预防性约束，不改变正常布局。 -->
   <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><select id="g_sel" aria-label="图谱" style="width:340px"></select>
+   <label>关系<select id="g_layer" onchange="drawGraph($('#g_sel').value)" style="width:120px"><option value="business">业务逻辑</option><option value="annotation">治理标注</option><option value="lineage">加工血缘</option><option value="constraint">规则约束</option></select></label>
    <span class="muted" id="g_info"></span><span style="flex:1"></span>
    <span id="g_legend"></span>
    <button id="g_ask" onclick="dqStartFromOntology($('#g_sel').value)" title="以当前本体为语义与数据边界新建深度问数">基于此本体问数</button>
    <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">导出:<button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核">补定义/反例</button></span>
    <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">视图<button class="ghost" onclick="gReadable()">可读</button><button class="ghost" onclick="gFitAll()">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱">－</button></span>
    <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">布局<select id="g_layout" aria-label="布局" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)" style="width:120px"><option value="dagre">分层</option><option value="force">力导向</option><option value="circular">环形</option><option value="radial">辐射</option></select></span></div>
-  <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:12.5px"></div>
+  <div id="g_evidence" hidden></div>
+  <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px"></div>
   <div style="position:relative"><div class="card" style="padding:6px"><div id="g_canvas"></div></div>
    <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
    <div class="muted" style="position:absolute;bottom:10px;left:14px;font-size:12px;pointer-events:none;background:rgba(255,255,255,.92);padding:2px 8px;border-radius:4px">大型图谱默认全图 · 点「可读」放大查看 · 点击节点/连线查看详情 · 滚轮缩放 · 拖拽平移</div></div></div>
@@ -333,13 +335,13 @@ a{color:var(--acc)}
   <div class="card" id="eg_tasks" style="margin-top:12px"><div class="muted">加载中…</div></div>
   <div class="card" id="eg_keys" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
 
- <div class="page" id="p_qaeval"><h2>问数评测 <span class="muted">参考问题集 × 三组对照(A 基线:直接生成 SQL / B 图谱增强 / C 本体全量)· 各组用同一套比对规则 · 可重复运行 · 组间差给出按题配对的 95% 区间 · 统计所需的表和列是否给到了模型</span></h2>
+ <div class="page" id="p_qaeval"><h2>问数评测 <span class="muted">比较表结构、图谱增强和本体约束三组结果</span></h2>
   <div class="card"><div class="row" style="align-items:center;gap:10px">
     <button id="qe_run" onclick="qeRun()">开始评测</button>
-    <span class="muted" style="font-size:12px">模型覆盖(可空=跟随引擎)</span><input id="qe_model" placeholder="如 deepseek-chat" style="width:220px">
+    <span class="muted" style="font-size:12px">评测模型（留空使用默认配置）</span><input id="qe_model" placeholder="如 deepseek-chat" style="width:220px">
     <span class="muted" style="font-size:12px">重复次数</span><select id="qe_repeats" style="width:70px"><option>1</option><option selected>3</option><option>5</option></select>
     <span class="muted" id="qe_status"></span></div>
-   <div class="muted" style="font-size:12px;margin-top:6px">评测在后台运行，耗时取决于模型，重复 3 次约为单次的 3 倍；每题即时落盘，可中途查看部分结果。参考答案以题集里的参考 SQL 在当前库上的结果为准。</div></div>
+   <div class="muted" style="font-size:13px;margin-top:6px">系统在当前数据库执行参考查询，逐题保存结果。下方显示最近一次评测的实际参数。</div></div>
   <div class="kpis" id="qe_kpis" style="grid-template-columns:repeat(3,1fr);margin-top:12px"></div>
   <div class="card scroll" id="qe_body" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
  <div class="page" id="p_actioncenter"><h2>动作中心 <span class="muted">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
@@ -369,7 +371,7 @@ a{color:var(--acc)}
  </div></div>
  <div id="skc_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
   <h3 style="margin:0 0 4px">技能对比实验</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px">同一建模目标 × 两组技能各跑一次<b>真实构建</b>(大语言模型抽取+数据验证，约 8-15 分钟)，对比产物差异。两组产物都会保留在「已构建本体」，可进图谱细看。</div>
+  <div class="muted" style="font-size:12px;margin-bottom:10px">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
   <textarea id="skc_q" rows="2" style="width:100%;margin-bottom:8px;resize:vertical"></textarea>
   <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" style="flex:1"></div>
   <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-size:13px;white-space:nowrap">B 组技能</span><input id="skc_b" placeholder="逗号分隔" style="flex:1"></div>
@@ -682,8 +684,8 @@ a{color:var(--acc)}
   <div class="card scroll" id="lib_list"></div></div></div>
 
  <div class="page" id="p_glossary"><h2>术语管理 <span class="muted">英文↔中文业务词典(表名/列名/短语/词元)，深度问数与中文化共用的词典</span></h2>
-  <div class="card"><div class="row" style="margin-bottom:10px"><input id="gl_q" placeholder="搜索英文/中文术语…" style="width:280px" oninput="glRender()">
-   <select id="gl_type" aria-label="术语类型" onchange="glRender()" style="width:120px"><option value="">全部类型</option><option>表名</option><option>列名</option><option>短语</option><option>词元</option></select>
+  <div class="card"><div class="row" style="margin-bottom:10px"><input id="gl_q" placeholder="搜索术语、业务域、编码或责任方…" style="width:280px" oninput="glRender()">
+   <select id="gl_type" aria-label="术语类型" onchange="glRender()" style="width:120px"><option value="">全部类型</option><option>表名</option><option>列名</option><option>短语</option><option>词元</option><option>业务术语</option></select>
    <span class="muted" id="gl_info"></span></div>
    <div class="scroll" style="max-height:calc(100vh - 260px)" id="gl_list"></div></div></div>
 
@@ -695,7 +697,9 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
    <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
    <div class="scroll" id="sd_out" style="margin-top:10px;max-height:52vh"></div></div></div>
 
- <div class="page" id="p_quality"><h2>数据质量 <span class="muted">空表/无列/业务指标预警(基于真实数据)</span></h2>
+ <div class="page" id="p_quality"><h2>数据质量 <span class="muted">按来源字段复核定义、检查质量、追踪下游影响</span></h2>
+  <p id="quality_fields" class="muted" aria-live="polite"></p>
+  <div id="gov_workspace" class="card"></div>
   <div class="kpis" id="quality_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
   <div class="card scroll" id="quality_list" style="max-height:calc(100vh - 300px)"></div></div>
 
@@ -733,11 +737,15 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/qa-history.js?v=2"></script>
 <script src="/assets/modules/qa-anchor.js?v=5"></script>
 <script src="/assets/modules/evidence-card.js?v=3"></script>
-<script src="/assets/modules/graph-render.js?v=2"></script>
+<script src="/assets/modules/governance-views.js?v=2"></script>
+<script src="/assets/modules/governance-register.js"></script>
+<script src="/assets/modules/governance.js?v=2"></script>
+<script src="/assets/modules/qa-evaluation.js"></script>
+<script src="/assets/modules/graph-render.js?v=4"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
 <script src="/assets/modules/action-log.js?v=1"></script>
-<script src="/assets/modules/metrics.js?v=1"></script>
+<script src="/assets/modules/metrics.js?v=2"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
 let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){CLICKED=b;CLICKED_AT=Date.now();}},true);
@@ -759,8 +767,8 @@ const cell=v=>v===null||v===undefined?'<span class="muted" title="空值(NULL)">
 // 核心助手显式挂 window：内联 onclick 处理器在全局作用域执行，const 顶层绑定跨浏览器可见性不保证，显式暴露杜绝隐患
 Object.assign(window,{$,J,esc,jsAttr,cell});
 function toast(msg,ok){document.getElementById('app_toast')?.remove();const t=document.createElement('div');t.id='app_toast';t.setAttribute('role',ok?'status':'alert');t.textContent=msg;t.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:9999;background:'+(ok?'#16a34a':'#1f2740')+';color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;max-width:70vw;box-shadow:0 6px 20px rgba(31,39,64,.22);opacity:0;transition:opacity .2s';document.body.appendChild(t);requestAnimationFrame(()=>t.style.opacity='1');setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),250);},2800);}
-// 唯一的 kind 规范(五类：颜色 c / 中文 n)，全站图例·配色·标签·编辑下拉统一引用
-const KIND={object:{c:'#16a34a',n:'对象'},event:{c:'#7c3aed',n:'事件'},action:{c:'#d97706',n:'动作'},asset:{c:'#0ea5e9',n:'资产'},role:{c:'#db2777',n:'角色'},ice:{c:'#7c6ff0',n:'信息内容实体'}};
+// 六类实体的名称和颜色由目录、图例与图谱节点共用。
+const KIND={object:{c:'#314ac1',n:'对象'},event:{c:'#a5470e',n:'事件'},action:{c:'#007061',n:'动作'},asset:{c:'#993379',n:'资产'},role:{c:'#006780',n:'角色'},ice:{c:'#6738a6',n:'信息内容实体'}};
 const KCOL=k=>(KIND[k]||{c:'#5b9dff'}).c, KNM=k=>(KIND[k]||{n:k}).n;
 // 页面切换 + URL 寻址：每个子页对应 #<page> hash，可直接寻址/前进后退/刷新保持
 // 弹窗挂在 body 上,不随页面隐藏:切页时一并关掉,否则会留在新页面上挡住操作
@@ -835,22 +843,16 @@ async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#
  $('#sd_out').innerHTML='<table><tr>'+d.columns.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+
   d.rows.map(r=>'<tr>'+d.columns.map(c=>`<td>${cell(r[c])}</td>`).join('')+'</tr>').join('')+'</table>';}
 // 数据质量
-async function qualityLoad(){const d=await J('/api/quality');
- if(d.error){$('#quality_kpis').innerHTML='';$('#quality_list').innerHTML=`<div class="muted" style="padding:10px;color:#b91c1c">数据质量检查结果加载失败:${esc(d.error)}</div>`;return;}
- const L=d.levels||{};
- $('#quality_kpis').innerHTML=[['已检表数',d.scanned??'-','#4A5FF3'],['通过',d.passed??'-','#16a34a'],['预警',L.warn||0,'#d97706'],['错误',L.error||0,'#dc2626']].map(([l,n,c])=>`<div class="kpi"><div class="n" style="color:${c}">${n}</div><div class="l">${l}</div></div>`).join('');
- $('#quality_list').innerHTML='<table><tr><th>对象</th><th>规则</th><th>级别</th><th>详情</th></tr>'+
-  (d.checks||[]).map(c=>`<tr><td>${esc(c.target)}</td><td>${esc(c.rule)}</td><td><span class="tag ${c.level==='error'?'warn':c.level==='warn'?'warn':'ok'}">${({error:'错误',warn:'预警',ok:'通过'})[c.level]||esc(c.level)}</span></td><td>${esc(c.detail)}</td></tr>`).join('')+'</table>'+(!(d.checks||[]).length?'<div class="muted" style="padding:10px">全部检查通过 ✓</div>':'');}
 let GLOSS=[];
 async function glossaryLoad(){const d=await J('/api/glossary');
  if(d.error){GLOSS=[];glRender();toast('术语加载失败:'+d.error);return;}
  GLOSS=d.terms||[];glRender();}
 function glRender(){const q=($('#gl_q').value||'').toLowerCase();const tp=$('#gl_type').value;
- const rows=GLOSS.filter(t=>(!tp||t.type===tp)&&(!q||t.en.toLowerCase().includes(q)||t.cn.toLowerCase().includes(q)));
+ const rows=GLOSS.filter(t=>(!tp||t.type===tp)&&(!q||[t.en,t.cn,t.domain,t.owner,t.cde_code,t.reviewer].some(x=>x&&String(x).toLowerCase().includes(q))));
  $('#gl_info').textContent=`共 ${GLOSS.length} 条术语，筛出 ${rows.length}`;
  const TC={'表名':'ok','列名':'idx','短语':'evt','词元':''};
- $('#gl_list').innerHTML='<table><tr><th>英文/原词</th><th>中文</th><th>类型</th></tr>'+
-  rows.slice(0,600).map(t=>`<tr><td><code>${esc(t.en)}</code></td><td><b>${esc(t.cn)}</b></td><td><span class="tag ${TC[t.type]||''}">${esc(t.type)}</span></td></tr>`).join('')+'</table>'+(rows.length>600?`<div class="muted" style="padding:8px">仅显示前 600 条，请用搜索缩小范围</div>`:'');}
+ $('#gl_list').innerHTML='<table><tr><th>英文/原词</th><th>中文</th><th>类型</th><th>业务域与标准</th><th>责任方 / 复核人</th></tr>'+
+  rows.slice(0,600).map(t=>`<tr><td><code>${esc(t.en)}</code></td><td><b>${esc(t.cn)}</b></td><td><span class="tag ${TC[t.type]||''}">${esc(t.type)}</span></td><td>${[t.domain,t.cde_code,t.version].filter(Boolean).map(esc).join(' · ')}${t.ambiguous?' <span class="tag warn">同名需消歧</span>':''}</td><td>${[t.owner,t.reviewer].filter(Boolean).map(esc).join(' / ')}</td></tr>`).join('')+'</table>'+(rows.length>600?`<div class="muted" style="padding:8px">仅显示前 600 条，请用搜索缩小范围</div>`:'');}
 function mk(el,opt){const old=echarts.getInstanceByDom(el);if(old)old.dispose();const c=echarts.init(el,null,{renderer:'canvas'});c.setOption(opt);
  if(!mk._resizeHooked){mk._resizeHooked=true;addEventListener('resize',()=>{document.querySelectorAll('.chart,[_echarts_instance_]').forEach(d=>{const i=echarts.getInstanceByDom(d);if(i)i.resize();})});}
  return c}
@@ -918,8 +920,7 @@ async function graphs(pref){const seq=++G_LIST_SEQ;const got=await JL('/api/grap
  if(G_DELETED_SELECTION&&!pref){$('#g_sel').value='';gQaSync(null);return;} const want=(pref&&gs.some(g=>g.id===pref))?pref:(gs[0]&&gs[0].id);
  if(want){G_DELETED_SELECTION=false;$('#g_sel').value=want;gQaSync(want);drawGraph(want);}}
 // 与平台原版一致的 G6 渲染:dagre 分层 + 圆角矩形四色节点 + 折线边(按 status 分色虚实)
-const GKIND={object:{fill:'#eef2ff',stroke:'#4a5ff3',text:'#4a5ff3'},event:{fill:'#fff5eb',stroke:'#ff7d00',text:'#d46b08'},
- action:{fill:'#fff7e6',stroke:'#d97706',text:'#b45309'},asset:{fill:'#fef0ff',stroke:'#a855f7',text:'#7c3aed'},role:{fill:'#e0f7fa',stroke:'#00bcd4',text:'#00838f'},ice:{fill:'#f5f3ff',stroke:'#7c6ff0',text:'#5b4fc8'}};
+const GKIND=Object.fromEntries(Object.keys(KIND).map(k=>[k,{fill:KCOL(k)+'12',stroke:KCOL(k),text:KCOL(k)}]));
 // 关系状态 → 边样式:**集中定义**,本体图谱(G6 画布)与深度问数锚定子图(内联 SVG)共用。
 // 此前两处各有一套配色(图谱 verified=灰实线，锚定 verified=绿)，同一语义两种颜色，看图易误判。
 // path(两跳可达)是锚定特有的「推导所得」概念，故与 inferred 同族(紫点线)，不占用 verified 的灰。
@@ -931,33 +932,35 @@ const GEST=EST;   // 兼容既有引用名
 let GRAPH_CUR={key:'demo',nodes:[],edges:[]};
 // 共享 G6 渲染(本体图谱 + 建模工作台复用，统一布局/配色/自适应)
 let GRAPH_HL=null;      // 从深度问数跳来的锚定高亮:{key, set：锚定对象, used:SQL 实际用到的表}
-async function drawGraph(k){const g=await J('/api/graph/'+k);if(G_DELETED_SELECTION)return;
+let graphDrawSequence=0;
+async function drawGraph(k){const seq=++graphDrawSequence;const g=await J('/api/graph/'+k);if(G_DELETED_SELECTION||seq!==graphDrawSequence)return;
  if(g.error||!Array.isArray(g.nodes)){$('#g_info').textContent=g.error||'图谱加载失败';return;}
+ const business=gvGraphLayer(g);
  appGraphInitialLayout(g);
  GRAPH_CUR={key:k,nodes:g.nodes,edges:g.edges};
  $('#g_info').textContent=`${g.nodes.length} 节点 · ${g.edges.length} 关系`;
  // 元数据覆盖率仅用于定位待补项，不代表本体完备性。
- J('/api/ont/completeness/'+k).then(cp=>{if(cp&&cp.score!=null&&GRAPH_CUR.key===k){const c=cp.score>=70?'#16a34a':cp.score>=40?'#d97706':'#b91c1c';
+ if(business)J('/api/ont/completeness/'+k).then(cp=>{if(seq===graphDrawSequence&&cp&&cp.score!=null&&GRAPH_CUR.key===k){const c=cp.score>=70?'#16a34a':cp.score>=40?'#d97706':'#b91c1c';
   $('#g_info').innerHTML=`${g.nodes.length} 节点 · ${g.edges.length} 关系 · <span title="元数据覆盖：定义${cp.objects.withDefinition}/${cp.objects.total}、反例${cp.objects.withCounterExample}、标准关系映射${cp.relations.grounded}/${cp.relations.total}；不代表本体完备性" style="color:${c};font-weight:600">元数据覆盖 ${cp.score}%</span>`;}}).catch(()=>{});
  const kset=[...new Set(g.nodes.map(n=>n.kind))].filter(x=>x);
  // 图例:对象类型(色块)+ 图中出现的关系状态(线型与颜色,附文字,不只靠颜色区分)
  const sset=[...new Set(g.edges.map(e=>e.status))].filter(x=>EST[x]);
- $('#g_legend').innerHTML=kset.map(x=>`<span class="tag" style="background:${KCOL(x)}22;color:${KCOL(x)}">${KNM(x)}</span>`).join('')
+ $('#g_legend').innerHTML=kset.map(x=>`<span class="tag" style="background:${KCOL(x)}22;color:${KCOL(x)}">${esc(KNM(x))}</span>`).join('')
   +sset.map(x=>`<span class="muted" style="font-size:12px;margin-left:8px;white-space:nowrap"><svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><line x1="1" y1="4" x2="25" y2="4" stroke="${EST[x].c}" stroke-width="2"${EST[x].d?` stroke-dasharray="${EST[x].d.join(' ')}"`:''}/></svg> ${EST[x].n}</span>`).join('');
  if(gChart){try{gChart.destroy();}catch(_){}gChart=null;}
  $('#g_canvas').textContent='';
- const hl=(GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
+ const hl=(business&&GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
  const hb=$('#g_hlbar');
  if(hl&&hb){const inG=g.nodes.filter(x=>hl.set.has(x.id)).length;
+  const matched=g.nodes.filter(x=>(x.tables||[]).some(t=>hl.used.has(String(t).toLowerCase()))).length;
   hb.style.display='block';
-  hb.innerHTML=`<b style="color:#4A5FF3">问数锚定视图</b> · 本次问数锚定到该本体的 `
-   +`<b>${inG}/${g.nodes.length}</b> 个对象(着色)，其余淡出`
-   +(hl.used.size?` · 其中 <b>${hl.used.size}</b> 个被最终 SQL 真正用到(粗边框)`:'')
-   +` <a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮，看完整图谱</a>`;
+  hb.innerHTML=`<b style="color:#3046cf">本次查询</b>　图中共 ${g.nodes.length} 个对象，规划候选 <b>${inG}</b> 个`
+   +(matched?`，其中 <b>${matched}</b> 个对应 SQL 使用的表（浅黄色、粗边框）`:'')
+   +`　<a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮</a>`;
   if(inG===0)toast('本次锚定的对象不在该图谱中，未高亮',false);}
  else if(hb)hb.style.display='none';
  gChart=g6render('g_canvas',g,($('#g_layout')&&$('#g_layout').value)||'dagre',{onNode:showNodeDetail,onEdge:showEdgeDetail,hl:hl});}
-async function showEdgeDetail(e){const k=GRAPH_CUR.key;
+async function showEdgeDetail(e){if(e.relation_kind&&e.relation_kind!=='business')return gvGraphDetail(e);const k=GRAPH_CUR.key;
  let rd=await J('/api/ont/relation/'+k+'?s='+encodeURIComponent(e.s)+'&t='+encodeURIComponent(e.t)).catch(_=>({error:1}));
  if(rd.error)rd={source:e.s,target:e.t,verb:e.verb,status:e.status,overlap_pct:e.overlap,semantic:e.semantic,founded_relation:e.founded_relation,grounding_iri:e.grounding_iri,grounding_status:e.grounding_status,grounding_reason:e.grounding_reason,temporal:e.temporal};const SB={verified:'已验证',asserted:'人工断言',candidate:'待取证',inferred:'推理得出'};const det=$('#g_detail');det.style.display='block';det.scrollTop=0;
  const ov=rd.overlap_pct;const ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
@@ -1238,7 +1241,7 @@ async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e})
    <span class="muted" style="font-weight:400;font-size:12px">当前:${esc(EG.driver)}${_curOk?'':' — 未注册'} · 切换与模型修改即刻生效</span></h3>`
   +(_curOk?'':`<div class="muted" style="font-size:12px;color:#b45309;margin-bottom:8px">
      当前运行时 <code>${esc(EG.driver)}</code> 未注册，所有大模型环节会退回内置模板。
-     ${EG.llm&&EG.llm.ready?'上方端点已就绪，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
+     ${EG.llm&&EG.llm.ready?'上方端点已配置，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
   +(_others.length?'':`<div class="muted" style="font-size:12px">${EG.runtimes.length?'当前仅注册了 OpenAI 兼容端点运行时。':'当前没有已注册的运行时；请配置端点或接入上游本体引擎。'}
      接入引擎后此处会出现 Claude Code / Hermes / OpenClaw 等可选项。</div>`)
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
@@ -1288,40 +1291,39 @@ function egRenderLLM(){
  const lock=new Set(L.env_locked||[]);
  const lk=f=>lock.has(f)?' disabled title="该项由环境变量注入，界面不可覆盖"':'';
  $('#eg_llm').innerHTML=`<h3 style="margin:0 0 4px">OpenAI 兼容端点
-   <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已就绪':'未配置'}</span></h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px">
-   配好这一组即可使用深度问数与大模型建本体,<b>无需上游本体引擎</b>。
-   GLM、DeepSeek、Qwen、vLLM 自建等任何提供 <code>/chat/completions</code> 的服务都适用。</div>
+   <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已配置':'未配置'}</span></h3>
+  <div class="muted" style="font-size:14px;margin-bottom:10px">
+   模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-   <span class="muted" style="font-size:12px">快速填入端点:</span>
-   ${P.map(p=>`<button class="ghost" style="font-size:12px" onclick="egPreset(${jsAttr(p.base)})">${esc(p.name)}</button>`).join('')}</div>
-  <table style="width:100%;max-width:780px">
-   <tr><td style="width:96px">端点地址</td><td><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
-     placeholder="https://…/v1  写到 /v1 或 /v4 为止，不含 /chat/completions" style="width:100%"></td></tr>
+   <span class="muted" style="font-size:14px">常用端点</span>
+   ${P.map(p=>`<button class="ghost" style="font-size:14px" onclick="egPreset(${jsAttr(p.base)})">${esc(p.name)}</button>`).join('')}</div>
+  <table style="width:100%;max-width:925px">
+   <tr><td style="width:112px">端点地址</td><td><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
+     placeholder="https://…/v1  填写接口前缀，不含 /chat/completions" style="width:100%"></td></tr>
    <tr><td>API Key</td><td><input id="eg_l_key" type="password"
-     placeholder="${L.key_set?'已保存 '+esc(L.key||'')+',留空则不改动':'粘贴 Key'}" style="width:100%"></td></tr>
+     placeholder="${L.key_set?'已保存 '+esc(L.key||'')+'，留空则不改动':'填写 API Key'}" style="width:100%"></td></tr>
    <tr><td>模型</td><td>
      <select id="eg_l_pick" onchange="egPickModel()"${lk('model')} style="width:240px;display:none"></select>
      <input id="eg_l_model" value="${esc(L.model||'')}"${lk('model')}
        placeholder="如 glm-4.5" style="width:240px">
      <button class="ghost" onclick="egFetchModels(this)">拉取可用模型</button>
-     <div class="muted" style="font-size:12px;margin-top:3px">端点不提供模型列表时直接手填模型名即可</div>
+     <div class="muted" style="font-size:14px;margin-top:3px">端点不提供模型列表时直接手填模型名即可</div>
      <!-- 拉取结果另起一行：该文案有二十余字，若与下拉框/输入框/按钮挤在同一行,
           会溢出单元格约 180px 而被截成「已拉到 …」(旧截图 docs/img/07 即此形态)。 -->
-     <div class="muted" id="eg_l_ms" style="font-size:12px;margin-top:3px"></div></td></tr>
+     <div class="muted" id="eg_l_ms" style="font-size:14px;margin-top:3px"></div></td></tr>
    <tr><td>单轮超时</td><td><input id="eg_l_timeout" value="${esc(L.timeout||'')}"${lk('timeout')}
      placeholder="180" style="width:80px"> 秒
-     <span class="muted" style="font-size:12px;margin-left:8px">推理型模型的思考耗时也计入其中，设置过小会导致回复被截断</span></td></tr>
+     <span class="muted" style="font-size:14px;margin-left:8px">单次请求的最长等待时间</span></td></tr>
    <tr><td>回复上限</td><td><input id="eg_l_max" value="${esc(L.max_tokens||'')}"${lk('max_tokens')}
      placeholder="16384" style="width:80px"> tokens
-     <span class="muted" style="font-size:12px;margin-left:8px">思考内容占用同一份额度，设置过小时正文可能为空</span></td></tr>
+     <span class="muted" style="font-size:14px;margin-left:8px">请按模型支持的范围设置</span></td></tr>
   </table>
   <div style="display:flex;gap:8px;margin-top:10px">
    <button class="ghost" onclick="egLLMTest(this)">测试连接</button>
    <button onclick="egLLMSave(this)">保存并启用</button>
    ${L.ready?'<button class="ghost" style="color:#b91c1c" onclick="egLLMClear(this)">清除配置</button>':''}</div>
-  <div id="eg_l_out" class="muted" style="font-size:12.5px;margin-top:8px"></div>
-  ${lock.size?`<div class="muted" style="font-size:12px;margin-top:6px">灰显项由环境变量注入(${esc([...lock].join('、'))})，以部署配置为准，界面不覆盖。</div>`:''}`;}
+  <div id="eg_l_out" class="muted" style="font-size:14px;margin-top:8px"></div>
+  ${lock.size?`<div class="muted" style="font-size:14px;margin-top:6px">灰显项由环境变量注入(${esc([...lock].join('、'))})，以部署配置为准，界面不覆盖。</div>`:''}`;}
 function egPreset(base){const el=$('#eg_l_base'); if(el&&!el.disabled){el.value=base; el.focus();}}
 function egLLMBody(){return {base:($('#eg_l_base')||{}).value||'', key:($('#eg_l_key')||{}).value||'',
   model:($('#eg_l_model')||{}).value||'', timeout:($('#eg_l_timeout')||{}).value||'',
@@ -1343,18 +1345,17 @@ async function egFetchModels(btn){
 function egPickModel(){const sel=$('#eg_l_pick'), inp=$('#eg_l_model');
  if(sel&&inp&&sel.value){inp.value=sel.value;}}
 async function egLLMTest(btn){
- const o=$('#eg_l_out'); btn.disabled=true; o.innerHTML='<span class="muted">测试中…(推理型模型可能需要数十秒)</span>';
+ const o=$('#eg_l_out'); btn.disabled=true; o.innerHTML='<span class="muted">正在测试连接…</span>';
  const r=await J('/api/engine/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify(egLLMBody())}).catch(e=>({ok:false,error:''+e}));
  btn.disabled=false;
- if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">✗ 失败:${esc(r.error||'')}</span>`
+ if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">连接测试未通过。${esc(r.error||r.warn||'服务未返回有效正文。')}</span>`
    +(r.detail?`<div class="muted" style="margin-top:3px">${esc(r.detail)}</div>`:'');return;}
  const u=r.usage||{};
  o.innerHTML=`<span style="color:#16a34a">✓ 连通</span> · 延迟 ${r.ms} ms · 模型回复「${esc(r.reply)}」`
-  +(r.reasoning_chars?` · 思维链 ${r.reasoning_chars} 字`:'')
   +(u.completion_tokens?` · 本次用 ${u.completion_tokens} tokens`:'')
   +(r.warn?`<div style="color:#b45309;margin-top:3px">${esc(r.warn)}</div>`:'')
-  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">测试通过，但尚未保存 —— 点「保存并启用」后才会生效。</div>');}
+  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">连接测试通过。点击“保存并启用”以应用配置。</div>');}
 async function egLLMSave(btn){
  btn.disabled=true;
  const r=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -1382,34 +1383,6 @@ async function egClearKey(v){if(await egPost({keys:{[v]:''}})){toast('Key 已清
 async function egSaveTask(t){const v=($('#eg_tm_'+t)&&$('#eg_tm_'+t).value.trim())||'';
  if(await egPost({task_models:{[t]:v}})){toast(v?('任务模型已覆盖:'+v+'(即刻生效)'):'已恢复跟随引擎缺省',true);egLoad();}}
 // ══════ 问数评测(C9：三组对照跑分)══════
-let QE_TIMER=null;
-async function qeLoad(){qeRender(await J('/api/eval/results').catch(()=>({empty:true})));qePoll();}
-async function qePoll(){if(QE_TIMER)clearTimeout(QE_TIMER);
- const st=await J('/api/eval/status').catch(()=>({}));
- if(st.running){$('#qe_status').textContent=`运行中 · ${st.done}/${st.total} · ${st.progress}`;$('#qe_run').disabled=true;
-  qeRender(await J('/api/eval/results').catch(()=>({empty:true})));QE_TIMER=setTimeout(qePoll,4000);}
- else{$('#qe_run').disabled=false;if(st.progress==='完成')$('#qe_status').textContent='上轮完成 · '+(st.started||'');}}
-async function qeRun(){const model=$('#qe_model').value.trim();const repeats=+$('#qe_repeats').value||1;
- const d=await J('/api/eval/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(model?{model,repeats}:{repeats})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return}
- toast('评测已启动(后台运行，每题即时落盘)',true);qePoll();}
-function qeRender(d){
- if(d&&d.error){$('#qe_kpis').innerHTML='';$('#qe_body').innerHTML=`<div class="tag warn" style="margin:8px 0">加载失败:${esc(d.error)}，请刷新重试</div>`;return;}   // 服务出错与“尚未运行”分开显示
- if(!d||d.empty||!(d.items||[]).length){$('#qe_kpis').innerHTML='';$('#qe_body').innerHTML=(appSourceId()!=='demo'?'<div class="muted" style="padding:10px">当前数据库使用自动生成的简单计数检查题，仅用于功能验收，不代表业务问数准确率。</div>':'')+'<div class="muted" style="padding:10px">尚未运行评测，点上方「开始评测」。三组同题对照:A 只给英文表名和列名(基线),B 加中文语义+本体关系，C 本体全量(再叠加指标/术语/本体约束校验)。</div>';return;}
- const n=(d.items||[]).length;const A=d.arms||{};const S=(d.summary||{}).arms||{};const P=(d.summary||{}).pairs||{};
- const pct=v=>v==null?'—':(v*100).toFixed(1)+'%';const pp=v=>(v>=0?'+':'')+(v*100).toFixed(1);
- $('#qe_kpis').innerHTML=['A','B','C'].map(k=>{const a=A[k]||{},s=S[k]||{};const acc=s.accuracy!=null?pct(s.accuracy):`${a.correct||0}/${n}`;
-  return `<div class="kpi"><div class="n" style="color:${k==='C'?'#16a34a':k==='B'?'#4A5FF3':'#6B7690'}">${acc}</div>
-  <div class="l">${k} 组 · ${esc((a.name||'').split('(')[0])}<br><span style="font-size:12px">上下文含所需表列 ${pct(s.ceiling)} · 其中答对 ${pct(s.accuracy_given_ceiling)}<br>结果集严格一致 ${pct(s.strict)} · 列容忍 ${pct(s.columns)}${k==='C'?` · 本体约束拦截 ${a.gate_block||0}`:''}</span></div></div>`;}).join('');
- const pairs=Object.entries(P).map(([k,v])=>`<span style="margin-right:14px">${esc(k.replace('-',' 对 '))}:${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}](${v.n} 题)</span>`).join('');
- $('#qe_body').innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:6px">题集:${esc(d.dataset_type==='source_count_smoke'?'当前库简单计数检查':'业务参考题集')} · 模型:${esc(d.model||'')} · 重复 ${esc(d.repeats||1)} 次 · ${esc(d.ts||'')}</div>`
-  +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>组间差</b>(按题配对,95% 区间;区间跨过 0 表示差异不显著):${pairs}</div>`:'')
-  +`<div class="muted" style="font-size:12px;margin-bottom:8px">正确=题集声明的判定(数值按容差,字符串按等值或包含);结果集口径按参考 SQL 的结果比对;上下文含所需表列=参考答案所需的表和列都出现在给模型的上下文里(即候选上限),「其中答对」用来区分缺了信息和选错了;出处=SQL 引用了参考答案所需的表。题目只有 ${n} 道时区间很宽,不宜据此下结论。</div>`
-  +'<table><tr><th>题目</th><th>参考答案</th><th>A 基线</th><th>B 图谱</th><th>C 本体全量</th></tr>'
-  +(d.items||[]).map(it=>'<tr><td style="max-width:260px">'+esc(it.q)+'</td><td><code>'+esc(String(it.gold))+'</code></td>'
-   +['A','B','C'].map(k=>{const r=(it.arms||{})[k]||{};const runs=r.runs||[r];const ok=runs.filter(x=>x.correct).length;
-    const mk=ok===runs.length?'<span style="color:#16a34a">✓</span>':ok?'<span style="color:#d97706">'+ok+'/'+runs.length+'</span>':r.gate_block?'<span style="color:#d97706">已拦截</span>':'<span style="color:#dc2626">✗</span>';
-    return `<td title="${esc(r.sql||r.err||'')}">${mk} <span class="muted" style="font-size:12px">${r.value!=null?esc(String(r.value)).slice(0,16):esc((r.err||'').slice(0,14))}</span>${r.cite?'':' <span class="muted" style="font-size:12px">出处✗</span>'}${r.ceiling===false?' <span class="muted" style="font-size:12px">上下文缺所需列</span>':''}</td>`;}).join('')+'</tr>').join('')+'</table>';}
 async function egTest(r,btn){const out=$('#eg_t_'+r);out.textContent='测试中(最长 60s)…';btn.disabled=true;
  const d=await J('/api/engine/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({driver:r})}).catch(e=>({ok:false,reply:''+e}));
  btn.disabled=false;
@@ -1430,12 +1403,12 @@ function acApprove(id,decision){ACM={mode:'approve',id,decision};$('#acm_oplabel
  $('#acm_fields').innerHTML=`<div style="margin-bottom:10px">审批意见${decision==='deny'?'(必填)':'(可选)'}<br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px"></textarea></div>`;
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';
  $('#ac_modal').style.display='flex';}
-function showNodeDetail(n){if(!n)return;const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
+function showNodeDetail(n){if(!n)return;if(n.governance)return gvGraphDetail(n);const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
  const det=$('#g_detail');det.style.display='block';det.scrollTop=0;
  det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="关闭">✕</span>
   <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${KNM(n.kind)} · 字段 ${n.fields||0} ${n.candidate===false?'<span class="tag ok">已确认</span>':'<span class="tag warn">语义候选</span>'}</div>
   <div id="gd_desc" class="step" style="background:#F7F9FF;border-radius:6px;padding:8px 10px;border-bottom:0">说明加载中…</div>
-  <div id="gd_iof"></div>
+  <div id="gd_iof"></div>${govNode(n)}
   <h3 style="margin-top:10px" class="gd-h">绑定表(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">查数据↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">业务${KNM(n.kind)}节点 · 由流程/规则定义，不直接绑定数据表</div>`:'<div class="muted">无绑定表(纯概念节点)</div>'))+
   `<div id="gd_acts"></div><h3 style="margin-top:10px" class="gd-h">业务指标 <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">加载中…</div></div>
   <h3 style="margin-top:10px" class="gd-h">关系(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc((EST[r.status]||{}).n||r.status)}</span></div>`).join('')||'<div class="muted">无</div>')+
@@ -1587,35 +1560,70 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
   (d.results||[]).forEach((r,j)=>{const cols=r.data.columns||[];
-   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据 ${r.data.rows.length} 行 × ${cols.length} 列 · ${cols.map(c=>esc(c)).join('、')}</div>`;});
+   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据 ${r.data.rows.length} 行 × ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>`;});
   html+=`</div>`;});
- html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} + 智能引擎本地生成。</div>
+ html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
   <div style="margin-top:14px"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
  el.innerHTML=html;
  conv.turns.forEach((t,i)=>{((t.d&&t.d.results)||[]).forEach((r,j)=>{const c=el.querySelector('#rpc_'+i+'_'+j);if(c)dqChart(c,r);});});}
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
+function dqColumn(name){
+ return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/^(收入|毛利)_万$/,"$1（万元）");
+}
 function dqTable(data){const cols=data.columns||[];const all=data.rows||[];
  // 长序列取首5+末5(时序时末尾为最新期，与图表、洞察的取数范围一致)，中间省略；短序列全展示
  const rows=all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
- return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`+
+ return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
+ else if(ys.some(y=>/毛利率_pct$/.test(y))&&ys.some(y=>/_元$/.test(y))){
+  const cs=chartSeries(r.data,ch);
+  const axis={type:"value",...AX,nameTextStyle:{color:"#475569",fontSize:13}};
+  mk(el,{animation:false,grid:{top:64,left:14,right:42,bottom:12,containLabel:true},
+   legend:{textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis"},
+   xAxis:{type:"category",data:cs.cats,...AX},yAxis:[{...axis,name:"金额（元）"},{...axis,name:"毛利率（%）",splitLine:{show:false}}],
+   series:cs.series.map(z=>{const rate=/毛利率_pct$/.test(z.name);
+    return {...z,name:z.name.replace(/_pct$/,"（%）").replace(/_元$/,"（元）"),type:rate?"line":"bar",yAxisIndex:rate?1:0,
+     itemStyle:{color:rate?"#b9500d":"#2362aa"},symbolSize:9,connectNulls:false};})});}
+ else if(ys.length===1&&/毛利率_pct$/.test(ys[0])){
+  const cs=chartSeries(r.data,ch);
+  const labels=cs.series.length===1 && cs.cats.length<=Math.floor(el.clientWidth/100);
+  mk(el,{animation:false,grid:{top:62,left:12,right:16,bottom:10,containLabel:true},
+   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',valueFormatter:v=>v==null?'无结果':v+'%'},
+   xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,fontSize:13,hideOverlap:true}},
+   yAxis:{type:'value',...AX,axisLabel:{...AX.axisLabel,fontSize:13,formatter:'{value}%'}},
+   series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type==='bar'?'bar':'line',
+    symbolSize:8,connectNulls:false,labelLayout:{hideOverlap:true},
+    data:z.data.map((value,i)=>labels&&ch.type!=='bar'&&value!=null&&value>0&&z.data[i+1]>0&&z.data[i-1]-value>Math.abs(value-z.data[i+1])?
+     {value,label:{position:'bottom'}}:value),
+    label:{show:labels,position:'top',fontSize:14,color:'#1e3a67',backgroundColor:'#fff',padding:[2,3],
+     formatter:p=>typeof p.value==='number'?p.value.toFixed(2)+'%':''}}))});}
  else{mk(el,{grid:{top:28,left:56,right:20,bottom:30},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
   ...(cs=>({xAxis:{type:'category',data:cs.cats,...AX},yAxis:{type:'value',...AX},
   series:cs.series.map(z=>({...z,type:r.chart.type||'line',connectNulls:false}))}))(chartSeries(r.data,ch))});}}
 function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.steps.filter(s=>s.ok).length;const nres=(d.results||[]).length;
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧历史从结果 SQL 恢复实际表/JOIN，不靠对象数猜测
- let html=`<div class="dq-tags"><span class="dq-t def">demo-deep-qa</span>
+ const coverage=d.answer_status;
+ const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对'};
+ let html=coverage?`<div class="step"><b>${esc(coverage.basis==='plan'&&coverage.state==='answered'?'查询已执行':(stateLabel[coverage.state]||'待核对'))}</b> · ${coverage.basis==='plan'?'查询计划':'所问指标'}：${esc(coverage.requested.join('、')||'未识别')} · 已计算：${esc(coverage.computed.join('、')||'无')}${coverage.reason?' · '+esc(coverage.reason):''}</div>`:'';
+ html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?'内置模板 · 本地执行':'demo-deep-qa'}</span>
    <span class="dq-t ${origin==='history'?'warn':'idx'}">${origin==='history'?'历史回放':'本次实时分析'}</span>
    <span class="dq-t idx">执行 ${d.steps.length} 步 · 成功 ${okN}</span>
-   ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="问数引擎没有给出分析计划,以下结果来自内置模板,可能没有针对你的问题">引擎未响应·内置模板结果</span>':''}
+   ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="未取得引擎生成的计划，请核对模板的适用范围和计算口径。">使用备用查询计划</span>':''}
    ${nres?`<span class="dq-t ok">${nres} 个图表</span>`:'<span class="dq-t warn">无图表结果</span>'}</div>`;
  html+=`<details class="dq-exec"${nres?'':' open'}><summary>执行记录(${d.steps.length})</summary><div class="dq-log">`+
   d.steps.map(s=>`<div class="dq-logstep"><span class="ck ${s.ok?'':'no'}">${s.ok?'✓':'✗'}</span><span>${s.ts?`<span class="muted">[${esc(s.ts)}]</span> `:''}<b>${esc(s.step)}</b>${s.info?' — '+esc(s.info):''}</span></div>`).join('')+`</div></details>`;
  if(d.narrative)html+=`<div class="dq-insight">${dqMD(d.narrative)}</div>`;
- if(d.evidence_card&&window.renderEvidenceCard){(window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;html+=renderEvidenceCard(d.evidence_card,'dq');}  // DR-119 依据卡
+ if(d.evidence_card && window.renderEvidenceCard){
+  (window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;
+  // 摘要与依据卡的结论相同时，只显示一次，保留原始记录供历史对话使用。
+  const repeated=d.narrative && d.evidence_card.conclusion===d.narrative;
+  html+=repeated
+   ? renderEvidenceCard({...d.evidence_card,conclusion:''},'dq')
+   : renderEvidenceCard(d.evidence_card,'dq');
+ }
  if(d.anchor)html+=dqAnchorHTML(d.anchor);        // DR-032 本体锚定可视化(含 SQL 实际命中)
  if((d.metric_cards||[]).length)   // A3 计算规则卡：命中指标的计算规则与出处，随答案可见
   html+=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">`+d.metric_cards.map(m=>
@@ -1629,13 +1637,13 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  (d.results||[]).forEach((r,i)=>{const cols=r.data.columns||[];
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4><div class="chart" id="dqc_${uid}_${i}"></div>
    <div class="dq-overview"><div class="ov-hd">数据概览</div>
-    <div class="ov-row"><span class="ov-l">数据行数:</span>${r.data.total_rows??r.data.rows.length}${r.data.total_rows>r.data.rows.length?`<span class="muted">(回放只保存了前 ${r.data.rows.length} 行)</span>`:''}</div>
-    <div class="ov-row"><span class="ov-l">数据列数:</span>${cols.length}</div>
-    <div class="ov-row"><span class="ov-l">列名:</span>${cols.map(c=>esc(c)).join('、')||'-'}</div></div>
-   <details><summary class="muted">数据预览(首尾各 5 行，末尾为最新期)</summary>${dqTable(r.data)}</details>
-   <details><summary class="muted">查看 SQL</summary><pre>${esc(r.sql)}</pre></details></div>`;});
+    <div class="ov-row"><span class="ov-l">数据行数：</span>${r.data.total_rows??r.data.rows.length}${r.data.total_rows>r.data.rows.length?`<span class="muted">(回放只保存了前 ${r.data.rows.length} 行)</span>`:''}</div>
+    <div class="ov-row"><span class="ov-l">数据列数：</span>${cols.length}</div>
+    <div class="ov-row"><span class="ov-l">列名：</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
+   <details><summary class="muted">数据预览${r.data.rows.length>12?'（首尾各 5 行）':''}</summary>${dqTable(r.data)}</details>
+   ${govCheckSummary(r)}<details><summary class="muted">查看 SQL</summary><pre>${esc(r.sql)}</pre></details></div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
- html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'智能引擎 · 本地执行'}</span>
+ html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'本地查询'}</span>
    ${d.elapsed!=null?`<span>· 耗时 ${d.elapsed}s</span>`:''}${d.session?`<span>· 会话 ${esc(d.session)}</span>`:''}
    <span style="flex:1"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">+ 保存为技能</a>`:''}
@@ -1745,7 +1753,7 @@ async function ask(){if(DQ_MODE==='diag')return diagAsk();
     else if(ev.type==='done'){done=ev;}
     else if(ev.type==='error'){card.innerHTML=dqContractErrorHTML(ev);}}}
   if(done&&card.isConnected){CHAT_HIST.push({q,summary:done.summary||''});dqRenderCard(card,q,done);dqAncBar(done.anchor);
-   const dT={narrative:done.narrative,summary:done.summary,anchor:done.anchor,evidence_card:done.evidence_card,
+   const dT={answer_status:done.answer_status,narrative:done.narrative,summary:done.summary,anchor:done.anchor,evidence_card:done.evidence_card,
     metric_cards:done.metric_cards,degraded:done.degraded,application_check:done.application_check,cached:done.cached,
     elapsed:done.elapsed,session:done.session,steps:done.steps,results:(done.results||[]).map(r=>({title:r.title,
      result_id:r.result_id,sql:r.sql,chart:r.chart,data:{columns:r.data.columns,rows:(r.data.rows||[]).slice(0,DQ_HIST_ROWS),total_rows:(r.data.rows||[]).length}}))};
@@ -2043,7 +2051,7 @@ async function skcRun(){const parse=v=>v.split(/[,,]/).map(x=>x.trim()).filter(B
  const d=await J('/api/build/skill_compare',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({query:$('#skc_q').value.trim(),skills_a:parse($('#skc_a').value),skills_b:parse($('#skc_b').value)})}).catch(e=>({error:''+e}));
  if(d.error){$('#skc_msg').textContent=d.error;return;}
- toast('对比实验已启动(后台构建两组，约 4-10 分钟)',true);skcPoll();}
+ toast('对比实验已启动，正在后台构建两组本体。',true);skcPoll();}
 async function skcPoll(){if(SKC_TIMER)clearTimeout(SKC_TIMER);
  if($('#skc_modal').style.display==='none')return;
  const st=await J('/api/build/skill_compare/status').catch(()=>({}));

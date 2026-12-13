@@ -56,6 +56,13 @@ const cases={
   const graph=f.c.g6render('canvas',{nodes:Array.from({length:121},(_,i)=>({id:String(i),kind:'object'})),edges:[]},'dagre');
   assert.equal(graph.__view,'all');assert.equal(graph.getZoom(),.1);
   graph.__view='readable';graph.handlers.afterlayout();assert.equal(graph.getZoom(),.85);
+  const field={id:'field',kind:'object',name:'fact_sales_order.'+'可计入订单金额'.repeat(20),governance:true};
+  f.c.document.createElement=()=>({getContext:()=>null});
+  const node=f.c._g6build({nodes:[field],edges:[]}).nodes[0];
+  assert.match(node.label,/^fact_sales_order\n可计入订单金额.*…$/u);
+  assert.equal(node.size[1],58);
+  assert.ok(node.size[0]<=232);
+  assert.equal(field.name,'fact_sales_order.'+'可计入订单金额'.repeat(20));
  },
  async request_scope_preserves_headers_and_signal(){
   const f=fixture();f.c.APP_DATA.id='conn_b';const signal={};

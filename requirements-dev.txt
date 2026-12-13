@@ -11,6 +11,7 @@ mypy==1.17.1
 
 # ── 运行时依赖的可复现下界(与 requirements.txt 同库,此处固定用于 CI) ──
 # 运行时 requirements.txt 保留安全版本下界；CI 用下面这份固定版本复现。
+sqlglot==28.10.1     # SQLite 查询范围、字段血缘和指标口径核对
 flask==3.1.3
 requests==2.33.0
 gunicorn==23.0.0

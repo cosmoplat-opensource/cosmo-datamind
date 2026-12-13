@@ -74,4 +74,4 @@ HTTP 能力、受理、运行/事件、目录/版本、重试与工件下载已�
 `RunStore.start()` 继续保留原先的来源校验；专用 `claim_build()` 允许认领损坏来源的 queued 运行，由只读计算返回明确失败报告，避免阻塞队列。
 `recover_interrupted(operation="build_ontology")` 只在独占构建宿主启动时使用，不处理其他运行类型；原无参恢复接口行为保留。
 HTTP 请求与响应契约见 [构建接口测试](../tests/unit/test_robotics_build_http.py)，模型路由分流见 [双路径决策](../specs/decisions/DR-152-robotics-dual-build.md)。
-隔离环境与检查入口见 [仓库验证说明](../README.md#测试)；进程恢复遵循上文的显式恢复语义。
+隔离环境与检查入口见 [仓库验证说明](../docs/guide/README.md#开发与测试)；进程恢复遵循上文的显式恢复语义。

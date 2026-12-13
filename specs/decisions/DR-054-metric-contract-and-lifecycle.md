@@ -1,10 +1,10 @@
 # DR-054 · 指标契约、指标反解与指标生命周期
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-06
-- **关联 / Refs**: [[DR-011-generalized-adjudication]]、[[DR-019-deepqa-upgrade]]、[[DR-026-doubleblind-intent-and-usage]]、[[DR-049-relational-projection-and-explicit-pipeline]]、[[DR-050-executable-ontology-build-gate]];外部依据:Open Semantic Interchange 分享(DataFunSummit,2026-08)
+- **状态**　accepted
+- **日期**　2026-09-06
+- **关联**　[DR-011](DR-011-generalized-adjudication.md)、[DR-019](DR-019-deepqa-upgrade.md)、[DR-026](DR-026-doubleblind-intent-and-usage.md)、[DR-049](DR-049-relational-projection-and-explicit-pipeline.md)、[DR-050](DR-050-executable-ontology-build-gate.md);外部依据:Open Semantic Interchange 分享(DataFunSummit,2026-08)
 
-## 上下文 / Context
+## 背景
 
 关系早已是「模型提议、`dao_core` 裁决、`verified` 只来自可回放证据」,指标却停留在文本:
 `metric_layers` 只有名称/说明/绑定表/取值列,聚合方式在查询时按名称正则猜,日期列现场找。
@@ -13,7 +13,7 @@
 构建提示词只让模型提议对象与关系,不提议指标;而三类可用的指标来源已经在仓库里:
 上传的视图/ETL SQL、看板口径表(Excel)、沉淀的问数 SQL 与参考基准 `gold_sql`。
 
-## 决定 / Decision
+## 设计决定
 
 1. **指标契约**(`metric_contract.py`):指标声明「怎么算」——绑定对象、度量列、聚合、过滤、
    时间列与粒度、可用维度;`compile_sql` 确定性编译,同一契约逐字节一致;`schema_missing`

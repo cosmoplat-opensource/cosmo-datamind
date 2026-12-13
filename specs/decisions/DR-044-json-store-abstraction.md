@@ -1,17 +1,16 @@
 # DR-044 · JSON store 持久化抽象
 
-- **状态 / Status**: accepted(抽象与测试落地;server 增量迁移)
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[PROPOSAL-sdd-tdd-improvement]]、[[DR-045-engineering-harness-and-tdd]];实证=`store.py`、`tests/unit/test_store.py`
+- **状态**　accepted(抽象与测试落地;server 增量迁移)
+- **日期**　2026-07-31
+- **关联**　[DR-045](DR-045-engineering-harness-and-tdd.md);实证=`store.py`、`tests/unit/test_store.py`
 
-## 上下文 / Context
+## 背景
 
 架构审计点名:`server.py` 有 **15 个手搓 JSON store + 64 处散落 `json.load/dump`**,
 无 schema/校验/迁移,加一个字段要改多处;`_atomic_json` 是安全叙事却**无负向持久化测试**
 (坏文件恢复 / 原子写不留残片 / 并发写)。
 
-## 决定 / Decision
+## 设计决定
 
 把「workdir 下单文件 JSON 持久化」收敛为一个可测抽象 `store.JsonStore`,供 server 增量迁移:
 

@@ -1,11 +1,11 @@
 # DR-075 · 200 表合成验证库生成器 v2:业务链派生、如实登记底库缺陷与生成后语义校验
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-03
-- **关联 / Refs**: [[DR-074-contract-200-synthetic-db-evaluation]];
+- **状态**　accepted
+- **日期**　2026-10-03
+- **关联**　[DR-074](DR-074-contract-200-synthetic-db-evaluation.md);
   实证=`tests/unit/test_contract_200_generator.py`
 
-## 上下文 / Context
+## 背景
 
 对 v1 生成的库做了独立审计(只读,脚本按业务规则逐项查):结构层面没有问题(200 表、声明外键零违例、单行公式成立),
 但业务上大面积讲不通:
@@ -21,7 +21,7 @@
 - **元数据与验证案例失真**:字段中文名多半是未翻译的英文词元,`line` 一律译成「明细」(产线 ID 成了「明细标识」);
   验证案例 COMPOSITE_KEY 声称「发运单号 + 行号」唯一,数据里 220 张发运单全部重复;验证结果表是模板行。
 
-## 决定 / Decision
+## 设计决定
 
 生成器升到 v2(`scripts/build_contract_200_db.py` + `contract_200_semantics` / `contract_200_values` /
 `contract_200_metadata` / `contract_200_checks`,均只用标准库):

@@ -5,7 +5,7 @@
 - **状态 / Status**: delivered
 - **日期 / Date**: 2026-11-03
 - **当前环节**：2026-11-04 用户在了解演示流程、子进程机制及验收内容后回复“可以进行下一步了”，据此确认本轮交付；T01～T08 完成。
-- **关联 / Refs**: [[DR-141-unified-domain-semantic-graph]]、[[DR-146-persistent-build-runs-and-artifact-manifests]]、[[DR-147-robotics-migration-and-compatibility-validation]]。
+- **关联 / Refs**: [DR-141](../decisions/DR-141-unified-domain-semantic-graph.md)、[DR-146](../decisions/DR-146-persistent-build-runs-and-artifact-manifests.md)、[DR-147](../decisions/DR-147-robotics-migration-and-compatibility-validation.md)。
 - **前置**：[IR-016](IR-016-robotics-contract-integration.md) 已于 2026-11-03 经用户确认交付。
 - **范围**：资产、不可变版本与持久化运行。
 - **流程依据**：先登记需求与验收映射，再依次运行失败测试、实现及回归。

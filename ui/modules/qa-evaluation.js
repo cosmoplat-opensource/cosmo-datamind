@@ -1,0 +1,105 @@
+/* 业务题同时报告题设判分和取数范围。旧记录没有参考查询时沿用题设判分。 */
+let QE_TIMER=null;
+let qeVersion=0;
+
+async function qeLoad(){
+ const version=++qeVersion;
+ clearTimeout(QE_TIMER);
+ const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
+ if(version!==qeVersion)return;
+ qeRender(data);
+ qePoll(version);
+}
+async function qePoll(version=qeVersion, refresh=false){
+ clearTimeout(QE_TIMER);
+ const st=await J('/api/eval/status').catch(()=>({error:'无法读取评测状态'}));
+ if(version!==qeVersion)return;
+ $('#qe_run').disabled=!!st.running;
+ $('#qe_status').textContent=st.error||st.notice||(st.running
+  ?`运行中 · ${st.done}/${st.total} · ${st.progress}`
+  :st.progress==='完成'?'上轮开始时间　'+(st.started||''):st.progress||'');
+ if(st.running||refresh){
+  const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
+  if(version!==qeVersion)return;
+  qeRender(data);
+ }
+ if(st.running)QE_TIMER=setTimeout(()=>qePoll(version,true),4000);
+}
+async function qeRun(){
+ const model=$('#qe_model').value.trim();
+ const repeats=+$('#qe_repeats').value||1;
+ const version=++qeVersion;
+ clearTimeout(QE_TIMER);
+ $('#qe_run').disabled=true;
+ const data=await J('/api/eval/run',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(model?{model,repeats}:{repeats})}).catch(e=>({error:String(e)}));
+ if(version!==qeVersion)return;
+ if(data.error){
+  $('#qe_run').disabled=false;
+  toast(data.error,false);
+  return;
+ }
+ toast('评测已启动，系统将逐题保存结果。',true);
+ qePoll(version,true);
+}
+function qeRuns(record){
+ return record.runs?.length?record.runs:[record];
+}
+function qeCell(r){
+ const runs=qeRuns(r), n=runs.length;
+ const count=key=>runs.filter(x=>x[key]===true).length;
+ const ok=count('correct');
+ const scoped=runs.some(x=>x.reference||x.scope_match!=null);
+ const mismatch=runs.some(x=>x.correct&&x.scope_match!==true&&scoped);
+ const value=r.value!=null?String(r.value):r.err||'';
+ const flags=[];
+ if(r.coverage!=null)flags.push(r.coverage?'表列齐全':'缺少表列');
+ if(n>1){
+  flags.push(`答案相符 ${ok}/${n}`);
+  if(scoped)flags.push(`范围一致 ${count('scope_match')}/${n}`);
+  if(r.strict!=null)flags.push(`结果一致 ${count('strict')}/${n}`);
+ }else{
+  if(r.strict!=null)flags.push(r.strict?'结果集一致':'结果集有差异');
+  if(r.scope_match!=null)flags.push(r.scope_match?'范围一致':'取数范围有差异');
+  if(!r.cite)flags.push('未引用全部参考表');
+ }
+ const label=mismatch?'范围待核对':ok===n?'符合题设':ok?'部分符合':r.gate_block?'已拦截':'不符合题设';
+ const detail=n>1?'':`<div>${esc(value)}</div>`;
+ return `<td title="${esc(r.sql||r.err||'')}"><strong style="color:${!mismatch&&ok===n?'#08735d':'#a44305'}">${label}</strong>
+  ${detail}<small>${flags.join(' · ')}</small></td>`;
+}
+function qeRender(d){
+ const kpis=$('#qe_kpis'),body=$('#qe_body');
+ kpis.textContent='';
+ if(d?.error){body.textContent='加载失败，请刷新重试。'+d.error;return;}
+ if(!d||d.empty||!d.items?.length){
+  body.textContent=appSourceId()!=='demo'?'当前数据源仅支持简单的计数测试。':'尚未运行评测。点击“开始评测”后可查看逐题结果。';
+  return;
+ }
+ const n=d.items.length;
+ const pct=v=>v==null?'—':(v*100).toFixed(1)+'%';
+ const pp=v=>(v>=0?'+':'')+(v*100).toFixed(1);
+ const groups={A:'表结构',B:'图谱增强',C:'本体约束'};
+ const repeats=d.repeats||1;
+ kpis.innerHTML=Object.entries(groups).map(([k,title])=>{
+  const a=d.arms?.[k]||{},s=d.summary?.arms?.[k]||{};
+  const runs=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
+  const scoped=runs.some(list=>list.some(x=>x.reference||x.scope_match!=null));
+  // 先对每题的各次运行求平均，再按题求平均。不要用四舍五入后的题数计算比例。
+  const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true)).length/list.length,0);
+  const score=repeats===1?`${match}/${n}`:pct(match/n);
+  return `<div class="kpi"><div class="n" style="color:#1d5286">${score}</div>
+   <div class="l">${k} 组 · ${title} · ${scoped?'答案与取数范围均相符':'符合题设'}<br>
+   符合题设 ${pct(s.accuracy)} · 结果集一致 ${pct(s.strict)}<br>
+   参考表列覆盖率 ${pct(s.ceiling)} · 覆盖时答对 ${pct(s.accuracy_given_ceiling)}<br>
+   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}</div></div>`;
+ }).join('');
+ const pairs=n<2?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<span style="margin-right:14px">${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）</span>`).join('');
+ const method=d.model==='offline'?'固定 SQL 测试（未调用模型）':d.model||'未记录';
+ body.innerHTML=`<div class="muted" style="font-size:13px;margin-bottom:6px">题集　${d.dataset_type==='source_count_smoke'?'当前库简单计数检查':'业务参考题集'} · 运行方式　${esc(method)} · 每题 ${esc(repeats)} 次 · ${esc(d.ts||'')}</div>`
+  +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>　${pairs}</div>`:'')
+  +'<div class="muted" style="font-size:13px;margin-bottom:8px">答案按题设的数值容差或文本规则判断。取数范围按参考查询的结构核对，等价写法也可能提示差异。</div>'
+  +'<table style="table-layout:fixed"><tr><th>题目</th><th>参考答案</th><th>A 表结构</th><th>B 图谱增强</th><th>C 本体约束</th></tr>'
+  +d.items.map(it=>`<tr><td>${esc(it.q)}</td><td><code>${esc(String(it.gold??'—'))}</code></td>`+
+   Object.keys(groups).map(k=>qeCell(it.arms?.[k]||{})).join('')+'</tr>').join('')+'</table>';
+}

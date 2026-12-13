@@ -1,14 +1,14 @@
 # DR-052 · 半自动构建的行业参照与本体标准配置
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-01
-- **关联 / Refs**: [[DR-002-multimodal-llm-anti-hallucination-build]]、
-  [[DR-010-iof-bfo-alignment]]、[[DR-050-executable-ontology-build-gate]]；
+- **状态**　accepted
+- **日期**　2026-09-01
+- **关联**　[DR-002](DR-002-multimodal-llm-anti-hallucination-build.md)、
+  [DR-010](DR-010-iof-bfo-alignment.md)、[DR-050](DR-050-executable-ontology-build-gate.md)；
   实证=`build_references.py`、`standard_assets.py`、`ontology/standards/manifest.json`、
   `server.py:/api/build/references|build_inquire`、`tests/unit/test_build_references.py`、
   `tests/unit/test_standard_assets.py`
 
-## 上下文 / Context
+## 背景
 
 早期静态建模原型展示过制造、化工、PCBA 等行业模板，但当前半自动构建页只消费
 数据源、资料、技能、构建诉求与验收问题。
@@ -18,7 +18,7 @@
 只恢复下拉框不够：若选择没有进入提示词、确定性后处理、质量门和构建历史，用户会
 看到一个不会改变结果的假配置；若只改提示词，则模型可能为凑模板编造概念。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 稳定配置契约
 

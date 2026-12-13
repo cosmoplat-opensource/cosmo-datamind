@@ -1,17 +1,17 @@
 # DR-143 · 参数依据、适配证据与分层准入
 
-- **状态 / Status**: accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
-- **日期 / Date**: 2026-11-02
-- **关联 / Refs**: [[DR-054-metric-contract-and-lifecycle]]、[[DR-056-evidence-integrity-and-isolated-validation]]、[[DR-141-unified-domain-semantic-graph]]、[[DR-142-robotics-source-recipes-and-reverse-build]]
+- **状态**　accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
+- **日期**　2026-11-02
+- **关联**　[DR-054](DR-054-metric-contract-and-lifecycle.md)、[DR-056](DR-056-evidence-integrity-and-isolated-validation.md)、[DR-141](DR-141-unified-domain-semantic-graph.md)、[DR-142](DR-142-robotics-source-recipes-and-reverse-build.md)
 
-## 上下文 / Context
+## 背景
 
 历史 XML 的数值可证明来源配置，不能证明其适用于当前对象、机器人、坐标系或槽位。
 源项目构建侧允许不完整草稿，agent 则在缺少业务映射或适配证据时拒绝生成候选。
 直接复用指标的 candidate/verified/certified 状态机并统一阻断所有输出，会丢失作者草稿能力且混淆不同证据含义。
 本体协议合法、参数有来源、适配已确认与机器人可执行是不同结论。
 
-## 决定 / Decision
+## 设计决定
 
 1. **参数与证据分开建模**：参数记录值或引用、端口类型、单位及坐标系等已知信息，适配证据记录对象范围、技能实现、有效期和依据来源。
 2. **未知保持未知**：没有来源的单位、坐标系、物理量或标定结论不由模型推断为事实，源字面量保留其原有证据等级。

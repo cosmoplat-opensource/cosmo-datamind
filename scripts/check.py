@@ -19,7 +19,9 @@ import time
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTE_LAYER = ("server.py,bp_actions.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
+GOVERNANCE_MODULES = ("bp_governance.py,data_governance.py,governance_worker.py,governance_model.py,"
+                      "governance_reports.py,monthly_metrics.py,query_evidence.py,sales_by_line.py")
+ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
                "asset_lifecycle.py,bp_robotics.py,bp_robotics_application.py,bp_robotics_review.py,"
                "bp_robotics_task.py,bp_application_contracts.py")
 
@@ -137,6 +139,8 @@ def main():
                 ("coverage-core", [py, "-m", "coverage", "report", "--omit=" + ROUTE_LAYER + ",tests/*,ath_adapter/e2e/*",
                                    "--fail-under=87"]),
                 ("coverage-routes", [py, "-m", "coverage", "report", "--include=" + ROUTE_LAYER, "--fail-under=61"]),
+                ("coverage-governance", [py, "-m", "coverage", "report", "--include=" + GOVERNANCE_MODULES,
+                                         "--fail-under=99"]),
             ):
                 run_check(name, command, env, reports, results)
                 # pytest exit 1 means test failures. Collection errors and interruptions
@@ -178,6 +182,8 @@ def main():
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
                                   env, reports, results)
                     if args.suite in ("ui", "all"):
+                        for name in ("governance-cycle", "governance-journey", "governance-candidates", "governance-register", "quickstart-browser"):
+                            run_check(name, [py, f"tests/frontend/{name}.py"], env, reports, results)
                         for name, file in (("master-workflows-browser", "master_workflows_browser.py"),
                                            ("result-scope-browser", "result_scope_browser.py"),
                                            ("business-name-browser", "business_name_browser.py"),

@@ -9,7 +9,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中运行以下命令，分别检查源码结尾和图谱控制器行为。
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中运行以下命令，分别检查源码结尾和图谱控制器行为。
 
 ```sh
 python -m pytest -q tests/meta/test_repository_materials.py::test_graph_model_ends_with_one_line_terminator

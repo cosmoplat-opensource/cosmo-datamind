@@ -1,49 +1,46 @@
-# COSMO DataMind · 系统架构
+# COSMO DataMind 系统架构
 
-> 面向维护者的架构说明。各项设计的细节见 `specs/` 下的决策记录(DR)和迭代记录(IR)。本文描述分层、数据流和统一约定。
+[设计决策与迭代记录](specs/map.md)按编号列出各模块的设计依据。[开发与测试](docs/guide/README.md#开发与测试)说明如何在隔离环境中运行检查。
 
-## 1. 分层
+## 1. 分层与职责
 
-```
-┌─────────────────────────────────────────────────────────────────────────────────────────────┐
-│  前端 (ui/index.html + ui/modules + ui/styles, 原生 JS/CSS)                                 │
-│   18 页 × hash 路由 · G6 图谱 · ECharts · 统一助手 $/esc/J                                  │
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│  HTTP 层 (Flask, 单端口 8092) · 共 206 路由                                                 │
-│   server.py 117 + bp_engine 5 + bp_actions 8 + bp_metrics 3 + bp_semantic 2 + bp_decision 9 │
-│   生产入口:wsgi.py → Gunicorn(gthread);可另配 Nginx 反向代理                                │
-│   app 级 before_request CSRF 校验(对 blueprint 同样生效)                                    │
-│   共享层: srv_context(路径/只读连接/原子写/写锁)                                            │
-│           srv_engine(运行时缓存/引擎配置/引擎回复语义)                                      │
-│           srv_actions(动作存储/参数 schema)                                                 │
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│  能力层                                                                                     │
-│   构建: CQ/行业与标准/技能→来源整理→LLM提议→语义复核                                        │
-│         → dao_core数据验证→参照注释→指标反解/核验→build_quality验收→人工审核                │
-│   问数: _anchor_ir(选中图谱=锚定源) → build_context(带轨迹)                                 │
-│         → agent_sql_plan → 本体约束校验(表/JOIN 键/扇出) → q() → 双盲意图 → 叙事            │
-│   检查: cq_check 验收问题 · drift_check 漂移 · health_check                                 │
-│         图结构 · compat_check 兼容 · module_split 模块化                                    │
-│   决策: rule_engine 规则+确定性推理 · 动作层(类型化+风险分级)                               │
-│   导出: _ir_to_turtle → RDF 解析 + SHACL 校验 (DR-010)                                      │
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│  执行层                                                                                     │
-│   本地 SQLite 只读 (ro_connect, mode=ro 三重防写, DR-001)                                   │
-│   IR 存储 (workdir/*.json, _atomic_json + _WRITE_LOCK)                                      │
-│   引擎 (agent_runtime → hermes/claude-code, 离线降级)                                       │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
-```
+| 层次 | 实现 | 职责 |
+| --- | --- | --- |
+| 工作台 | `ui/index.html`、`ui/modules/`、`ui/styles/` | 页面导航、数据源选择、图谱交互和图表展示。业务对象图使用 G6，机器人交互图使用 SVG，问数图表使用 ECharts。 |
+| HTTP 服务 | `server.py`、`bp_*.py`、`asset_lifecycle.py` | Flask 应用和蓝图提供 207 个路由声明。开发环境默认使用 8092 端口，生产入口为 `wsgi.py`。 |
+| 共享服务 | `srv_context.py`、`srv_engine.py`、`srv_actions.py` | 管理工作目录、只读连接、运行时、模型配置和动作参数。 |
+| 业务模块 | 本体构建、问数、数据治理、应用契约及领域模块 | 分别处理关系验证、取数范围、指标口径、字段检查、版本兼容与动作执行条件。 |
+| 存储 | SQLite、工作目录中的版本文件和运行记录 | 源数据通过只读连接访问。治理记录、本体编辑、应用运行状态分别保存，按数据源和版本关联。 |
+
+路由数量按[源码检查](tests/meta/test_doc_consistency.py)统计。可访问的接口受部署配置和可选组件影响。
 
 ## 2. 核心数据流
 
-**本体构建(DR-011/050/052)**：CQ、行业/本体标准配置与技能正文进入构建上下文 → `standard_assets` 从固定版本本地 RDF/XSD 加载所选标准并留下内容指纹 → LLM 只提议关系和候选键 → `_llm_semantic_review` 标记语义存疑项 → `_adjudicate_ir` 调用 `dao_core`，按固定阈值、父键唯一性、命名依据和方向检查验证连接关系 → `build_references.apply_profile` 对整图施加行业/标准候选注释（选择 BFO/IOF 时再由 `ontology_grounding` 按官方 IRI、定义域和值域检查映射）→ `build_quality` 检查图结构、verified 证据、定义、参照缺口和 CQ → IR、manifest/history 与 gaps 原子写入。软参照缺口进入 review，强约束缺口进入 fail；缺少证据的参照项不生成对象。离线路径 `quick_build` 使用同一后处理和验收检查。执行顺序见 `docs/pipelines/ontology_build.yaml`。
+### 2.1 本体构建
 
-**关系发现**(DR-011):连接键多候选循环(后缀词干→等值列名==父表名→前缀 Country1→Country→同名键形列);父列候选序 PK 优先;复合键按元组联合计算重叠率和唯一性，模型给出的多列提示不限于二列，自动组合搜索控制在 2--4 列。针对的情形包括按 `*_id` 命名的企业库、使用自然键的库、没有约束声明的上传 CSV 和复合键。
+构建任务读取数据源、能力问题（CQ）、行业参照、选定的建模方法以及业务资料。选用本地标准时，`standard_assets` 读取固定版本的 RDF 或 XSD 文件并记录内容指纹。模型可提议对象、关系和连接键。语义复核发现的疑点进入人工评审。
 
-## 2.5 模块清单
+`dao_core` 根据连接键、引用完整性、父键唯一性和命名依据核实关系。系统再按所选标准添加参照注释。选用 BFO 或 IOF 时，`ontology_grounding` 核对映射的标识符、定义域和值域。`build_quality` 检查图结构、关系证据、对象定义、标准映射和能力问题。参照模式下的缺项列入待审清单，违反强约束的项目会导致验收不通过。详见[构建流程](docs/pipelines/ontology_build.yaml)。
 
-`server.py` 之外的能力模块。除标注外均为**确定性计算、不调 LLM**,可独立单测
-(`tests/unit/` 覆盖其边界与纯函数):
+### 2.2 表间关系验证
+
+声明外键需要检查是否存在找不到父记录的子键。缺少声明外键时，可根据键名、表名及实际取值提出候选。父键优先选取主键。复合键按列的组合检查唯一性和引用关系。自动搜索限定为 2 至 4 列，调用方可显式提供更宽的候选键。
+
+销售订单和生产订单都可能使用 `order_id`。即使两列取值重叠，也要核对两端标识的业务对象和订单粒度。人工确认与数据验证分别记录。
+
+### 2.3 问数和执行检查
+
+问数请求先核对本体版本、数据源与所选表，再决定能否使用已有结果。查询计划可以来自已登记的计算规则、已保存查询、模型或内置模板。重用查询时仍需按本次请求核对 SQL。
+
+`_checked_plan_sql` 校验单条只读查询、实际用表、连接条件和聚合风险，并核对业务域、指标口径、追溯依据与字段质量。查询执行后，结果记录区分规划候选和实际用表。毛利率等有明确计算定义的问法还需核实分母、字段和所问范围。详见[问数流程](docs/pipelines/deep_qa.yaml)。
+
+### 2.4 字段治理与加工血缘
+
+规则按来源库和字段登记。业务定义、技术口径、适用范围、审核记录和版本状态共同决定当前生效的规则。生成本体时，可将已发布的数据产品、指标和文档关联到对象，作为建模依据。业务关系、治理标注、加工血缘和规则约束分别展示。字段加工依赖用于追查输入及评估变更影响，不能据此推定业务对象之间可以直接联表。
+
+### 2.5 模块清单
+
+下表列出主要模块及相关设计记录。系统级编排位于 `server.py`，HTTP 接口分布在主应用和各蓝图中。
 
 | 模块 | 职责 | DR |
 |---|---|---|
@@ -68,12 +65,16 @@
 | `doc_chunks.py` | 长文证据分块与检索:按标题结构分块(带出处),先按本轮表名锚定、再按诉求 BM25 检索,受文档预算约束 | DR-059 |
 | `content_quality.py` | 生成内容的确定性净化:信息载体误判纠正(ice 优先)与正例证据可定位性检查,只读不改写历史 | DR-052 |
 | `srv_engine.py` | 引擎共享层:运行时缓存、引擎配置读写/应用、引擎回复语义 | DR-043/017 |
+| `bp_governance.py`、`data_governance.py` | 字段标准、质量规则、版本审核与预警 | DR-195 |
+| `governance_model.py`、`governance_reports.py`、`governance_worker.py` | 术语消歧、图谱标注、变更影响和定时复查 | DR-195 |
+| `query_evidence.py` | 查询结构、字段血缘、指标适用范围与跨表追溯 | DR-195 |
+| `monthly_metrics.py`、`sales_by_line.py` | 月度指标、产品线汇总及计算完整性判定 | DR-195 |
 | `bp_engine.py` | 引擎设置 blueprint(5 路由;仅路由,共享态在 `srv_engine`) | DR-043 |
 | `srv_actions.py` | 动作共享层:注册表/日志读取、参数 schema 校验 | DR-043/020 |
 | `bp_actions.py` | 动作类型/发起/审批 blueprint(8 路由;目录函数由主应用注入) | DR-043/020 |
 | `cq_check.py` | 验收问题(CQ)核验:本体能否回答业务问题;跨对象的关系路径是否连通 | DR-024/025 |
 | `drift_check.py` | 概念漂移:本体与数据源是否仍然一致(表/列/主键/关系四类) | DR-025 |
-| `intent_check.py` | 双盲意图检测:问句通道 vs SQL 通道各自定位对象,比对回答是否偏离问题 | DR-026 |
+| `intent_check.py` | 核对问题涉及的业务对象和 SQL 实际引用的表，识别对象遗漏和查询范围偏差 | DR-026 |
 | `usage_stat.py` | 本体使用度埋点(只读旁路,不记录问句原文) | DR-026 |
 | `rule_engine.py` | 业务规则 + 确定性推理,每条结论带 trace;冲突只报告,不自动裁定 | DR-028 |
 | `health_check.py` | 图结构检查：悬空/自反/状态矛盾(阻断问题)+ 孤岛/枢纽/重复边(待复核信号) | DR-030 |
@@ -115,19 +116,19 @@
 | `observability.py` | 构建与问数的结构化追踪和指标;问句、SQL 等敏感内容只记指纹 | DR-066 |
 | `srv_hardening.py` | 开发服务器的慢速请求缓解:请求头时限、正文最低速率、并发上限 | DR-048 |
 
-## 3. 统一约定(refactor 后)
+## 3. 接口和存储约定
 
 | 关注点 | 统一点 | 位置 |
 |---|---|---|
-| 只读取数 | `ro_connect(path)` — mode=ro,缺库显式报错 | server.py |
-| IR 写端点前奏 | `_open_writable(key)` 图谱必填(缺→400,不默认 demo)+ → (ir, wp, err) | server.py,enrich/reground/maturity 共用 |
-| 原子写 | `_atomic_json` + `_WRITE_LOCK` 串行化 | 全部持久化 |
+| 只读取数 | `ro_connect(path)` 按只读模式打开数据库，文件缺失时返回错误 | `srv_context.py` |
+| 本体写入前检查 | `_open_writable(key)` 图谱必填(缺→400,不默认 demo)+ → (ir, wp, err) | server.py,enrich/reground/maturity 共用 |
+| 原子写 | `_atomic_json` + `_WRITE_LOCK` 串行化 | 使用该函数的 JSON 文件 |
 | 路径校验 | `_bad_gkey` / `_ir_write_path`(拒绝只读源与路径穿越) | 全部图谱键入口 |
 | 上层关系映射 | `ontology_grounding.normalize`(官方 IRI + 定义域/值域检查) | `ontology_grounding.py` |
 | 构建参照配置 | `build_references.normalize/apply_profile/evaluate`；显式 none 不回填 BFO/IOF | `build_references.py` |
 | 本地标准资产 | `standard_assets.status/prompt_context/trace`；只读清单文件，不跟随 import 联网 | `standard_assets.py`, `ontology/standards/` |
 | kind→上层类别 | `KIND_DEFAULTS`(含 ice=InformationContentEntity) | `ontology_grounding.py` |
-| 数据源连接 | `build_connect` 按 path/dsn 幂等登记,去重复堆叠 | server.py |
+| 数据源连接 | `build_connect` 按 path/dsn 幂等登记,避免重复登记 | server.py |
 | 数据库切换 | `X-DataMind-Source` 解析注册来源；本体按物理来源匹配；统计缓存和来源相关记录分开；前端 `database-scope.js` 管理选择、请求与草稿 | DR-095 |
 | 图谱选择器 | `graphOptions(gs,label)` 分组 optgroup(精选/场景/构建) | ui,图谱/工作台/元数据覆盖三处共用 |
 | 指标状态呈现 | `MST{状态→[tag 类,中文]}` + `mstTag()`,指标中心/计算规则卡/即时问数共用;人工操作只有业务确认/停用/撤回 | ui,DR-054 |
@@ -138,76 +139,38 @@
 | 数据格子显示 | `cell(v)` 去浮点表示噪声(6 处预览/结果共用) | ui,显示层不改原始/导出 |
 | 技能元数据 | `skill_registry.front_matter` 只认 `---` 围栏内标量键;列表/覆盖件/保存软校验共用一份判定 | `skill_registry.py`,取代此前三处不一致的正则 |
 | 读缓存失效 | `_stat_sig(*paths)` 文件指纹(mtime_ns+size,缺文件记 `(p,0,-1)`);不用 TTL,改完即刻生效 | server.py,`/api/graphs` 与表清单 |
-| 前端 XSS | 一切用户/LLM 文本经 `esc()` 入 innerHTML(DR-006) | 全站 |
+| 前端文本 | 使用 `innerHTML` 时，通过 `esc()` 转义用户输入和模型输出(DR-006) | 全站 |
 
-## 4. 安全模型(DR-006)
+## 4. 数据访问与部署
 
-开发服务器慢速攻击缓解(请求头总时限 + 正文最低速率限制 + 阻塞读看门狗 + 并发上限,DR-048)；生产由 Gunicorn 有界线程/超时与 Nginx header/body/keepalive 超时共同承担连接边界。只读 SQL 三重防写(mode=ro + `sql_is_readonly` + 单句 execute)· 全局 CSRF 校验(非安全方法带跨源 Origin→403)· 图谱键防穿越 · 静态资源 JS/CSS 白名单 · 命令白名单(无 shell=True)· SPARQL 禁 SERVICE/外部 FROM · 三写端点经 `_open_writable` 仅回写受控 IR · `_atomic_json` 原子性。
+- 开发服务限制并发数、请求头读取时间和正文读取速率。生产部署采用 Gunicorn，可由 Nginx 设置连接和请求超时。部署参数见[安装部署](INSTALL.md#生产部署)。
+- 对源库的查询使用只读连接。系统在执行前校验语句类型和读表范围，对图谱写入使用独立路径校验和写锁。
+- 应用级请求检查覆盖各蓝图。图谱编辑、动作调用和外部连接分别检查目标、参数及配置。SPARQL 查询限制外部数据访问。
+- 单机工作台默认面向单用户。部署到共享环境前，应按[安全说明](SECURITY.md)配置访问控制并保护工作目录中的凭据。
 
 ## 5. 测试与验收检查
 
-**分层验收**(IR-007/014):
+| 检查 | 命令 | 核对内容 |
+| --- | --- | --- |
+| 单元与前端行为 | `python scripts/check.py --suite unit` | Python 测试、前端行为、类型、静态检查及语句和分支覆盖率。 |
+| HTTP 集成 | `python scripts/check.py --suite integration` | 在临时环境启动服务，运行接口检查和十轮变序回归。 |
+| 浏览器 | `python scripts/check.py --suite ui` | 使用 Playwright 操作工作台，检查桌面与窄屏下的交互、状态恢复和结果展示。 |
 
-| 层 | 内容 | 是否需起服务 |
-|---|---|---|
-| 单元层 `tests/` | 确定性模块边界/纯函数 + MCP 协议合规 + 缓存失效面 + 文档计数自检 | 否(离线) |
-| 集成层 `test_all.py` | 源码定义 548 个检查点,覆盖路由正常路径、边界与安全约束 | 是 |
-| UI 层 | `test_ui.py`(全页走查)·`test_ui_ops.py`(浏览器逐步实操) | 是(需 playwright) |
+`test_all.py` 的 548 个检查点按源码调用位置计数。实际执行次数受分支、可选运行时和数据影响。报告分别列出通过、失败和条件跳过的项目。比如缺少上游引擎时，相关编辑操作、引擎配置和上游本体可用性检查会列为条件跳过。
 
-自动化校验:`pyproject.toml` 统一 pytest/coverage/ruff(只启用 F、B 两类规则)/mypy ·
-`.pre-commit-config.yaml` 提交即跑 · `.github/workflows/ci.yml` 三类 job(单元、确定性集成、浏览器,均为必过项)·
-pyflakes 零告警 · 构建产物经 RDF 解析与 SHACL 校验 · 元数据覆盖率用于定位定义、反例和标准关系映射缺口（不表示本体完备性）。当前仓库不内置 OWL DL 推理器，因此不把 HermiT 一致性检查列为已执行能力。
-
-### 5.1 集成套件的环境依赖
-
-`test_all.py` 源码定义 **548 个检查点**。若出现下列 **5 项**失败,先查环境再查代码——
-它们同出一源:`workdir/engine_config.json` 持久化的 `driver` 在当前环境**未注册**
-(如 `driver="openai"` 但未配置 OpenAI 兼容端点凭据),编辑引擎据 DR-003/029 显式报错而非伪装可用。
-
-| 失败项 | 说明 |
-|---|---|
-| `apply rename ok` / `apply 非白名单→400` / `undo ok` / `apply 穿越图谱键→拒` | 编辑算子需可用运行时 |
-| `engine config 200` | 断言 `driver ∈ runtimes`,driver 未注册即不成立 |
-
-**排除方法**:把 `driver` 切到 `/api/engine/config` 的 `runtimes` 中已列出的任一运行时后重跑;
-5 项应同时通过。切换后仍失败的,才属于回归缺陷。
-
-**另一种情形:全新克隆、完全没有上游引擎。** 此时 `workdir/engine_config.json` 根本不存在
-(该文件是本机配置,不随仓分发)。这 6 项**不再计为失败**:套件启动时探测
-`/api/engine/config`,引擎不可用时由 `chk_engine` 记为**条件跳过**并逐条列出,
-退出码仍为 0,以免 CI 因缺少可选依赖而始终失败。除上述 5 项外
-另有 1 项同源,合计 **6 项**(技能中心的两项随 DR-109 去掉):
-
-| 追加失败项 | 说明 |
-|---|---|
-| `AO5 上游本体未接入当前查询表时不伪装成可问数` | 需上游引擎产出的本体 |
-
-这 6 项是**无引擎环境的预期结果,不是回归**,以 `⊘` 列在「条件跳过清单」里。本仓内置的本体构建技能不受影响——
-它由 `skill_registry` 从 `skills_seed/` 读取(DR-050),`/api/build/skills` 在无引擎时
-照常返回内置技能,对应的 X1/X6/X8 等检查点应当通过。2026-11-15 在没有上游引擎的隔离环境里
-(`scripts/check.py --suite all`)的结果是 **536 通过 / 0 失败 / 6 条件跳过**(退出码 0),跳过项就是上面两表列出的 6 项。
-接入上游引擎的环境本轮没有运行。
-
-`test_ui_ops.py` 有 **3 项**同源:`含 OpenAI 兼容端点卡(GLM)` / `切回 GLM 后端生效` /
-`GLM「测试连通」出结果`。未配置 OpenAI 兼容端点(`DATAMIND_LLM_BASE`+`DATAMIND_LLM_KEY`)时,
-`openai` 运行时按 [[DR-029-openai-compat-runtime-and-test-isolation]] **不注册**(不虚报「LLM 可用」),
-引擎设置页因此不显示该卡,相关检查标记为跳过。2026-11-15 的同一次运行没有配置外部端点,
-结果是 `test_ui.py` **47 项通过、0 项失败**,`test_ui_ops.py` **48 项通过、0 项失败、3 项跳过**;配置端点后的结果本轮没有运行。
+覆盖率按实际执行的代码统计。全仓、核心模块、路由层和字段治理模块有各自的范围。图谱的元数据覆盖率另行统计，反映定义、反例和标准映射等信息是否登记。RDF 解析与 SHACL 校验也各有独立结果。仓库未内置 OWL DL 推理器。
 
 ## 6. 已知限制
 
-- 本体约束校验用仓库自带的 SELECT 语句解析器取表、别名和连接条件,不是完整的 SQL 方言解析器;解析不了的语句退回基于正则的近似检查(计数见 `/api/obs/metrics` 的 `qa.sql_parse_fallback`);
-- 复合键自动组合搜索限制为 2--4 列；更宽的组合需由调用方给出候选键，系统不做无界穷举;
-- 语义评审依赖在线引擎(离线记 skipped);
-- MySQL/Doris 直连依赖相应驱动和可达服务；本轮没有可用外部实例，未做真实远端数据库联调;
-- 评测用的参考集由单人标注,没有多人交叉标注。
+- 本体约束检查结合本地 SELECT 解析器、SQLGlot 和 SQLite 读表记录。局部语法分析失败时会记录 `qa.sql_parse_fallback`。无法确定范围或缺少必需证据的查询可能被拒绝。
+- 字段血缘限于可解析且已登记的查询。业务含义、跨系统映射和未登记的加工步骤需要另行核实。
+- 语义复核需要可用的模型服务。未执行的复核不能计入验证通过项。
+- 外部数据库联调依赖相应驱动、连接和授权。[外部数据库测试](tests/field/README.md)与本地 SQLite 回归分开运行。
 
-## 7. 完整取证与可复现验收（DR-056）
+## 7. 复核与复现
 
-LLM 构建与 quick_build 共用 `sqlite_evidence.relation_signals`，在完整取值集合上取证，不用 LIMIT 截取的前若干行下验证结论。
-联合外键保持约束顺序；声明 FK 的孤儿数据进入 candidate。
-指标最新机器证据可降级旧 verified，人工决定受保护；主 SQL 与参照共享读快照，参照可重放、分组维度精确匹配。
-图谱范围与显式选表在 SQL 执行前用 SQLite authorizer 检查；离线模板不支持的问题报告为未覆盖。
-构建 SSE 必须有 done 才算完成，前端异步选择按当前请求判定，失败可重试。
-`python scripts/check.py --suite all` 在临时数据目录运行完整检查，清理服务，保存日志与退出码。
-每次检查须关联代码版本、依赖与退出码；执行记录保留在本地或 CI 附件中。
+运行 `python scripts/check.py --suite all` 可在临时目录中启动隔离服务并保存各项日志和退出码。复核时应同时记录代码版本、依赖、数据源和选用的运行时。
+
+- 关系验证检查完整取值范围。声明的复合外键按约束顺序验证，存在孤立子键时保留为候选。
+- 指标主查询和参照查询使用同一只读快照，按分组维度核对结果。新验证结果可以改变原有机器验证状态，人工确认单独保留。
+- 构建事件流以完成事件确认结果。连接中断后，可按作业标识查询服务端状态。

@@ -1,12 +1,12 @@
 # DR-077 · 库内数据字典进入构建取证、字段注释否决冲突关系、问数上下文与意图核对修正
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-03
-- **关联 / Refs**: [[DR-076-process-simulated-demo-databases]]、[[DR-074-contract-200-synthetic-db-evaluation]]、[[DR-062-cross-check-and-cleaning-as-skills]];
+- **状态**　accepted
+- **日期**　2026-10-03
+- **关联**　[DR-076](DR-076-process-simulated-demo-databases.md)、[DR-074](DR-074-contract-200-synthetic-db-evaluation.md)、[DR-062](DR-062-cross-check-and-cleaning-as-skills.md);
   实证=`tests/unit/test_in_db_dictionary.py`、`tests/unit/test_cross_check_skill.py`、`tests/unit/test_qa_column_hints.py`、
   `tests/unit/test_intent_check.py`
 
-## 上下文 / Context
+## 背景
 
 用 DR-076 重建的两个库(108 表基础库、200 表验证库)做了一次端到端评估:构建体检给出分轮计划,
 按计划逐轮构建(请求与界面上的「按计划逐轮构建」相同,接入真实大模型),再按固定问题问数,
@@ -31,7 +31,7 @@
    - 「设备故障导致的停机总时长」中的「设备」被意图核对当成问句对象,按 `reason_name = '设备故障'` 过滤、
      未 JOIN 设备表的总量查询被判为答非所问而丢弃,只剩按设备拆分的结果。
 
-## 决定 / Decision
+## 设计决定
 
 1. **读取库内数据字典**(`build_prep._comments`):没有 `_dm_*` 时,读 `dim_table_metadata`(表名、中文名、说明)
    与 `dim_column_metadata`(表名、字段名、中文名、说明),中文名与说明合成一条注释。构建体检、构建取证

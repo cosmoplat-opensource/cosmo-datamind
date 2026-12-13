@@ -1,7 +1,7 @@
 # IR-002 · 深度问数对齐平台 chat-bi(一模一样甚至更好)
 
 - **状态**: delivered
-- **关联**: [[DR-004-deep-qa-sse]]、[[DR-001-local-readonly-execution]]、[[DR-003-runtime-neutral-naming]]
+- **关联**: [DR-004](../decisions/DR-004-deep-qa-sse.md)、[DR-001](../decisions/DR-001-local-readonly-execution.md)、[DR-003](../decisions/DR-003-runtime-neutral-naming.md)
 
 ## 目标 / Goal
 复现并超过平台 `bigdata/chat-bi·deep`:实时执行记录、渐进出图、数据源&技能选择、上传可查、沉淀技能、历史对话;

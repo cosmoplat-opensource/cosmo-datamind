@@ -191,9 +191,15 @@ def _load_reconciled():
     return log
 
 
-def configure_actions(table_list_fn, scope_fields=lambda: {}, scope_matches=lambda record: True):
+_quality_guard = lambda aid: ""  # noqa: E731
+
+
+def configure_actions(table_list_fn, scope_fields=lambda: {}, scope_matches=lambda record: True, quality_guard=None):
     """注入主应用的数据目录读取函数，避免 blueprint 反向导入 ``server``。"""
     global _table_list_fn, _scope_fields, _scope_matches
+    global _quality_guard
+    if quality_guard is not None:
+        _quality_guard = quality_guard
     _table_list_fn = table_list_fn
     _scope_fields, _scope_matches = scope_fields, scope_matches
 
@@ -354,6 +360,8 @@ def invoke(action_id, params, operator, simulate=False):
         return 409, {'error': '动作类型属于另一数据库，请先切换数据源'}
     if action_type.get("enabled") is False:
         return 400, {"error": "该动作类型已停用,不可发起"}
+    if problem := _quality_guard(action_type["id"]):
+        return 409, {"error": problem}
     spec = _executor_spec(action_type["id"])
     if simulate:
         if action_type.get("risk") == "high":
@@ -459,6 +467,8 @@ def action_approve():
             return jsonify({"error": "记录不存在"}), 404
         if not _scope_matches(item):
             return jsonify({'error': '动作记录属于另一数据库，请先切换数据源'}), 409
+        if decision == "approve" and (problem := _quality_guard(item["action_id"])):
+            return jsonify(error=problem), 409
         if item["status"] != "pending":
             return jsonify({"error": "该动作不在待审批状态"}), 400
         action_type = next(
