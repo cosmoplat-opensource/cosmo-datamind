@@ -93,7 +93,7 @@ curl -s http://127.0.0.1:8092/api/ont/runtimes  # 已注册的模型运行时
 完整回归:
 
 ```bash
-python3 test_all.py        # 系统级,源码定义 548 个检查点,需服务已启动
+python3 test_all.py        # 服务启动后运行，源码共设 546 个集成检查点
 python3 test_ui.py         # 全页面走查,需 playwright
 python3 test_ui_ops.py     # 浏览器逐步实操,含真实问数;外部端点未配置时显式跳过相关项
 ```

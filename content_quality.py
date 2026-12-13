@@ -14,6 +14,7 @@ JSON；这样既不继续传播无来源文本，也保留原始产物供审计�
 from __future__ import annotations
 
 import copy
+import ir_shape
 import re
 from typing import Iterable
 
@@ -130,6 +131,7 @@ def sanitize_ir(ir, *, sources=()):
     if not isinstance(ir, dict):
         return ir
     out = copy.deepcopy(ir)
+    sources = tuple(sources)
     changed_kinds = removed_examples = rejected_definitions = 0
     for obj in out.get("objects") or []:
         if not isinstance(obj, dict):
@@ -179,12 +181,12 @@ def sanitize_ir(ir, *, sources=()):
         elif example:
             obj["example_provenance"] = {
                 "status": "observed",
-                "source": provenance.get("source") or located,
+                "source": observed or located,
             }
         if (obj.get("counterExample") or "").strip():
             obj.setdefault("counterexample_status", "illustrative_pending_review")
 
-    scenario = out.setdefault("scenario", {})
+    scenario = ir_shape.ensure_scenario(out)
     scenario["content_quality"] = {
         "kind_normalized": changed_kinds,
         "unsupported_examples_withheld": removed_examples,

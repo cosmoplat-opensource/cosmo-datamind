@@ -122,9 +122,9 @@ def normalize(m, ir=None):
             raise ValueError(f"过滤算子不合法:{op}")
         val = f.get("value")
         if op in ("in", "not_in"):
-            if not isinstance(val, (list, tuple)) or not val:
-                raise ValueError("in/not_in 需要非空取值列表")
-            val = [_scalar(v) for v in val][:50]
+            if not isinstance(val, (list, tuple)) or not 1 <= len(val) <= 50:
+                raise ValueError("in/not_in 需要包含 1 至 50 项的取值列表")
+            val = [_scalar(v) for v in val]
         elif op in ("is_null", "not_null"):
             val = None
         else:
@@ -513,15 +513,17 @@ def adjudicate(db_path, contract, ir=None, references=None, tol=DEFAULT_TOLERANC
         ev["snapshot"] = "sqlite-read-transaction"
         return _adjudicate_snapshot(db_path, c, ev, con, references, tol)
     except (OSError, sqlite3.Error) as exc:
-        ev["error"] = f"核验快照失败:{type(exc).__name__}: {str(exc)[:160]}"
-        c["evidence"] = ev
-        if c.get("status") not in ("certified", "deprecated"):
-            c["status"] = "candidate"
-            c["candidate"] = True
-        return c
+        return _failed_adjudication(c, ev, f"核验快照失败:{type(exc).__name__}: {str(exc)[:160]}")
     finally:
         if con is not None:
             con.close()
+
+
+def _failed_adjudication(contract, evidence, error):
+    contract["evidence"] = {**evidence, "error": error}
+    if contract.get("status") not in ("certified", "deprecated"):
+        contract.update(status="candidate", candidate=True)
+    return contract
 
 
 def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
@@ -533,25 +535,16 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
             raise ValueError(";".join(missing))
         sql = compile_sql(c)
     except ValueError as exc:
-        ev["error"] = str(exc)
-        c["evidence"] = ev
-        if not human:
-            c["status"] = "candidate"
-            c["candidate"] = True
-        return c
+        return _failed_adjudication(c, ev, str(exc))
     ev["compiled_sql"] = sql
     res = execute(db_path, sql, connection=con)
     if res.get("error"):
-        ev["error"] = res["error"]
-        c["evidence"] = ev
-        if not human:
-            c["status"] = "candidate"
-            c["candidate"] = True
-        return c
+        return _failed_adjudication(c, ev, res["error"])
     ev["executed"] = True
     ev["rows"] = len(res.get("rows") or [])
-    if ev["rows"] == 1 and len(res["rows"][0]) == 1:
-        ev["value"] = res["rows"][0][0]
+    if ev["rows"] != 1 or len(res["rows"][0]) != 1:
+        return _failed_adjudication(c, ev, "汇总指标应返回单行单列结果")
+    ev["value"] = res["rows"][0][0]
     refs = [r for r in (references or []) if isinstance(r, dict)]
     # DR-099 独立给出的参照值先比。契约自己的来源 SQL 也在参照里,它与契约出自同一条语句,
     # 比对必然一致;此前它排在前面且一致即停,人工校准的参照值永远比不到。
@@ -561,7 +554,7 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
         rres = None
         if ref.get("kind") == "value":
             rres = {"columns": ["value"], "rows": [[ref.get("value")]]}
-            mine = res if ev["rows"] == 1 else None
+            mine = res
         elif ref.get("kind") == "sql" and ref.get("sql"):
             rres = execute(db_path, ref["sql"], connection=con)
             if rres.get("error"):
@@ -587,10 +580,6 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
                                     "note": "按参照形状执行失败:" + mine["error"], "match": None}
                     continue
         else:
-            continue
-        if mine is None:
-            best = best or {"source": ref.get("source", ""), "kind": ref.get("kind"),
-                            "note": "参照是标量而指标结果不是", "match": False}
             continue
         ok, why = compare_results(mine, rres, ref.get("tol", tol),
                                   allow_text=(c.get("measure") or {}).get("agg") in ("min", "max"))

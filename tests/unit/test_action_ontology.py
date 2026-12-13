@@ -90,3 +90,19 @@ def test_graph_projection_keeps_action_binding_for_ui_invocation():
     edge = next(item for item in graph["edges"] if item["s"] == node["id"])
     assert edge["evidence_status"] == "configured"
     assert edge["semantic_status"] == "not_reviewed"
+
+
+def test_missing_action_ids_name_collision_and_duplicate_object_refs():
+    import pytest
+
+    project = action_ontology.project_registered_actions
+    with pytest.raises(TypeError):
+        project(None, [])
+    ir = {
+        "scenario": "订单",
+        "objects": [{"id": "action__archive"}, {"id": "order"}, {"id": "order"}, {"table": "orders"}],
+    }
+    project(ir, [{}, {"id": "archive"}, {"id": "approve", "object": "order", "object_table": "orders"}])
+    assert len(ir["objects"]) == 5
+    assert ir["objects"][-1]["action_spec"]["target_objects"] == ["order"]
+    assert len(ir["relations"]) == 1

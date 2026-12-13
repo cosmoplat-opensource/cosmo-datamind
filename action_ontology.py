@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import copy
+import ir_shape
 import re
 
 
@@ -160,7 +161,7 @@ def project_registered_actions(ir, action_types):
             existing_bindings.add(signature)
             added_relations += 1
 
-    scenario = ir.setdefault("scenario", {})
+    scenario = ir_shape.ensure_scenario(ir)
     scenario["object_count"] = len(objects)
     scenario["relation_count"] = len(relations)
     scenario["action_count"] = sum(1 for obj in objects if obj.get("kind") == "action")

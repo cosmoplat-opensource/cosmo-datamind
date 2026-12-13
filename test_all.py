@@ -266,6 +266,12 @@ r=g("/api/routes"); j=r.json(); chk("API目录", r.status_code==200 and j.get("c
 r=g("/assets/modules/catalog.js"); chk("前端目录模块可加载", r.status_code==200 and "function catalog" in r.text)
 r=g("/assets/modules/build-references.js"); chk("构建参照模块含离线降级", r.status_code==200 and "fallbackCatalog" in r.text and "重新加载目录" in r.text)
 r=g("/assets/styles/responsive.css"); chk("前端响应式样式可加载", r.status_code==200 and "@media" in r.text)
+_stream_response = g("/assets/modules/qa-stream.js")
+_qa_stream = _stream_response.text
+_stream_code = _re.sub(r"\s+", "", _qa_stream)
+chk("问数事件流模块可加载", _stream_response.status_code == 200 and "/assets/modules/qa-stream.js" in _ui
+    and "function* dqStreamEvents" in _qa_stream)
+_qa_hist = g("/assets/modules/qa-history.js").text
 r=g("/assets/modules/qa-anchor.js"); chk("本体约束前端模块可加载", r.status_code==200 and "function dqAnchorHTML" in r.text)
 r=g("/assets/styles/qa-anchor.css"); chk("本体约束样式可加载", r.status_code==200 and ".qa-proof" in r.text)
 r=g("/assets/index.html"); chk("前端资源白名单不暴露 index", r.status_code==404)
@@ -434,12 +440,11 @@ r=_rq2.post(B+"/api/diagnose/stream",json={"q":""},stream=True,timeout=30)
 _first=next(r.iter_lines(decode_unicode=True)); r.close()
 chk("诊断空问题→error 事件", "error" in _first)
 r=_rq2.post(B+"/api/diagnose/stream",json={"q":"随便聊聊天气怎么样呢今天"},stream=True,timeout=30)
-_lines=[]
-for _ln in r.iter_lines(decode_unicode=True):
-    if _ln: _lines.append(_ln)
-    if len(_lines)>=4: break
+_events = [json.loads(line[5:]) for line in r.iter_lines(decode_unicode=True) if line.startswith("data:")]
 r.close()
-chk("诊断无实体锚定→如实拒答(不臆造)", any("未命中实体" in x or "未在本体中识别" in x for x in _lines))
+chk("未识别诊断对象时报告意图识别失败并停止诊断",
+    [event.get("type") for event in _events] == ["step", "error"]
+    and _events[0].get("step") == "intent" and _events[0].get("ok") is False and bool(_events[1].get("error")))
 r=_rq2.post(B+"/api/chat/stream",json={"q":"各月销售收入的趋势,按员工维度拆分","nocache":True},stream=True,timeout=30)
 _steps=[]
 for _ln in r.iter_lines(decode_unicode=True):
@@ -661,7 +666,8 @@ r=po("/api/query",json={"sql":"DROP TABLE x","src":"demo"})
 chk("V20 query 写语句仍拒", r.status_code==400)
 # V21 业务助手/评测页导航存在(UI 冒烟)
 r=g("/"); chk("V21 UI 含 问数评测 页,且不再含已去掉的业务助手页(DR-108)", 'data-p="qaeval"' in r.text and 'data-p="assistant"' not in r.text)
-chk("V22 UI 含 计算规则卡/流式渲染代码", "metric_cards" in r.text and "narrative_delta" in r.text)
+chk("V22 问数页面展示指标计算规则和分段返回的分析结果",
+    "metric_cards" in r.text and "narrative_delta" in _qa_stream)
 
 print("=== CQ. 能力问题核验(DR-024)===")
 _cqb={"graph":"demo","cqs":["月度聚合指标表(按人×月)和业务员维度表的关系","光刻机良率与封装产能的关联"]}
@@ -1093,8 +1099,8 @@ chk("Z11b asset/delete 文件与表同步删除",
 r=po("/api/build/asset/delete",json={"name":"__zz_del.csv"},headers=H)
 chk("Z11c asset/delete 不存在→404", r.status_code==404)
 r=po("/api/build/asset/delete",json={"name":"../../etc/passwd"},headers=H)
-chk("Z11d asset/delete 穿越名被消解(404 而非越界删除)",
-    r.status_code==404 and _os.path.exists("/etc/passwd"))
+chk("Z11d asset/delete 拒绝带路径的文件名",
+    r.status_code==400 and _os.path.exists("/etc/passwd"))
 # Z 节自清理:上传测试会在 workdir 落文件、在 uploads.db 建表,不清理则每跑一次堆积一批
 import sqlite3 as _sq, glob as _gl
 _wd2=_WD0
@@ -1280,9 +1286,9 @@ for _ln in _r.iter_lines(decode_unicode=True):
 _r.close()
 chk("AN10 问数流推送 anchor 事件", isinstance(_anc,dict) and len(_anc.get("objects",[]))>0)
 chk("AN11 anchor 带范围与限定表数", _anc is not None and "scoped" in _anc and "focus_n" in _anc)
-chk("AN12 前端锚定渲染函数存在并被三处接线",
+chk("AN12 结果卡、实时消息和会话记录均保留本体分析范围",
     "function dqAnchorHTML" in _qa_anchor and "dqAnchorHTML(d.anchor)" in _ui
-    and "dqAnchorHTML(ev.anchor)" in _ui and "anchor:done.anchor" in _ui)
+    and "dqAnchorHTML(ev.anchor)" in _qa_stream and "anchor:done.anchor" in _stream_code)
 chk("AN13 超出上限时显式说明截断(不静默少画)",
     "图中只画了 ${CAP} 个对象" in _qa_anchor and "仍在规划上下文中，模型可以使用" in _qa_anchor)
 chk("AN14 UI 先解释本体约束再提供技术证据", "本体如何约束本次分析" in _qa_anchor
@@ -1370,8 +1376,9 @@ chk("AO22 命中证据里不出现 so 这类子串误命中",
     all("so" not in (o.get("hits") or []) for o in _t5["objects"]))
 # 可见性:锚定埋在对话气泡里会被自动滚动顶出视口,必须有常驻条
 chk("AO23 深度问数页有常驻锚定条容器", 'id="dq_ancbar"' in _ui and ".dq-ancbar{" in _qa_anchor_css)
-chk("AO24 锚定条在实时/终局/翻历史三处都刷新",
-    (_ui+_qa_anchor).count("dqAncBar(") >= 5)
+chk("AO24 接收实时消息、查询结束及回放历史时更新本体分析范围",
+    "dqAncBar(ev.anchor)" in _qa_stream and "dqAncBar(done.anchor)" in _qa_stream
+    and "dqAncBar(last && last.d && last.d.anchor)" in _qa_hist)
 chk("AO25 锚定条与气泡复用同一段渲染(bare 模式,不做第二份实现)",
     "function dqAnchorHTML(a,bare)" in _qa_anchor and "dqAnchorHTML(a,true)" in _qa_anchor and "return bare?inner:" in _qa_anchor)
 chk("AO26 可在本体图谱中定位实际用表",
@@ -1383,8 +1390,9 @@ chk("AO28 高亮提示条独立于 g_info(后者会被元数据覆盖回调覆�
     'id="g_hlbar"' in _ui and "$('#g_hlbar')" in _ui)
 chk("AO29 高亮可一键清除", "清除高亮" in _ui and "GRAPH_HL=null;drawGraph(" in _ui)
 chk("AO30 新对话清空锚定条,不残留上一轮", "DQ_ANC_LAST=null;dqAncBar(null)" in _ui)
-chk("AO31 切到根因诊断清空锚定条(共用视图容器,免得指向另一条链路)",
-    _ui.count("DQ_ANC_LAST=null;dqAncBar(null)") >= 3)
+chk("AO31 切换至根因诊断和提交诊断问题时清空上一轮问数的分析范围",
+    "DQ_ANC_LAST=null;dqAncBar(null)" in _ui.partition("function dqMode(")[2].partition("function dqNew(")[0]
+    and "DQ_ANC_LAST=null;dqAncBar(null)" in _stream_code.partition("functiondiagAsk(")[2].partition("functiondqAsk(")[0])
 # 不可问数时 ontology 必须仍是所选本体,并在 API 前置检查明确拒绝；不得换成 demo
 _t6 = {}; _srvmod.build_context("各客户的销售订单金额排名", trace=_t6, graph_keys=[_syn_key])
 _ir6, _keys6, _fb6, _prof6 = _srvmod._qa_anchor_ir([_syn_key])
@@ -1403,12 +1411,26 @@ chk("AO45 属性中文名为 None 时不渲染字面量 None(会被喂给模型)
 chk("AO44 本体缺 attrs 时列清单回落到库里现读(否则上下文只有表名,模型只能猜列)",
     "def _table_cols(" in open("server.py", encoding="utf-8").read()
     and _srvmod._obj_cols_text({"table": "dim_customer"}))
-# 「只 clone 本仓 + 配 OpenAI 兼容端点」是 README 承诺的路径:垫片必须能承载 driver 注册,
-# 否则 available() 恒空、配了 key 也拿不到运行时(实测曾如此)。
-_shim_src = open("server.py", encoding="utf-8").read()
-chk("QS1 无引擎垫片可承载 driver 注册", "_stub.register = lambda name, factory" in _shim_src)
-chk("QS2 OpenAI 驱动注册不依赖上游引擎在场",
-    _shim_src.index("import openai_runtime") > _shim_src.index('sys.modules["agent_runtime"] = _stub'))
+# 在独立进程内验证无上游引擎时的启动、注册和撤销，全程不访问端点。
+import tempfile as _tempfile
+with _tempfile.TemporaryDirectory() as _runtime_dir:
+    _shim = _sp.run([_sys.executable, "-c", """
+import server, agent_runtime as runtime
+runtime.register("local", lambda: 17)
+print("local", runtime.get_runtime("local"))
+print("compat", runtime.get_runtime("openai").model)
+runtime._REGISTRY.clear()
+try:
+    runtime.get_runtime()
+except RuntimeError:
+    print("unavailable")
+"""], env=dict(_os0.environ, DATAMIND_ENGINE_DIR=_runtime_dir, DATAMIND_WORKDIR=_runtime_dir,
+               DATAMIND_LLM_BASE="https://example.invalid", DATAMIND_LLM_KEY="offline-test",
+               DATAMIND_LLM_MODEL="local-model", CLAW_DRIVER=""), text=True,
+               capture_output=True, timeout=45, check=True)
+chk("QS1 本地运行时支持注册和按名调用", "local 17" in _shim.stdout.splitlines())
+chk("QS2 无上游引擎时仍能使用已配置的兼容驱动", "compat local-model" in _shim.stdout.splitlines())
+chk("QS3 未注册驱动时明确报告不可用", "unavailable" in _shim.stdout.splitlines())
 # 改签名漏改调用点:_anchor_ir 曾返回 2 元组,加了「缺失提示」后变 3 元组,
 # 本体约束校验那处未同步,表现为问数流中途 500(套件当时未覆盖到那条路径)
 import ast as _ast
@@ -1610,9 +1632,6 @@ chk("QS5 表名按标识符白名单校验后才拼进 PRAGMA",
     _srvmod._table_cols('x") UNION SELECT 1--') == [] and _srvmod._table_cols("dim_customer"))
 chk("QS6 库不可用时不缓存空结果(否则库恢复后仍返回空)",
     "只缓存成功结果" in open("server.py", encoding="utf-8").read())
-chk("QS3 垫片无可用 driver 时如实报错(不假装可用)",
-    "无可用运行时:未配置上游引擎" in _shim_src)
-
 # 任意图谱都能当锚定源之后,「对象有 table 键但值为 null」的概念本体会把 build_context 打崩
 # (o.get("table","") 的默认值只在键缺失时生效)。实测 built_bd2fec 9/10 对象 table=null。
 import glob as _glob
@@ -1639,20 +1658,20 @@ chk("AO38 版本横幅挂 body 而非页面容器(放进 .page 会随切页隐�
     "document.body.appendChild(b)" in _ui and "function uiVerBanner" in _ui)
 chk("AO39 首次加载只记录版本不打扰", "if(UI_VER===null){UI_VER=d.v;return;}" in _ui)
 # 对话框里的每一次提问都真跑:秒回的旧答案与「历史对话」里的记录无法区分
-chk("AO35 深度问数对话框全程不吃缓存(点示例与手动输入一致)",
-    "cache_policy:'bypass',nocache:1,request_id:requestId" in _ui
-    and "cache:'no-store'" in _ui
-    and "nocache:fresh" not in _ui and "ask(true)" not in _ui)
+chk("AO35 选择示例和手动输入都发起实时查询",
+    "cache_policy:'bypass',nocache:1,request_id:requestId" in _stream_code
+    and "cache:'no-store'" in _stream_code
+    and "nocache:fresh" not in _ui + _stream_code and "ask(true)" not in _ui + _stream_code)
 chk("AO36 缓存机制本身保留(供 /api/chat 等非交互消费者)",
     "_qa_cache_store(cache_key, resp)" in open("server.py", encoding="utf-8").read())
-_qa_hist = open("ui/modules/qa-history.js", encoding="utf-8").read()
 chk("AO46 本次实时分析不混入历史栏且历史续问自动分支",
     "DQ_VIEW_MODE === 'live'" in _qa_hist
     and "DQ_VIEW_MODE === 'history'" in _qa_hist
     and "dqRenderCard(card, t.q, t.d, 'history')" in _qa_hist
-    and "dqBeginQuestion()" in _ui)
-chk("AO34 流中断不抹掉已完成内容(锚定是用户已看到的证据)",
-    "以上为中断前已完成的部分" in _ui and "if(live.length||pr.length)" in _ui)
+    and "dqBeginQuestion()" in _qa_stream)
+chk("AO34 连接中断时保留已返回的步骤和图表并提示结果不完整",
+    "以上为已收到的部分结果" in _qa_stream and "if(live.length||pr.length)" in _stream_code
+    and "rs.insertAdjacentHTML(" in _stream_code.partition("if(live.length||pr.length)")[2])
 chk("AO33 回退提示显示在锚定条头部(默认可见,不藏在折叠区)",
     "${a.fallback?`<span class=\"qa-proof-alert\"" in _qa_anchor)
 # 截断策略探针:按原序截断会画出一片孤立方框(0 连线),让人误以为本体拿不出关系

@@ -13,30 +13,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
 from domain_runs import RunStore
 from domain_runs.robotics_design_service import DesignService
 from ontology_assets.robotics_design import DesignAssets
 from tests.build_pipeline_support import blob_bytes, db_rows
-from tests.robotics_browser_support import choose_robotics, fill_robotics, submit_from_ui, wait_for, wait_run_ui
+from tests.robotics_browser_support import choose_robotics, done, fill_robotics, submit_from_ui, wait_for, wait_run_ui
 from tests.robotics_design_browser_support import DesignSite, browser_case_directory, model_reply
 from tests.robotics_design_support import Harness, proposals
 from tests.robotics_task_support import model_server
 from tests.robotics_seed_support import SeedCache
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable  # noqa: E402
-
-
-@pytest.fixture(scope='session')
-def browser():
-    with sync_playwright() as pw:
-        executable = browser_executable()
-        instance = pw.chromium.launch(executable_path=executable)
-        yield instance
-        instance.close()
 
 
 @pytest.fixture
@@ -48,29 +35,14 @@ def live(tmp_path, request, browser, prepared_seeds):
     with model_server(*responses) as (url, calls):
         site = DesignSite(tmp_path / 'site', output, model_url=None if offline else url,
                           prepare_cache=prepared_seeds, **options)
-        context = browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
-        page = context.new_page(); page.set_default_timeout(3500); page.set_default_navigation_timeout(15000)
-        site.observe(page)
-        try:
+        with site.browser_page(browser, calls=calls) as page:
             yield site, page, calls
-        finally:
-            try:
-                page.screenshot(path=str(output / 'final.png'), full_page=True)
-            except Exception as exc:
-                site.evidence['screenshot_error'] = str(exc)
-            site.evidence['model_requests'] = [{'path': c['path'], 'payload': c['payload']} for c in calls]
-            context.close(); site.close()
 
 
 @pytest.fixture(scope='module')
 def prepared_seeds():
     # Only preconditions are cloned; all UI actions, HTTP calls and validations stay real.
     return SeedCache()
-
-
-def done(site):
-    assert not site.evidence['page_errors'], site.evidence['page_errors']
-    site.evidence['assertions_completed'] = True
 
 
 def session(site, sid):
@@ -270,15 +242,33 @@ def prepare_waiting(root):
     return Harness(root).classes()
 
 
-@pytest.mark.parametrize('live', [{'responses': [model_reply(proposals()[0]),
-    {'status': 401, 'body': b'synthetic-model-error'}, model_reply(proposals()[1])]}], indirect=True)
-def test_history_cannot_retry_current_failed_design(live):
-    site, page, calls = live
+def start_property_design(page, site):
     sid = ui_admit(page, site)['session_id']
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
     click_operation(page, '确认类别', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
     click_operation(page, '开始关系与属性设计', '/messages')
+    return sid
+
+
+def confirm_design_in_browser(page, site):
+    sid = start_property_design(page, site)
+    wait_design(page, sid, 'properties', 'awaiting_confirmation')
+    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    return sid
+
+
+def build_design_in_browser(page, site):
+    sid = confirm_design_in_browser(page, site)
+    wait_completed_design(page, site, sid)
+    return session(site, sid)
+
+
+@pytest.mark.parametrize('live', [{'responses': [model_reply(proposals()[0]),
+    {'status': 401, 'body': b'synthetic-model-error'}, model_reply(proposals()[1])]}], indirect=True)
+def test_history_cannot_retry_current_failed_design(live):
+    site, page, calls = live
+    sid = start_property_design(page, site)
     panel = wait_design(page, sid, 'properties', 'failed')
     failed = session(site, sid)
     assert failed['revision'] == 2 and len(calls) == 2
@@ -778,15 +768,8 @@ def incomplete_repair_responses():
 @pytest.mark.parametrize('live', [{'responses': incomplete_repair_responses()}], indirect=True)
 def test_schema_gap_completion_requires_tab_then_explicit_send_and_preserves_stage(live):
     site, page, calls = live
-    initial = ui_admit(page, site)
-    wait_design(page, initial['session_id'], 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
-    wait_design(page, initial['session_id'], 'properties', 'awaiting_input')
-    click_operation(page, '开始关系与属性设计', '/messages')
-    wait_design(page, initial['session_id'], 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
-    wait_completed_design(page, site, initial['session_id'])
-    original = session(site, initial['session_id']); ref = original['output_asset_ref']
+    original = build_design_in_browser(page, site)
+    ref = original['output_asset_ref']
     original_json = DesignAssets(site.root).export_json(**ref)
     initial_calls = len(calls)
     report = assess_candidate(page, site, ref)
@@ -886,15 +869,8 @@ def property_only_repair_responses():
 @pytest.mark.parametrize('live', [{'responses': property_only_repair_responses()}], indirect=True)
 def test_cpp_type_gap_opens_properties_without_reconfirming_classes_or_calling_model(live):
     site, page, calls = live
-    initial = ui_admit(page, site)
-    wait_design(page, initial['session_id'], 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
-    wait_design(page, initial['session_id'], 'properties', 'awaiting_input')
-    click_operation(page, '开始关系与属性设计', '/messages')
-    wait_design(page, initial['session_id'], 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
-    wait_completed_design(page, site, initial['session_id'])
-    original = session(site, initial['session_id']); ref = original['output_asset_ref']
+    original = build_design_in_browser(page, site)
+    ref = original['output_asset_ref']
     old_json = DesignAssets(site.root).export_json(**ref)
     report = assess_candidate(page, site, ref)
     assert any(i['expected'].get('role') == 'cppType' for i in report['issues'])
@@ -943,17 +919,9 @@ def test_cpp_type_gap_opens_properties_without_reconfirming_classes_or_calling_m
 
 
 def prepare_property_only_candidate(root):
-    h = Harness(root); state = h.classes()
-    state = h.service.confirm_classes(state['session_id'], request_id='confirm-classes',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    properties = proposals()[1]
+    classes, properties = proposals()
     properties['data_properties'] = [p for p in properties['data_properties'] if p['id'] != 'cppType']
-    h.runtime.responses.append((True, json.dumps(properties, ensure_ascii=False)))
-    h.message(state); h.run(); state = h.get(state)
-    h.service.confirm_schema(state['session_id'], request_id='confirm-schema',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    h.run()
-    return h.get(state)
+    return Harness(root).candidate(plans=(classes, properties))
 
 
 @pytest.mark.parametrize('live', [{'prepare': prepare_property_only_candidate}], indirect=True)
@@ -1112,13 +1080,7 @@ def test_design_steps_put_compact_controls_before_canvas_and_keep_definitions(li
 
 def test_new_build_completion_opens_exact_fixed_graph_without_application_side_effects(live):
     site, page, calls = live
-    sid = ui_admit(page, site)['session_id']
-    wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
-    wait_design(page, sid, 'properties', 'awaiting_input')
-    click_operation(page, '开始关系与属性设计', '/messages')
-    wait_design(page, sid, 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    sid = confirm_design_in_browser(page, site)
     expect(page).to_have_url(re.compile(r'#robotics-view\?.*view=interactive-ontology-graph'), timeout=25000)
     final = session(site, sid); ref = final['output_asset_ref']
     assert ref['ontology_id'] in page.url and ref['version_id'] in page.url
@@ -1135,13 +1097,7 @@ def test_new_build_completion_opens_exact_fixed_graph_without_application_side_e
 @pytest.mark.parametrize('origin', ['check', 'adaptation'])
 def test_schema_repair_completion_returns_to_application_flow_with_new_candidate(live, origin):
     site, page, calls = live
-    sid = ui_admit(page, site)['session_id']
-    wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
-    wait_design(page, sid, 'properties', 'awaiting_input')
-    click_operation(page, '开始关系与属性设计', '/messages')
-    wait_design(page, sid, 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    sid = confirm_design_in_browser(page, site)
     expect(page).to_have_url(re.compile(r'#robotics-view\?'), timeout=25000)
     original = session(site, sid); old = original['output_asset_ref']
     before = DesignAssets(site.root).payload(**old)
@@ -1321,21 +1277,7 @@ def test_automatic_return_never_overwrites_a_concurrently_changed_task_and_offer
     done(site)
 
 
-def prepare_cpp_type_gap(root):
-    from copy import deepcopy
-    from tests.robotics_design_support import reply
-    h = Harness(root); state = h.classes()
-    state = h.service.confirm_classes(state['session_id'], request_id='confirm-classes',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    properties = deepcopy(proposals()[1])
-    properties['data_properties'] = [p for p in properties['data_properties'] if p['id'] != 'cppType']
-    h.runtime.responses.append(reply(properties)); h.message(state); h.run(); state = h.get(state)
-    h.service.confirm_schema(state['session_id'], request_id='confirm-schema',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    h.run(); return h.get(state)
-
-
-@pytest.mark.parametrize('live', [{'prepare': prepare_cpp_type_gap}], indirect=True)
+@pytest.mark.parametrize('live', [{'prepare': prepare_property_only_candidate}], indirect=True)
 @pytest.mark.parametrize('width', [1440, 390])
 def test_application_guidance_explains_business_gap_and_has_one_primary_action(live, width):
     site, page, calls = live; original = site.prepared

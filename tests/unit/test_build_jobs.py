@@ -211,3 +211,33 @@ def test_two_continue_builds_on_the_same_base_both_keep_their_results(source, mo
     assert forked["conflict"] is True and next(d for d in done if d["graph_key"] == base)["conflict"] is False
     assert server.load_ir(forked["graph_key"])["scenario"]["forked_from"] == base
     assert server.load_ir(base) is not None and server.load_ir(forked["graph_key"])["relations"]
+
+
+def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    monkeypatch.setattr(server, "_BUILD_JOBS_KEPT", 1)
+    monkeypatch.setattr(server, "_BUILD_JOBS", {})
+    server._build_job_prune(str(tmp_path))
+
+    def events():
+        yield ": heartbeat"
+        yield "data: invalid"
+        yield "data: []"
+        yield 'data: {"type":"done"}'
+
+    first = server._build_job_start(events)
+    first["thread"].join(5)
+    assert first["events"] == [{"type": "done"}]
+    second = server._build_job_start(events)
+    second["thread"].join(5)
+    assert second["state"] == "done" and set(server._BUILD_JOBS) == {second["id"]}
+    assert len(list((tmp_path / "build_jobs").glob("*.json"))) == 1
+    path = "/api/build/jobs/" + second["id"]
+    assert server.app.test_client().get(path + "?after=bad").status_code == 400
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(server, "_atomic_json", full)
+    server._build_job_save(second)
+    assert server.app.test_client().get(path).json["state"] == "done"

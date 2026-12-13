@@ -39,3 +39,14 @@ def test_search_ranks_name_hits_above_column_hits_and_is_stable():
 def test_render_contains_relations_and_metrics():
     text = CP.render(CP.build(IR)[2])
     assert "销售订单 归属 客户[verified]" in text and "销售金额[certified]" in text
+
+
+def test_profile_matches_metric_relation_and_definition_independently():
+    ir = dict(
+        IR,
+        links=IR["links"] + [{"source": "missing", "target": "customer", "status": "verified"}],
+        metric_layers={"atomic": IR["metric_layers"]["atomic"] + [{}, None]},
+    )
+    hits = CP.search(CP.build(ir), "销售金额 客户 购买承诺")
+    order = next(item for item in hits if item["key"] == "order")
+    assert {"销售金额", "客户", "购买承诺"} <= set(order["hits"])

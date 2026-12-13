@@ -297,3 +297,9 @@ def test_a_request_made_inside_the_pinned_context_sees_the_old_version(paired):
     finally:
         server._IR_PIN.reset(token)
     assert nodes() == 0                                              # 退出固定后,缓存里也不是旧版本
+
+
+def test_empty_and_malformed_feedback_is_distinct_from_a_change():
+    assert F.snapshot([None, False]) == []
+    assert F.combine([]) == "no_answer"
+    assert "无法比对" in F.explain("positive", "no_baseline")

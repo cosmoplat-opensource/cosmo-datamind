@@ -97,7 +97,10 @@ def _run_executor(item, mode="execute"):
             result = json.loads(resp.read())
         if not isinstance(result, dict):
             raise ValueError("执行器返回的不是 JSON 对象")
-        item["real_writeback"] = bool(result.get("real_writeback"))
+        written = result.get("real_writeback", False)
+        if not isinstance(written, bool):
+            raise ValueError("执行器回执的 real_writeback 必须为布尔值")
+        item["real_writeback"] = written
         item["result"] = result
         item["effects"] = [str(e)[:200] for e in (result.get("effects") or [])][:20]
         if mode == "simulate" and item["real_writeback"]:
@@ -128,7 +131,8 @@ def _run_executor(item, mode="execute"):
                 "执行器返回了服务端错误且没有给出明确的回执,无法确定是否已执行;请核对业务系统后处置"
         else:                                   # 4xx(请求被拒收),或回执明确说了没有成功
             item["status"] = "failed"
-            item["real_writeback"] = bool(body.get("real_writeback"))
+            written = body.get("real_writeback", False)
+            item["real_writeback"] = written if isinstance(written, bool) else None
     except Exception as exc:  # noqa: BLE001 —— 失败留在记录里,接口照常应答
         reason = getattr(exc, "reason", exc)
         refused = isinstance(reason, ConnectionRefusedError) or isinstance(exc, ConnectionRefusedError)
@@ -227,6 +231,18 @@ def actions_list():
     })
 
 
+def _valid_table(object_table):
+    if object_table and _table_list_fn is not None:
+        try:
+            known = {table["name"].lower() for table in _table_list_fn()}
+            if object_table.lower() not in known:
+                return False
+        except Exception:
+            # 数据目录短暂不可读不应阻止登记；后续兼容性/漂移检查会显式报告失配。
+            pass
+    return True
+
+
 @bp_actions.post("/api/action/type")
 def action_type_create():
     body = request.json or {}
@@ -241,14 +257,8 @@ def action_type_create():
     if params is None:
         return jsonify({"error": "参数 schema 非法(name 须小写下划线,select 须给 options)"}), 400
     object_table = str(body.get("object_table") or "").strip()[:60]
-    if object_table and _table_list_fn is not None:
-        try:
-            known = {table["name"].lower() for table in _table_list_fn()}
-            if object_table.lower() not in known:
-                return jsonify({"error": f"绑定表 {object_table} 不在数据目录中"}), 400
-        except Exception:
-            # 数据目录短暂不可读不应阻止登记；后续兼容性/漂移检查会显式报告失配。
-            pass
+    if not _valid_table(object_table):
+        return jsonify({"error": f"绑定表 {object_table} 不在数据目录中"}), 400
     type_id = "act_" + uuid.uuid4().hex[:6]
     action_type = {
         "id": type_id,
@@ -299,7 +309,10 @@ def action_type_update():
             if "object" in body:
                 action_type["object"] = str(body["object"]).strip()[:40]
             if "object_table" in body:
-                action_type["object_table"] = str(body["object_table"]).strip()[:60]
+                table = str(body["object_table"] or "").strip()[:60]
+                if not _valid_table(table):
+                    return jsonify({"error": f"绑定表 {table} 不在数据目录中"}), 400
+                action_type["object_table"] = table
             if "params" in body:
                 params = valid_action_params(body["params"])
                 if params is None:
@@ -447,6 +460,15 @@ def action_log():
     return jsonify({"items": items, "total": len(log), "truncated": len(items) < len(log)})
 
 
+def _review_record(log, record_id):
+    item = next((entry for entry in log if entry["id"] == record_id), None)
+    if not item:
+        return None, (jsonify(error="记录不存在"), 404)
+    if not _scope_matches(item):
+        return None, (jsonify(error="动作记录属于另一数据库，请先切换数据源"), 409)
+    return item, None
+
+
 @bp_actions.post("/api/action/approve")
 def action_approve():
     """审批形成动作记录；动作配置了执行器时，批准后调用执行器，否则只记录。"""
@@ -462,11 +484,9 @@ def action_approve():
         return jsonify({"error": "驳回必须填写意见"}), 400
     with _WRITE_LOCK:
         log = load_action_log()
-        item = next((entry for entry in log if entry["id"] == record_id), None)
-        if not item:
-            return jsonify({"error": "记录不存在"}), 404
-        if not _scope_matches(item):
-            return jsonify({'error': '动作记录属于另一数据库，请先切换数据源'}), 409
+        item, problem = _review_record(log, record_id)
+        if problem:
+            return problem
         if decision == "approve" and (problem := _quality_guard(item["action_id"])):
             return jsonify(error=problem), 409
         if item["status"] != "pending":
@@ -507,11 +527,9 @@ def action_resolve():
         return jsonify({"error": "处置人和核对依据必填"}), 400
     with _WRITE_LOCK:
         log = load_action_log()
-        item = next((entry for entry in log if entry["id"] == record_id), None)
-        if not item:
-            return jsonify({"error": "记录不存在"}), 404
-        if not _scope_matches(item):
-            return jsonify({'error': '动作记录属于另一数据库，请先切换数据源'}), 409
+        item, problem = _review_record(log, record_id)
+        if problem:
+            return problem
         if item["status"] != "unknown":
             return jsonify({"error": "只有结果未知的记录需要处置"}), 400
         item.update(status=outcome, resolved_by=operator, resolve_comment=comment,

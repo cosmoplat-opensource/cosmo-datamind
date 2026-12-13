@@ -165,14 +165,18 @@ def test_repeated_demo_preserves_prior_history_and_all_source_fixtures(tmp_path)
     assert all(p.read_bytes() == content for p, content in before.items())
 
 
-def test_independent_verification_is_read_only_and_does_not_interrupt_active_runs(tmp_path):
+def _successful_demo(tmp_path):
     output = tmp_path / "outputs"
     process = run_cli(output, case="demo-success")
     assert process.returncode == 0, process.stdout + process.stderr
     _, summary = read_summary(output)
     root = Path(summary["storage_root"])
     runs = RunStore(root)
-    completed = runs.get_run(summary["cases"][0]["run_id"])
+    return output, root, runs, runs.get_run(summary["cases"][0]["run_id"])
+
+
+def test_independent_verification_is_read_only_and_does_not_interrupt_active_runs(tmp_path):
+    output, root, runs, completed = _successful_demo(tmp_path)
     queued = runs.create_run(**{key: completed[key] for key in (
         "ontology_id", "version_id", "operation", "task", "mode", "session_ref", "components")})
     active = runs.start(queued["run_id"])
@@ -203,13 +207,7 @@ def test_invalid_input_is_failure_not_expected_missing_evidence(tmp_path, invali
 
 @pytest.mark.parametrize("target", ["candidate", "manifest", "ontology"])
 def test_independent_verification_fails_on_damaged_files_without_changing_history(tmp_path, target):
-    output = tmp_path / "outputs"
-    process = run_cli(output, case="demo-success")
-    assert process.returncode == 0, process.stdout + process.stderr
-    _, summary = read_summary(output)
-    root = Path(summary["storage_root"])
-    runs = RunStore(root)
-    run = runs.get_run(summary["cases"][0]["run_id"])
+    output, root, runs, run = _successful_demo(tmp_path)
     if target == "ontology":
         record = AssetStore(root).get_version(run["ontology_id"], run["version_id"])
     else:

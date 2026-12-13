@@ -155,3 +155,29 @@ def test_execution_guard_does_not_turn_checker_failure_into_permission():
         core.require_ready(registry=registry(spec), entrypoint=ENTRYPOINT, resolve_context=inputs)
     assert caught.value.code == 'application_not_ready'
     assert 'private upstream' not in str(caught.value)
+
+
+def test_missing_and_noncanonical_basis_never_mark_current():
+    data = inputs()
+    report = evaluate(data=data)
+    current = basis(data)
+    for bad in (
+        {},
+        dict(current, assets=[]),
+        dict(current, environment_revision=None),
+        dict(current, context={"n": float("nan")}),
+    ):
+        assert api().compare_freshness(report, bad) == "unknown"
+
+
+def test_resolution_preserves_contract_failures_and_hides_transport_details():
+    from unittest.mock import Mock
+    from application_contracts.models import ContractError
+
+    for error, expected in [
+        (ContractError("not_found", "不存在"), "not_found"),
+        (OSError("internal"), "application_not_ready"),
+    ]:
+        with pytest.raises(ContractError) as caught:
+            api().require_ready(registry=registry(), entrypoint=ENTRYPOINT, resolve_context=Mock(side_effect=error))
+        assert caught.value.code == expected and "internal" not in str(caught.value)

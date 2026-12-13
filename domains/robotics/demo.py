@@ -62,7 +62,8 @@ def apply_demo_supplement(graph, path):
     placement = entity(data["placement_profile"], "PlacementProfile")
     joints = graph.value(perception, S.hasCaptureJoints, any=False)
     pose = graph.value(placement, S.hasTargetPose, any=False)
-    if (joints, RDF.type, S.JointConfiguration) not in graph or (pose, RDF.type, S.CartesianPose) not in graph:
+    if (joints is None or pose is None or (joints, RDF.type, S.JointConfiguration) not in graph
+            or (pose, RDF.type, S.CartesianPose) not in graph):
         raise ValueError("Profile 缺少已登记的关节配置或位姿。")
     template = xml_from_graph(graph)
     instantiate(template, data["config"], baseline=template, models_root=node_models_from_graph(graph),

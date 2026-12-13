@@ -57,7 +57,7 @@ def service_env(env_file, host=None, port=None):
         path = Path(env.get(key) or fallback).expanduser()
         env[key] = str((ROOT / path).resolve())
     env["DATAMIND_HOST"] = host or env.get("DATAMIND_HOST") or "127.0.0.1"
-    env["DATAMIND_PORT"] = str(port or env.get("DATAMIND_PORT") or "8092")
+    env["DATAMIND_PORT"] = str(port if port is not None else env.get("DATAMIND_PORT") or "8092")
     if env["DATAMIND_HOST"] not in {"127.0.0.1", "localhost"}:
         raise ValueError("This local service manager requires a loopback host")
     if not env["DATAMIND_PORT"].isdigit() or not 1 <= int(env["DATAMIND_PORT"]) <= 65535:
@@ -67,6 +67,10 @@ def service_env(env_file, host=None, port=None):
 
 def source_digest():
     files = [p for p in ROOT.glob("*.py") if not p.name.startswith("test_")]
+    for directory in ROOT.iterdir():
+        if directory.name not in {"tests", "scripts"} and (directory / "__init__.py").is_file():
+            files.extend(path for path in directory.rglob("*.py") if "e2e" not in path.relative_to(ROOT).parts)
+    files.extend((ROOT / "skills_seed").glob("*/scripts/*.py"))
     files += [p for p in (ROOT / "ui").rglob("*") if p.suffix in {".js", ".css", ".html"}]
     digest = hashlib.sha256()
     for path in sorted(files):
@@ -86,7 +90,10 @@ def owned_pid():
     if result.returncode != 0:
         return None
     # A stale PID file never authorizes killing a reused PID or another service.
-    return pid if "gunicorn" in result.stdout and str(PIDFILE) in result.stdout else None
+    command = result.stdout
+    gunicorn = re.search(r"(?:^|[\s/])gunicorn(?=\s|$)", command)
+    pid_arg = re.search(r"(?:^|\s)--pid(?:=|\s+)" + re.escape(str(PIDFILE)) + r"(?=\s|$)", command)
+    return pid if gunicorn and pid_arg else None
 
 
 def get_status():

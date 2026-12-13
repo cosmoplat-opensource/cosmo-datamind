@@ -72,8 +72,11 @@ def source_digests(bundle):
     if not isinstance(bundle, dict) or not isinstance(bundle.get('documents'), list):
         raise ModelingError('invalid_source', 'XML 证据缺少文档身份。')
     documents = bundle['documents']
-    if (len(documents) != 2 or {d.get('role') for d in documents} != set(ROLES)
-            or len({d.get('id') for d in documents}) != 2):
+    if (len(documents) != len(ROLES)
+            or any(not isinstance(d, dict) or not isinstance(d.get('id'), str) or not d['id']
+                   or d.get('role') not in ROLES for d in documents)
+            or len({d['role'] for d in documents}) != len(ROLES)
+            or len({d['id'] for d in documents}) != len(ROLES)):
         raise ModelingError('invalid_source', 'XML 证据来源角色或标识无效。')
     for doc in documents:
         sha = doc.get('sha256')

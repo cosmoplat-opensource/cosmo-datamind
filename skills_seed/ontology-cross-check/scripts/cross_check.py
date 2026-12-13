@@ -27,12 +27,14 @@ import argparse
 import json
 import re
 import sqlite3
-import os
 import sys
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 支持从文件路径加载独立技能时导入同目录的清洗模块。
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.append(_SCRIPT_DIR)
 
 THETA = 60.0
 NAME_SUPPORT, NAME_REFUTE = 0.9, 0.5
@@ -278,12 +280,19 @@ NAME_HINT = re.compile(r"(_name|^name|_label|_desc)$", re.I)
 SCOPE_COL = re.compile(r"(tenant|tenement|^ent_no$|^ent_id$|company|factory|plant|^org|site_code)", re.I)
 
 
+def _pair_counts(db, table, key, scope, where="", args=()):
+    """按两列分组，依次统计总行数、有效组合数、作用域取值数。"""
+    return db.one(
+        f"SELECT COALESCE(SUM(freq), 0), COUNT(group_value), COUNT(DISTINCT group_value) "
+        f"FROM (SELECT {q(scope)} AS group_value, COUNT(*) AS freq FROM {q(table)} "
+        f"WHERE {q(key)} IS NOT NULL{where} GROUP BY {q(scope)}, {q(key)})", args)
+
+
 def _tenant_scoped(db, ct, ck, pt, pk, where="", args=()):
     """编号按租户(企业、工厂、组织)复用:父表上「租户 + 编号」唯一、子表按「租户 + 编号」能对上。"""
     shared = [c for c in db.cols(pt) if SCOPE_COL.search(c) and db.col(ct, c)]
     for tc in shared:
-        u = db.one(f"SELECT COUNT(*), COUNT(DISTINCT {q(tc)} || '\x1f' || {q(pk)}) FROM {q(pt)} "
-                   f"WHERE {q(pk)} IS NOT NULL{where}", args)
+        u = _pair_counts(db, pt, pk, tc, where, args)
         if not u or not u[0] or u[0] != u[1]:
             continue
         o = db.one(f"""SELECT COUNT(*), SUM(CASE WHEN EXISTS(SELECT 1 FROM {q(pt)} p WHERE p.{q(pk)} = c.k
@@ -367,8 +376,7 @@ def _instance_split(db, table, key):
     for c in db.cols(table):
         if c.lower() in (key.lower(), "id") or not _ID_COL.search(c):
             continue
-        r = db.one(f"SELECT COUNT(*), COUNT(DISTINCT {q(key)} || char(31) || {q(c)}), COUNT(DISTINCT {q(c)}) "
-                   f"FROM {q(table)} WHERE {q(key)} IS NOT NULL AND {q(c)} IS NOT NULL")
+        r = _pair_counts(db, table, key, c, f" AND {q(c)} IS NOT NULL")
         # 区分列须有足够多的取值(设备编号成百上千);模型、版本这类只有几个取值的列区分的是版本,不是实例。
         # 抽样数据里实例表偶有重复行,(键, 区分列)九成五以上唯一即可
         if r and r[0] and r[1] >= 0.95 * r[0] and (r[2] or 0) >= 20:
@@ -402,8 +410,9 @@ def declared_channel(db, ct, ck, pt, pk):
             if (rows[0][2].casefold() == pt.casefold() and ','.join(row[3] for row in rows).casefold() == ck.casefold()
                     and ','.join(c or '' for c in parent_keys).casefold() == pk.casefold() and fk_id not in violations):
                 cond = ' AND '.join(f'{q(row[3])} IS NOT NULL' for row in rows)
-                n = db.one(f'SELECT COUNT(*) FROM {q(ct)} WHERE {cond}')[0]
-                if n:
+                count = db.one(f'SELECT COUNT(*) FROM {q(ct)} WHERE {cond}')
+                if count and count[0]:
+                    n = count[0]
                     return {'state': 'support', 'referencing_rows': n, 'orphan_count': 0}
     except sqlite3.Error:
         pass
@@ -411,7 +420,9 @@ def declared_channel(db, ct, ck, pt, pk):
 
 
 def check(ir, db):
-    scopes = ((ir.get("scenario") or {}).get("code_contracts") or {}).get("codebooks") or []
+    scenario = ir.get("scenario")
+    contracts = scenario.get("code_contracts") if isinstance(scenario, dict) else None
+    scopes = (contracts or {}).get("codebooks") or []
     objs = {o.get("name"): o for o in ir.get("objects") or []}
     table = lambda n: (objs.get(n) or {}).get("table") or n
     rels = ir.get("relations") or []

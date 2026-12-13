@@ -35,6 +35,16 @@ def validate_namespace(namespace):
         raise ValueError('TBox namespace 须为以 # 或 / 结尾的绝对 HTTP(S) 或 URN。')
 
 
+def validate_hierarchy(classes):
+    """父类引用已校验。检查直接或间接的循环继承。"""
+    from graphlib import CycleError, TopologicalSorter
+
+    try:
+        TopologicalSorter({key: row["parent_ids"] for key, row in classes.items()}).prepare()
+    except CycleError as exc:
+        raise ValueError("TBox 类别层次存在循环。") from exc
+
+
 def load_tbox(data):
     """Only result selects terms; terminology and historical evidence never add terms."""
     if not isinstance(data, bytes) or not 0 < len(data) <= 10*1024*1024:
@@ -80,21 +90,7 @@ def load_tbox(data):
 
     for row in tbox['classes']:
         references(row, 'parent_ids', classes.keys())
-    visiting, visited = set(), set()
-
-    def visit(identifier):
-        if identifier in visiting:
-            raise ValueError('TBox 类别层次存在循环。')
-        if identifier in visited:
-            return
-        visiting.add(identifier)
-        for parent in classes[identifier]['parent_ids']:
-            visit(parent)
-        visiting.remove(identifier)
-        visited.add(identifier)
-
-    for identifier in classes:
-        visit(identifier)
+    validate_hierarchy(classes)
     for key in ('object_properties', 'data_properties'):
         for row in tbox[key]:
             references(row, 'domain_ids', set(classes) | {'owl:Thing'})

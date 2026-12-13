@@ -15,6 +15,7 @@ deepqa 就得反向 import blueprint —— 循环导入。故先抽为共享层
 注意 `_ENV_LOCKED_AT_BOOT` 在**本模块 import 时**快照:必须早于任何 `_apply_engine_cfg`
 写 os.environ,否则分不清「运维注入」与「界面保存」(server 无模块级 env 写入,故安全)。
 """
+import logging
 import os
 import re
 
@@ -132,8 +133,9 @@ def _apply_engine_cfg(cfg):
     try:                                            # 端点变了要重新注册,否则改完仍用旧实例
         import agent_runtime as _arx, openai_runtime as _orx
         _orx.register(_arx)
-    except Exception:
-        pass
+    except Exception as exc:
+        # 注册错误可能包含端点和密钥，只记录异常类型。
+        logging.getLogger(__name__).warning("OpenAI 兼容驱动注册失败，异常类型为 %s", type(exc).__name__)
     for var, val in (cfg.get("keys") or {}).items():
         if var not in ENGINE_KEY_VARS: continue
         # 环境变量优先:部署时由运维注入的 env 不被本地配置文件覆盖

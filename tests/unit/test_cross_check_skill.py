@@ -277,3 +277,244 @@ def test_id_collision_accepts_camel_case_and_plural_parent_tables():
         assert cc.id_collision(None, "t", ck, pt, "Id", "none")["state"] == "na", (ck, pt)
     for ck, pt in (("UserId", "posts"), ("ViewCount", "users")):
         assert cc.id_collision(None, "t", ck, pt, "Id", "none")["state"] == "conflict", (ck, pt)
+
+
+def test_cli_outputs_only_requested_reports(tmp_path, make_sqlite, capsys, monkeypatch):
+    import sys
+
+    db = _fixture(make_sqlite)
+    ir = _ir()
+    ir["scenario"] = "归属分析"
+    src = tmp_path / "source.json"
+    src.write_text(json.dumps(ir))
+    dest, report = tmp_path / "out.json", tmp_path / "report.json"
+    args = ["--ir", str(src), "--db", db]
+    monkeypatch.setitem(sys.modules, "data_clean", _load("data_clean"))
+    assert cc.main(args) == 0
+    basic = json.loads(capsys.readouterr().out)
+    assert "cleaning" not in basic
+    assert cc.main(args + ["--apply", str(dest)]) == 0
+    assert "cross_check" in json.loads(dest.read_text())["relations"][0]["evidence"]
+    assert cc.main(args + ["--clean", "--comments", db, "--report", str(report), "--apply", str(dest)]) == 0
+    assert json.loads(report.read_text())["cleaning"]["rules"]
+    assert json.loads(src.read_text()) == ir
+
+
+def test_temporal_and_soft_delete_evidence_require_enough_matched_pairs(make_sqlite):
+    rows = [(n, "2026-01-%02d" % n) for n in range(1, 26)]
+    db = cc.Db(
+        make_sqlite(
+            {
+                "purchase": (
+                    "id int, created_at text, deleted integer",
+                    [(n, "2026-02-%02d" % n, int(n > 5)) for n, _ in rows],
+                ),
+                "line": ("purchase_id int, created_at text, purchase_name text", [(n, t, "P") for n, t in rows]),
+                "short": ("purchase_id int, created_at text, purchase_name text", [(n, t, "P") for n, t in rows[:5]]),
+                "empty": ("purchase_id int", []),
+                "account": ("id int,name text", [(1, "P")]),
+            }
+        )
+    )
+    try:
+        pair = ("line", "purchase_id", "purchase", "id")
+        assert cc.temporal_channel(db, *pair)["state"] == "conflict"
+        assert cc.temporal_channel(db, "short", *pair[1:])["state"] == "na"
+        assert cc.soft_delete_channel(db, *pair, 100)["state"] == "conflict"
+        assert cc.soft_delete_channel(db, "empty", *pair[1:], 100)["state"] == "na"
+        assert cc.name_channel(db, *pair)["state"] == "na"
+        assert cc.name_channel(db, *pair[:2], "account", "id")["state"] == "na"
+        assert cc._singular("addresses") == "address"
+    finally:
+        db.con.close()
+
+
+def test_scoped_dictionary_combines_tenant_and_code(make_sqlite):
+    db = cc.Db(
+        make_sqlite(
+            {
+                "sales": ("tenant_id int, code text", [(1, "a"), (2, "a")]),
+                "dictionary": (
+                    "tenant_id int, id text, kind text",
+                    [(1, "a", "x"), (2, "a", "x"), (1, "a", "y"), (1, "a", "y")],
+                ),
+                "none_set": ("id text", []),
+            }
+        )
+    )
+    try:
+        scope = {"table": "sales", "dictionary": "dictionary", "column": "code", "group": "x", "group_column": "kind"}
+        ev = {"parent_unique": False, "overlap": 100}
+        pair = ("sales", "code", "dictionary", "id")
+        rule = cc.valid_rows_channel(
+            db, *pair, ev, [{}, dict(scope, group_column="missing"), dict(scope, group="y"), scope]
+        )
+        assert rule["rule"] == "scoped_tenant" and rule["overlap"] == 100
+        assert cc.valid_rows_channel(db, "sales", "code", "none_set", "id", ev)["state"] == "na"
+        assert cc._tenant_scoped(db, *pair) is None
+    finally:
+        db.con.close()
+
+
+@pytest.mark.parametrize("metadata", ["_dm_columns", "dim_column_metadata"])
+def test_missing_metadata_fields_and_closed_connection(make_sqlite, metadata):
+    db = cc.Db(make_sqlite({metadata: ("id int", [(1,)])}))
+    assert not db.comment("t", "id")
+    db.con.close()
+    assert db.cols("missing") == []
+    assert db.one("SELECT 1") is None
+    assert cc._markers(db, "t", "flag") == ([], [])
+    assert cc.declared_channel(db, "t", "ref", "d", "id")["state"] == "none"
+    assert _load("data_clean")._rows(db, "SELECT 1") == []
+
+
+def test_foreign_key_without_explicit_target_and_incomplete_proposals(make_sqlite):
+    db = cc.Db(
+        make_sqlite(
+            {
+                "dept": ("id integer primary key", [(1,)]),
+                "emp": ("dept_id integer references dept,dept_type text", [(1, "A"), (None, "B")]),
+                "vacant": ("dept_id integer references dept", [(None,)]),
+                "_dm_columns": ("table_name text,column_name text,comment text", [("emp", "dept_id", "所在部门")]),
+            }
+        )
+    )
+    try:
+        pair = ("emp", "dept_id", "dept", "id")
+        assert cc.declared_channel(db, *pair)["state"] == "support"
+        assert cc.declared_channel(db, "vacant", *pair[1:])["state"] == "none"
+        assert cc.declared_channel(db, *pair[:3], "missing")["state"] == "none"
+        assert cc.conditional_channel(db, *pair)["state"] == "na"
+        assert cc.comment_channel(db, *pair[:3])["state"] == "none"
+        relation = _rel("emp", "dept", "dept_id", "id")
+        relation["evidence"]["contract"] = {"code": "join", "file": "orders.sql"}
+        ir = {
+            "relations": [
+                relation,
+                {
+                    "source_concept": "emp",
+                    "target_concept": "dept",
+                    "proposal": {"child_key_hint": "unknown", "parent_key_hint": "id"},
+                },
+            ]
+        }
+        rows, _ = cc.check(ir, db)
+        assert rows[0]["channels"]["contract"]["state"] == "support"
+        assert rows[1]["verdict"] == "not_checkable"
+        assert not cc.usable_relations(ir, [dict(rows[1], verdict="review")], db)
+    finally:
+        db.con.close()
+
+
+def test_conflicting_codebooks_offer_only_matching_meanings():
+    clean = _load("data_clean")
+    usage = {(t, c): {"book": b} for c in ("energy_type", "status") for t, b in (("a", "old"), ("b", "new"))}
+    books = {"old": {"1": "热水", "2": "电力", "3": "天然气"}, "new": {"1": "电力", "2": "热水", "3": "天然气"}}
+    (conflict,) = clean.encoding_conflicts(usage, books, {})
+    (clash,) = conflict["clashes"]
+    assert clash["same_code_different_meaning"] == ["1", "2"]
+    assert clash["crosswalk"] == {"1": "2", "2": "1", "3": "3"}
+    assert not clean.encoding_conflicts(usage, {"old": books["old"], "new": books["old"]}, {})
+
+
+def test_incomplete_dictionary_and_unknown_codes(make_sqlite):
+    clean = _load("data_clean")
+    db = cc.Db(
+        make_sqlite(
+            {
+                "dictionary": (
+                    "dict_type text,value text,label text",
+                    [("g", "1", "one"), ("g", "2", "two"), (None, "3", "three")],
+                ),
+                "empty_dict": ("id int", []),
+                "other": ("model_type text", []),
+                "fact": ("gas_type text", [("1",), ("2",)]),
+                "_dm_columns": ("table_name text,column_name text,comment text", [("t", "c", "无编码")]),
+            }
+        )
+    )
+    try:
+        assert not clean.comment_books(db.con)
+        assert not clean.unknown_codes(db, {("other", "bad"): {}, ("fact", "gas_type"): {"1": "a", "2": "b"}}, {})
+        assert not clean.assign_books(db, {}, {"dictionary:foo": {"1": "a", "2": "b"}})
+        assert clean.dict_books(db) == {"dictionary:g": {"1": "one", "2": "two"}}
+    finally:
+        db.con.close()
+
+
+@pytest.mark.parametrize("distribution", ["weak", "consistent", "outlier"])
+def test_category_determines_code_only_with_sufficient_support(make_sqlite, distribution):
+    clean = _load("data_clean")
+    records = [(i % 3, str((i % 2) if distribution == "weak" else i % 3)) for i in range(60)]
+    if distribution == "outlier":
+        records[-1] = (2, "1")
+    db = cc.Db(
+        make_sqlite(
+            {
+                "supplies": ("category int,energy_type text", records),
+                "groups_by_id": ("id int, category int", [(0, 0), (1, 1), (2, 2)]),
+            }
+        )
+    )
+    try:
+        entry = {"book": "types", "values": ["0", "1", "2"]}
+        coherent = []
+        rel = {
+            "child": "supplies",
+            "parent": "groups_by_id",
+            "child_key": "category",
+            "parent_key": "id",
+            "probe": True,
+        }
+        rules = clean.outlier_codes(
+            db, {("supplies", "status"): entry, ("supplies", "energy_type"): entry}, [rel], coherent
+        )
+        assert bool(coherent) == (distribution == "consistent")
+        assert bool(rules) == (distribution == "outlier")
+        if rules:
+            assert rules[0]["outlier_rows"] == 1
+            sql = clean.recode_expression(rules[0])
+            assert db.one(f"SELECT {sql} FROM supplies WHERE rowid=60")[0] == "2"
+        assert clean._fd([(None, None, 5)]) == (0.0, [])
+    finally:
+        db.con.close()
+
+
+def test_instance_discriminator_counts_distinct_pairs_without_concatenation(make_sqlite):
+    rows = [("A\x1fB", "C"), ("A", "B\x1fC"), ("L\x1fM", "N"), ("L", "M\x1fN")]
+    rows += [("X", str(i)) for i in range(16)]
+    db = cc.Db(make_sqlite({"devices": ("code TEXT,serial_no TEXT", rows)}))
+    try:
+        assert cc._instance_split(db, "devices", "code")
+    finally:
+        db.con.close()
+
+
+def test_tenant_scoping_uses_each_column_and_requires_overlap(make_sqlite):
+    rows = [("A\x1fB", "C"), ("A", "B\x1fC"), ("D", "E")]
+    tables = {
+        t: ("tenant TEXT, code TEXT", pairs)
+        for t, pairs in (("parent", rows), ("child", rows), ("other", [("unknown", "C")]), ("nullable", [(None, "X")]))
+    }
+    db = cc.Db(make_sqlite(tables))
+    try:
+        assert cc._tenant_scoped(db, "child", "code", "parent", "code") == {"column": "tenant", "overlap": 100}
+        for child, parent in [("other", "parent"), ("child", "nullable")]:
+            assert not cc._tenant_scoped(db, child, "code", parent, "code")
+    finally:
+        db.con.close()
+
+
+def test_independent_skill_uses_same_identifier_inflection_as_the_service():
+    import dao_core
+
+    for plural, singular in [
+        ("addresses", "address"),
+        ("Departments", "department"),
+        ("policies", "policy"),
+        ("status", "status"),
+        ("axis", "axis"),
+        ("class", "class"),
+        ("box", "box"),
+    ]:
+        assert cc._singular(plural) == dao_core.singular(plural) == singular

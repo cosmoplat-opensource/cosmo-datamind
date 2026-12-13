@@ -194,3 +194,34 @@ def test_time_columns_are_recognised_by_name(name, ok):
                                       ("2026年11月", True), ("123456", False), ("1762000000", False), ("12.5", False)])
 def test_values_that_look_like_dates(value, ok):
     assert bool(qs._DATE_VALUE.match(value)) is ok
+
+
+def test_failed_inspections_and_incomplete_steps_are_local():
+    def offline():
+        raise sqlite3.OperationalError("unavailable")
+
+    assert qs.tables_read("select 1", offline) == []
+    assert qs._scalar(offline, "select 1") is None
+    assert qs._columns(offline, "orders") == []
+    assert qs.annotate(
+        [None], [None, {"step": "exact_fallback", "info": "精确作答:采用原答案"}], offline
+    ) == qs.annotate([], [], offline)
+
+
+def test_sql_quoting_and_atomic_failure(tmp_path, monkeypatch):
+    import srv_context as ctx
+
+    assert "DELETE" not in ctx.sql_code("SELECT 'don''t DELETE'")
+    for raw in [None, "SELECT 'open", r"SELECT 'a\b'"]:
+        assert ctx.sql_code(raw) is None
+
+    def fail(*args):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(ctx.os, "replace", fail)
+    path = tmp_path / "existing"
+    path.write_text("kept")
+    for write, value in [(ctx._atomic_text, "data"), (ctx._atomic_bytes, b"data")]:
+        with pytest.raises(OSError):
+            write(path, value)
+        assert list(tmp_path.iterdir()) == [path] and path.read_text() == "kept"

@@ -178,3 +178,90 @@ def test_interrupted_theme_recheck_does_not_claim_codes_disappeared(monkeypatch)
     assert wc.refresh(con, {'themes': [th]}) == 0
     assert th['binding_status'] == 'unresolved' and th['evidence']['query_verified'] is None
     con.close()
+
+
+@pytest.fixture
+def catalog_db():
+    from contextlib import closing
+
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("CREATE TABLE items(code TEXT)")
+        con.executemany("INSERT INTO items VALUES (?)", [(str(i),) for i in range(50)])
+        yield con
+
+
+def test_workload_budgets_stop_verification(catalog_db):
+    import workload_concepts as wc
+
+    tables = {"items": "items"}
+    obj = {"name": "类别", "table": "items", "name_col": "code", "codes": list(map(str, range(50)))}
+    rejected = []
+    assert wc.verify_theme(catalog_db, {}, tables, {}, rejected) is None
+    assert wc.verify_theme(catalog_db, obj, tables, {}, rejected, deadline=0) is None
+    assert [r["reason"] for r in rejected] == ["theme_binding_missing", "budget_exhausted"]
+    assert len(wc.verify_theme(catalog_db, obj, tables, {})["codes"]) == 40
+    with pytest.raises(ValueError):
+        wc._run(catalog_db, "SELECT 1", timeout=0)
+    out = wc.build(catalog_db, {}, {}, ["类别"], lambda _: pytest.fail("deadline exceeded"), json.loads, deadline=0)
+    assert out["budget_exhausted"] and out["questions_processed"] == 0
+
+
+def test_reviewed_concepts_survive_rechecks_and_duplicate_suggestions(catalog_db):
+    import workload_concepts as wc
+
+    concept = {"name": "编号", "table": "items", "column": "code"}
+    formula = {"name": "倍数", "uses": ["编号"], "formula": "编号*2"}
+    obj = {"table": "items", "catalog": {"name_col": "code", "entries": [{"value": "样本编号"}]}}
+    ir = {"objects": [obj, {"table": "items", "kind": "action"}]}
+
+    def ask(prompt):
+        assert "样本编号" in prompt
+        return json.dumps(
+            {"concepts": [False, concept, concept, {**concept, "filter": "missing>1"}], "derived": [formula, formula]}
+        )
+
+    result = wc.build(catalog_db, ir, {}, ["编号"], ask, json.loads)
+    assert len(result["concepts"]) == len(result["derived"]) == 1
+    assert {"duplicate", "proposal_not_object", "query_failed"} <= {r["reason"] for r in result["rejected"]}
+    reviewed = result["concepts"][0]
+    reviewed.update(status="certified", semantic_status="approved")
+    merged = wc.merge_layers(result, {"concepts": [concept]})
+    merged["concepts"].append({"status": "rejected"})
+    merged["derived"].append({"name": "手工登记"})
+    assert wc.refresh(catalog_db, merged) == 0
+    assert merged["concepts"][0]["status"] == "certified" and reviewed["binding_status"] == "supported"
+    assert not wc.inputs_bound({}, merged["concepts"])
+    merged["caveats"] = [{"statement": "按来源复核"}]
+    assert "按来源复核" in wc.context("编号", merged)[0]
+
+
+def test_concept_repair_retries_and_retains_prior_decisions(catalog_db, monkeypatch):
+    import workload_concepts as wc
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    ir = {"objects": [{"table": "items"}]}
+    missing = {"name": "物料", "table": "items", "column": "missing"}
+    present = {**missing, "column": "code"}
+
+    def build(*replies, **kw):
+        ask = Mock(side_effect=replies)
+        return wc.build(
+            catalog_db,
+            ir,
+            {},
+            ["物料"],
+            ask,
+            lambda item: {"concepts": [item]},
+            repair={"tables_brief": lambda _: "items(code)"},
+            **kw,
+        )
+
+    assert not build(missing, TimeoutError())["concepts"]
+    result = build(missing, missing, present)
+    assert result["concepts"][0]["repaired_round"] == 2
+    previous = {**result["concepts"][0], "status": "certified"}
+    assert wc.merge_layers({"concepts": [previous]}, result)["concepts"] == [previous]
+    assert not wc._concept_index([{}, dict(present, status="rejected")])
+    monkeypatch.setattr(wc, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 2, 2, 2, 2])))
+    assert build(present, deadline=1)["proposed"] == 0

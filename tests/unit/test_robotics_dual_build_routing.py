@@ -179,3 +179,57 @@ def test_restored_same_route_can_retry_without_mutating_snapshot(isolated_platfo
     saved = deepcopy(route)
     routing_api().require_same_route(saved, route)
     assert saved == route
+
+
+@pytest.mark.parametrize(
+    "config,drivers",
+    [
+        ([], {}),
+        ({"llm": []}, {}),
+        ({"driver": 42}, {}),
+        ({"driver": "hermes"}, {}),
+        ({"driver": "hermes"}, {"openclaw": "other"}),
+        ({}, {"unknown": "m"}),
+        ({}, {"hermes": " "}),
+        ({"hermes_model": "x"}, {"hermes": "m"}),
+        ({"hermes_provider": "x"}, {"hermes": "m"}),
+    ],
+)
+def test_invalid_platform_settings(config, drivers):
+    runtimes = {k: SimpleNamespace(model=m, provider="local", run_turn=lambda: None) for k, m in drivers.items()}
+    with pytest.raises(BuildRequestError) as caught:
+        resolve(config=config, registry=RuntimeRegistry(**runtimes))
+    assert caught.value.code == "configuration_error"
+
+
+@pytest.mark.parametrize("available", [None, [3], "openclaw"])
+def test_invalid_runtime_listing(available):
+    with pytest.raises(BuildRequestError) as caught:
+        resolve(registry=SimpleNamespace(available=lambda: available))
+    assert caught.value.code == "configuration_error"
+
+
+def test_unavailable_runtime_package(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "agent_runtime", None)
+    api = routing_api()
+    assert api.resolve_route(config={}, environ={}).public()["method"] == "legacy_xml"
+    with pytest.raises(BuildRequestError) as caught:
+        api.resolve_route(config=model_config(), environ={})
+    assert caught.value.code == "configuration_error"
+
+
+def test_request_rejects_invalid_timeout_and_route_identity():
+    runtime = ScriptedRuntime()
+    route = resolve(config={"llm": {"timeout": 30}}, registry=RuntimeRegistry(openclaw=runtime))
+    assert route.public()["model"]["provider"] == "openclaw"
+    for timeout in (True, float("nan"), -1):
+        with pytest.raises(BuildRequestError) as caught:
+            route.request("session", "验证配置", timeout=timeout)
+        assert caught.value.code == "invalid_request"
+    for snapshot in ([], {}, {"method": "llm_tbox_abox", "model": {}}):
+        with pytest.raises(BuildRequestError) as caught:
+            routing_api().require_same_route(snapshot, route.public())
+        assert caught.value.code == "configuration_changed"
+    assert not runtime.calls

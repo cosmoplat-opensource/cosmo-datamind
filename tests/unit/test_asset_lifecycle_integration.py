@@ -1,11 +1,12 @@
 """Migration and all service admission boundaries, in disposable stores — DR-157."""
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 import server
 
-from ontology_assets.lifecycle import LifecycleService
+from ontology_assets.lifecycle import LifecycleError, LifecycleService
 from ontology_assets.storage import Storage
 from tests.unit.test_asset_lifecycle import sample, apply, blobs, metadata, rows
 from tests.unit.test_asset_lifecycle_http import qa_http, activate, request
@@ -160,3 +161,97 @@ def test_complete_reference_digest_covers_versions_beyond_display_limit(qa_http)
     response=qa_http[0].post(f'/api/ontology-assets/{oid}/delete',json={'expected_revision':0,
         'impact_sha256':preview['impact_sha256'],'request_id':'tail-changed','confirmed':True})
     assert response.status_code==409 and response.json['error']['code']=='impact_changed'
+
+def test_legacy_delete_uses_versioned_preview_and_preserves_bytes(qa_http):
+    client, work, *_ = qa_http
+    service, oid = activate(qa_http)
+    original = (work / "built_scope.json").read_bytes()
+    status = client.get("/api/asset-lifecycle/capabilities").json
+    assert status["enabled"] and status["logical_delete"] and not status["physical_erase"]
+    preview = client.post(f"/api/ontology-assets/{oid}/deletion-preview", json={}).json
+    body = dict(
+        expected_revision=preview["revision"],
+        impact_sha256=preview["impact_sha256"],
+        confirmed=True,
+        request_id="legacy-delete",
+        key="built_scope",
+    )
+    result = client.post("/api/build/delete", json=body)
+    assert result.status_code == 200 and result.json["ok"]
+    assert service.get(oid)["state"] == "deleted" and (work / "built_scope.json").read_bytes() == original
+
+
+def test_legacy_baseline_recovery_rejects_unavailable_edits(qa_http, monkeypatch):
+    import asset_lifecycle as legacy
+
+    service, oid = activate(qa_http)
+    key = "built_scope"
+    assets, found, version = legacy._snapshot(server, key)
+    saved = version["metadata"]["provenance"]
+    monkeypatch.setattr(legacy, "_snapshot", lambda *a: (assets, found, version))
+    saved.pop("base_ir_sha256", None)
+    saved.pop("base_ir", None)
+    assert legacy.base(server, key) == server._load_ir_original(key)
+    saved.update(source_sha256="changed", edit_count=0)
+    assert legacy.base(server, key) == assets.load_data_ir(oid, found["version_id"])
+    saved.update(edit_count=1)
+    with pytest.raises(legacy.LifecycleError) as conflict:
+        legacy.base(server, key)
+    assert conflict.value.code == "legacy_changed"
+    with pytest.raises(FileNotFoundError):
+        legacy._original(server, "built_nothing")
+
+
+def test_lifecycle_write_restores_old_file_after_registration_error(qa_http, monkeypatch):
+    import asset_lifecycle as legacy
+
+    activate(qa_http)
+    _, work, *_ = qa_http
+
+    def fail(*a, **kwargs):
+        raise OSError("full")
+
+    monkeypatch.setattr(LifecycleService, "bind_legacy", fail)
+    for key in ("built_scope", "built_new"):
+        path = work / (key + ".json")
+        before = path.read_bytes() if path.is_file() else None
+        with pytest.raises(OSError):
+            legacy.write_graph(server, path, {"objects": []}, lambda p, row: Path(p).write_text(json.dumps(row)))
+        assert (path.read_bytes() if path.is_file() else None) == before
+
+
+def test_uninitialized_and_corrupt_lifecycle_roots(tmp_path):
+    import asset_lifecycle as legacy
+    from types import SimpleNamespace
+
+    host = SimpleNamespace(app=SimpleNamespace(config={"DATAMIND_DOMAIN_STORAGE_ROOT": tmp_path / "assets"}))
+    assert not legacy.skipped(host)
+    root = legacy.root_for(host)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "domain.sqlite3").write_bytes(b"invalid database")
+    assert not legacy.skipped(host)
+    with pytest.raises(legacy.LifecycleError) as problem:
+        legacy.enabled(root)
+    assert problem.value.code == "storage_unavailable"
+
+
+def test_readonly_open_cannot_change_protection_settings(sample):
+    with pytest.raises(LifecycleError) as caught:
+        LifecycleService(sample["root"], read_only=True, protected_asset_ids=["example"])
+    assert caught.value.code == "read_only"
+
+
+def test_unavailable_catalog_stops_migration_instead_of_marking_it_ready(qa_http, monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(
+        server,
+        "_robotics_legacy_catalog",
+        lambda: [{"name": "非法", "key": "../bad"}, {"name": "在用", "key": "built_scope"}],
+    )
+    resolve = Mock(side_effect=LifecycleError("storage_unavailable"))
+    monkeypatch.setattr(LifecycleService, "resolve_legacy", resolve)
+    with pytest.raises(LifecycleError) as caught:
+        server.init_asset_lifecycle()
+    assert caught.value.code == "storage_unavailable"
+    resolve.assert_called_once_with("built_scope")

@@ -345,7 +345,6 @@ def init_app(app, runtime):
             checked_path(runtime.root, item['path'])
             content = (store.read_payload(ontology_id, version_id) if artifact_id is None else
                        store.read_artifact(ontology_id, version_id, artifact_id))
-            if len(content) != item['byte_size']: raise ValueError('Size mismatch')
         except (ValueError, OSError) as exc:
             raise BuildRequestError('artifact_integrity', '登记文件缺失、损坏或路径不可信。', 409) from exc
         kind = item.get('kind', 'ontology')

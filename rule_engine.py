@@ -61,9 +61,9 @@ def validate_rule(r):
     if not isinstance(conds, list) or not conds:
         return "when 需为非空条件列表"
     for c in conds:
-        if not isinstance(c, dict) or not c.get("field"):
+        if not isinstance(c, dict) or not isinstance(c.get("field"), str) or not c["field"].strip():
             return "条件需含 field"
-        if c.get("op") not in _OPS:
+        if not isinstance(c.get("op"), str) or c["op"] not in _OPS:
             return f"不支持的运算符: {c.get('op')}(可用: {', '.join(_OPS)})"
     then = r.get("then")
     if not isinstance(then, dict) or not str(then.get("decision") or "").strip():

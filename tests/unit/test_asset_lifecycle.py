@@ -425,3 +425,38 @@ def test_unknown_asset_is_not_found_without_creating_a_lifecycle_record(sample):
     service = lifecycle(sample['root']); before = metadata(sample['root'])
     rejected('not_found', lambda: service.get('ont_unknown'))
     assert before == metadata(sample['root'])
+
+
+def test_older_database_and_unavailable_original(sample):
+    from ontology_assets.lifecycle import state_in
+
+    oid = sample["refs"][0]["asset"]["ontology_id"]
+    with sqlite3.connect(":memory:") as con:
+        con.execute("create table assets(ontology_id)")
+        con.execute("insert into assets values (?)", (oid,))
+        assert state_in(con, oid)["revision"] == 0
+    service = lifecycle(sample["root"])
+    rejected("legacy_snapshot_unavailable", lambda: service.load_base("0" * 64))
+
+
+def test_impact_records_only_references_to_the_requested_asset(sample):
+    from ontology_assets.lifecycle import _impact
+
+    root = sample["root"]
+    oid, other = [ref["asset"]["ontology_id"] for ref in sample["refs"]]
+    make_run(sample, sample["refs"][1])
+    with sqlite3.connect(root / "domain.sqlite3") as con:
+        con.row_factory = sqlite3.Row
+        con.execute("create temp table application_checks(report)")
+        con.execute("create temp table governance_events(ontology_id)")
+        con.execute("create temp table design_sessions(session_id,record)")
+        for key in (oid, other):
+            record = json.dumps({"ontology_id": key})
+            con.execute("insert into application_checks values (?)", (record,))
+            con.execute("insert into governance_events values (?)", (key,))
+            con.execute("insert into design_sessions values (?,?)", (key, record))
+        impact, blockers, basis = _impact(con, oid)
+        assert not blockers and not impact["runs"]
+        assert [s["id"] for s in impact["sessions"]] == [oid]
+        for name in ("application_checks", "governance_events"):
+            assert len(basis["records"][name]) == 1 and oid in str(basis["records"][name][0])

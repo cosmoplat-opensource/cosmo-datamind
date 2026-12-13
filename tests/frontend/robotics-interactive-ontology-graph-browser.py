@@ -20,7 +20,6 @@ spec = importlib.util.spec_from_file_location('interactive_ontology_graph_design
 assert spec is not None and spec.loader is not None
 support = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(support)
-browser = support.browser
 live = support.live
 prepared_seeds = support.prepared_seeds
 
@@ -150,12 +149,15 @@ def test_recycle_bin_graph_round_trip_preserves_fixed_version(live):
     assert calls == []
 
 
+def open_class_panel(page, site):
+    sid = support.ui_admit(page, site)['session_id']
+    support.wait_design(page, sid, 'classes', 'awaiting_confirmation')
+    return sid, interactive_graph_panel(page)
+
+
 def test_classes_properties_instances_update_one_canvas(live):
     site, page, calls = live
-    admitted = support.ui_admit(page, site)
-    sid = admitted['session_id']
-    support.wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    panel = interactive_graph_panel(page)
+    sid, panel = open_class_panel(page, site)
     expect(panel).to_have_attribute('data-stage', 'classes')
     page.evaluate("document.querySelector('[data-testid=interactive-ontology-graph-panel] svg').dataset.retained='yes'")
     support.click_operation(page, '确认类别', '/confirm-classes')
@@ -177,9 +179,7 @@ def test_classes_properties_instances_update_one_canvas(live):
 
 def test_revision_changes_preserve_view_and_history_is_read_only(live):
     site, page, calls = live
-    admitted = support.ui_admit(page, site);sid = admitted['session_id']
-    support.wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    panel = interactive_graph_panel(page)
+    sid, panel = open_class_panel(page, site)
     panel.get_by_role('button', name='暂停布局', exact=True).click()
     node = panel.locator('svg [data-node-id]').first
     node.click()
@@ -201,9 +201,7 @@ def test_revision_changes_preserve_view_and_history_is_read_only(live):
 
 def test_navigation_failure_and_read_only_actions_do_not_mutate_assets(live):
     site, page, calls = live
-    admitted = support.ui_admit(page, site);sid = admitted['session_id']
-    support.wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    interactive_graph_panel(page)
+    open_class_panel(page, site)
     count = len(site.design_posts())
     page.reload();interactive_graph_panel(page)
     assert len(site.design_posts()) == count and len(calls) == 1
@@ -497,8 +495,7 @@ def test_representative_scale_performance_and_disposal(live):
 
 def test_late_fixed_result_during_history_switch_is_cached_without_overwriting_history(live):
     site,page,calls=live
-    admitted=support.ui_admit(page,site);sid=admitted['session_id']
-    support.wait_design(page,sid,'classes','awaiting_confirmation');panel=interactive_graph_panel(page)
+    sid, panel = open_class_panel(page, site)
     support.click_operation(page,'确认类别','/confirm-classes')
     support.wait_design(page,sid,'properties','awaiting_input')
     page.get_by_role('button',name='开始关系与属性设计',exact=True).click()

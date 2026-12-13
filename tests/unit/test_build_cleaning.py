@@ -128,21 +128,13 @@ def test_chat_applies_cleaning_end_to_end(make_sqlite, monkeypatch):
     assert "清洗规则生效" in stream
 
 
-@pytest.fixture
-def work(tmp_path, monkeypatch):
-    w = tmp_path / "work"; w.mkdir()
-    monkeypatch.setattr(server, "WORK", str(w))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(w / "build_connections.json"))
-    return w
-
-
 def _events(body):
     return [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
 
 
-def test_build_runs_cross_check_only_when_the_skill_is_selected(make_sqlite, work, monkeypatch):
+def test_build_runs_cross_check_only_when_the_skill_is_selected(make_sqlite, connection_workspace, monkeypatch):
     db = _fixture(make_sqlite)
-    (work / "build_connections.json").write_text(json.dumps(
+    (connection_workspace / "build_connections.json").write_text(json.dumps(
         [{"id": "conn_f", "name": "夹具库", "kind": "sqlite", "path": db}]), encoding="utf-8")
     monkeypatch.setattr(server, "_llm_extract_ontology", lambda *a, **k: None)
     monkeypatch.setattr(server, "_build_intent", lambda *a, **k: {})

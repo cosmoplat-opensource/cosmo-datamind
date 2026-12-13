@@ -91,6 +91,8 @@ const cases = {
     await f.ctx.bcInquire();
     assert.deepEqual(body.workload,['产量是多少','能耗趋势']);
     assert.deepEqual(body.cqs,['哪些工单关联订单']);
+    assert.equal(f.$('#bc_send').disabled,false);
+    assert.equal(f.$('#bc_log').getAttribute('aria-busy'),'false');
   },
   async upload_failure_is_not_success() {
     const f=fixture(); f.ctx.FormData=class {append(){}};
@@ -131,6 +133,7 @@ const cases = {
     await f.ctx.bcResume();
     assert.equal(f.state.rendered.length, 0);
     assert.match(f.$('#bc_log').children[0].innerHTML, /服务重启/);
+    assert.equal(f.$('#bc_log').getAttribute('aria-busy'),'false');
     assert.equal(f.state.saved.get('bc_job') || '', ''); assert.equal(f.$('#bc_send').disabled, false);
   },
   async reload_with_nothing_pending_does_nothing() {
@@ -270,6 +273,35 @@ const cases = {
     const f=fixture();f.run("BC.base='built_order';BC_DEL_ARM.built_order=1;");f.ctx.J=async()=>({error:'无权限删除'});
     await f.ctx.bcDelBuilt('built_order',new Element());
     assert.equal(f.run('BC.base'),'built_order');assert.ok(f.state.messages.includes('无权限删除'));
+  },
+  async engine_config_update() {
+    const f=fixture(), button=new Element(), calls=[];
+    f.run('let EG=null;'+ui.slice(ui.indexOf('async function egPost('),ui.indexOf('async function egSaveModel(')));
+    let refreshes=0;
+    f.ctx.egLoad=async()=>{refreshes++;};
+    f.ctx.J=async(url,options)=>{
+      assert.equal(url,'/api/engine/config');
+      assert.equal(options.method,'POST');
+      assert.equal(button.disabled,true);
+      calls.push(JSON.parse(options.body).llm);
+      if(calls.length===2)throw new Error('配置未保存');
+      return {llm:{ready:calls.length===1}};
+    };
+    f.$('#eg_l_model').value='local';
+    await f.ctx.egLLMSave(button);
+    assert.equal(button.disabled,false);
+    assert.equal(calls[0].model,'local');
+    assert.equal(f.run('EG.llm.ready'),true);
+    await f.ctx.egLLMClear(button);
+    assert.equal(button.disabled,false);
+    assert.equal(refreshes,1);
+    assert.equal(f.run('EG.llm.ready'),true);
+    assert.match(f.state.messages.at(-1),/配置未保存/);
+    await f.ctx.egLLMClear(button);
+    assert.equal(button.disabled,false);
+    assert.deepEqual(calls[2],{base:'',key:'',model:'',timeout:'',max_tokens:''});
+    assert.equal(f.run('EG.llm.ready'),false);
+    assert.equal(refreshes,2);
   },
   async engine_empty_registry() {
     const f=fixture();f.ctx.egRenderLLM=()=>{};

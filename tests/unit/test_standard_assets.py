@@ -83,3 +83,22 @@ def test_asset_cache_invalidates_when_local_file_changes(tmp_path, monkeypatch):
     after = standard_assets.status("fake")
     assert before["term_count"] == 1 and after["term_count"] == 2
     assert before["fingerprint"] != after["fingerprint"]
+
+
+def test_labels_require_a_named_resource_and_nonempty_text(tmp_path, monkeypatch):
+    import pytest
+    from unittest.mock import Mock
+
+    path = tmp_path / "terms.ttl"
+    path.write_text("""@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        [] rdfs:label "匿名" .
+        <urn:empty> rdfs:label " " .
+        <urn:valid> rdfs:label "生产工单" .""")
+    with pytest.raises(ValueError, match="列表"):
+        standard_assets._files({"files": path.name})
+    assert standard_assets._rdf_index([str(path)])["terms"] == ["生产工单"]
+    monkeypatch.setattr(standard_assets, "STANDARD_ROOT", str(tmp_path))
+    monkeypatch.setattr(standard_assets, "_manifest", lambda: {"assets": {"terms": {"files": [path.name]}}})
+    monkeypatch.setattr(standard_assets, "_rdf_index", Mock(side_effect=OSError("unreadable")))
+    result = standard_assets.status("terms")
+    assert not result["ready"] and "unreadable" in result["errors"]

@@ -307,3 +307,20 @@ def test_cartesian_property_expansion_is_rejected_before_allocating_edges(monkey
     with pytest.raises(ValueError, match='规模|上限'):
         projector.project_version(version, raw)
     assert calls == [], 'reject the Cartesian product before constructing its edges'
+
+
+def test_anonymous_expression_and_malformed_union_are_distinct():
+    from rdflib import BNode, Literal, OWL, RDF, RDFS as schema, URIRef
+
+    graph = Graph()
+    expr = BNode()
+    graph.add((expr, RDF.type, OWL.Class))
+    graph.add((URIRef(NS + "Reading"), schema.subClassOf, Literal("unknown")))
+    result = api()._project(graph, {}, "匿名表达式")
+    assert result["warnings"]
+    head = BNode()
+    graph.add((expr, OWL.unionOf, head))
+    graph.add((head, RDF.first, URIRef(NS + "Sensor")))
+    graph.add((head, RDF.rest, head))
+    with pytest.raises(ValueError, match="并集"):
+        api()._project(graph, {}, "非法并集")

@@ -231,3 +231,47 @@ def test_unknown_or_swapped_mode_dimensions_are_rejected(context):
     with pytest.raises(core.ContractError) as caught:
         evaluate(data=data)
     assert caught.value.code == 'invalid_request'
+
+
+@pytest.mark.parametrize(
+    "required,status,severity",
+    [(True, "missing", "blocking"), (False, "missing", "warning"), (False, "error", "blocking")],
+)
+def test_missing_diagnostic_gets_explicit_severity(required, status, severity):
+    from application_contracts.checks import _normalize
+
+    checker = dict(layer="schema", required=required, required_codes=[CODES["schema"]])
+    rows = _normalize([result("schema", status)], checker, {})
+    assert rows[0]["issues"][0]["severity"] == severity
+
+
+def test_repair_navigation_and_unavailable_adaptation(tmp_path, monkeypatch):
+    from application_contracts import robotics_checks as checks
+    from domain_runs import robotics_application_service as applications
+    from ontology_assets import AssetStore
+    from unittest.mock import Mock
+
+    AssetStore(tmp_path)
+    state = {"namespace": "urn:local:", "class_confirmation": True}
+    assert checks.repair_stage([{"observed": {"kind": "data_properties"}}], state) == "properties"
+    ref = dict(ontology_id="part", version_id="v1")
+    target = dict(ref, resource_kind="unknown", resource_id="s", mode="real")
+    command = dict(
+        action_id="robotics.complete_task",
+        target=target,
+        input={},
+        request_id="repair",
+        return_context={"asset_refs": [ref], "task_ref": {"session_id": "s"}},
+    )
+    assert checks.repair(command, None, tmp_path)["href"] == "#robotics-task?asset=part&version=v1&session=s"
+    with pytest.raises(checks.ContractError) as caught:
+        checks.resource_revision(tmp_path, target)
+    assert caught.value.code == "repair_unavailable"
+    with pytest.raises(checks.ContractError) as caught:
+        checks.repair(dict(command, action_id="unknown"), None, tmp_path)
+    assert caught.value.code == "unknown_action"
+    for error in [ValueError("stale"), applications.ApplicationError("conflict", "数据已更新")]:
+        monkeypatch.setattr(applications.ApplicationService, "_prepare", Mock(side_effect=error))
+        with pytest.raises(checks.ContractError) as caught:
+            checks.repair(dict(command, action_id="robotics.adapt_execution"), None, tmp_path)
+        assert caught.value.code == "repair_unavailable"

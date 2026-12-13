@@ -111,9 +111,7 @@ def sql_is_readonly(sql):
     if s is None or re.search(r"\binto\b", s, re.I):
         return False  # SELECT INTO / INTO OUTFILE / INTO DUMPFILE are writes too
     # WITH 开头需排除内嵌写语句(WITH cte AS(...) DELETE ...)
-    if re.match(r"^\s*with\b", s, re.I) and _SQL_WRITE.search(s):
-        return False
-    return True
+    return not (re.match(r"^\s*with\b", s, re.I) and _SQL_WRITE.search(s))
 
 
 # 保护 json 文件读-改-写(edits/chats),防并发丢更新/损坏。server 与各 blueprint 共用同一把锁。
@@ -141,16 +139,7 @@ def _atomic_text(path, text):
     路径由调用方裁决(server 侧统一走 _confined),但此处仍拒绝含 '..' 的路径:
     本函数是全仓所有文本落盘的公共 sink,任何一处调用点漏了校验都会在这里被兜住。
     """
-    path = _checked_write_path(path)
-    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
-                               dir=os.path.dirname(os.path.abspath(path)))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fp:
-            fp.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    _atomic_bytes(path, text.encode("utf-8"))
 
 
 def _atomic_bytes(path, data, mode=None):

@@ -14,3 +14,17 @@ def test_metric_usage_reported_and_high_freq_candidate_advised(tmp_path):
     hits = [a for a in rep["advice"] if a.get("metric") == "销售金额"]
     assert hits and hits[0]["priority"] == "high"
     assert not [a for a in rep["advice"] if a.get("metric") == "订单数"]
+
+
+def test_incomplete_relations_and_certified_metrics(tmp_path):
+    ir = {
+        "objects": [{"id": "a"}],
+        "links": [{"source": "a"}],
+        "metric_layers": {"atomic": [None, {"name": "销量", "status": "certified"}]},
+    }
+    usage_stat.record(tmp_path / "gone", "g", ["a"])
+    usage_stat.record(tmp_path, "g", ["a", "metric:销量"])
+    usage_stat.record(tmp_path, "g", ["a"], "unknown")
+    report = usage_stat.report(tmp_path, ir, "g")
+    assert report["top"][0]["calls"] == 1
+    assert [item["object"] for item in report["advice"]] == ["a"]

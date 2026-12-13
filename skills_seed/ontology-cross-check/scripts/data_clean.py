@@ -240,21 +240,15 @@ def outlier_codes(db, assigned, relations, coherent):
             strength, outs = _fd(_rows(db, sql))
             if strength < FD_STRENGTH:
                 continue
+            relation = rel_by_via.get((t,) + via[:3])
+            if relation and relation.get("probe"):
+                coherent.append({"kind": "coherent_dangling_relation", "table": t, "column": via[1],
+                                 "parent": f"{via[0]}.{via[2]}", "condition": relation.get("where", ""),
+                                 "evidence": f"{label} 与 {c} 的编码一致率为 {strength:.1%}",
+                                 "action": "复核关联条件，单独统计未匹配的记录。"})
             if not outs:
-                if via[0] and rel_by_via.get((t,) + via[:3], {}).get("probe"):
-                    coherent.append({"kind": "coherent_dangling_relation", "table": t, "column": via[1],
-                                     "parent": f"{via[0]}.{via[2]}", "condition": rel_by_via[(t,) + via[:3]].get("where", ""),
-                                     "evidence": f"{label} 决定 {c},一致率 {round(strength, 3)}",
-                                     "action": "关系按条件成立,孤儿记录单独报告;建议升为待复核而非丢弃"})
                 continue
             n_out = sum(sum(o["outliers"].values()) for o in outs)
-            if via[0] and rel_by_via.get((t,) + via[:3], {}).get("probe"):
-                # 重叠率不达标的关系,若父表类别仍强烈决定子表编码,说明关联在语义上成立,
-                # 低重叠来自孤儿记录而不是连错了表
-                coherent.append({"kind": "coherent_dangling_relation", "table": t, "column": via[1],
-                                 "parent": f"{via[0]}.{via[2]}", "condition": rel_by_via[(t,) + via[:3]].get("where", ""),
-                                 "evidence": f"{label} 决定 {c},一致率 {round(strength, 3)}",
-                                 "action": "关系按条件成立,孤儿记录单独报告;建议升为待复核而非丢弃"})
             rule = {"kind": "outlier_code", "table": t, "column": c, "determined_by": label,
                     "fd_strength": round(strength, 3), "outlier_rows": n_out, "groups": outs[:10],
                     "action": "按类别的多数编码更正(清洗视图中生效,源库不改);更正前先确认异常行是否另有业务原因"}

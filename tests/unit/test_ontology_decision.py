@@ -163,3 +163,57 @@ def test_the_check_returned_on_save_counts_human_confirmed_relations(graph):
     saved = c.post(f"/api/ont/routes/{key}", json=route).get_json()["check"]["verdict"]
     listed = c.get(f"/api/ont/routes/{key}").get_json()["routes"][0]["check"]["verdict"]
     assert saved == listed == "intact"
+
+
+def test_invalid_route_fields_and_empty_constraints():
+    for fn, invalid in [
+        (od.normalize_constraint, [None, dict(DRY, cn="")]),
+        (od.normalize_route, [False, {"id": "!"}, {"id": "r", "cn": ""}]),
+    ]:
+        for value in invalid:
+            with pytest.raises(ValueError):
+                fn(value, IR)
+
+
+def test_deprecated_route_keeps_version_but_requires_a_scalar_root_key():
+    from copy import deepcopy
+
+    ir = deepcopy(IR)
+    route = od.normalize_route(
+        {"id": "old", "cn": "旧工序", "steps": ["工单", "绕线"], "status": "deprecated", "version": "v1"}, ir
+    )
+    assert route["status"] == "deprecated" and route["version"] == "v1"
+    ir["objects"][1]["pk"] = "step"
+    assert od.main_chain_from_route(ir, route)["hops"][0]["key"] == "step"
+    ir["objects"][0]["pk"] = "line,order"
+    assert od.main_chain_from_route(ir, route) == {}
+
+
+def test_export_profiles_and_lighting(graph):
+    key, client = graph
+    for path in ("ont/profile", "export/osi"):
+        assert client.get(f"/api/{path}?graph=..").status_code == 400
+        assert client.get(f"/api/{path}?graph=built_missing").status_code == 404
+    assert client.get("/api/export/osi?kind=bad").status_code == 400
+    doc = client.get(f"/api/export/osi?graph={key}&kind=ontology")
+    assert doc.status_code == 200 and f"{key}.ontology." in doc.headers["Content-Disposition"] and key in doc.text
+    assert client.get(f"/api/ont/profile?graph={key}&q=x&limit=bad").status_code == 400
+    for name in ("lighting", "decision_audit"):
+        assert client.get(f"/api/ont/{name}/..").status_code == 400
+    assert client.post("/api/ont/lighting/..", json={}).status_code == 400
+    path = f"/api/ont/lighting/{key}"
+    assert client.post(path, json={"objects": {"工单": {"status": "lit"}}}).status_code == 200
+    assert client.get(path).json["lighting"]["objects"]["工单"]["status"] == "lit"
+
+
+def test_route_limit_and_unavailable_edit(graph, monkeypatch):
+    import bp_decision as mod
+
+    with pytest.raises(ValueError):
+        mod._upsert({"routes": [{"id": "first"}]}, "routes", {"id": "second"}, 1, "工艺路线")
+    key, client = graph
+    monkeypatch.setitem(mod._deps, "load_graph", lambda _: None)
+    result = client.post(
+        f"/api/ont/routes/{key}", json={"route": {"id": "rev", "cn": "回查", "steps": ["总装", "干燥"]}}
+    )
+    assert result.json["check"]["verdict"] == "reversed"

@@ -22,7 +22,7 @@ def load(storage, conn, version):
         raise ValueError('应用工件版本不受支持。')
     row = _required(conn, 'SELECT * FROM robotics_application_documents WHERE version_id=?', (version['version_id'],))
     encoded = storage.read_bytes(row['path'], row['sha256'])
-    raw = storage.read_bytes(version['path'], version['payload_sha256'])
+    raw = storage.read_record(version, 'payload_sha256')
     doc = json.loads(encoded)
     if (restore_bundle(encoded) != raw or doc['output_asset_ref'] != {k: version[k] for k in ('ontology_id','version_id')}
             or doc['parent_version_id'] != version['parent_version_id']):
@@ -34,7 +34,7 @@ def load(storage, conn, version):
         if run['operation']!='adapt_execution' or run['status']!='completed' or run['output_asset_ref']!=doc['output_asset_ref']:
             raise ValueError('应用工件与适配运行不一致。')
         records=[dict(r) for r in conn.execute('SELECT * FROM run_artifacts WHERE run_id=? ORDER BY rowid',(run_id,))]
-        files={r['name']:storage.read_bytes(r['path'],r['sha256']) for r in records}
+        files={r['name']:storage.read_record(r) for r in records}
         if json.loads(files['manifest.json'])!=_manifest(run,records):raise ValueError('适配清单不一致。')
         if files['design.json']!=encoded or files['candidate.owl']!=raw:
             raise ValueError('应用运行与当前工件不一致。')
@@ -43,7 +43,7 @@ def load(storage, conn, version):
 
 def save(storage, conn, version, doc):
     doc = deepcopy(doc)
-    raw = storage.read_bytes(version['path'], version['payload_sha256'])
+    raw = storage.read_record(version, 'payload_sha256')
     with _RDF_LOCK:
         graph = Graph().parse(data=raw, format='xml')
         doc.update(current=_current(graph), payload_base64=base64.b64encode(raw).decode(),
@@ -51,7 +51,8 @@ def save(storage, conn, version, doc):
             parent_version_id=version['parent_version_id'])
         doc['current_sha256'] = json_digest(doc['current'])
         encoded = json_text(doc).encode()
-        if restore_bundle(encoded) != raw: raise ValueError('应用保存校验失败。')
+        if restore_bundle(encoded) != raw:
+            raise ValueError('应用保存校验失败。')
     path = 'applications/' + version['version_id'] + '/design.json'
     storage.write_bytes(path, encoded)
     conn.execute('INSERT INTO robotics_application_documents VALUES (?,?,?)', (version['version_id'],path,digest(encoded)))
@@ -60,10 +61,13 @@ def save(storage, conn, version, doc):
 
 def verify_sources(storage, conn, version):
     """Original XML is audit lineage; non-XML evidence attachments remain mandatory."""
+    records = []
     for sid in version['source_asset_ids']:
         row = _required(conn, 'SELECT * FROM sources WHERE source_asset_id=?', (sid,))
         if row['role'] not in ('behavior_tree','node_models'):
-            storage.read_bytes(row['path'], row['sha256'])
+            storage.verify_file(row['path'], row['sha256'], row['byte_size'])
+        records.append(row)
+    return records
 
 
 class ApplicationAssets:

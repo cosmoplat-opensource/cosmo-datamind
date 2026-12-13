@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # 规范值(集中定义)。改动路由/断言数时,必须同步改这里 + ARCHITECTURE.md/specs/map.md。
 EXPECT_ROUTES = 207
-EXPECT_ASSERTIONS = 548
+EXPECT_ASSERTIONS = 546
 
 
 def _server_route_count():
@@ -28,14 +28,32 @@ def _server_route_count():
     return total
 
 
-def _assertion_count():
-    """断言调用点 = chk( 与 chk_engine( 之和。
+def _assertion_count(source):
+    """统计实际检查调用。可选引擎的检查只在调用处计一次。"""
+    checks = {"chk", "chk_engine"}
+    return sum(
+        1
+        for statement in ast.parse(source).body
+        if not (isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) and statement.name in checks)
+        for node in ast.walk(statement)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in checks
+    )
 
-    chk_engine 是「需上游引擎、缺失时条件跳过」的断言,同样是覆盖面的一部分;
-    只数 chk( 会让这类断言在计数上凭空消失,把「改成条件跳过」误报成「删了断言」。
-    """
-    src = (ROOT / "test_all.py").read_text(encoding="utf-8")
-    return src.count("chk(") + src.count("chk_engine(")
+
+def test_assertion_count_ignores_helpers_comments_and_literals():
+    source = """
+def chk(name, cond):
+    return bool(cond)
+
+def chk_engine(name, cond):
+    return chk(name, cond)
+
+# chk("skipped", True)
+chk ("text mentioning chk(", True)
+if enabled:
+    chk_engine("optional", False)
+"""
+    assert _assertion_count(source) == 2
 
 
 def test_route_count_matches_canonical():
@@ -46,7 +64,7 @@ def test_route_count_matches_canonical():
 
 
 def test_assertion_count_matches_canonical():
-    actual = _assertion_count()
+    actual = _assertion_count((ROOT / "test_all.py").read_text(encoding="utf-8"))
     assert actual == EXPECT_ASSERTIONS, (
         f"test_all.py 断言数 {actual} ≠ 规范 {EXPECT_ASSERTIONS}。"
         f"增删断言时同步更新 EXPECT_ASSERTIONS 与文档计数")
@@ -63,7 +81,7 @@ def _stale_counts(doc, *, skip_route_re=None):
             continue                      # 分项计数(如 server 116 + bp 5)不参与总数校验
         if int(m.group(1)) != EXPECT_ROUTES:
             stale.append(f"路由数 {m.group(1)}(应 {EXPECT_ROUTES})")
-    for m in re.finditer(r"(\d{2,4})\s*(?:条|个)?\s*(?:集成)?断言", doc):
+    for m in re.finditer(r"(\d{2,4})\s*(?:条|个)?\s*(?:集成)?(?:断言|检查点)", doc):
         seg = doc[max(0, m.start() - 30):m.start()]
         if re.search(r"test_ui|走查|实操|单测|playwright", seg):
             continue                      # UI/单测层断言数不与集成断言数比对
@@ -78,6 +96,11 @@ def test_architecture_doc_counts_not_stale():
     # 架构图里按文件分项列出(server 116 + bp_engine 5),这些不是总数
     stale = _stale_counts(doc, skip_route_re=r"server\.py|bp_\w+\.py|\+")
     assert not stale, "ARCHITECTURE.md 计数已漂移: " + "; ".join(stale)
+
+
+def test_install_count_matches_source():
+    doc = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+    assert f"{EXPECT_ASSERTIONS} 个集成检查点" in doc
 
 
 def test_readme_counts_not_stale():

@@ -1,5 +1,5 @@
 """Shared QA admission, content-bound cache and legacy deletion fence — DR-156."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -9,6 +9,30 @@ from . import evaluate
 from .adapters import registry
 from .deepqa import DataQAAdapter
 from .models import ContractError, digest, require
+
+
+_QA_MESSAGES = {
+    'lifecycle_unavailable': '本体删除记录暂不可用，请稍后重试。',
+    'invalid_scope': '问数图谱范围或本体引用无效，请重新选择本体。',
+    'ontology_deleted': '所选本体已删除，请选择其它本体。',
+    'unsupported_payload': '机器人本体不能进入数据问数，请选择数据本体。',
+    'unsupported_asset_reference': '请从现有数据图谱入口选择本体后问数。',
+    'resolution_failed': '无法取得当前本体或数据连接，请稍后重试。',
+    'ontology_not_queryable': '请先基于当前数据源构建本体，再进行问数。',
+    'stale_result': '问数期间本体或连接已变化，请重新发起查询。',
+    'application_not_ready': '查询未通过当前本体检查，请重新生成计划。',
+    'invalid_request': '问数请求不符合应用契约，请核对输入。',
+    'not_found': '未找到指定版本的数据本体。',
+}
+
+
+def _qa_error(code):
+    return ContractError(code, _QA_MESSAGES[code])
+
+
+def _failure_message(code):
+    # 适配器抛出的异常可能含有连接信息，接口只返回预定义的提示。
+    return _QA_MESSAGES.get(code, '问数检查失败，请核对本体和数据源。')
 
 
 def _lifecycle(host):
@@ -24,7 +48,7 @@ def _lifecycle(host):
                 raise ValueError('invalid lifecycle entry')
         return value
     except (OSError, ValueError, KeyError, TypeError, AssertionError):
-        raise ContractError('lifecycle_unavailable', '本体删除记录暂不可用，请稍后重试。') from None
+        raise _qa_error('lifecycle_unavailable') from None
 
 
 def record_delete(host, key):
@@ -51,11 +75,11 @@ def _identities(host, keys, body):
     if raw is None:
         raw = []
     if not isinstance(raw, list):
-        raise ContractError('invalid_scope', '问数图谱范围无效，请重新选择本体。')
+        raise _qa_error('invalid_scope')
     # 与旧 _qa_scope 一致:空项与空白项直接忽略;其余必须是合法图谱键。
     raw = [k for k in raw if k is not None and not (isinstance(k, str) and not k.strip())]
     if any(not isinstance(k, str) or host._bad_gkey(k.strip()) for k in raw):
-        raise ContractError('invalid_scope', '问数图谱范围无效，请重新选择本体。')
+        raise _qa_error('invalid_scope')
     state = _lifecycle(host)
     import asset_lifecycle
     state=deepcopy(state)
@@ -66,32 +90,32 @@ def _identities(host, keys, body):
             state['graphs'][key]={'deleted':life['state']=='deleted','revision':life['revision'],
                                    'legacy_revision':old['revision']}
     if any(state['graphs'].get(k, {}).get('deleted') for k in keys):
-        raise ContractError('ontology_deleted', '所选本体已删除，请选择其它本体。')
+        raise _qa_error('ontology_deleted')
     refs = body.get('asset_refs') if body else None
     identifiers = list(keys)
     if refs is not None:
         if not isinstance(refs, list) or any(not isinstance(r, dict) for r in refs):
-            raise ContractError('invalid_scope', '数据本体引用无效。')
+            raise _qa_error('invalid_scope')
         identifiers += [r.get('ontology_id') for r in refs]
     configured = host.app.config.get('DATAMIND_DOMAIN_STORAGE_ROOT') or host.os.environ.get('DATAMIND_DOMAIN_STORAGE_ROOT')
     path = (Path(configured) if configured else Path(host.WORK) / 'domain_assets') / 'domain.sqlite3'
     if path.exists():
         try:
-            with sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True) as conn:
+            with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True)) as conn:
                 for key in identifiers:
                     if not isinstance(key, str):
-                        raise ContractError('invalid_scope', '数据本体引用无效。')
+                        raise _qa_error('invalid_scope')
                     row = conn.execute('SELECT domain FROM assets WHERE ontology_id=? UNION '
                                        'SELECT a.domain FROM versions v JOIN assets a USING(ontology_id) WHERE v.version_id=?',
                                        (key, key)).fetchone()
                     if row and row[0] != 'data':
-                        raise ContractError('unsupported_payload', '机器人本体不能进入数据问数，请选择数据本体。')
+                        raise _qa_error('unsupported_payload')
                     if row:
-                        raise ContractError('unsupported_asset_reference', '此处需要数据图谱 key，请从现有数据图谱入口选择本体。')
+                        raise _qa_error('unsupported_asset_reference')
         except sqlite3.Error:
-            raise ContractError('resolution_failed', '本体登记信息暂不可用。') from None
+            raise _qa_error('resolution_failed') from None
     if refs is not None:
-        raise ContractError('unsupported_asset_reference', '请从现有数据图谱入口选择本体后问数。')
+        raise _qa_error('unsupported_asset_reference')
     return {key: state['graphs'].get(key, {'deleted': False, 'revision': 0}) for key in keys}
 
 
@@ -178,7 +202,7 @@ class RequestGate:
         except ContractError:
             raise
         except Exception:
-            raise ContractError('resolution_failed', '无法取得当前本体或数据连接，请稍后重试。') from None
+            raise _qa_error('resolution_failed') from None
 
     def _resolve_current(self):
         host = self.host
@@ -187,7 +211,7 @@ class RequestGate:
             catalog = _refresh(host)
             ir, actual, fallback, profile = host._qa_anchor_ir(self.graphs)
             if not actual:
-                raise ContractError('ontology_not_queryable', '请先基于当前数据源构建本体，再进行问数。')
+                raise _qa_error('ontology_not_queryable')
             ir, profile = deepcopy(ir), {**host._qa_graph_profile(ir), **deepcopy(profile)}
             snapshots = []
             for key in actual:
@@ -229,7 +253,7 @@ class RequestGate:
 
     def failure(self, exc=None):
         if exc:
-            return {'error': str(exc), 'code': exc.code, 'application_check': self.public()}
+            return {'error': _failure_message(exc.code), 'code': exc.code, 'application_check': self.public()}
         return {'error': self.legacy_error or '本体尚未满足问数要求，请检查表绑定或数据连接。',
                 'code': 'ontology_not_queryable', 'application_check': self.public(),
                 'ontology': {'keys': self.info['actual_keys'], **self.info['profile']}}
@@ -238,7 +262,7 @@ class RequestGate:
         data, _ = self._resolve()
         current = self._evaluate(data)
         if digest(current['basis']) != self.basis:
-            raise ContractError('stale_result', '问数期间本体或连接已变化，请重新发起查询。')
+            raise _qa_error('stale_result')
         return data
 
     def validate_sql(self, sql):
@@ -253,7 +277,7 @@ class RequestGate:
 
     def _cached(self, answer):
         results = answer.get('results') or []
-        if not results or any(not isinstance(r.get('sql'), str) for r in results):
+        if not results or any(not isinstance(r, dict) or not isinstance(r.get('sql'), str) for r in results):
             return False
         for result in results:
             if not self.validate_sql(result['sql']):
@@ -275,14 +299,14 @@ class RequestGate:
         """准入在写锁内核验,执行期间释放锁;执行后再核对依据,变化则结果按过期丢弃。"""
         with self.host._WRITE_LOCK:
             if not self.validate_sql(sql):
-                raise ContractError('application_not_ready', '查询未通过当前本体检查，请重新生成计划。')
+                raise _qa_error('application_not_ready')
         yield
         self.fresh()
 
 
 def failure(exc):
     """Stable early failure before a gate/report can be constructed."""
-    return {'error': str(exc), 'code': exc.code,
+    return {'error': _failure_message(exc.code), 'code': exc.code,
             **({'ontology': {'keys': [], 'queryable': False}} if exc.code == 'ontology_not_queryable' else {}),
             'application_check': {'application_id': 'data.deep_qa', 'contract_version': '1',
                 'preparation_status': 'blocked', 'execution_status': 'blocked',

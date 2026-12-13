@@ -38,7 +38,7 @@ def test_prepare_is_explicit_role_confirmation_without_asset_or_run_changes(tmp_
     assert DesignAssets(tmp_path).export_json(**ref)
 
 
-def test_confirm_then_submit_and_execute_creates_one_lineaged_candidate(tmp_path):
+def test_confirm_then_submit_and_execute_creates_one_lineaged_candidate(tmp_path, monkeypatch):
     service(tmp_path); h, original, ref = candidate(tmp_path)
     old_owl = AssetStore(tmp_path).read_payload(**ref); old_json = DesignAssets(tmp_path).export_json(**ref)
     first = begin(tmp_path, ref); confirmed = confirm(tmp_path, first)
@@ -46,6 +46,17 @@ def test_confirm_then_submit_and_execute_creates_one_lineaged_candidate(tmp_path
     queued = submit(tmp_path, confirmed)
     assert queued['status'] == 'queued' and queued['output_asset_ref'] is None
     completed = finish(tmp_path, queued); new = completed['output_asset_ref']
+    from domain_runs import robotics_application_service as adaptation
+    from unittest.mock import Mock
+    runs = RunStore(tmp_path)
+    rid = completed["run_id"]
+    persisted = runs.get_run(rid)
+    # A transient read error during a retry must not turn a completed run into a failed run.
+    with monkeypatch.context() as patch:
+        patch.setattr(adaptation, "_run", Mock(side_effect=[OSError("transient"), persisted]))
+        assert service(tmp_path).execute(rid) == persisted
+    runs.interrupt_build(rid)
+    assert runs.get_run(rid) == persisted
     version = AssetStore(tmp_path).get_version(**new)
     assert new['ontology_id'] == ref['ontology_id'] and new['version_id'] != ref['version_id']
     assert version['parent_version_id'] == ref['version_id'] and version['publication_state'] == 'candidate'
@@ -197,6 +208,8 @@ def test_missing_role_rebase_clears_old_confirmation_and_keeps_original_version(
     new_ref = h.get(edited)['output_asset_ref']
     rebound = service(tmp_path).rebase(state['adaptation_id'], asset_ref=new_ref,
         expected_revision=state['revision'], request_id='bind-revised')
+    assert service(tmp_path).rebase(state['adaptation_id'], asset_ref=new_ref,
+        expected_revision=state['revision'], request_id='bind-revised') == rebound
     assert rebound['asset_ref'] == new_ref and rebound['role_map'] is None and rebound['run_id'] is None
     assert rebound['status'] == 'awaiting_role_confirmation'
     assert AssetStore(tmp_path).read_payload(**ref) == original
@@ -237,3 +250,20 @@ def test_writable_upgrade_preserves_old_rows_original_fields_and_artifact_bytes(
     assert blob_bytes(root) == files
     with sqlite3.connect(root / 'domain.sqlite3') as conn:
         assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+
+
+def test_queue_claim_is_exclusive_and_blocked_adaptation_does_not_retry(tmp_path, monkeypatch):
+    from domain_runs import robotics_application_service as app
+
+    store = service(tmp_path)
+    _, _, ref = candidate(tmp_path)
+    queued = submit(tmp_path, confirm(tmp_path, begin(tmp_path, ref)))
+    claimed = store.claim_next()
+    assert claimed["status"] == "running" and claimed["run_id"] == queued["run_id"]
+    assert store.claim_next() is None
+    issue = {"code": "missing_binding", "message": "缺少绑定"}
+    monkeypatch.setattr(app, "adapt", lambda **kw: {"status": "blocked", "issues": [issue]})
+    failed = store.execute(queued["run_id"])
+    assert failed["status"] == "failed" and failed["result"]["issues"] == [issue]
+    assert store.execute(queued["run_id"]) == failed
+    assert store.get(queued["adaptation_id"])["output_asset_ref"] is None

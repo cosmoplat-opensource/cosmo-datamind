@@ -1,16 +1,14 @@
 """Real storage/core with synthetic runtime for IR-024 T06 RED — DR-152."""
-import base64
 from copy import deepcopy
 import importlib
 import json
 from pathlib import Path
-import sqlite3
 
 import pytest
 
 from domain_runs import RunStore
 from domain_runs.robotics_build_routing import resolve_route
-from tests.build_pipeline_support import sha
+from tests.build_pipeline_support import restore_snapshot
 from tests.robotics_dual_build_support import ScriptedRuntime, RuntimeRegistry, model_config
 from tests.robotics_modeling_support import bundle, sources, ur_schema, no_network
 
@@ -77,27 +75,37 @@ class Harness:
             expected_revision=state['revision'], expected_stage=state['stage'],
             request_id=f"message-{state['revision']}", **changes)
 
-    def classes(self):
-        self.runtime.responses.append(reply(proposals()[0]))
-        state = self.submit(description='整理技能及调用参数')
+    def classes(self, plan=None, **changes):
+        self.runtime.responses.append(reply(proposals()[0] if plan is None else plan))
+        changes.setdefault('description', '整理技能及调用参数')
+        state = self.submit(**changes)
         self.run()
         return self.get(state)
 
-    def properties(self):
-        state = self.classes()
+    def properties(self, plans=None, **changes):
+        classes, properties = proposals() if plans is None else plans
+        state = self.classes(classes, **changes)
         state = self.service.confirm_classes(state['session_id'], request_id='confirm-classes',
             expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-        self.runtime.responses.append(reply(proposals()[1]))
+        self.runtime.responses.append(reply(properties))
         self.message(state)
         self.run()
         return self.get(state)
 
-    def candidate(self):
-        state = self.properties()
+    def candidate(self, **changes):
+        state = self.properties(**changes)
         state = self.service.confirm_schema(state['session_id'], request_id='confirm-schema',
             expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
         self.run()
         return self.get(state)
+
+    def candidate_without_role(self, role, **changes):
+        classes, properties = proposals()
+        classes['classes'] = [row for row in classes['classes'] if row['id'] != role]
+        for kind in ('object_properties', 'data_properties'):
+            properties[kind] = [row for row in properties[kind] if not any(
+                role in row.get(field, []) for field in ('domain_ids', 'range_ids', 'class_ids'))]
+        return self.candidate(plans=(classes, properties), **changes)
 
 
 def expect_error(code, call, status=None):
@@ -122,25 +130,7 @@ def restore_v5(root):
     """Restore actual captured schema/rows/bytes without today's initializer."""
     fixture = json.loads(SNAPSHOT5.read_text())
     assert fixture['schema_version'] == 5
-    root.mkdir(parents=True)
-    with sqlite3.connect(root / 'domain.sqlite3') as conn:
-        for entry in fixture['schema']:
-            conn.execute(entry['sql'])
-        for table, rows in fixture['rows'].items():
-            for row in rows:
-                fields = ','.join('"' + k + '"' for k in row)
-                conn.execute(f'INSERT INTO "{table}" ({fields}) VALUES ({",".join("?" for _ in row)})',
-                             tuple(row.values()))
-        conn.execute('PRAGMA user_version=5')
-        assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
-    for relative, item in fixture['blobs'].items():
-        content = base64.b64decode(item['base64'])
-        assert sha(content) == item['sha256']
-        path = root / relative
-        assert path.resolve().is_relative_to(root.resolve())
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    return fixture
+    return restore_snapshot(root, fixture)
 
 
 def assert_no_candidate(h):

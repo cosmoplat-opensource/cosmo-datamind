@@ -27,7 +27,7 @@ ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics
 
 
 def isolated_env(directory):
-    env = dict(os.environ)
+    env = dict(os.environ, COVERAGE_REPO_ROOT=str(ROOT))
     for key in tuple(env):
         if key.startswith("DATAMIND_") or key in {
             "CLAW_DRIVER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
@@ -56,7 +56,8 @@ def isolated_env(directory):
 def unit_command(py, reports, workers):
     if workers not in range(1, 5):
         raise ValueError('Unit workers must be between 1 and 4')
-    command = [py, '-m', 'pytest', 'tests/', '-ra', '--cov', '--cov-report=',
+    # A partition has no global denominator until HTTP and all unit partitions are merged.
+    command = [py, '-m', 'pytest', 'tests/', '-ra', '--cov', '--cov-report=', '--cov-fail-under=0',
                '--cov-config=' + str(ROOT / 'pyproject.toml'), '--durations=30',
                '--junitxml=' + str(Path(reports) / 'unit.xml')]
     if workers > 1:
@@ -119,21 +120,27 @@ def main():
         # Do not reuse their incremental type cache for the full regression gate.
         env["MYPY_CACHE_DIR"] = str(reports / ".mypy_cache")
         py = sys.executable
-        pytest_command = [py, "-m", "coverage", "run", "-m", "pytest", "tests/", "-ra"]
         if args.unit_shard:
             env["COVERAGE_FILE"] = str(reports / "coverage-data")
-            command = [*pytest_command, "--ci-shard", *map(str, args.unit_shard),
-                       "--junitxml", str(reports / "unit.xml")]
+            command = [*unit_command(py, reports, 1), "--ci-shard", *map(str, args.unit_shard)]
             return int(not run_check("unit-shard", command, env, reports, results))
         if args.suite in ("unit", "all"):
-            unit_stage = ("unit", unit_command(py, reports, args.workers))
-            if args.combine_unit:
-                unit_stage = ("coverage-combine", [py, "-m", "coverage", "combine", "--keep",
-                                                  *map(str, args.combine_unit)])
+            run_check("lint", [py, "-m", "ruff", "check", "."], env, reports, results)
+            run_check("types", [py, "-m", "mypy", "."], env, reports, results)
+            inputs = args.combine_unit
+            if not inputs:
+                unit_data = reports / "unit-data"
+                unit_env = dict(env, COVERAGE_FILE=str(unit_data))
+                run_check("unit", unit_command(py, reports, args.workers), unit_env, reports, results)
+                if results[-1]["exit_code"] not in (0, 1):
+                    return 1
+                http = reports / "http"
+                if not run_check("http-coverage", [py, "scripts/check.py", "--suite", "integration",
+                                                   "--report-dir", str(http)], env, reports, results):
+                    return 1
+                inputs = [unit_data, http / "coverage-data"]
             for name, command in (
-                ("lint", [py, "-m", "ruff", "check", "."]),
-                ("types", [py, "-m", "mypy", ".", "--no-error-summary"]),
-                unit_stage,
+                ("coverage-combine", [py, "-m", "coverage", "combine", "--keep", *map(str, inputs)]),
                 ("coverage", [py, "-m", "coverage", "report"]),
                 # 分层下限(DR-106):确定性模块与路由层各自不得低于基线,避免高覆盖的小模块掩盖 server.py
                 ("coverage-core", [py, "-m", "coverage", "report", "--omit=" + ROUTE_LAYER + ",tests/*,ath_adapter/e2e/*",
@@ -143,19 +150,21 @@ def main():
                                          "--fail-under=99"]),
             ):
                 run_check(name, command, env, reports, results)
-                # pytest exit 1 means test failures. Collection errors and interruptions
-                # produce partial coverage and must be reported as the unit failure itself.
                 if name == "coverage-combine" and results[-1]["exit_code"]:
-                    break
-                if name == "unit" and results[-1]["exit_code"] not in (0, 1):
-                    break
+                    return 1
         if args.suite in ("integration", "ui", "all", "serve"):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             env.update(DATAMIND_PORT=str(port), DATAMIND_URL=f"http://127.0.0.1:{port}")
+            # Raw fragments live only for this run. Never combine a previous server's data.
+            measure = args.suite == "integration"
+            prefix = [py]
+            if measure:
+                env["COVERAGE_FILE"] = str(Path(raw) / "coverage-data")
+                prefix += ["-m", "coverage", "run", "--parallel-mode"]
             with (reports / "server.log").open("w", encoding="utf-8") as log:
-                server = subprocess.Popen([py, "-m", "gunicorn", "-c", "gunicorn.conf.py", "wsgi:application"],
+                server = subprocess.Popen([*prefix, "-m", "gunicorn", "-c", "gunicorn.conf.py", "wsgi:application"],
                                           cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
                 try:
                     deadline = time.monotonic() + 30
@@ -175,8 +184,8 @@ def main():
                             server.wait()
                         except KeyboardInterrupt:
                             pass
-                    if args.suite in ("integration", "all"):
-                        run_check("integration", [py, "test_all.py"], env, reports, results)
+                    if measure:
+                        run_check("integration", [*prefix, "test_all.py"], env, reports, results)
                         run_check("strict10", [py, "scripts/test_ontology_strict_10_rounds.py",
                                   "--url", env["DATAMIND_URL"], "--workdir", env["DATAMIND_WORKDIR"],
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
@@ -226,6 +235,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait()
+            if measure and all(r["exit_code"] == 0 for r in results):
+                env["COVERAGE_FILE"] = str(reports / "coverage-data")
+                run_check("http-combine", [py, "-m", "coverage", "combine", raw], env, reports, results)
     (reports / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
     return int(any(result["exit_code"] for result in results))
 

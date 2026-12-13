@@ -142,3 +142,18 @@ def test_the_run_judges_against_the_value_the_reference_sql_returns(monkeypatch,
     server._run_eval()
     out = server.json.load(open(tmp_path / "e.json"))
     assert out["items"][0]["gold"] == 4731 and out["items"][0]["arms"]["C"]["correct"] is True
+
+
+def test_column_matching_preserves_joint_values_and_multiplicity_of_columns():
+    rows = (["active", "label", "date"], [(True, "abc", None)])
+    assert E.compare(rows, (rows[0], [(1, "abc", None)]))["strict"]
+    gold = (["x", "y"], [(1, 1), (2, 2)])
+    wrong = (["a", "b"], [(1, 2), (2, 1)])
+    assert not E.compare(gold, wrong)["columns"]
+    assert not E.compare(gold, (wrong[0], [(1, 3), (2, 3)]))["columns"]
+    assert E.arm_summary([{}, {"arms": {"a": {"runs": [{"correct": True}]}}}], "a") == {
+        "n": 1,
+        "accuracy": 1.0,
+        "ceiling": None,
+        "accuracy_given_ceiling": None,
+    }

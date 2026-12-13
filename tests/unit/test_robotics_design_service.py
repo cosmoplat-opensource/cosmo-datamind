@@ -314,3 +314,96 @@ def test_revision_export_rejects_unknown_format_without_filesystem_effects(tmp_p
     before, files = db_rows(h.root), blob_bytes(h.root)
     expect_error('invalid_request', lambda: h.service.export_revision(state['session_id'], 1, format=format), 400)
     assert db_rows(h.root) == before and blob_bytes(h.root) == files
+
+
+@pytest.mark.parametrize("limits", [{"max_pending": True}, {"file_limit_bytes": 0}])
+def test_design_service_refuses_invalid_limits(tmp_path, limits):
+    with pytest.raises(ValueError):
+        service_api().DesignService(tmp_path, **limits)
+
+
+def test_design_rejects_legacy_route_and_malformed_xml(tmp_path):
+    from domain_runs.robotics_build_routing import BuildRoute
+
+    service = service_api().DesignService(tmp_path, route_resolver=BuildRoute)
+    expect_error("model_not_available", lambda: service.submit(**inputs()), 503)
+    harness = Harness(tmp_path)
+    args = inputs()
+    next(iter(args["sources"].values()))["content"] = b"<unclosed>"
+    expect_error("invalid_source", lambda: harness.submit(**args))
+    assert not RunStore(tmp_path).list_runs()
+
+
+def test_design_revision_and_retry_preconditions(tmp_path):
+    h = Harness(tmp_path)
+    state = h.submit()
+    sid = state["session_id"]
+    expect_error("invalid_request", lambda: h.service.get_revision(sid, True), 400)
+    expect_error("not_found", lambda: h.service.export_revision(sid, 0, format="owl"), 404)
+    expect_error(
+        "retry_conflict", lambda: h.service.retry(sid, request_id="retry", expected_revision=0, failed_run_id="missing")
+    )
+    with h.service.storage.transaction() as conn:
+        record = h.service._get(conn, sid)
+        changed = deepcopy(record)
+        changed["state"]["revision_override"] = 1
+        expect_error("snapshot_conflict", lambda: h.service._check_snapshot(conn, changed))
+        record["sources"][0]["sha256"] = "0" * 64
+        expect_error("source_integrity", lambda: h.service._check_snapshot(conn, record))
+    assert not h.runtime.calls
+
+
+def test_design_worker_rejects_duplicate_execution(tmp_path):
+    h = Harness(tmp_path)
+    h.submit(description="整理技能定义")
+    rid = h.service.claim_next()["run_id"]
+    with h.service.storage.transaction(write=True) as conn:
+        conn.execute("INSERT INTO design_executions VALUES (?)", (rid,))
+    with pytest.raises(ValueError, match="已开始执行"):
+        h.service.execute(rid)
+    assert not h.runtime.calls
+
+
+def test_corrupt_design_input_and_changed_mapping_do_not_consume_extra_turns(tmp_path, monkeypatch):
+    from domain_runs import robotics_design_contracts as contracts
+    from domain_runs.build_service import BuildRequestError
+
+    h = Harness(tmp_path)
+    state = h.properties()
+    confirmed = h.service.confirm_schema(
+        state["session_id"],
+        request_id="confirm",
+        expected_revision=state["revision"],
+        snapshot_sha256=state["snapshot_sha256"],
+    )
+    run = RunStore(tmp_path).get_run(confirmed["run_id"])
+    with h.service.storage.transaction() as conn:
+        with pytest.raises(ValueError):
+            contracts.verify_input(h.service.storage, conn, dict(run, mode="invalid"))
+        invalid = dict(run, design_input=dict(run["design_input"], source_sha256={}))
+        with pytest.raises(BuildRequestError) as error:
+            contracts.verify_input(h.service.storage, conn, invalid)
+        assert error.value.code == "source_integrity"
+    monkeypatch.setattr(contracts, "mapping_digest", lambda: "0" * 64)
+    failed = h.run()
+    assert failed["result"]["error"]["code"] == "mapping_changed"
+    assert h.service._fail(run, TimeoutError())["status"] == "failed"
+    assert len(h.runtime.calls) == 2 and not h.get(state)["output_asset_ref"]
+
+
+def test_design_input_drift_prevents_generation_and_retry(tmp_path):
+    h = Harness(tmp_path)
+    state = h.submit(description="检查快照")
+    run = h.service.claim_next()
+    data = dict(run["design_input"], state_sha256="0" * 64)
+    with h.service.storage.transaction(write=True) as conn:
+        conn.execute("update runs set design_input=? where run_id=?", (json.dumps(data), run["run_id"]))
+    stopped = h.service.execute(run["run_id"])
+    assert not h.runtime.calls and stopped["status"] != "completed"
+    h.service.recover_interrupted()
+    expect_error(
+        "retry_conflict",
+        lambda: h.service.retry(
+            state["session_id"], request_id="again", expected_revision=state["revision"], failed_run_id=run["run_id"]
+        ),
+    )

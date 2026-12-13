@@ -30,7 +30,7 @@ def test_robotics_defaults_on_and_explicit_environment_switch_is_respected(tmp_p
     assert _config(app, tmp_path)[1] is not expected
 
 
-def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
+def _server_env(tmp_path, **settings):
     import os
     env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
     work = tmp_path / 'work'
@@ -39,6 +39,11 @@ def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
     env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
                DATAMIND_DOMAIN_STORAGE_ROOT=str(tmp_path / 'storage'),
                DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    return {**env, **settings}
+
+
+def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
+    env = _server_env(tmp_path)
     code = '''from server import app
 try:
     with app.test_client() as client:
@@ -405,14 +410,7 @@ def test_real_server_mounts_routes_and_disabled_mode_keeps_legacy_endpoints(tmp_
     # A subprocess imports actual server.py so a test-only Blueprint wiring cannot pass.
     import importlib
     importlib.import_module('bp_robotics')
-    import os
-    env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
-    work = tmp_path / 'work'
-    work.mkdir()
-    (work / 'demo_ir.json').write_bytes(data_bytes())
-    env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
-               DATAMIND_ROBOTICS_ENABLED='0', DATAMIND_DOMAIN_STORAGE_ROOT=str(tmp_path / 'storage'),
-               DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    env = _server_env(tmp_path, DATAMIND_ROBOTICS_ENABLED='0')
     code = '''import json
 from server import app
 with app.test_client() as client:
@@ -436,15 +434,9 @@ print(json.dumps({'passed':True}))
 def test_actual_server_enabled_build_and_new_process_history_use_the_same_storage(tmp_path):
     import importlib
     importlib.import_module('bp_robotics')
-    import os
-    env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
-    work, root = tmp_path / 'work', tmp_path / 'storage'
-    work.mkdir()
-    (work / 'demo_ir.json').write_bytes(data_bytes())
-    env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
-               DATAMIND_ROBOTICS_ENABLED='1', DATAMIND_DOMAIN_STORAGE_ROOT=str(root),
-               DATAMIND_ROBOTICS_MAX_PENDING='2', DATAMIND_ROBOTICS_TIMEOUT_SECONDS='30',
-               DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    root = tmp_path / 'storage'
+    env = _server_env(tmp_path, DATAMIND_ROBOTICS_ENABLED='1',
+                      DATAMIND_ROBOTICS_MAX_PENDING='2', DATAMIND_ROBOTICS_TIMEOUT_SECONDS='30')
     code = '''import hashlib,json,time
 from server import app
 from tests.build_runtime_support import BASE_URL,multipart
@@ -509,3 +501,64 @@ def test_actual_invalid_xml_is_rejected_before_admission_with_location(tmp_path)
         assert db_rows(root) == before and blob_bytes(root) == files
         assert 'run_id' not in body
         assert_public(body, root)
+
+
+def test_robotics_configuration_and_read_only_empty_storage(tmp_path, monkeypatch):
+    from flask import Flask
+    import bp_robotics as routes
+    from domain_runs.build_service import BuildRequestError
+
+    app = Flask(__name__)
+    app.config.update(DATAMIND_ROBOTICS_TIMEOUT_SECONDS=True, DATAMIND_ROBOTICS_MAX_TRIPLES=0)
+    with pytest.raises(ValueError):
+        routes._config(app, tmp_path)
+    with pytest.raises(ValueError):
+        routes._guards(app)
+    with http_app(tmp_path, enabled=False) as (app, c, runtime, root):
+        assert routes.init_app(app, workdir=tmp_path, legacy_catalog=lambda: []) is runtime
+        for path, status in [
+            ("domain-runs", 200),
+            ("domain-runs?operation=unknown", 400),
+            ("domain-runs/absent", 404),
+            ("ontology-assets", 200),
+            ("ontology-assets?state=unknown", 400),
+            ("ontology-assets?domain=other", 400),
+            ("ontology-assets/a/versions/b", 404),
+            ("ontology-assets/a/versions/b/exports/xml", 400),
+        ]:
+            result = c.get("/api/" + path, base_url=BASE_URL)
+            assert result.status_code == status, (path, result.text)
+        assert not (root / "domain.sqlite3").exists()
+
+    def unavailable():
+        raise BuildRequestError("configuration_error", "配置缺失", 503)
+
+    monkeypatch.setattr(routes, "resolve_route", unavailable)
+    with http_app(tmp_path) as (_, c, _, _):
+        response = c.get("/api/robotics/capabilities", base_url=BASE_URL)
+        assert response.json["configuration_issue"]["code"] == "configuration_error"
+        assert not response.json["build_ready"]
+        assert c.post("/api/domain-runs/r/retry", base_url=BASE_URL).status_code == 400
+
+
+def test_review_input_validation_precedes_writes(tmp_path):
+    import bp_robotics_review as review
+    from domain_runs.build_service import BuildRequestError
+
+    with pytest.raises(ValueError):
+        review.checked_path(tmp_path, "../missing")
+    for operation in ([{}], [{"op": "set_field"}]):
+        with pytest.raises(BuildRequestError):
+            review.operations(operation)
+    with pytest.raises(BuildRequestError):
+        review.string_list(["a"], limit=0)
+    with pytest.raises(BuildRequestError):
+        review.shape({"payload_sha256": "bad"}, {"payload_sha256"})
+    data = {key: "a" for key in review.CONDITION}
+    data.update(base_payload_sha256="1" * 64, expected_revision=0, evidence={})
+    with http_app(tmp_path) as (app, c, runtime, root):
+        with app.test_request_context(json=data):
+            with pytest.raises(BuildRequestError):
+                review.edit_body({"evidence"})
+        response = c.get("/api/ontology-assets/a/versions/b/knowledge?bad=1", base_url=BASE_URL)
+        assert response.status_code == 400

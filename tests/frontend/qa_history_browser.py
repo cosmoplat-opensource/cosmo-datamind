@@ -144,3 +144,64 @@ def test_failed_followup_can_be_saved_again_without_losing_the_previous_turn(pag
     page.reload()
     history_entry(page, CUSTOMERS).click()
     expect(page.locator("#dq_stream .dq-insight")).to_have_text([previous, newest])
+
+
+def test_diagnosis_preserves_plain_question_and_reports_http_failure(page):
+    page.route("**/api/diagnose/stream", lambda route: route.fulfill(status=503, body="private server detail"))
+    page.locator("#mode_diag").click()
+    page.locator("#chat_q").fill("  检查 <b>订单</b>  ")
+    page.locator("#chat_btn").click()
+    stream = page.locator("#dq_stream")
+    expect(stream.locator(".dq-usermsg")).to_have_text("检查 <b>订单</b>")
+    expect(stream.locator(".dq-usermsg b")).to_have_count(0)
+    expect(stream.locator(".dq-card")).to_contain_text("HTTP 503")
+    expect(stream).not_to_contain_text("private server detail")
+    expect(page.locator("#chat_q")).to_be_empty()
+    expect(page.locator("#chat_btn")).to_be_enabled()
+
+
+def test_stream_preserves_split_chinese_text_and_stops_after_cancellation(page):
+    result = page.evaluate(r"""async () => {
+        const chunks = new TextEncoder().encode(
+            ': keep-alive\r\n\r\ndata: {"type":"step",\r\ndata: "info":"产量"}\r\n\r\n' +
+            'data: invalid\n\ndata: {"type":"done"}'
+        );
+        const body = new ReadableStream({
+            start(controller) {
+                for (const byte of chunks) controller.enqueue(new Uint8Array([byte]));
+                controller.close();
+            }
+        });
+        const ac = new AbortController();
+        const events = [];
+        for await (const event of dqStreamEvents({body}, ac.signal)) events.push(event);
+        const pending = new Response('data: {"type":"step"}\n\ndata: {"type":"done"}\n\n');
+        const seen = [];
+        for await (const event of dqStreamEvents(pending, ac.signal)) {
+            seen.push(event.type);
+            ac.abort();
+        }
+        return {events, seen, locked: body.locked || pending.body.locked};
+    }""")
+    assert result == {
+        "events": [{"type": "step", "info": "产量"}, {"type": "done"}],
+        "seen": ["step"],
+        "locked": False,
+    }
+
+
+@pytest.mark.parametrize("diagnose", [False, True])
+def test_stream_without_completion_does_not_claim_success(page, diagnose):
+    endpoint = "diagnose" if diagnose else "chat"
+    page.route(
+        f"**/api/{endpoint}/stream",
+        lambda route: route.fulfill(status=200, content_type="text/event-stream", body=": keep-alive\n\n"),
+    )
+    if diagnose:
+        page.locator("#mode_diag").click()
+    page.locator("#chat_q").fill("今天的产量")
+    page.locator("#chat_btn").click()
+    card = page.locator("#dq_stream .dq-card")
+    expect(card).to_contain_text("未返回完整结果" if diagnose else "问数请求失败")
+    expect(page.locator("#chat_btn")).to_be_enabled()
+    expect(card.locator(".dq-res")).to_have_count(0)

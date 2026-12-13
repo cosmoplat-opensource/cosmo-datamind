@@ -199,3 +199,20 @@ def test_a_column_name_far_after_the_number_does_not_excuse_it():
 def test_a_change_from_one_value_to_another_is_not_a_range():
     check = ar.check_narrative("华东电力利润从 3521.8 到 4200.0。", [PROFIT])
     assert [i["kind"] for i in check["issues"]] == ["other_row"], check
+
+
+def test_numeric_strings_and_zero_totals_do_not_duplicate_comparisons(monkeypatch):
+    rows = [
+        {"收入": "1,200", "利润": 0, "标志": True, "区域": "华北"},
+        {"收入": -1200, "利润": "50%", "区域": "西南"},
+        None,
+    ]
+    results = [{"data": {"rows": rows}}]
+    assert len(ar.build([None, *results])["results"]) == 1
+    known = ar.known_values(results)
+    assert {1200, -1200, 0, 50} <= known
+    _, derived = ar._known(results)
+    assert sum(1 for value, unit, label in derived if value == 2400 and "第" in label) == 1
+    monkeypatch.setattr(ar, "MAX_LABELS", 1)
+    assert list(ar._labels(results)) == ["华北"]
+    assert ar._near_col({"clause": "1200 元收入，50 元利润"}, {"收入": "revenue", "利润": "profit"}) == "revenue"

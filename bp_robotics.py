@@ -186,9 +186,6 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
                 route = resolve_route().public()
                 state.update(building_method=route['method'], model=route['model'],
                              build_ready=True)
-                if not state['build_ready']:
-                    state['configuration_issue'] = {'code': 'model_build_pending',
-                        'message': '模型辅助构建尚未开放。'}
             except BuildRequestError as exc:
                 state['configuration_issue'] = {'code': exc.code, 'message': str(exc)}
         return jsonify(enabled=enabled, recipes=[{'id': 'bt_xml', 'profiles': ['ur_pick_place'],
@@ -272,18 +269,8 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
             if row['operation']=='adapt_execution' and row['output_asset_ref']:
                 from ontology_assets.robotics_application import ApplicationAssets
                 ApplicationAssets(root).payload(**row['output_asset_ref'])
-            # Refuse symlink redirection even when its target has the same digest.
-            relative = Path(record['path'])
-            if relative.is_absolute() or '..' in relative.parts:
-                raise ValueError('Invalid artifact path')
-            current = root
-            for part in relative.parts:
-                current = current / part
-                if current.is_symlink():
-                    raise ValueError('Linked artifact')
+            bp_robotics_review.checked_path(root, record['path'])
             content = runs.read_artifact(run_id, artifact_id)
-            if len(content) != record['byte_size']:
-                raise ValueError('Wrong artifact length')
         except (ValueError, OSError) as exc:
             raise BuildRequestError('artifact_integrity', '登记文件缺失、损坏或路径不可信。', 409) from exc
         return send_file(io.BytesIO(content), mimetype=record['media_type'], as_attachment=True,

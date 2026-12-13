@@ -139,8 +139,15 @@ async function bcInquire(opts){
   bcBuilt();
   return null;
  }finally{
-  clearTimeout(headerTimer);ui.cancellable(false);BC_BUSY=false;$('#bc_send').disabled=false;ui.log.setAttribute('aria-busy','false');bcHintSync();
+  clearTimeout(headerTimer);bcFinishTrace(ui);
  }
+}
+function bcFinishTrace(ui){
+ ui.cancellable(false);
+ BC_BUSY=false;
+ $('#bc_send').disabled=false;
+ ui.log.setAttribute('aria-busy','false');
+ bcHintSync();
 }
 /* 构建过程的显示:一条用户诉求 + 步骤、状态、过程输出。bcInquire 与 bcResume 共用。 */
 function bcTraceStart(q,baseName,refsText,resumed){
@@ -212,6 +219,6 @@ async function bcResume(){
   bcBuilt();
   return null;
  }finally{
-  ui.cancellable(false);BC_BUSY=false;$('#bc_send').disabled=false;ui.log.setAttribute('aria-busy','false');bcHintSync();
+  bcFinishTrace(ui);
  }
 }

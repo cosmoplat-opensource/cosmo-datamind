@@ -5,15 +5,12 @@ import re
 from jsonschema import Draft202012Validator, ValidationError
 
 from ..xml_text import INVALID_XML_TEXT
+from ._schema import _object, validate_hierarchy
 
 
 ID = {'type': 'string', 'pattern': r'^[A-Za-z][A-Za-z0-9_]*$', 'maxLength': 96}
 TEXT = {'type': 'string', 'minLength': 1, 'maxLength': 1000}
 REFS = {'type': 'array', 'items': ID, 'uniqueItems': True, 'minItems': 1, 'maxItems': 256}
-
-
-def _object(fields):
-    return {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
 
 
 RESPONSE_SCHEMA = _object({
@@ -131,19 +128,7 @@ def validate_result(result, source_refs, message_refs, terminology=None):
             raise ValueError('类别引用了不存在的父类。')
         if not set(row['cq_refs']) <= questions.keys():
             raise ValueError('类别引用了不存在的能力问题。')
-    visiting, visited = set(), set()
-    def visit(identifier):
-        if identifier in visiting:
-            raise ValueError('类别父子层次存在循环。')
-        if identifier in visited:
-            return
-        visiting.add(identifier)
-        for parent in classes[identifier]['parent_ids']:
-            visit(parent)
-        visiting.remove(identifier)
-        visited.add(identifier)
-    for identifier in classes:
-        visit(identifier)
+    validate_hierarchy(classes)
     mapped = {ref for row in classes.values() for ref in row['cq_refs']}
     for identifier in questions:
         if identifier in mapped:

@@ -274,3 +274,36 @@ class TestEnergyAndCarbonProfiles:
         html = open(server.HERE + "/ui/index.html", encoding="utf-8").read()
         for key in ("energy_management", "carbon_accounting"):
             assert key in module and f'value="{key}"' in html
+
+
+def test_unavailable_standards_do_not_produce_alignment(monkeypatch):
+    def unavailable(*args):
+        raise OSError("local asset missing")
+
+    monkeypatch.setattr(refs.standard_assets, "trace", unavailable)
+    monkeypatch.setattr(refs.standard_assets, "prompt_context", unavailable)
+    with pytest.raises(ValueError):
+        refs.normalize({"industry": 42})
+    assert not refs._contains("x", "")
+    assert refs.apply_profile(None, profile()) is None
+    for standard, expected in [
+        ("isa95", {"standard_no_alignment"}),
+        ("bfo_iof", {"standard_objects_unclassified", "standard_invalid_relation_mapping"}),
+    ]:
+        cfg = profile(standard=standard, standard_mode="constraint")
+        assert refs.prompt_block(cfg)
+        ir = {"objects": [{"name": "xyz"}]}
+        out = refs.evaluate(ir, cfg, {"issue_count": 1})
+        assert expected | {"standard_asset_unavailable"} <= {item["type"] for item in out["blocking_issues"]}
+
+
+def test_ambiguous_industry_reference_retains_only_user_aliases():
+    ir = {
+        "objects": [
+            {"name": n, "cn": "设备", "aliases": ["保留", "旧称"], "reference_aliases": ["旧称"]} for n in ("a", "b")
+        ],
+        "links": [None],
+    }
+    refs.apply_profile(ir, profile("manufacturing", "isa95"))
+    assert all(obj["aliases"] == ["保留"] for obj in ir["objects"])
+    assert all("industry_reference" in obj for obj in ir["objects"])

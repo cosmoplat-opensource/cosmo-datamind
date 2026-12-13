@@ -1,5 +1,6 @@
 """T02 RED: explicit effective-IR registration without legacy migration — DR-141 / DR-147."""
 from copy import deepcopy
+from functools import partial
 import hashlib
 import importlib
 import json
@@ -35,14 +36,17 @@ def test_effective_edits_are_registered_without_mutating_callback_inputs(tmp_pat
     assert store.load_data_ir(row["ontology_id"], row["version_id"]) == before
 
 
-def test_repeated_registration_is_idempotent_and_changes_create_child_version(tmp_path):
-    store = store_at(tmp_path / "assets")
-    register = legacy_api()
+def _registration_source():
     snapshot = data_ir()
     provenance = {"source_sha256": "a" * 64, "edits_sha256": "b" * 64}
-    kwargs = callbacks(snapshot, provenance)
-    first = register(store, **kwargs)[0]
-    repeated = register(store_at(tmp_path / "assets"), **kwargs)[0]
+    return snapshot, provenance, partial(legacy_api(), **callbacks(snapshot, provenance))
+
+
+def test_repeated_registration_is_idempotent_and_changes_create_child_version(tmp_path):
+    store = store_at(tmp_path / "assets")
+    snapshot, provenance, register = _registration_source()
+    first = register(store)[0]
+    repeated = register(store_at(tmp_path / "assets"))[0]
     aid, vid = first["ontology_id"], first["version_id"]
     assert repeated["ontology_id"] == aid and repeated["version_id"] == vid
     assert len(store.list_assets()) == len(store.list_versions(aid)) == 1
@@ -50,7 +54,7 @@ def test_repeated_registration_is_idempotent_and_changes_create_child_version(tm
     provenance["edits_sha256"] = "c" * 64
     # Source/callback changes alone must not silently alter the old registered version.
     assert store.load_data_ir(aid, vid) == data_ir()
-    second = register(store, **kwargs)[0]
+    second = register(store)[0]
     assert second["ontology_id"] == aid and second["version_id"] != vid
     assert store.get_version(aid, second["version_id"])["parent_version_id"] == vid
     assert store.load_data_ir(aid, second["version_id"]) == snapshot
@@ -60,13 +64,10 @@ def test_repeated_registration_is_idempotent_and_changes_create_child_version(tm
 
 def test_provenance_change_is_not_hidden_by_identical_effective_payload(tmp_path):
     store = store_at(tmp_path / "assets")
-    register = legacy_api()
-    snapshot = data_ir()
-    provenance = {"source_sha256": "a" * 64, "edits_sha256": "b" * 64}
-    kwargs = callbacks(snapshot, provenance)
-    first = register(store, **kwargs)[0]
+    snapshot, provenance, register = _registration_source()
+    first = register(store)[0]
     provenance["source_sha256"] = "c" * 64
-    second = register(store, **kwargs)[0]
+    second = register(store)[0]
     assert first["ontology_id"] == second["ontology_id"]
     assert first["version_id"] != second["version_id"]
     saved = store.get_version(second["ontology_id"], second["version_id"])

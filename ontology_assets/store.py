@@ -1,10 +1,9 @@
 """Asset/version services with explicit publication and consumption — DR-141 / DR-146 / DR-147 / DR-175."""
 from datetime import datetime, timezone
 import json
-from pathlib import Path
 import uuid
 
-from srv_context import confine, _RDF_LOCK
+from srv_context import _RDF_LOCK
 
 from .payloads import KINDS, data_ir, json_text, validate_payload
 from .storage import Storage, digest
@@ -84,7 +83,7 @@ class AssetStore:
 
     def read_source(self, source_asset_id):
         record = self.get_source(source_asset_id)
-        return self.storage.read_bytes(record["path"], record["sha256"])
+        return self.storage.read_record(record)
 
     def verify_source(self, source_asset_id):
         """DR-191: the same digest and registered length check as read_source, streamed."""
@@ -115,10 +114,7 @@ class AssetStore:
         for sid in sources:
             source = _required(conn, "SELECT * FROM sources WHERE source_asset_id=?", (sid,))
             if parent_document is None or source['role'] not in ('behavior_tree', 'node_models'):
-                self.storage.read_bytes(source["path"], source["sha256"])
-        metadata = {} if metadata is None else metadata
-        if not isinstance(metadata, dict):
-            raise ValueError("metadata 必须是对象。")
+                self.storage.verify_file(source["path"], source["sha256"], source["byte_size"])
         vid = "ver_" + uuid.uuid4().hex
         extension = "json" if payload_kind == "datamind_ir" else "owl"
         relative = f"versions/{vid}.{extension}"
@@ -169,7 +165,7 @@ class AssetStore:
 
     def read_payload(self, ontology_id, version_id):
         record = self.get_version(ontology_id, version_id)
-        return self.storage.read_bytes(record["path"], record["payload_sha256"])
+        return self.storage.read_record(record, "payload_sha256")
 
     def load_data_ir(self, ontology_id, version_id):
         record = self.get_version(ontology_id, version_id)
@@ -180,16 +176,17 @@ class AssetStore:
     def _robotics_context(self, record, mode, *, task=None):
         if record["payload_kind"] != "robotics_rdf":
             raise ValueError("指定版本不是机器人本体。")
-        from domains.robotics.consumer import load_ontology
+        from domains.robotics.consumer import load_ontology_bytes
         # DR-146: use the same lock as server SPARQL/SHACL, not a per-store lock.
         with _RDF_LOCK:
-            self.storage.read_bytes(record["path"], record["payload_sha256"])
             from .robotics_application import is_application, load, verify_sources
             if is_application(record):
                 with self.storage.transaction() as conn:
-                    load(self.storage, conn, record)
+                    raw, _, _ = load(self.storage, conn, record)
                     verify_sources(self.storage, conn, record)
-            context = load_ontology(Path(confine(self.storage.root, record["path"])), mode=mode, task=task)
+            else:
+                raw = self.storage.read_record(record, "payload_sha256")
+            context = load_ontology_bytes(raw, mode=mode, task=task)
         if record['metadata'].get('evidence_policy'):
             from domains.robotics.evidence import policy, POLICY
             if policy(context['graph']) != POLICY:
@@ -204,7 +201,7 @@ class AssetStore:
         with self.storage.transaction(write=True) as conn:
             current = _required(conn, "SELECT * FROM versions WHERE ontology_id=? AND version_id=?",
                                 (ontology_id, version_id))
-            self.storage.read_bytes(current["path"], current["payload_sha256"])
+            self.storage.verify_file(current["path"], current["payload_sha256"], current["byte_size"])
             if current["publication_state"] == "published":
                 if current["publication_mode"] != mode:
                     raise ValueError("不能改变已发布版本的模式。")
@@ -237,7 +234,7 @@ class AssetStore:
                 if binding is not None and binding["fingerprint"] == fingerprint:
                     stored = _required(conn, "SELECT * FROM versions WHERE ontology_id=? AND version_id=?",
                                        (binding["ontology_id"], binding["version_id"]))
-                    self.storage.read_bytes(stored["path"], stored["payload_sha256"])
+                    self.storage.verify_file(stored["path"], stored["payload_sha256"], stored["byte_size"])
                     aid, vid = binding["ontology_id"], binding["version_id"]
                 else:
                     aid = binding["ontology_id"] if binding else self._create_asset(conn, name, "data")["ontology_id"]

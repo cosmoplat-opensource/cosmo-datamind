@@ -89,12 +89,18 @@ def _ask(server, graph, sql):
 
 def _ask_with_repair(server, graph, first, fixed, q="场景回归问数"):
     """计划先给出有问题的 SQL;收到「修正要求」时给出修正后的 SQL(DR-069 本体约束、DR-073 答非所问)。"""
+    revisions = []
+
     def plan(question, *a, **k):
-        return {"analyses": [{"title": "基准", "sql": fixed if "[修正要求]" in question else first}]}
+        repair = "[修正要求]" in question
+        if repair:
+            revisions.append(question)
+        return {"analyses": [{"title": "基准", "sql": fixed if repair else first}]}
+
     with _patched(server, agent_sql_plan=plan):
         server._QA_CACHE.clear()
-        return server.app.test_client().post("/api/chat", json={"q": q, "graphs": [graph],
-                                                                "nocache": True}).get_json()
+        response = server.app.test_client().post("/api/chat", json={"q": q, "graphs": [graph], "nocache": True})
+    return response.get_json(), len(revisions)
 
 
 def _ask_capture(server, graph, q, sql):
@@ -224,20 +230,21 @@ def run_business(tmp):
         checks.append(Check(name, "问数:排除已删除行后的答案与标准答案一致", got == fx["truth_devices_by_type"], str(got)))
         # DR-073 答非所问:先查了企业表,按问句提到的「计量器具」重写后答对;重写后仍不对则不给答案、请使用者指明
         wrong = "SELECT ent_name AS 类型, COUNT(*) AS n FROM enterprise GROUP BY 1"
-        r_ok = _ask_with_repair(server, graph, wrong, live, q="各类型的计量器具有多少台")
+        r_ok, repairs = _ask_with_repair(server, graph, wrong, live, q="各类型的计量器具有多少台")
         got = {r["类型"]: r["n"] for r in (_rows(r_ok) or [])}
         checks.append(Check(name, "问数:答非所问时按问句提到的对象重写,答案正确",
-                            got == fx["truth_devices_by_type"] and any(s["step"] == "intent_repair" and s["ok"]
+                            repairs == 1 and got == fx["truth_devices_by_type"] and any(s["step"] == "intent_repair" and s["ok"]
                                                                       for s in r_ok.get("steps", [])), str(got)))
-        r_cl = _ask_with_repair(server, graph, wrong, wrong.replace("ent_name", "ent_no"), q="各类型的计量器具有多少台")
+        r_cl, repairs = _ask_with_repair(server, graph, wrong, wrong.replace("ent_name", "ent_no"), q="各类型的计量器具有多少台")
         checks.append(Check(name, "问数:重写后仍答非所问则不给答案,列出候选表请使用者指明",
-                            not r_cl.get("results") and "inst_device" in (r_cl.get("narrative") or ""),
+                            repairs == 1 and not r_cl.get("results") and "inst_device" in (r_cl.get("narrative") or ""),
                             (r_cl.get("narrative") or "")[:80]))
-        r2b = _ask_with_repair(server, graph, naive, live)
+        r2b, repairs = _ask_with_repair(server, graph, naive, live)
         got = {r["类型"]: r["n"] for r in (_rows(r2b) or [])}
         checks.append(Check(name, "问数:被拦下的 SQL 按拦截原因修正一次后答案正确",
-                            got == fx["truth_devices_by_type"] and any("修正一次" in s["info"] for s in r2b.get("steps", [])),
-                            str(got)))
+                            repairs == 1 and got == fx["truth_devices_by_type"]
+                            and any("修正一次" in s["info"] for s in r2b.get("steps", [])),
+                            f"实际修正 {repairs} 次，查询结果 {got}"))
         # 删除标记写成 'N'/'Y':条件按复核观察到的取值生成,固定写 = 0 的 SQL 会被拦下
         naive_e = ("SELECT e.energy_name AS 能源, COUNT(*) AS n FROM measure_relation m "
                    "JOIN meta_energy_type e ON e.energy_type = m.energy_type GROUP BY 1")

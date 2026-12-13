@@ -17,6 +17,8 @@ import pytest
 # Must precede test-module imports: server/srv_engine bind paths and credentials at import.
 # Unit tests never inherit the developer's workdir, optional engine or paid LLM endpoints.
 _ROOT = Path(__file__).resolve().parents[1]
+# 直接运行 pytest 时，子进程也从仓库根目录采集覆盖率。
+os.environ["COVERAGE_REPO_ROOT"] = str(_ROOT)
 _SANDBOX = tempfile.TemporaryDirectory(prefix="datamind-pytest-")
 _WORK = Path(_SANDBOX.name) / "workdir"
 _WORK.mkdir()

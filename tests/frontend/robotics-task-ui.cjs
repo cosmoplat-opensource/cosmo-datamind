@@ -29,6 +29,14 @@ function fixture(timing={}){
   return f;
 }
 const cases={
+  async rejection_without_error_details(){
+    const f=fixture();
+    f.handler=()=>Promise.reject();
+    await f.c.restore('task_a');
+    assert.equal(f.state().busy,false);
+    assert.equal(f.state().session,null);
+    assert.match(f.state().error.message,/请求失败/);
+  },
   async request_deadlines_and_idempotent_retry(){
     const operation=process.argv[3],timers=new Map();let next=0;
     const f=fixture({setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next;},clearTimeout:id=>timers.delete(id)});

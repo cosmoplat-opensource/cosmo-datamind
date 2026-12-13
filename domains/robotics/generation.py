@@ -5,9 +5,9 @@ No LLM, source XML, online XML editor or physical robot execution is involved.
 from copy import deepcopy
 import os
 from pathlib import Path
-import tempfile
 import xml.etree.ElementTree as ET
 
+from file_publication import staged_bytes
 from rdflib import Graph
 from rdflib.compare import to_isomorphic
 from rdflib.exceptions import Error as RDFError
@@ -66,17 +66,8 @@ def _write_xml(root, directory, name):
     output = deepcopy(root)
     ET.indent(output, space="  ")
     content = ET.tostring(output, encoding="utf-8", xml_declaration=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=directory, prefix=".robotics-", suffix=".tmp", delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
+    with staged_bytes(target.parent, content, prefix=".robotics-", suffix=".tmp") as temporary:
         os.link(temporary, target)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
     return str(target)
 
 

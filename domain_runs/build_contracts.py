@@ -19,9 +19,7 @@ def source_snapshot(storage, conn, source_asset_ids):
         source = _required(conn, "SELECT * FROM sources WHERE source_asset_id=?", (sid,))
         if source["role"] not in ROLES or source["media_type"] != "application/xml" or source["byte_size"] <= 0:
             raise ValueError("构建来源必须是带明确角色的非空 XML。")
-        content = storage.read_bytes(source["path"], source["sha256"])
-        if len(content) != source["byte_size"]:
-            raise ValueError("来源长度与登记记录不一致。")
+        storage.verify_file(source["path"], source["sha256"], source["byte_size"])
         sources.append({field: source[field] for field in SOURCE_FIELDS})
     if {source["role"] for source in sources} != ROLES:
         raise ValueError("构建必须同时指定行为树和节点模型来源。")

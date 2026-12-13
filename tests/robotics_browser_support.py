@@ -1,5 +1,6 @@
 """Isolated actual HTTP/browser evidence helpers, never route fulfilment — DR-145 / DR-146 / DR-147."""
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -33,6 +34,11 @@ def wait_for(check, seconds=40):
             return value
         time.sleep(.05)
     raise AssertionError('Real backend did not reach the expected state in time')
+
+
+def done(site):
+    assert not site.evidence['page_errors'], site.evidence['page_errors']
+    site.evidence['assertions_completed'] = True
 
 
 class LiveSite:
@@ -135,6 +141,30 @@ class LiveSite:
         self.evidence['runs'].append({'run_id': rid, 'status': row['status'], 'sources': row['build_input']['sources'],
                                      'output_asset_ref': row['output_asset_ref']})
         return row
+
+    @contextmanager
+    def browser_page(self, browser, *, calls=None, timeout=3500, navigation_timeout=15000,
+                     require_screenshot=False):
+        try:
+            with browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True) as context:
+                page = context.new_page()
+                page.set_default_timeout(timeout)
+                page.set_default_navigation_timeout(navigation_timeout)
+                self.observe(page)
+                try:
+                    yield page
+                finally:
+                    if calls is not None:
+                        self.evidence['model_requests'] = [
+                            {'path': c['path'], 'payload': c['payload']} for c in calls]
+                    try:
+                        page.screenshot(path=str(self.output / 'final.png'), full_page=True)
+                    except Exception as exc:
+                        self.evidence['screenshot_error'] = str(exc)
+                        if require_screenshot:
+                            raise
+        finally:
+            self.close()
 
     def observe(self, page):
         page.on('request', lambda r: self.evidence['requests'].append({'method': r.method, 'url': r.url}))

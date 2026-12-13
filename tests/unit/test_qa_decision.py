@@ -235,7 +235,20 @@ def test_server_falls_back_to_lookup_when_the_solver_fails(wired, monkeypatch):
     prep = _prep(wired, "哪些工序任务拖期了?")
     monkeypatch.setattr(qd, "answer", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert server._qa_decision_answer("哪些工序任务拖期了?", wired["ir"], prep) is None
-    assert "boom" in prep["error"] and any(s[0] == "decision_error" for s in server._qa_decision_steps(prep))
+    steps = server._qa_decision_steps(prep)
+    assert prep["error"] == "决策计算失败" and "boom" not in str(steps)
+    assert any(s[0] == "decision_error" and not s[1] for s in steps)
+
+
+def test_failed_decision_selection_keeps_driver_details_private(wired, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("private driver details")
+
+    monkeypatch.setattr(qd, "classify", fail)
+    prep = _prep(wired, "哪些工序任务拖期了?")
+    assert prep["route"] == {"type": "lookup"}
+    assert prep["error"] == "问题分类失败"
+    assert "private driver details" not in str(server._qa_decision_steps(prep))
 
 
 def test_plain_questions_on_plain_graphs_add_no_decision_steps(wired):
@@ -723,3 +736,186 @@ def test_a_table_that_does_not_exist_is_not_reported_as_outside_the_selection(wo
 def test_table_existence_is_checked_without_regard_to_case(world):
     assert qd._has_table(world["connect"], "ORDERS") and not qd._has_table(world["connect"], "ghost")
     assert qd._outside(["ORDERS"], lambda t: (False, ""), world["connect"]) == ["ORDERS"]
+
+
+@pytest.mark.parametrize("word,expected", [("半", 0.5), ("十", 10), ("二十九", 29), ("99.5", 99.5), ("大约", None)])
+def test_relative_number_parsing(word, expected):
+    assert qd._num(word) == expected
+
+
+def test_calendar_periods_cross_year_and_impossible_offsets_are_ignored():
+    start = dt.date(2024, 12, 31)
+    question = "今天 明天 本周 下一周 本月 下个月 最近十天 接下来2周 近零天 近0天 分析窗口 未来9999999999999天"
+    ranges = {r["word"]: (r["from"], r["to"]) for r in qd.time_words(question, start, dt.date(2025, 1, 7))}
+    assert ranges == {
+        "今天": ("2024-12-31", "2024-12-31"),
+        "明天": ("2025-01-01", "2025-01-01"),
+        "本周": ("2024-12-30", "2025-01-05"),
+        "下周": ("2025-01-06", "2025-01-12"),
+        "本月": ("2024-12-01", "2024-12-31"),
+        "下个月": ("2025-01-01", "2025-01-31"),
+        "最近十天": ("2024-12-21", "2024-12-31"),
+        "接下来2周": ("2024-12-31", "2025-01-14"),
+        "分析窗口": ("2024-12-31", "2025-01-07"),
+    }
+
+
+@pytest.mark.parametrize("value,valid", [(None, False), ("not-a-date", False), ("2026-01-17", True)])
+def test_clock_invalid_end_does_not_discard_valid_date(make_sqlite, value, valid):
+    path = make_sqlite({"dates": ("today TEXT,window_end TEXT", [(value, "bad")])})
+    today, _, end, ok = qd._clock({"clock": {"table": "dates"}}, lambda: sqlite3.connect(path))
+    assert ok is valid and end is None
+    if valid:
+        assert today.isoformat() == value
+
+
+def test_explicit_caveat_scope_overrides_name_matches(world):
+    ir = world["ir"]
+    c = {"statement": "工序任务需满足排程条件", "check_sql": "SELECT * FROM orders"}
+    assert qd._caveat_objects(c, ir) == {"orders", "tasks"}
+    assert qd._caveat_objects(dict(c, objects=["operations"]), ir) == {"operations"}
+    ir["lighting"]["unlit"].insert(0, None)
+    assert qd.lighting_gate("实际开工", ir)["terms"] == ["实际开工"]
+    ir["concepts"] += [None, {"name": "订单", "table": "orders", "aliases": ["单"]}]
+    assert "订单" in qd.alias_masked("加急单和加急单的订单", ir)
+    assert qd.aliases("加急单和加急单", ir) == [("加急单", ir["concepts"][0])]
+
+
+def test_invalid_rules_and_incomplete_grounding_are_skipped(world):
+    conn, ir = world["connect"], world["ir"]
+    for r in [{"on": ""}, {"on": "tasks", "when": [None]}, {"on": "tasks", "when": [{"field": "?"}]}]:
+        assert qd.rule_sql(r) is None
+    missing = {"id": "missing", "on": "gone"}
+    assert qd.run_judge({"rule": missing}, conn, ACTIONS, ir, None) is None
+    assert qd.monitor_snapshot([{}, None, missing], conn) == {}
+    assert qd.rules_on_tables([None], ir) == []
+    disabled = dict(ACTIONS[0], enabled=False)
+    ir["param_grounding"] = {"field": {}}
+    assert not qd.bound_actions(
+        [disabled, {"object_table": "orders", "params": [{"name": "target", "required": True}]}], ir
+    )
+    assert not qd.match_action("任务重排", [disabled])
+    assert qd.answer("", ir, [], [], {"type": "unknown"}, conn, set()) is None
+
+
+@pytest.mark.parametrize("op,count", [("missing", 0), ("exists", 2)])
+def test_presence_checks_use_sql_and_agree_with_rule_engine(world, op, count):
+    rule = dict(RULES[1], on="orders", when=[{"field": "priority", "op": op}])
+    result = qd.evaluate_rule(rule, world["connect"])
+    assert result["count"] == count and not result["mismatch"]
+    rowwise = dict(rule, when=[{"field": "priority", "op": "contains", "value": "urgent"}])
+    result = qd.evaluate_rule(rowwise, world["connect"], key_cols=["order_no"])
+    assert result["method"] == "rowwise" and result["keys"] == ["P1001"]
+
+
+def test_trace_checks_status_flags_and_explains_stop(world):
+    ir = world["ir"]
+    mc = ir["main_chain"]
+    mc["stopped"] = {"after": "工序", "before": "交付", "reason": "没有交付记录"}
+    mc["status"] = {"table": "orders", "key": "order_no", "show": {"priority": "优先级"}}
+    hop = mc["hops"][0]
+    hop["lookups"].append({})
+    hop["key"] = "task_id"
+    hop["flag"] = {"column": "late_days", "value": 2, "label": "已延迟"}
+    assert qd.mc_hop_key(mc, "tasks") == "task_id" and qd.mc_hop_key(mc, "products") is None
+
+    def trace(order="P1001", date="2026-11-10", **kwargs):
+        return qd.run_trace(
+            {"root_id": order},
+            ir,
+            qd.rules_on_tables(RULES, ir),
+            world["connect"],
+            dt.date.fromisoformat(date),
+            **kwargs,
+        )
+
+    report = trace()
+    for text in ("已延迟", "没有交付记录", "优先排产"):
+        assert text in report["narrative"]
+    assert "全部完成" in trace("P1002", "2026-12-31")["narrative"]
+    assert trace("P0000") is None
+    assert trace(validate=lambda sql: (False, "拒绝")) is None
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("delete from tasks")
+    assert trace()["results"]
+    hop["fk"] = "?"
+    assert "P1001" in trace()["narrative"]
+    mc["root"] = {"table": "missing"}
+    assert trace() is None
+
+
+def test_missing_database_does_not_create_misleading_identifiers(world):
+    def offline():
+        raise sqlite3.OperationalError("closed")
+
+    assert not qd._has_table(offline, "tasks")
+    assert qd._key_cols(offline, "tasks") == []
+    assert qd._root_ids("P1001", world["ir"], offline) == []
+
+
+def test_ground_param_via_order_and_invalid_pins(world):
+    def ground(spec, q):
+        return qd.ground_param("customer", spec, q, world["connect"], dt.date(2026, 1, 1), "客户")
+
+    spec = {"table": "orders", "key": "customer", "via": {"table": "orders", "key": "order_no", "column": "customer"}}
+    assert ground(spec, "P9999 P1001")[0] == "客户A"
+    assert ground(spec, "客户取 C999")[0] is None
+    assert ground({"type": "date"}, "客户取 2026-02-30")[0] is None
+    assert ground({}, "无")[0] is None
+
+
+def test_invalid_duration_cannot_be_used_as_a_trial_date():
+    assert qd._date_slots("1230000001天以后", dt.date(2026, 1, 1))[0] == []
+    assert qd._date_slots("999999999999999天以后", dt.date(2026, 1, 1))[0] == []
+
+
+def test_missing_metadata_does_not_create_rule_or_trace(world, monkeypatch):
+    ir = world["ir"]
+    ir["constraints"].append(None)
+    options = qd.assist_options("P1001", ir, [{}], [], world["connect"])
+    assert any(o[0] == "trace" for o in options) and not any(o[0].startswith("judge:") for o in options)
+    assert qd.run_explain("干燥等待时限", ir, RULES, set())["narrative"]
+    assert not qd.run_unlit({"gate": {"terms": ["耗能"], "attribute": "用电", "needs": "电表"}}, "耗能")["results"]
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(qd, "_has_table", lambda *a: True)
+    monkeypatch.setattr(qd, "_rows", Mock(side_effect=sqlite3.OperationalError("offline")))
+    assert not qd._root_ids("P1001", ir, world["connect"])
+
+
+def test_rule_hit_count_is_not_limited_to_the_preview(world):
+    ir = world["ir"]
+    with sqlite3.connect(world["db"]) as db:
+        db.executemany("insert into tasks(task_id,late_days) values (?,1)", [(n,) for n in range(10, 511)])
+    rule = qd.rules_on_tables(RULES, ir)[0]
+    report = qd.run_judge({"rule": rule}, world["connect"], [], ir, lambda sql: (True, ""))
+    assert "502" in report["narrative"] and "前 500 行" in str(report["evidence_card"])
+    rule = dict(rule, when=[{"field": "late_days", "op": ">", "value": 99}])
+    report = qd.run_judge({"rule": rule}, world["connect"], [], ir, None)
+    assert "0 行命中" in report["narrative"]
+
+
+def test_unmatched_order_does_not_imply_a_specification_or_a_date(world):
+    spec = {"table": "orders", "key": "customer", "via": {"table": "orders", "key": "order_no", "column": "customer"}}
+    assert qd.ground_param("customer", spec, "P9999 100MVA", world["connect"], dt.date(2026, 1, 1))[0] is None
+    assert len(qd._date_slots("2026-01-01 和 2026-01-01", dt.date(2025, 1, 1))[0]) == 1
+    ir = world["ir"]
+    ir["main_chain"]["status"] = {"table": "operations", "key": "op_code", "show": {"op_name": "工序"}}
+    assert qd.run_trace({"root_id": "P1002"}, ir, [], world["connect"], dt.date(2026, 11, 13))["results"]
+
+
+def test_trial_optional_field_and_executor_recommendation(trial_world):
+    action = dict(TRIAL, params=TRIAL["params"] + [{"name": "note", "cn": "备注"}])
+
+    def simulate(code, params, operator):
+        assert "note" not in params
+        return 200, dict(
+            id="trial",
+            status="executed",
+            execution_mode="simulate",
+            real_writeback=False,
+            result=dict(ok=True, summary="试算完成", recommended="建议甲"),
+        )
+
+    _, report = _whatif(trial_world, "如果客户A新增一张订单,12月5日能否按期交付?", simulate, actions=[action])
+    assert "建议甲" in str(report["evidence_card"])

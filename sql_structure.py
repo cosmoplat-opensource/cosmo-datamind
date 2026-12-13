@@ -99,7 +99,8 @@ class _Parser:
 
     def join_word(self, i, hi=None):
         """连接关键字;后面紧跟括号的 left( / right( 是字符串函数,不算。"""
-        return self.kw(i, hi) in _JOIN_WORDS and self.op(i + 1, hi) != "("
+        word = self.kw(i, hi)
+        return word in _JOIN_WORDS and (word not in ("left", "right") or self.op(i + 1, hi) != "(")
 
     def top_level(self, lo, hi):
         """[lo, hi) 里不在括号内的词元位置。"""

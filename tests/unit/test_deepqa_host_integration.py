@@ -214,3 +214,65 @@ def test_column_lookup_tolerates_concurrent_cache_clear(qa_http,monkeypatch):
     monkeypatch.setattr(server,'_COLS_CACHE',ClearingCache(customers=['id','amount']))
     # A lookup must retain its value safely even if another request clears the shared mapping.
     assert server._table_cols('customers')==['id','amount']
+
+
+def test_scope_reference_validation_when_store_is_missing_or_corrupt(qa_http):
+    from application_contracts import deepqa_host as host
+
+    _, work, *_ = qa_http
+    ledger = work / "qa_deleted_graphs.json"
+    for invalid in (
+        {"schema_version": True, "graphs": {}},
+        {"schema_version": 1, "graphs": {"demo": {"deleted": False, "revision": -1}}},
+    ):
+        ledger.write_text(json.dumps(invalid))
+        with pytest.raises(host.ContractError) as caught:
+            host._lifecycle(server)
+        assert caught.value.code == "lifecycle_unavailable"
+        assert host.cache_key(server, "客户", [], [], ["demo"]) == host.digest(
+            {"question": "客户", "graphs": ["demo"], "unavailable": "lifecycle_unavailable"}
+        )
+    ledger.unlink()
+
+    def reject(refs, expected):
+        with pytest.raises(host.ContractError) as caught:
+            host._identities(server, [], {"asset_refs": refs})
+        assert caught.value.code == expected
+
+    reject([1], "invalid_scope")
+    reject([], "unsupported_asset_reference")
+    root = work / "domain_assets"
+    root.mkdir(exist_ok=True)
+    (root / "domain.sqlite3").write_bytes(b"invalid")
+    reject([{"ontology_id": 1}], "invalid_scope")
+    reject([{"ontology_id": "a"}], "resolution_failed")
+
+
+def test_cache_rejects_invalid_entries_and_unknown_mode(qa_http, monkeypatch):
+    from application_contracts import deepqa_host as host
+
+    monkeypatch.setenv("DATAMIND_DEEPQA_CONTRACT_MODE", "unknown")
+    gate = host.RequestGate(server, [], [], "统计客户")
+    assert gate.mode == "enforce"
+    for rows in ([], [None], [{}]):
+        assert not gate.cached({"results": rows})
+    before = host._catalog(server)
+
+    def unavailable(path):
+        raise OSError("offline")
+
+    monkeypatch.setattr(server, "ro_connect", unavailable)
+    assert host._catalog(server) != before
+
+
+def test_non_data_reports_keep_original_resolver(tmp_path):
+    from unittest.mock import Mock
+    from application_contracts.deepqa_host import DataCheckResolver
+
+    resolver = DataCheckResolver(tmp_path, server)
+    resolver.robotics = Mock()
+    args = {"entrypoint": "robotics.generate_behavior_tree", "asset_refs": [], "context": {}}
+    assert resolver.resolve(**args) is resolver.robotics.resolve.return_value
+    resolver.robotics.resolve.assert_called_once_with(**args, _history=False)
+    assert resolver.peek(args) is resolver.robotics.peek.return_value
+    assert resolver.resource_revision("asset") is resolver.robotics.resource_revision.return_value

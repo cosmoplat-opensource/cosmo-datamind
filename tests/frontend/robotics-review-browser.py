@@ -12,30 +12,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 from rdflib import Graph, RDFS
 
 from domain_runs import RunStore
 from ontology_assets import AssetStore
 from ontology_assets.governance import GovernanceService
-from tests.robotics_browser_support import (LiveSite, choose_robotics, fill_robotics, submit_from_ui, wait_run_ui)
+from tests.robotics_browser_support import (LiveSite, choose_robotics, done, fill_robotics, submit_from_ui, wait_run_ui)
 from tests.robotics_governance_support import evidence_spec, field, publish_args, review, save_args
 from tests.robotics_review_browser_support import (REVIEWER, action, bytes_snapshot, field_edit, identity, open_editor,
     ref_from_run, review_publish, save, section, version_download)
 from tests.robotics_support import S, SOURCE
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable  # noqa: E402
-
-
-@pytest.fixture(scope='session')
-def browser():
-    with sync_playwright() as pw:
-        executable = browser_executable()
-        instance = pw.chromium.launch(executable_path=executable)
-        yield instance
-        instance.close()
 
 
 @pytest.fixture
@@ -43,26 +30,8 @@ def live(tmp_path, request, browser):
     output = Path(os.environ.get('DATAMIND_ROBOTICS_REVIEW_TEST_OUTPUT', str(ROOT / '.check-results/robotics-review-browser')))
     output = output / re.sub(r'[^a-zA-Z0-9_-]', '_', request.node.name)
     site = LiveSite(tmp_path / 'site', output)
-    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
-    page = context.new_page()
-    page.set_default_timeout(3500)
-    page.set_default_navigation_timeout(15000)
-    site.observe(page)
-    try:
+    with site.browser_page(browser) as page:
         yield site, page
-    finally:
-        try:
-            page.screenshot(path=str(output / 'final.png'), full_page=True)
-        except Exception as exc:
-            site.evidence['screenshot_error'] = str(exc)
-        finally:
-            context.close()
-            site.close()
-
-
-def done(site):
-    assert not site.evidence['page_errors'], site.evidence['page_errors']
-    site.evidence['assertions_completed'] = True
 
 
 def test_infrastructure_control_real_build_and_knowledge_api(live):
@@ -186,12 +155,17 @@ def test_unsaved_browser_close_uses_native_guard_and_keeps_input(live):
     done(site)
 
 
-def test_business_mapping_create_and_delete_unreferenced_object(live):
-    site, page = live
+def open_knowledge_editor(site, page):
     ref = ref_from_run(site.submit())
     panel = open_editor(page, site, ref)
     identity(panel)
     section(panel, '知识维护')
+    return ref, panel
+
+
+def test_business_mapping_create_and_delete_unreferenced_object(live):
+    site, page = live
+    ref, panel = open_knowledge_editor(site, page)
     panel.get_by_label('编辑方式', exact=True).select_option('create_entity')
     panel.get_by_label('新对象 IRI', exact=True).fill(str(S.BrowserPart))
     panel.get_by_label('对象类型', exact=True).select_option('PartType')
@@ -246,10 +220,7 @@ def test_unknown_parameter_gap_and_publication_structure_gate_are_distinct(live)
 
 def test_attachment_evidence_review_parameter_invalidation_and_revocation(live):
     site, page = live
-    ref = ref_from_run(site.submit())
-    panel = open_editor(page, site, ref)
-    identity(panel)
-    section(panel, '知识维护')
+    ref, panel = open_knowledge_editor(site, page)
     panel.get_by_label('编辑方式', exact=True).select_option('set_relation')
     panel.get_by_label('知识对象', exact=True).select_option(str(S.PartType_A))
     panel.get_by_label('关联关系', exact=True).select_option('hasPerceptionProfile')

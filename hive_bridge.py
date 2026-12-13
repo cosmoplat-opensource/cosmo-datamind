@@ -65,17 +65,19 @@ def _compiled(java):
     with _COMPILE_LOCK:
         if (out / "HiveJdbcBridge.class").exists():
             return out
-        staging = Path(tempfile.mkdtemp(prefix="hive-bridge-"))
-        proc = subprocess.run([javac, "-encoding", "UTF-8", "-d", str(staging), str(BRIDGE_SOURCE)],
-                              capture_output=True, timeout=120)
-        if proc.returncode:
-            shutil.rmtree(staging, ignore_errors=True)
-            return None
+        # Stage beside the cache so publication is atomic even with a separate temp volume.
         out.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            staging.rename(out)
-        except OSError:                        # another worker finished first
-            shutil.rmtree(staging, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="hive-bridge-", dir=out.parent) as tmp:
+            proc = subprocess.run([javac, "-encoding", "UTF-8", "-d", tmp, str(BRIDGE_SOURCE)],
+                                  capture_output=True, timeout=120)
+            if proc.returncode:
+                return None
+            try:
+                Path(tmp).rename(out)
+            except OSError:
+                # A concurrent process may have published the same class.
+                if not (out / "HiveJdbcBridge.class").is_file():
+                    return None
     return out
 
 

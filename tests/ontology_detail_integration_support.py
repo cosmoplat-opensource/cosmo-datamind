@@ -9,7 +9,7 @@ from application_contracts.adapters import service as checks
 from domain_runs.robotics_task_service import TaskService
 from tests.asset_support import add_data
 from tests.robotics_application_integration_support import adapted, fill_task
-from tests.robotics_design_support import Harness, proposals, reply
+from tests.robotics_design_support import Harness
 from tests.robotics_task_support import fixture as legacy_fixture, message, model, start
 
 ENTRY = 'robotics.generate_behavior_tree'
@@ -52,22 +52,8 @@ def prepare_seed(root):
 
 
 def blocked_candidate(root):
-    h = Harness(root)
-    classes, properties = deepcopy(proposals())
-    classes['classes'] = [row for row in classes['classes'] if row['id'] != 'ParameterBinding']
-    for key in ('object_properties', 'data_properties'):
-        properties[key] = [row for row in properties[key] if not any('ParameterBinding' in row.get(field, [])
-            for field in ('domain_ids', 'range_ids', 'class_ids'))]
-    h.runtime.responses.append(reply(classes))
-    state = h.submit(description='合成测试：缺少参数绑定类别', request_id='detail-blocked-admission')
-    h.run(); state = h.get(state)
-    state = h.service.confirm_classes(state['session_id'], request_id='confirm-classes',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    h.runtime.responses.append(reply(properties)); h.message(state); h.run(); state = h.get(state)
-    h.service.confirm_schema(state['session_id'], request_id='confirm-schema',
-        expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-    h.run()
-    return h.get(state)
+    return Harness(root).candidate_without_role('ParameterBinding', description='合成测试：缺少参数绑定类别',
+                                                request_id='detail-blocked-admission')
 
 
 def clone_seed(seed, target):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import re
+import ir_shape
 
 import ontology_grounding
 import standard_assets
@@ -523,7 +524,7 @@ def apply_profile(ir, profile):
                          "grounding_status": item["status"], "grounding_reason": item["reason"],
                          "temporal": item["temporal"]})
 
-    ir.setdefault("scenario", {})["build_references"] = copy.deepcopy(profile)
+    ir_shape.ensure_scenario(ir)["build_references"] = copy.deepcopy(profile)
     return ir
 
 

@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from domains.robotics.modeling import vocabulary
-from tests.robotics_design_support import Harness, proposals, reply
+from tests.robotics_design_support import Harness, proposals
 
 
 def custom_candidate(root, monkeypatch, *, rename=True, request_id='submit'):
@@ -27,13 +27,6 @@ def custom_candidate(root, monkeypatch, *, rename=True, request_id='submit'):
     h = Harness(root)
     with monkeypatch.context() as patch:
         patch.setattr(vocabulary, 'load_vocabulary', lambda: deepcopy(frozen))
-        h.runtime.responses.append(reply(classes))
-        state = h.submit(description='合成自定义术语：调用点用于表达技能调用', request_id=request_id)
-        h.run(); state = h.get(state)
-        state = h.service.confirm_classes(state['session_id'], request_id='confirm-classes',
-            expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-        h.runtime.responses.append(reply(properties)); h.message(state); h.run(); state = h.get(state)
-        h.service.confirm_schema(state['session_id'], request_id='confirm-schema',
-            expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-        h.run(); state = h.get(state)
+        state = h.candidate(plans=(classes, properties), description='合成自定义术语：调用点用于表达技能调用',
+                            request_id=request_id)
     return h, state, state['output_asset_ref']

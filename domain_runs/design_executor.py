@@ -37,7 +37,8 @@ class DesignExecutor:
                     break
                 except BlockingIOError:
                     self.stop_event.wait(.1)
-            if self.stop_event.is_set(): return
+            if self.stop_event.is_set():
+                return
             self.service.recover_interrupted()
             for rid in self.application.runs.recover_interrupted(operation='adapt_execution'):
                 with self.application._atomic(write=True) as conn:

@@ -1,14 +1,12 @@
 """IR-019 proposed contracts and independent fixture observations — DR-141 / DR-143 / DR-146 / DR-147."""
-import base64
 from copy import deepcopy
 import importlib
 import json
-import sqlite3
 
 from rdflib import Graph
 
 from ontology_assets import AssetStore
-from tests.build_pipeline_support import SNAPSHOT, sha
+from tests.build_pipeline_support import restore_snapshot, SNAPSHOT, sha
 from tests.robotics_support import S, SOURCE, MODELS
 from tests.storage_pipeline_support import fresh_payload
 
@@ -91,25 +89,7 @@ def restore_v4(root):
     assert fixture['schema_version'] == 4
     assert sha(SNAPSHOT.read_bytes()) == fixture['base_fixture_sha256']
     base = json.loads(SNAPSHOT.read_text())
-    root.mkdir(parents=True)
-    with sqlite3.connect(root / 'domain.sqlite3') as conn:
-        for entry in fixture['schema']:
-            conn.execute(entry['sql'])
-        for table, rows in fixture['rows'].items():
-            for row in rows:
-                keys = ','.join('"' + key + '"' for key in row)
-                conn.execute(f'INSERT INTO "{table}" ({keys}) VALUES ({",".join("?" for _ in row)})', tuple(row.values()))
-        conn.execute('PRAGMA user_version=4')
-        assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
-    for relative, item in fixture['blobs'].items():
-        encoded = base['blobs'][item['base_fixture_path']]['base64'] if 'base_fixture_path' in item else item['base64']
-        content = base64.b64decode(encoded)
-        assert sha(content) == item['sha256']
-        path = root / relative
-        assert path.resolve().is_relative_to(root.resolve())
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    return fixture
+    return restore_snapshot(root, fixture, base)
 
 
 def actual_build(root, *, name='new source', source=None):

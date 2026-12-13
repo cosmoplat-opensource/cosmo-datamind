@@ -55,6 +55,6 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 ## 开发与许可
 
-后端使用 Python 和 Flask，前端使用原生 JavaScript。提交代码前可用 `python scripts/check.py --suite unit` 运行单元、前端行为和静态检查。HTTP 回归与桌面、窄屏浏览器验收有独立入口。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
+后端使用 Python 和 Flask，前端使用原生 JavaScript。提交代码前可用 `python scripts/check.py --suite unit` 执行单元测试、前端行为测试、HTTP 回归和静态检查。全库 Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收可单独运行。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
 
 项目采用 Apache License 2.0。随仓分发的第三方组件及标准资源保留各自许可。[许可证](LICENSE) · [第三方署名](NOTICE) · [标准资源与许可](ontology/standards/README.md)

@@ -23,6 +23,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from pathlib import Path
 import time
 
 FULL, SAMPLE = 50_000, 20_000
@@ -114,10 +115,10 @@ def sample(ro, out_path, prefix="", **kw):
     dst = open_target(out_path)
     try:
         stats = sample_into(ro, dst, prefix=prefix, **kw)
-    except BaseException:
+        finish_target(dst, out_path)
+    finally:
         dst.close()
-        raise
-    finish_target(dst, out_path)
+        Path(out_path + ".part").unlink(missing_ok=True)
     return stats
 
 
@@ -144,7 +145,7 @@ def sample_into(ro, dst, prefix="", full=FULL, sample_rows=SAMPLE, progress=None
         keep = [c for c in cs if not _SKIP_TYPE.search(c["ty"] or "")]
         pk = [c["c"] for c in cs if c["k"] == "PRI"]
         ddl = ", ".join(f"{_qi(c['c'])} {_affinity(c['ty'])}" for c in cs)
-        if pk and all(p in {c['c'] for c in keep} for p in pk):
+        if pk and set(pk).issubset(c["c"] for c in keep):
             ddl += ", PRIMARY KEY (" + ", ".join(_qi(p) for p in pk) + ")"
         dst.execute(f"CREATE TABLE {_qi(name)} ({ddl})")
         est = int(t["n"] or 0)
@@ -164,11 +165,11 @@ def sample_into(ro, dst, prefix="", full=FULL, sample_rows=SAMPLE, progress=None
                     stats["truncated"].append(name)
                 if rows:
                     names = [c["c"] for c in keep]
-                    dst.executemany(
+                    inserted = dst.executemany(
                         f"INSERT OR IGNORE INTO {_qi(name)} ({', '.join(_qi(n) for n in names)}) "
                         f"VALUES ({', '.join('?' * len(names))})",
                         [tuple(_conv(r[n]) for n in names) for r in rows])
-                    stats["rows"] += len(rows)
+                    stats["rows"] += inserted.rowcount
             except PermissionError:
                 raise
             except Exception as exc:

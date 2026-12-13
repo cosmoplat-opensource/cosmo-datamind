@@ -18,17 +18,15 @@ def verify_storage(root):
             raise ValueError("SQLite 完整性检查失败。")
         if conn.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("存储包含无效外键引用。")
-        for source in conn.execute("SELECT * FROM sources"):
-            content = runs.storage.read_bytes(source["path"], source["sha256"])
-            if len(content) != source["byte_size"]:
-                raise ValueError("来源文件长度与登记记录不一致。")
+        sources = list(conn.execute("SELECT * FROM sources"))
+    source_ids = {source["source_asset_id"] for source in sources}
+    for source in sources:
+        runs.storage.verify_file(source["path"], source["sha256"], source["byte_size"])
     for asset in catalog:
         for version in assets.list_versions(asset["ontology_id"]):
-            content = assets.read_payload(asset["ontology_id"], version["version_id"])
-            if len(content) != version["byte_size"]:
-                raise ValueError("本体载荷长度与登记记录不一致。")
-            for sid in version["source_asset_ids"]:
-                assets.read_source(sid)
+            runs.storage.verify_file(version["path"], version["payload_sha256"], version["byte_size"])
+            if not source_ids.issuperset(version["source_asset_ids"]):
+                raise ValueError("本体版本引用了未登记的来源。")
     for run in history:
         rid = run["run_id"]
         with runs.storage.transaction() as conn:
@@ -46,10 +44,8 @@ def verify_storage(root):
             if len(candidates) != (1 if run["result"]["status"] == "generated" else 0):
                 raise ValueError("候选数量与持久化结果不一致。")
             for item in artifacts:
-                content = runs.read_artifact(rid, item["artifact_id"])
-                if len(content) != item["byte_size"]:
-                    raise ValueError("工件长度与登记记录不一致。")
                 if run["operation"] == "generate_bt" and item["kind"] == "validation":
+                    content = runs.read_artifact(rid, item["artifact_id"])
                     if json.loads(content) != run["result"]:
                         raise ValueError("生成报告与运行结果不一致。")
         elif artifacts or run["result"] is not None:

@@ -170,3 +170,131 @@ def test_duplicate_prefix_is_recorded_not_fatal(tmp_path):
     st = ext_sample.sample_into(ext_sample.open_readonly(FakeCon()), dst, prefix="a__")
     ext_sample.finish_target(dst, out)
     assert st["tables"] == 0 and {f["error"] for f in st["failed"]} == {"duplicate_name"}
+
+
+@pytest.fixture
+def sample_api(monkeypatch, tmp_path):
+    import json
+    import server
+    import importlib
+
+    pymysql = importlib.import_module("pymysql")
+    path = tmp_path / "connections.json"
+    path.write_text(json.dumps([dict(id=x, name=x, kind=x, dsn=x + "://localhost/" + x) for x in ("mysql", "doris")]))
+    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    monkeypatch.setattr(server, "_BUILD_CONN_F", str(path))
+    monkeypatch.setattr(server, "_conn_secret", lambda cid: {})
+    monkeypatch.setattr(server, "_SAMPLE_BUSY", set())
+    sessions = []
+
+    def connect(**kwargs):
+        con = FakeCon()
+        con.closed = False
+        con.close = lambda: setattr(con, "closed", True)
+        sessions.append(con)
+        return con
+
+    monkeypatch.setattr(pymysql, "connect", connect)
+
+    def invoke(*ids, expect=200):
+        response = server.app.test_client().post("/api/build/connect/sample", json={"ids": ids})
+        assert response.status_code == expect
+        return [
+            json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines() if line.startswith("data: ")
+        ]
+
+    return invoke, sessions
+
+
+def test_sample_merges_sources_reports_progress_and_reuses_binding(sample_api):
+    from pathlib import Path
+    import server
+
+    invoke, sessions = sample_api
+    stream = invoke("mysql", "doris")
+    assert [e["done"] for e in stream if e["type"] == "progress"] == [1, 3, 1, 3]
+    done = stream[-1]
+    assert done["type"] == "done" and done["tables"] == 6
+    binding = done["conn"]
+    assert all(c.closed and c.log_readonly_first() for c in sessions)
+    assert {"mysql__small", "doris__small"} <= set(server._sqlite_tables(binding["path"]))
+    assert invoke("doris", "mysql")[-1]["conn"]["id"] == binding["id"]
+    assert len(server._load_conns()) == 3 and Path(binding["path"]).is_file()
+
+
+def test_sample_reports_missing_driver_write_failure_or_full_registry(sample_api, monkeypatch):
+    import server
+    import sys
+
+    invoke, _ = sample_api
+    with monkeypatch.context() as patch:
+        patch.setitem(sys.modules, "pymysql", None)
+        assert invoke("mysql")[-1]["type"] == "error"
+    with monkeypatch.context() as patch:
+
+        def fail(*args):
+            raise ConnectionError("connection closed")
+
+        patch.setattr(ext_sample, "open_readonly", fail)
+        assert invoke("mysql")[-1]["type"] == "error"
+    monkeypatch.setattr(server, "MAX_CONNS", 2)
+    assert invoke("mysql")[-1]["type"] == "error"
+    assert len(server._load_conns()) == 2 and not server._SAMPLE_BUSY
+
+
+def test_sample_releases_reservation_if_thread_cannot_start(sample_api, monkeypatch):
+    import server
+    import threading
+
+    invoke, _ = sample_api
+
+    def fail(self):
+        assert server._SAMPLE_BUSY
+        invoke("mysql", expect=409)
+        raise RuntimeError("cannot start")
+
+    monkeypatch.setattr(threading.Thread, "start", fail)
+    invoke("mysql", expect=500)
+    assert not server._SAMPLE_BUSY
+
+
+def test_skipped_only_columns_empty_source_and_exact_row_count(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from contextlib import closing
+
+    assert ext_sample._conv(Decimal("123.456")) == "123.456"
+    original = FakeCursor.execute
+
+    def execute(self, sql, args=None):
+        if "max_execution_time" in sql:
+            raise RuntimeError("unsupported")
+        return original(self, sql, args)
+
+    monkeypatch.setattr(FakeCursor, "execute", execute)
+    con = FakeCon()
+    con.tables += [("binary", 1, ""), ("empty", 0, "")]
+    con.columns += [("binary", "photo", "blob", "PRI", ""), ("empty", "code", "int", "", "")]
+    con.data["empty"] = []
+    con.data["small"].append(dict(con.data["small"][0]))
+    out = tmp_path / "out.db"
+    result = ext_sample.sample(
+        ext_sample.open_readonly(con), str(out), table_filter=lambda t: t in {"empty", "binary", "small"}
+    )
+    with closing(sqlite3.connect(out)) as db:
+        assert result["tables"] == 3 and result["rows"] == db.execute("select count(*) from small").fetchone()[0] == 3
+        assert not db.execute("select * from binary").fetchall()
+
+
+def test_permission_error_during_rows_cleans_staged_file(tmp_path, monkeypatch):
+    ro = ext_sample.open_readonly(FakeCon())
+    query = ro.q
+
+    def denied(sql, *args):
+        if "information_schema" not in sql:
+            raise PermissionError("denied")
+        return query(sql, *args)
+
+    monkeypatch.setattr(ro, "q", denied)
+    with pytest.raises(PermissionError):
+        ext_sample.sample(ro, str(tmp_path / "out.db"))
+    assert not list(tmp_path.iterdir())

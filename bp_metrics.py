@@ -86,12 +86,14 @@ def metric_status():
         return jsonify({"error": "certified 须记录确认人(reviewer)"}), 400
     with _deps["write_lock"]:
         ir, wp, err = _deps["open_writable"](key)
-        if err: return err
+        if err:
+            return err
         try:
             layer, idx, m = _find(ir, name)
         except AmbiguousMetric:
             return jsonify({"error": _ambiguity(ir, name)}), 409
-        if not m: return jsonify({"error": "指标不存在"}), 404
+        if not m:
+            return jsonify({"error": "指标不存在"}), 404
         if status == "certified":
             if not metric_contract.is_contract(m):
                 return jsonify({"error": "旧形状指标没有可编译的计算规则,不能确认为 certified;先补契约"}), 400
@@ -117,7 +119,8 @@ def metric_adjudicate():
     key = str(body.get("graph") or "").strip()
     with _deps["write_lock"]:
         ir, wp, err = _deps["open_writable"](key)
-        if err: return err
+        if err:
+            return err
         ir = deepcopy(ir)
     previous_metrics = deepcopy(ir.get("metric_layers"))
     # 数据源缺省取构建清单记录的来源,再退到示例主库;外部库或不存在则如实拒绝
@@ -127,7 +130,8 @@ def metric_adjudicate():
     out = metric_pipeline.readjudicate(db, ir)
     with _deps["write_lock"]:
         latest, wp, err = _deps["open_writable"](key)
-        if err: return err
+        if err:
+            return err
         if latest.get("metric_layers") != previous_metrics:
             return jsonify({"error": "核验期间指标已修改，请重新核验"}), 409
         latest["metric_layers"] = out["metric_layers"]

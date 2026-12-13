@@ -60,3 +60,37 @@ def test_collect_dedups_same_caliber_and_merges_references():
     kinds = [r["kind"] for r in c["references"]]
     assert kinds.count("sql") == 3 and kinds.count("value") == 1
     assert len(c["provenance"]) == 3
+
+
+def test_group_by_time_bucket_takes_precedence_over_unrelated_projection():
+    sql = """SELECT substr(paid,1,4), region, SUM(amount) AS "order" FROM sales
+           WHERE amount IS NOT NULL GROUP BY substr(paid,1,4), region, lower(name)"""
+    rows, skipped = MM.parse_sql(sql, "report")
+    assert not skipped
+    assert rows[0]["dimensions"] == ["region"] and rows[0]["time"] == {"col": "paid", "grain": ["year"]}
+    assert rows[0]["name"] == "amount_sum"
+    assert MM.parse_sql("SELECT 1; SELECT amount FROM sales; SELECT SUM(*) FROM sales", "invalid")[0] == []
+    rows, _ = MM.parse_sql("SELECT count(*) FROM sales GROUP BY region", "log")
+    assert rows[0]["time"]["col"] == ""
+
+
+def test_distinct_aggregation_is_never_silently_changed():
+    candidates, skipped = MM.parse_sql("SELECT SUM(DISTINCT cost), COUNT(DISTINCT id) FROM sales", "orders")
+    assert [r["measure"]["agg"] for r in candidates] == ["count_distinct"]
+    assert len(skipped) == 1 and "DISTINCT" in skipped[0]["reason"]
+
+
+def test_mining_coalesces_references_and_keeps_unbound_definitions():
+    statement = "SELECT SUM(total) FROM sales"
+    gold = {"gold_sql": statement, "id": "sales"}
+    out = MM.collect(
+        tab_cols={"sales": ["total", "event_time"]},
+        sql_texts={"q": statement},
+        qa_skills=[None, {"analyses": [{}, {"sql": statement + " GROUP BY region"}]}],
+        glossary_rows=[None, {}, {"指标名称": "交易额"}],
+        gold_items=[None, gold, gold],
+    )
+    assert len(out["candidates"]) == 2
+    main, unbound = out["candidates"]
+    assert main["dimensions"] == ["region"] and main["time"]["col"] == "event_time"
+    assert len(main["references"]) == 3 and unbound["name"] == "交易额"

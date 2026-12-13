@@ -1,5 +1,6 @@
 """T02 build contracts, independent observations and frozen schema-2 restore — DR-142 / DR-146 / DR-147."""
 import base64
+from contextlib import closing
 from copy import deepcopy
 import hashlib
 import importlib
@@ -142,12 +143,12 @@ def bad_xml(case):
     return ET.tostring(source), ET.tostring(models), role, code, location
 
 
-def restore_v2(root):
+def restore_snapshot(root, fixture, base=None):
     """Restore frozen SQL/bytes directly; never invoke today's schema initializer."""
-    fixture = json.loads(SNAPSHOT.read_text())
-    assert fixture['schema_version'] == 2
+    version = fixture['schema_version']
+    assert isinstance(version, int)
     root.mkdir(parents=True)
-    with sqlite3.connect(root / 'domain.sqlite3') as conn:
+    with closing(sqlite3.connect(root / 'domain.sqlite3')) as conn, conn:
         for item in fixture['schema']:
             conn.execute(item['sql'])
         for table, rows in fixture['rows'].items():
@@ -155,13 +156,20 @@ def restore_v2(root):
                 keys = ','.join('"' + k + '"' for k in row)
                 placeholders = ','.join('?' for _ in row)
                 conn.execute(f'INSERT INTO "{table}" ({keys}) VALUES ({placeholders})', tuple(row.values()))
-        conn.execute('PRAGMA user_version=2')
+        conn.execute(f'PRAGMA user_version={version}')
         assert not conn.execute('PRAGMA foreign_key_check').fetchall()
     for relative, item in fixture['blobs'].items():
-        content = base64.b64decode(item['base64'])
+        data = base['blobs'][item['base_fixture_path']] if 'base_fixture_path' in item else item
+        content = base64.b64decode(data['base64'], validate=True)
         assert sha(content) == item['sha256']
         target = root / relative
         assert target.resolve().is_relative_to(root.resolve())
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
     return fixture
+
+
+def restore_v2(root):
+    fixture = json.loads(SNAPSHOT.read_text())
+    assert fixture['schema_version'] == 2
+    return restore_snapshot(root, fixture)

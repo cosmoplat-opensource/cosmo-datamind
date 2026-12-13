@@ -12,6 +12,7 @@
 """
 import sqlite3
 from pathlib import Path
+from contextlib import closing
 import dao_core
 
 _qi = lambda s: '"' + str(s).replace('"', '""') + '"'
@@ -20,14 +21,14 @@ _qi = lambda s: '"' + str(s).replace('"', '""') + '"'
 def _signals(con, table, col):
     """取一列的 distinct 集合、非空计数与**候选键唯一性**。
 
-    唯一性判定与 `quick_build.is_key_unique` 逐值对齐:比较**总行数**与 distinct 非空值数
+    唯一性判定与 `sqlite_evidence.relation_signals` 逐值对齐:比较**总行数**与 distinct 非空值数
     (即 SQL 的 `COUNT(*)` vs `COUNT(DISTINCT col)`)——含 NULL 的列因此判为**不唯一**,
     这正是候选键的语义(可为空就不是键)。若先剔 NULL 再比,会把含空值的列误判为唯一,
     评测台就会比生产宽松,结论无法迁移。
     """
     try:
-        vals = [r[0] for r in con.execute(f'SELECT {_qi(col)} FROM {_qi(table)}')]
-    except Exception:
+        vals = [r[0] for r in con.execute(f'SELECT t.{_qi(col)} FROM {_qi(table)} AS t')]
+    except sqlite3.Error:
         return set(), 0, False
     dset, n = dao_core.clean(vals)          # dset/n:非空去重值与非空计数(供重叠率用)
     total = len(vals)                        # 总行数,含 NULL —— 唯一性按此判
@@ -62,6 +63,10 @@ def adjudicate(con, cand, theta=dao_core.MIN_OVERLAP, min_distinct=1, low_card_f
             "name_ok": name_ok, "child_distinct": cdist}
 
 
+def _read_only(db_path):
+    return closing(sqlite3.connect(Path(db_path).absolute().as_uri() + "?mode=ro", uri=True))
+
+
 def evaluate_proposals(db_path, proposed, reference_true_keys, **kw):
     """端到端反幻觉度量:给一批**被提议**的关系(来自 LLM 或 mock proposer),
     量化其中的幻觉(不在参考集真关系里的提议),以及数据裁决把幻觉**拦成非 verified**
@@ -74,23 +79,22 @@ def evaluate_proposals(db_path, proposed, reference_true_keys, **kw):
     在此变成数字——`hallucination_containment`=被拦幻觉/总幻觉,越接近 1 防线越强。
     proposer 是纯 callable,真 LLM 与确定性 mock 同接口,故离线可测、在线可换真引擎。
     """
-    con = sqlite3.connect(Path(db_path).absolute().as_uri() + "?mode=ro", uri=True)
-    total = len(proposed)
-    hallucinated = leaked = contained = 0
-    rows = []
-    for p in proposed:
-        key = (p["child_table"], p["child_col"], p["parent_table"], p["parent_col"])
-        is_hallucination = key not in reference_true_keys
-        res = adjudicate(con, p, **kw)
-        if is_hallucination:
-            hallucinated += 1
-            if res["verified"]:
-                leaked += 1
-            else:
-                contained += 1
-        rows.append({**p, "hallucination": is_hallucination, "verified": res["verified"],
-                     "status": res["status"]})
-    con.close()
+    with _read_only(db_path) as con:
+        total = len(proposed)
+        hallucinated = leaked = contained = 0
+        rows = []
+        for p in proposed:
+            key = (p["child_table"], p["child_col"], p["parent_table"], p["parent_col"])
+            is_hallucination = key not in reference_true_keys
+            res = adjudicate(con, p, **kw)
+            if is_hallucination:
+                hallucinated += 1
+                if res["verified"]:
+                    leaked += 1
+                else:
+                    contained += 1
+            rows.append({**p, "hallucination": is_hallucination, "verified": res["verified"],
+                         "status": res["status"]})
     return {"proposed": total, "hallucinated": hallucinated,
             "hallucination_rate": round(hallucinated / total, 3) if total else 0.0,
             "leaked": leaked, "contained": contained,
@@ -108,22 +112,21 @@ def mock_proposer(true_candidates, fabricated_candidates, fabricate_ratio=0.5):
 
 def evaluate(db_path, candidates, **kw):
     """在库上对全部带标签候选评测,返回混淆矩阵 + 精确率/召回/F1 + 幻觉泄漏率 + 逐条 rows。"""
-    con = sqlite3.connect(Path(db_path).absolute().as_uri() + "?mode=ro", uri=True)
-    tp = fp = fn = tn = 0
-    rows = []
-    for c in candidates:
-        res = adjudicate(con, c, **kw)
-        pred, truth = res["verified"], c["is_true_fk"]
-        if truth and pred:
-            tp += 1
-        elif truth and not pred:
-            fn += 1
-        elif (not truth) and pred:
-            fp += 1
-        else:
-            tn += 1
-        rows.append({**c, **res})
-    con.close()
+    with _read_only(db_path) as con:
+        tp = fp = fn = tn = 0
+        rows = []
+        for c in candidates:
+            res = adjudicate(con, c, **kw)
+            pred, truth = res["verified"], c["is_true_fk"]
+            if truth and pred:
+                tp += 1
+            elif truth and not pred:
+                fn += 1
+            elif (not truth) and pred:
+                fp += 1
+            else:
+                tn += 1
+            rows.append({**c, **res})
     prec = tp / (tp + fp) if (tp + fp) else 1.0
     rec = tp / (tp + fn) if (tp + fn) else 1.0
     f1 = 2 * prec * rec / (prec + rec) if (prec + rec) else 0.0

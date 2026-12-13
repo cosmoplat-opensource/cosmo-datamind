@@ -2,7 +2,7 @@
 """从本体新建深度问数的作用域与可执行性回归。"""
 import json
 import pathlib
-import sqlite3
+import pytest
 
 import server
 import usage_stat
@@ -14,18 +14,14 @@ QA_UI = (ROOT / "ui" / "modules" / "qa-ontology.js").read_text(encoding="utf-8")
 QA_HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8")
 
 
-def _db(path, tables):
-    con = sqlite3.connect(path)
-    for table in tables:
-        con.execute(f'CREATE TABLE "{table}" (id INTEGER, amount REAL)')
-    con.commit(); con.close()
+@pytest.fixture
+def order_sources(make_sqlite, monkeypatch):
+    schema = ("id INTEGER, amount REAL", [])
+    monkeypatch.setattr(server, "DB", make_sqlite({"fact_order": schema}, "main.db"))
+    monkeypatch.setattr(server, "UPLOAD_DB", make_sqlite({"upload_order": schema}, "uploads.db"))
 
 
-def test_graph_profile_distinguishes_main_upload_and_unavailable(tmp_path, monkeypatch):
-    main, uploads = tmp_path / "main.db", tmp_path / "uploads.db"
-    _db(main, ["fact_order"]); _db(uploads, ["upload_order"])
-    monkeypatch.setattr(server, "DB", str(main))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(uploads))
+def test_graph_profile_distinguishes_main_upload_and_unavailable(order_sources):
     ir = {"objects": [
         {"id": "a", "table": "fact_order"},
         {"id": "b", "tables": ["upload_order"]},
@@ -41,11 +37,7 @@ def test_graph_profile_distinguishes_main_upload_and_unavailable(tmp_path, monke
     assert "available_tables" not in summary
 
 
-def test_qa_anchor_qualifies_upload_and_removes_unavailable_binding(tmp_path, monkeypatch):
-    main, uploads = tmp_path / "main.db", tmp_path / "uploads.db"
-    _db(main, ["fact_order"]); _db(uploads, ["upload_order"])
-    monkeypatch.setattr(server, "DB", str(main))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(uploads))
+def test_qa_anchor_qualifies_upload_and_removes_unavailable_binding(order_sources, monkeypatch):
     ir = {"objects": [
         {"id": "a", "table": "fact_order"},
         {"id": "b", "table": "upload_order"},

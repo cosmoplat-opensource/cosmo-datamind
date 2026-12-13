@@ -283,3 +283,18 @@ def test_a_server_error_that_carries_a_receipt_is_a_failure(actions):
 def test_a_rejected_request_is_still_a_failure(actions):
     actions["configure"](error=_http_error(400, b"{}"))                  # 4xx:请求被拒收,没有执行
     assert _invoke(actions).get_json()["status"] == "failed"
+
+
+@pytest.mark.parametrize("response", [[], {"real_writeback": False}, {"ok": True, "real_writeback": "false"}])
+def test_ambiguous_receipt_never_confirms_writeback(actions, response):
+    actions["configure"](reply=response)
+    result = _invoke(actions).json
+    assert result["status"] == "unknown" and result["real_writeback"] is not True
+    assert actions["log"]()[-1]["status"] == "unknown"
+
+
+def test_no_registered_executor_keeps_item_untouched(actions):
+    actions["configure"](conf={})
+    item = {"action_id": "unregistered"}
+    assert bp_actions._run_executor(item) == {"action_id": "unregistered"}
+    assert not actions["calls"]

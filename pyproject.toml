@@ -20,36 +20,37 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-# 全部生产模块都计入覆盖率(DR-106);路由层与确定性模块分别设下限,见下方 report 一节与 scripts/check.py。
-source = [
-  "data_governance", "governance_worker", "governance_model", "governance_reports", "bp_governance", "sales_by_line", "query_evidence", "monthly_metrics",
-  "health_check", "hive_bridge", "cq_check", "drift_check", "rule_engine", "module_split",
-  "compat_check", "intent_check", "usage_stat", "quick_build", "openai_runtime",
-  "dao_core", "hallucination_eval", "definition_eval", "store", "srv_context", "srv_hardening",
-  "ir_relational", "skill_registry", "build_quality", "ontology_grounding", "action_ontology",
-  "ir_shape", "ontology_release", "qa_decision", "answer_record", "qa_query_status", "sql_structure", "qa_eval_stats", "arithmetic_witness", "header_parse", "data_grounding", "feedback_replay", "content_quality", "mcp_action_server", "mcp_build_server",
-  "build_references", "standard_assets",
-  "data_catalog", "workload_concepts", "declared_fk",
-  "metric_contract", "metric_mining", "metric_pipeline", "concept_profile", "osi_export",
-  "key_links", "relation_triage", "database_scope", "translate_cn",
-  "server", "bp_actions", "bp_engine", "bp_metrics", "bp_semantic", "bp_decision", "ontology_decision", "srv_actions", "srv_engine",
-  "ath_adapter", "sqlite_evidence", "llm_json", "doc_chunks", "build_prep", "ext_sample", "build_cleaning", "concept_hints", "code_contracts", "ontology_domain", "observability",
-  "asset_lifecycle", "qa_application", "llm_diagnostics", "bp_robotics", "bp_robotics_application",
-  "bp_robotics_review", "bp_robotics_task", "bp_application_contracts",
-  "domains.robotics", "ontology_assets", "domain_runs", "application_contracts",
+# 统计服务、部署入口和运行时加载的技能。技能目录没有 __init__.py，需单列。
+# 子进程可能在临时目录中运行。所有进程按同一仓库根目录解析源码和工具路径。
+source = ["${COVERAGE_REPO_ROOT-.}", "${COVERAGE_REPO_ROOT-.}/skills_seed/ontology-cross-check/scripts"]
+# 测试、开发环境、基准评测、样例数据生成和校验工具不随服务运行。
+omit = [
+  "${COVERAGE_REPO_ROOT-.}/tests/*",
+  "${COVERAGE_REPO_ROOT-.}/ath_adapter/e2e/*",
+  "${COVERAGE_REPO_ROOT-.}/test_all.py",
+  "${COVERAGE_REPO_ROOT-.}/test_ui.py",
+  "${COVERAGE_REPO_ROOT-.}/test_ui_ops.py",
+  "${COVERAGE_REPO_ROOT-.}/.venv/*",
+  "${COVERAGE_REPO_ROOT-.}/venv/*",
+  "${COVERAGE_REPO_ROOT-.}/benchmark/*",
+  "${COVERAGE_REPO_ROOT-.}/scripts/build_*_db.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/contract_200_*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/demo*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/check.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/test_*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/scenario_bench.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/eval_anchoring.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/probe_robotics_baseline.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/profile_contract_200_db.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/validate_ossie_export.py",
 ]
-omit = ["tests/*", "ath_adapter/e2e/*"]
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
-# 三道下限(DR-106),scripts/check.py 逐一检查,只升不降:
-#   全部模块(本项)        当前 75.3%
-#   确定性模块(不含路由层) 当前 88.6%,下限 87
-#   路由层(server.py、bp_*、srv_engine、srv_actions) 当前 62.8%,下限 61
-# 此前路由层整个不在统计内,9000 行的 server.py 没有任何覆盖率下限。
-fail_under = 74.0
-precision = 1
+# 汇总所有分组、子进程和隔离 HTTP 回归后检查语句及分支。各层另行检查。
+fail_under = 99.0
+precision = 4
 
 [tool.ruff]
 line-length = 120
@@ -81,7 +82,7 @@ module = [
     "dao_core", "srv_context", "sqlite_evidence", "ir_shape", "ontology_release", "qa_decision", "answer_record", "qa_query_status", "sql_structure", "qa_eval_stats", "arithmetic_witness", "header_parse", "data_grounding", "feedback_replay", "ir_relational", "store", "ontology_domain",
     "database_scope", "relation_triage", "key_links", "code_contracts", "compat_check", "content_quality",
     "definition_eval", "hallucination_eval", "intent_check", "observability", "ontology_grounding",
-    "openai_runtime", "skill_registry", "action_ontology", "mcp_action_server", "metric_pipeline",
+    "openai_runtime", "skill_registry", "action_ontology", "mcp_transport", "mcp_action_server", "metric_pipeline",
     "srv_actions", "srv_engine", "bp_actions", "bp_engine", "bp_metrics", "bp_semantic", "bp_decision", "ontology_decision", "wsgi",
     "ath_adapter.provider", "cq_check", "data_catalog", "drift_check", "metric_mining", "module_split",
     "translate_cn", "llm_json", "rule_engine", "concept_profile", "usage_stat",

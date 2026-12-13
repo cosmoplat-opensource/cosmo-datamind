@@ -1,88 +1,10 @@
-# -*- coding: utf-8 -*-
-"""动作层 MCP server 的协议合规与治理边界(DR-016)。
-
-这层是外部 Agent 进入本系统的唯一入口,此前无单测,协议细节全靠手工验证。
-两类断言:
-  1. JSON-RPC 2.0 / MCP 生命周期规范——协商、通知不应答、未知方法错误码、
-     畸形输入不得终止服务(stdio 服务器崩一次,整个客户端会话就断了);
-  2. 治理边界——approve/deny 永不作为工具暴露,否则 Agent 就能自己批准自己
-     提出的高风险动作,人审形同虚设。
-"""
-import json
-
+"""动作工具的声明、审批权限和返回结果。"""
 import pytest
 
 mcp = pytest.importorskip("mcp_action_server")
 
 
-def _dispatch(lines):
-    """把若干行输入喂给协议循环,收集写回 stdout 的应答。
-
-    直接驱动 main() 而非起子进程:测的是协议分支,不是进程启动。
-    """
-    import io
-    import sys
-    out = io.StringIO()
-    stdin, stdout = sys.stdin, sys.stdout
-    sys.stdin, sys.stdout = io.StringIO("\n".join(lines) + "\n"), out
-    try:
-        mcp.main()
-    finally:
-        sys.stdin, sys.stdout = stdin, stdout
-    return [json.loads(x) for x in out.getvalue().splitlines() if x.strip()]
-
-
-def _init(version=None):
-    params = {} if version is None else {"protocolVersion": version}
-    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params})
-
-
-class TestProtocolNegotiation:
-    @pytest.mark.parametrize("want", mcp.SUPPORTED_PROTOS)
-    def test_supported_version_is_honored(self, want):
-        """客户端请求的版本在支持列表内就沿用它——这是规范要求的协商结果。"""
-        r = _dispatch([_init(want)])[0]["result"]
-        assert r["protocolVersion"] == want
-
-    def test_unknown_version_falls_back_to_newest_supported(self):
-        """未知版本不得回显:回显等于声称支持任意版本,客户端据此调用即行为未定义。"""
-        r = _dispatch([_init("2099-01-01")])[0]["result"]
-        assert r["protocolVersion"] == mcp.SUPPORTED_PROTOS[0]
-
-    def test_missing_version_falls_back(self):
-        r = _dispatch([_init(None)])[0]["result"]
-        assert r["protocolVersion"] == mcp.SUPPORTED_PROTOS[0]
-
-    def test_server_info_and_capabilities(self):
-        r = _dispatch([_init("2025-06-18")])[0]["result"]
-        assert r["serverInfo"]["name"] == "datamind-actions"
-        assert "tools" in r["capabilities"]
-
-
-class TestLifecycleRobustness:
-    def test_notification_gets_no_reply(self):
-        """JSON-RPC:无 id 的是通知,不得应答——多一条应答会让客户端错配请求。"""
-        assert _dispatch(['{"jsonrpc":"2.0","method":"notifications/initialized"}']) == []
-
-    def test_unknown_method_returns_method_not_found(self):
-        e = _dispatch(['{"jsonrpc":"2.0","id":9,"method":"nope/x"}'])[0]["error"]
-        assert e["code"] == -32601
-
-    def test_malformed_lines_do_not_kill_the_loop(self):
-        """stdio 服务器崩一次整个会话就断了;一行畸形输入后仍须服务后续请求。"""
-        out = _dispatch(['[1,2,3]', 'not json at all', '{"jsonrpc":"2.0"}',
-                         '{"jsonrpc":"2.0","id":10,"method":"ping"}'])
-        assert len(out) == 1 and out[0]["id"] == 10 and out[0]["result"] == {}
-
-
 class TestToolDeclarations:
-    def test_every_tool_is_fully_declared(self):
-        """name/title/description/inputSchema 齐备:缺一样,客户端就得靠猜来用它。"""
-        for t in mcp.TOOLS:
-            assert t["name"] and t["title"] and t["description"]
-            assert t["inputSchema"]["type"] == "object"
-            assert t["inputSchema"].get("additionalProperties") is False
-
     def test_required_params_are_declared_in_schema(self):
         by = {t["name"]: t for t in mcp.TOOLS}
         assert set(by["invoke_action"]["inputSchema"]["required"]) == {

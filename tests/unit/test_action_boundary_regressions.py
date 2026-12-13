@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+import sys
 
 from flask import Flask
 import pytest
@@ -12,9 +13,9 @@ import mcp_action_server as mcp
 
 def _dispatch(monkeypatch, messages):
     output = io.StringIO()
-    monkeypatch.setattr(mcp.sys, "stdin", io.StringIO(
+    monkeypatch.setattr(sys, "stdin", io.StringIO(
         "\n".join(json.dumps(message) for message in messages) + "\n"))
-    monkeypatch.setattr(mcp.sys, "stdout", output)
+    monkeypatch.setattr(sys, "stdout", output)
     mcp.main()
     return [json.loads(line) for line in output.getvalue().splitlines()]
 
@@ -176,3 +177,91 @@ def test_http_invalid_numbers_are_rejected_without_writing(action_client, value)
         "action_id": "number", "operator": "tester", "params": {"amount": value}})
     assert response.status_code == 400
     assert records == []
+
+
+def test_custom_action_fields_validate_before_save(action_client, monkeypatch):
+    c, _ = action_client
+    types = []
+    monkeypatch.setattr(actions, "load_action_types", lambda: copy.deepcopy(types))
+
+    def store(path, items):
+        assert path == actions.ACTION_TYPES_F
+        types[:] = items
+
+    monkeypatch.setattr(actions, "_atomic_json", store)
+
+    def edit(route="", **args):
+        return c.post("/api/action/type" + route, json=args)
+
+    for route in ("/delete", "/update"):
+        assert edit(route, id="missing").status_code == 404
+    for settings in ({"cn": "退货"}, {"creator": "登记员"}):
+        assert edit(**settings).status_code == 400
+
+    def unavailable():
+        raise OSError("catalog unavailable")
+
+    monkeypatch.setattr(actions, "_table_list_fn", unavailable)
+    created = edit(cn="退货", creator="登记员", object_table="orders").json["type"]
+    assert types == [created]
+    ident = created["id"]
+    assert edit("/update", id=ident, params=[{"name": "!!"}]).status_code == 400
+    monkeypatch.setattr(actions, "_table_list_fn", lambda: [{"name": "returns"}])
+    assert edit("/update", id=ident, object_table="missing").status_code == 400
+    assert types == [created]
+    fields = {
+        "desc": "登记退货",
+        "cn": "新增退货",
+        "risk": "low",
+        "object": "退货单",
+        "object_table": "returns",
+        "params": [],
+    }
+    updated = edit("/update", id=ident, effects_note="已受理", **fields).json["type"]
+    assert all(updated[k] == v for k, v in fields.items())
+    assert updated["effects"] == [{"type": "append_event", "event": "已受理"}]
+    assert types == [updated]
+
+
+def test_action_review_respects_source_and_preserves_receipt(action_client, monkeypatch):
+    client, records = action_client
+
+    def approve(decision):
+        return client.post("/api/action/approve", json={"id": "absent", "decision": decision, "approver": "复核员"})
+
+    def resolve():
+        return client.post(
+            "/api/action/resolve",
+            json={"id": "a", "outcome": "executed", "operator": "复核员", "comment": "核对业务单据"},
+        )
+
+    assert approve("unknown").status_code == 400
+    assert approve("approve").status_code == 404
+    assert resolve().status_code == 404
+    meta = {"id": "a", "source_path_fp": "other"}
+    records.append({**meta, "status": "unknown", "real_writeback": False})
+    monkeypatch.setattr(actions, "load_action_types", lambda: [meta])
+    monkeypatch.setattr(actions, "_scope_matches", lambda item: False)
+    assert resolve().status_code == 409
+    assert (
+        client.post("/api/action/invoke", json={"action_id": "a", "operator": "登记员", "params": {}}).status_code
+        == 409
+    )
+    monkeypatch.setattr(actions, "_scope_matches", lambda item: True)
+    assert resolve().status_code == 200
+    assert records[0]["status"] == "executed" and records[0]["real_writeback"] is False
+
+
+def test_action_input_and_optional_files(tmp_path, monkeypatch):
+    import srv_actions as mod
+
+    path = tmp_path / "actions.json"
+    monkeypatch.setattr(mod, "ACTION_LOG_F", path)
+    monkeypatch.setattr(mod, "ACTION_TYPES_F", path)
+    for content in ("{", "{}"):
+        path.write_text(content)
+        assert mod.load_action_types() == mod.load_action_log() == []
+    select = {"name": "station", "type": "select"}
+    for params in ([0], {}, [select], [dict(select, options="ab")], [dict(select, options=3)]):
+        assert mod.valid_action_params(params) is None
+    assert mod.valid_action_params([dict(select, options=[" a ", "", "b"])])[0]["options"] == ["a", "b"]

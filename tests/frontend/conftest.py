@@ -3,6 +3,7 @@ import sys
 from threading import Thread
 
 import pytest
+from werkzeug.serving import make_server
 
 
 def pytest_collection_modifyitems(items):
@@ -15,7 +16,6 @@ def pytest_collection_modifyitems(items):
         webkit = params.get("scope_browser") == "webkit" or device[:1] == ("webkit",)
         if item.path.name == "build_viewport_browser.py" or (params.get("key") == "build" and webkit):
             item.add_marker(skip)
-from werkzeug.serving import make_server
 
 
 @pytest.fixture(scope="module")
