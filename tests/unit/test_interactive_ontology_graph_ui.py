@@ -63,7 +63,8 @@ def test_graph_browser_shared_fixture_dependencies_resolve(tmp_path):
     # Resolve the complete fixture graph without starting a browser or service.
     import xml.etree.ElementTree as ET
     cases = list(ET.parse(tmp_path / 'fixture-plan.xml').getroot().iter('testcase'))
-    assert len(cases) == 17
+    assert len(cases) == 18
+    assert any(c.get('name', '').split('[', 1)[0] == 'test_device_class_layout' for c in cases)
     assert any(c.get('name', '').startswith('test_blank_search_prompts_without_changing_selection_or_scope') for c in cases)
     assert any(c.get('name', '').startswith('test_reopening_fixed_graph_revalidates_with_etag') for c in cases)
     assert sum(c.get('name', '').startswith('test_first_oversized_graph_') for c in cases) == 2

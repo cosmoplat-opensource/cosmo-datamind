@@ -26,7 +26,7 @@ DataMind 只监听本机，原有接口不变；为支持经智能体发起的�
 | `datamind:sparql.query` | `POST /api/sparql` |
 | `datamind:build.read` | MCP 的只读工具（数据源、技能、构建产物、作业进度、验收、人工审核队列）；A2A 技能 `build.list` |
 | `datamind:build.run` | MCP 的 `start_build`（唯一的写操作） |
-| `datamind:qa.ask` | `POST /api/chat`（深度问数，只读查询；响应里的 `degraded` 标明是否为引擎未响应时的内置模板结果） |
+| `datamind:qa.ask` | `POST /api/chat`（深度问数，只读查询；响应里的 `degraded` 标明是否在未取得引擎计划时使用了内置模板） |
 
 **数据来源随令牌限定。** 用户在授权页上选一个数据来源，令牌只对这一个来源有效：
 适配层转发每个请求时带上它，调用方自己带的来源参数被丢弃；经 MCP 发起的构建只能建在这个来源上。

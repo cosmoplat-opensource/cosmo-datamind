@@ -3,18 +3,18 @@
 > 2026-11-05 基础版优先级由 [DR-148](DR-148-minimal-robotics-task-workflow.md) / [IR-020](../iterations/IR-020-minimal-robotics-task-workflow.md) 调整：参数、业务映射及必要适配在任务页按缺口补齐；不依赖 Protégé，当前仅显示一个版本。
 > 下文全图维护、版本比较/合并和通用审核为后续能力，不作为生成前置。
 
-- **状态 / Status**: accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
-- **日期 / Date**: 2026-11-02
-- **关联 / Refs**: [[DR-005-frontend-design-system]]、[[DR-007-url-hash-routing]]、[[DR-043-blueprint-modularization]]、[[DR-141-unified-domain-semantic-graph]]、[[DR-144-behavior-tree-compilation-as-ontology-application]]
+- **状态**　accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
+- **日期**　2026-11-02
+- **关联**　[DR-005](DR-005-frontend-design-system.md)、[DR-007](DR-007-url-hash-routing.md)、[DR-043](DR-043-blueprint-modularization.md)、[DR-141](DR-141-unified-domain-semantic-graph.md)、[DR-144](DR-144-behavior-tree-compilation-as-ontology-application.md)
 
-## 上下文 / Context
+## 背景
 
 用户需要在 DataMind 完成本体自动生成、知识完善和行为树生成，单独增加聊天页面无法覆盖此前流程。
 现有前端采用 hash 路由、原生 JS、共享设计样式和逐步抽出的 ui/modules。
 机器人图谱需要展示调用次序、参数绑定与数据流，现有数据关系图不足以解释这些信息。
 领域接入需要可扩展边界，但本轮不需要先实现完整插件平台。
 
-## 决定 / Decision
+## 设计决定
 
 1. **小型静态注册**：启动时登记随仓库部署的领域配方、载荷适配、验证器和应用，不开发远程插件安装或任意前端脚本加载。
 2. **沿用现有 UI 基座**：在 ui/modules 增加模块，复用 hash 路由、图谱选择、样式与作业展示，不整体更换前端框架。

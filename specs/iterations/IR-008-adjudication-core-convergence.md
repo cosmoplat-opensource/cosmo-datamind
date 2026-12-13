@@ -2,7 +2,7 @@
 
 - **状态 / Status**: in-progress
 - **日期 / Date**: 2026-07-31
-- **关联 / Refs**: [[PROPOSAL-sdd-tdd-improvement]]、[[DR-035-unified-adjudication-core]];后续 DR-036(自引用键)/DR-037(多信号)/DR-038(自适应 θ)
+- **关联 / Refs**: [DR-035](../decisions/DR-035-unified-adjudication-core.md);后续 DR-036(自引用键)/DR-037(多信号)/DR-038(自适应 θ)
 
 ## 目标 Goal
 

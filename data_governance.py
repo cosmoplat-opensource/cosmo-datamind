@@ -100,13 +100,19 @@ def _safe_scalar(value):
     return value[:100] if isinstance(value, str) else value
 
 
+def _missing(col):
+    return f"({col} IS NULL OR (typeof({col})='text' AND trim({col},char(9,10,13,32))=''))"
+
+
 def profile(db, table, column):
     with _source(db) as con:
         dtype = _check_col(con, table, column)
         col = _quoted(column)
+        present = f"NOT {_missing(col)}"
         row = con.execute(
-            f"SELECT count(*),count(distinct {col}),coalesce(sum({col} is null or (typeof({col})='text' and trim({col},char(9,10,13,32))='')),0),"
-            f"min({col}),max({col}) FROM {_quoted(table)}"
+            f"SELECT count(*),count(DISTINCT {col}) FILTER (WHERE {present}),"
+            f"count(*) FILTER (WHERE {_missing(col)}),min({col}) FILTER (WHERE {present}),"
+            f"max({col}) FILTER (WHERE {present}) FROM {_quoted(table)}"
         ).fetchone()
         n, distinct, missing, lo, hi = row
         keys = [r[1] for r in con.execute("SELECT * FROM pragma_table_info(?) WHERE pk>0", (table,))]
@@ -219,12 +225,15 @@ def _draft(db, body, ir=None):
     document = _text(body.get("document"), 12000)
     proposed = []
     if document:
-        for line in document.splitlines():
-            if item["name"] not in line:
-                continue
-            m = re.search(r"(?:别名|又名|简称|同义词)\s*[：:]?\s*([^。；;）)\n]{1,100})", line)
-            if m:
-                proposed.extend(re.split(r"[,，、/]", m.group(1)))
+        # “含税金额”和“不含税金额”可出现在同一段。标记必须紧随完整的字段名。
+        pattern = re.compile(
+            r"(?:^|[。；;，,：:\s])" + re.escape(item["name"]) +
+            r"[ \t，,]*(?P<opening>[（(])?[ \t]*(?:别名|又名|又称|简称|同义词)[ \t：:]*"
+            r"(?P<aliases>(?(opening)[^。；;）)\r\n]{1,100}|[^，,。；;）)\r\n]{1,100}))"
+            r"(?=[，,。；;）)\r\n]|$)"
+        )
+        for match in pattern.finditer(document):
+            proposed.extend(re.split(r"[,，、/]", match["aliases"]))
     aliases = model.concept_candidates(ir or {}, item["table"], item["column"])
     item["alias_sources"] = {w: "已有概念或字段别名" for w in aliases}
     item["alias_sources"].update({w: "文档节选" for w in _words(proposed[:20])})
@@ -309,11 +318,9 @@ def check(db, item, sql=None):
                             return {**result, "state": "outside"}
             # Classify each row once. For uniqueness, count values repeated after
             # their first occurrence only among nonmissing, correctly typed rows.
-            clauses = [
-                f"WHEN {col} IS NULL OR (typeof({col})='text' AND trim({col},char(9,10,13,32))='') THEN 'missing'"
-            ]
+            clauses = [f"WHEN {_missing(col)} THEN 'missing'"]
             date_cond = f"date({col}) IS NULL OR date({col},'+0 days')<>substr({col},1,10)"
-            numeric_cond = f"typeof({col}) NOT IN ('integer','real')"
+            numeric_cond = f"NOT {query_evidence.numeric_sql(col)}"
             expected = item.get("data_type") if item.get("cde_code") else ""
             if kind in ("minimum", "maximum", "numeric") or expected in ("金额", "数值"):
                 clauses.append(f"WHEN {numeric_cond} THEN 'type'")

@@ -1,11 +1,11 @@
 # DR-078 · 界面与文档用语规范、问数关系图与输入栏排版
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-04
-- **关联 / Refs**: [[DR-069-build-agent-real-model-gaps]]、[[DR-054-metric-contract-and-lifecycle]]、[[DR-077-in-db-dictionary-and-comment-veto]];
+- **状态**　accepted
+- **日期**　2026-10-04
+- **关联**　[DR-069](DR-069-build-agent-real-model-gaps.md)、[DR-054](DR-054-metric-contract-and-lifecycle.md)、[DR-077](DR-077-in-db-dictionary-and-comment-veto.md);
   实证=`tests/unit/test_qa_anchor_ui.py`、`tests/unit/test_ui_nav.py`、`tests/unit/test_metrics_ui.py`
 
-## 上下文 / Context
+## 背景
 
 「口径」一词在界面、执行记录、错误提示、模型提示词与文档中被用来指代三种不同的东西:
 SQL 执行前对照本体的校验(DR-069 `ontology_gate`)、指标的计算规则(DR-054 指标契约)、以及泛指的「规则 / 一致」。
@@ -15,7 +15,7 @@ SQL 执行前对照本体的校验(DR-069 `ontology_gate`)、指标的计算规�
 直线从中心连到中心,会从不相连的对象框底下穿过;对象框半透明时,连线压在框内文字上。
 问数输入栏在窄面板中把技能、数据源标签挤成 3~4 行的竖条。
 
-## 决定 / Decision
+## 设计决定
 
 1. **用语按含义区分**(界面、执行记录、错误提示、提示词、MCP 工具说明、技能与现行文档):
    - SQL 执行前对照本体的校验:「本体约束校验」「本体约束拦截」;拦截原因「关联未经数据验证」;

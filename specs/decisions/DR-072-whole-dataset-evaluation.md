@@ -1,11 +1,11 @@
 # DR-072 · 全库评估与修正:注释接入、类型无关的取值比对、按取值补提与实例表识别
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-071-full-scale-holdout-evaluation]]、[[DR-060-build-preflight-sampling-and-rounds]];
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-071](DR-071-full-scale-holdout-evaluation.md)、[DR-060](DR-060-build-preflight-sampling-and-rounds.md);
   实证=`tests/unit/test_build_agent_gaps2.py`
 
-## 上下文 / Context
+## 背景
 
 此前各轮评估用的能碳抽样库没有库表注释(只读抽样的旧导出未写 `_dm_tables` / `_dm_columns`),而平台的只读抽样会保留注释
 (实库表注释 75%、字段注释 82%),评估与实际使用条件不一致;评估也只覆盖部分表与少量参考关系。本次改为在整个数据集上评估:

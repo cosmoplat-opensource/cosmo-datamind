@@ -12,7 +12,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中运行：
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中运行：
 
 ```sh
 python -m pytest -q tests/unit/test_interactive_ontology_graph_ui.py tests/unit/test_interactive_ontology_graph_network.py tests/unit/test_robotics_design_ui.py

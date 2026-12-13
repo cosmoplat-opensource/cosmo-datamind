@@ -86,3 +86,24 @@ def test_line_query_requires_keys_columns_and_requested_scope():
         assert "实际毛利率或标准毛利率" in partial["unavailable"]
         assert "全部订单或已交付订单" not in partial["unavailable"]
         assert "实际毛利率或标准毛利率" not in plan("各产品线销售额和标准毛利率")["unavailable"]
+
+@pytest.mark.parametrize("invalid", ["待核对", b"1", float("inf"), -float("inf")])
+def test_invalid_measurements_are_never_aggregated_as_zero(invalid):
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.executescript("""
+            CREATE TABLE fact_sales_order(order_date, amount, cost, gross_profit_actual, prod_id);
+            CREATE TABLE dim_product(prod_id, prod_line_id);
+            CREATE TABLE dim_product_line(prod_line_id, prod_line_name);
+            CREATE TABLE fact_production_output(output_date, quantity);
+            INSERT INTO fact_sales_order VALUES ('2026-01-01',100,80,20,1);
+        """)
+        con.execute("INSERT INTO fact_sales_order VALUES ('2026-01-02',100,?,?,1)", (invalid, invalid))
+        con.execute("INSERT INTO fact_production_output VALUES ('2026-01-02',?)", (invalid,))
+        monthly_sql = monthly.sales_query({"order_date", "amount", "cost"})
+        line_sql = lines.sql_for(lines.scope("各产品线全部订单销售额和实际毛利率"), True)
+        assert con.execute(monthly_sql).fetchone() == ("2026-01", 0.02, None, None)
+        assert con.execute(line_sql).fetchone()[2:] == (200, 1, None)
+        assert con.execute(monthly.production_query({"output_date", "quantity"})).fetchone()[1] is None
+        con.execute("UPDATE fact_sales_order SET amount=? WHERE order_date='2026-01-01'", (invalid,))
+        assert con.execute(monthly_sql).fetchone()[1:] == (None, None, None)
+        assert con.execute(line_sql).fetchone()[2] is None

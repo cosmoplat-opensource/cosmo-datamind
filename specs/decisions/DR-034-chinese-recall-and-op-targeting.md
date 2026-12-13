@@ -1,10 +1,10 @@
 # DR-034 · 中文召回改反向匹配;算子按中文名定位
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-08-04
-- **关联 / Refs**: [[DR-027-business-aliases-and-change-audit]](业务别名)、[[DR-033-selected-ontology-as-anchor]](锚定源)、[[DR-026-doubleblind-intent-and-usage]](双盲意图)
+- **状态**　accepted
+- **日期**　2026-08-04
+- **关联**　[DR-027](DR-027-business-aliases-and-change-audit.md)、[DR-033](DR-033-selected-ontology-as-anchor.md)、[DR-026](DR-026-doubleblind-intent-and-usage.md)
 
-## 背景 / Context
+## 背景
 
 按《教程:接大模型 → 会话式建本体 → 基于本体问数》逐步实操,连续暴露四处问题。
 四处都不报错、都能出答案,只在「答得准不准」「说得对不对」上失真。
@@ -48,7 +48,7 @@ DR-027 立了业务别名,理由是「业务用语与表名中文往往不同」
   此后只读连接都能打开却查不到表,把「库没了」伪装成「库是空的」。
   `ro_connect` 的注释写着「不静默新建空库,防丢库被掩盖」,健康检查自己绕过了它。
 
-## 决定 / Decision
+## 设计决定
 
 1. **中文走反向匹配**:拿本体自己的中文词汇(对象中文名、业务别名、属性中文名、
    指标名)当词典,到问句里去查(`term in question`)。不引入分词器——分词器带词表、

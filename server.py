@@ -45,7 +45,7 @@ import feedback_replay  # DR-137:反馈的回放验证
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
-import intent_check     # DR-026/073:双盲意图核对、答非所问时重写与澄清
+import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
 import llm_json      # DR-058:LLM 回复 JSON 抽取与提议形状校验的集中定义
@@ -394,7 +394,7 @@ def _missing_table(name):
 def _safe_argv(val, cap=60, default="untitled"):
     """把用户/LLM 给的自由文本裁成可安全传给子进程的单个 argv:
     去掉控制字符与引号反引号等 shell 元字符、限长、禁止以 '-' 开头(避免被当成选项)。
-    调用点均为 list 形式的 subprocess(无 shell),此处是第二道闸:即便将来有人改成
+    调用点均为 list 形式的 subprocess(无 shell),这里另行校验输入。即便后续改成
     shell=True 或子进程内部再把参数丢进 shell,这个值也拼不出命令。"""
     s = re.sub(r"[\x00-\x1f\x7f]", "", str(val or ""))        # 控制字符/换行
     s = re.sub(r"[`$;&|<>\\\"'\n\r]", "", s).strip()          # shell 元字符
@@ -1755,10 +1755,8 @@ def _normalize_tables(ir):
 
 
 def _anchor_ir(graph_keys=None):
-    """锚定本体 = 用户选中的图谱(可多选合并);未选时用示例本体。
+    """选择问数所用本体。未指定图谱时优先使用活动数据源的图谱。"""
 
-    此前问数无论选哪个图谱都锚定 demo,选中的图谱只被当表名过滤器用——
-    「选了本体却没按这套本体作答」是 DR-033 要修的核心问题。"""
     # 去重并保序:重复键会让合并路径重复扫同一套本体,规模统计也会翻倍
     seen_k, keys = set(), []
     for k in (graph_keys or []):
@@ -2528,8 +2526,8 @@ _ON_BEFORE = re.compile(r"\bon\s*\(?\s*$", re.I)
 def _validate_sql_ontology(sql, ir, strict=False):
     """A2 本体约束拦截:SQL 执行前对照本体校验,不符合本体约束的查询直接拦下。
     ① 表白名单:FROM/JOIN 的表必须在本体/数据目录/上传库(up.)/CTE 内 —— 拦臆造表名;
-    ② JOIN 键校验:ON a.x=b.y 两侧列名不同时,该键对必须落在本体 verified/asserted 关系
-      的 child/parent 键上(同名键等值 JOIN 放行,同名列即视为同一含义)—— 拦自造 JOIN。
+    ② 异名连接键须匹配已验证或人工确认的关系。严格模式还按查询块检查同名键、
+      USING 和隐式连接。兼容模式仅凭同名键通过此项检查，仍须检查适用范围和重复计数。
     → (ok, reason)"""
     s = _sql_for_gate(sql)
     # 只在解析表名时去掉字符串常量:WHERE title = '... from experts' 不能解析出表 experts;
@@ -2650,7 +2648,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
         # 关联子查询里引用外层别名的等式是筛选条件,不产生重复行
         pairs.append((a, ca, b, cb, ta, tb, blocks[m.start()], a in _here and b in _here))
     for a, ca, b, cb, ta, tb, _blk, _joined in pairs:
-        # 父侧识别先于同名键放行:同名等值 JOIN 免验键,但扇出与键名无关
+        # 同名键也要识别父表并检查重复计数。严格模式稍后按查询块核验连接依据。
         _a_is_child = parents.get((ta, ca, tb, cb))
         parent = _a_is_child or parents.get((tb, cb, ta, ca))
         if parent and not _joined:
@@ -3296,15 +3294,36 @@ def fallback_plan(question, ir=None, focus_tables=None):
             "unavailable": "当前内置查询未覆盖这个问题；请明确要查询的表和统计方式，或连接问数引擎后重试。" if not p else ""}
 
 def _rule_summary(results):
-    """规则化数据摘要(引擎离线/超时的降级处理,始终基于真实数据,不编造)"""
-    outs = []
-    for r in results:
-        rows = r["data"]["rows"]
-        if rows and len(rows) >= 2:
-            outs.append(f"「{r['title']}」共 {len(rows)} 条结果,末行 {json.dumps(rows[-1], ensure_ascii=False)}")
-        elif rows:
-            outs.append(f"「{r['title']}」{json.dumps(rows[0], ensure_ascii=False)}")
-    return ("数据摘要:" + ";".join(outs)) if outs else "已取到数据,请展开各分析查看明细。"
+    """按查询返回的行数和列名生成摘要，不推断排序、趋势或成因。"""
+    summaries = []
+    for result in results:
+        rows = result["data"]["rows"]
+        if not rows:
+            continue
+        row = rows[-1]
+        if set(row) == {"月", "毛利率_pct", "收入_万", "毛利_万"} and row["月"] and all(
+            isinstance(row[name], (int, float)) for name in ("收入_万", "毛利_万", "毛利率_pct")
+        ):
+            summaries.append(
+                f"{row['月']} 的销售收入为 {row['收入_万']:.2f} 万元，"
+                f"毛利为 {row['毛利_万']:.2f} 万元，毛利率为 {row['毛利率_pct']:.2f}%。"
+            )
+            continue
+        values = []
+        for name, value in row.items():
+            if name.endswith("_pct"):
+                label, unit = name[:-4], "%"
+            elif name in ("收入_万", "毛利_万"):
+                label, unit = name[:-2], " 万元"
+            elif name.endswith("_元"):
+                label, unit = name[:-2], " 元"
+            else:
+                label, unit = name, ""
+            shown = "无结果" if value is None else f"{value}{unit}"
+            values.append(f"{label} {shown}")
+        count = f"共 {len(rows)} 行。最后一行的取值为 " if len(rows) > 1 else ""
+        summaries.append(f"{result['title']}，{count}" + "，".join(values) + "。")
+    return "\n".join(summaries) or "查询未返回数据。"
 
 # _ERR_REPLY / _looks_like_error 已收敛到 srv_engine(引擎回复语义,跨簇共用;见文件头 import)
 
@@ -3356,8 +3375,7 @@ def index():
 
 @app.get("/api/uiver")
 def ui_version():
-    """界面文件版本(mtime)。开着的标签页据此发现自己是旧版——
-    我们改了界面而用户没刷新时,现象是「说改了却没生效」,排查成本很高。"""
+    """按入口文件、模块脚本和样式的最新修改时间提示已打开的页面刷新。"""
     try:
         ui_files = [os.path.join(HERE, "ui", "index.html")]
         ui_files += glob.glob(os.path.join(HERE, "ui", "modules", "*.js"))
@@ -3519,7 +3537,7 @@ def graph(key):
 
 @app.get("/api/ont/accuracy")
 def ont_accuracy():
-    """⑥ 可解释性第三问「历史上类似情况准确率?」:人审同意率(按系统原判 / 按动词)。
+    """按系统原判及关系动词统计人工通过率。
 
     工业AI 要取得工程师信任,每条输出须能答三问:基于什么数据(已有 provenance)、
     依据什么规则(已有关系接地)、**历史上类似情况准确率**(此端点)。
@@ -5926,7 +5944,7 @@ def _chat_impl():
     if _sk:
         plan = {"analyses": (_sk.get("analyses") or [])[:4], "note": "已保存技能复用"}
         steps.append({"step": "skill_reuse", "ok": True, "info": f"命中已保存技能,复用 {len(plan['analyses'])} 条已验证 SQL"})
-    # 硬性时间预算:引擎 90s 内不出计划就走内置模板,保证请求永不卡死
+    # 同步规划等待 150 秒。没有可用计划时尝试匹配内置模板。
     if plan is None:
         _probe_scope = lambda _sql: _qa_scope_check(                               # noqa: E731
             _sql, ir_gate, strict=bool(graph_keys and gate_keys != ["demo"] and not fallback), focus_tables=focus_tables)
@@ -5935,7 +5953,7 @@ def _chat_impl():
     engine_plan = bool(plan) and not _sk and not direct
     degraded = False                           # DR-098 引擎没给出计划、改用内置模板作答:如实标出,且不进缓存
     if not plan:
-        steps.append({"step": "plan_timeout", "ok": False, "info": "引擎超时/离线 → 降级为内置模板"})
+        steps.append({"step": "plan_timeout", "ok": False, "info": "未取得引擎生成的查询计划，尝试匹配内置模板。"})
         plan = fallback_plan(q_eff, ir=ir_gate, focus_tables=focus_tables)
         degraded = True
     results, dim_warns, unresolved, blocked = [], [], [], []
@@ -5962,9 +5980,7 @@ def _chat_impl():
                 gate.validate_sql(sql)
             blocked.append(why)
             steps.append({"step": "ontology_gate", "ok": False, "info": "本体约束拦截:" + why}); continue
-        # DR-026 双盲意图检测:本体约束校验管「SQL 合不合规」,这里管「答的是不是问的那件事」。
-        # 只观测不阻断——确定性反解也会有漏判(如计算规则卡走视图名),
-        # 因误判挡住正确答案的代价远高于标注一句存疑。
+        # 对照问句和查询对象。模型计划若不一致可尝试修正，修正后仍不匹配则跳过。
         try:
             import intent_check, usage_stat
             _ic = intent_check.cross_check(_dq["q_intent"], sql, ir_gate)
@@ -5980,13 +5996,13 @@ def _chat_impl():
                         steps.append({"step": "intent_repair", "ok": True, "info": "按问句提到的业务对象重写查询"})
             if _ic["verdict"] == "mismatch" and engine_plan:      # 已保存技能复用的 SQL 只观测不阻断(DR-026)
                 unresolved.append(_ic)
-                steps.append({"step": "intent_repair", "ok": False, "info": "查询与问句对象仍对不上,不作为答案给出"})
+                steps.append({"step": "intent_repair", "ok": False, "info": "查询对象与问题仍不一致，已跳过该查询。"})
                 continue
             steps.append(intent_check.step_of(_ic))
             for _w in intent_check.dimension_check(_dq["q_intent"], sql, ir_gate):      # DR-069 维度词核对(只提示)
                 steps.append({"step": "dimension_check", "ok": False, "info": "维度存疑 · " + _w["reason"]})
                 dim_warns.append(_w)
-            # DR-026 使用度埋点:复用双盲已反解出的对象,零额外解析开销;失败静默(旁路)
+            # DR-026 使用统计复用查询对象核对结果，统计失败不影响问数。
             usage_stat.record(WORK, gate_keys[0], [o["key"] for o in _ic["actual"]["objects"]], "query")
             for _o in _ic["actual"]["objects"]:
                 if _o.get("table") and _o["table"] not in anchor.setdefault("used", []):
@@ -6165,7 +6181,7 @@ def chat_stream():
             plan = {"analyses": (_sk.get("analyses") or [])[:4], "note": "已保存技能复用"}
             yield push("skill_reuse", True, f"命中已保存技能「{(_sk.get('question') or '')[:24]}」· 复用 {len(plan['analyses'])} 条已验证 SQL,跳过引擎规划")
         elif not direct:
-            yield sse({"type": "status", "text": "智能引擎生成 SQL 分析计划(约 40-90s)…"})
+            yield sse({"type": "status", "text": "正在生成 SQL 查询计划…"})
         # 引擎计划:后台线程跑,主循环轮询 plan_steps 实时外推 + 心跳
         plan_steps, box = [], {"v": None, "done": False}
         def _run():
@@ -6195,7 +6211,7 @@ def chat_stream():
         plan = plan or box["v"]
         degraded = False
         if not plan:
-            yield push("plan_timeout", False, "引擎超时/离线 → 降级为内置模板")
+            yield push("plan_timeout", False, "未取得引擎生成的查询计划，尝试匹配内置模板。")
             plan = fallback_plan(q_eff, ir=ir_gate, focus_tables=focus_tables)
             degraded = True
         analyses = (plan.get("analyses") or [])[:4]
@@ -6229,7 +6245,7 @@ def chat_stream():
                 blocked.append(why)
                 yield push("ontology_gate", False, f"[{idx}] 本体约束拦截:{why}"); continue
             yield push("ontology_gate", True, f"[{idx}] 本体校验通过 · 表与 JOIN 键均在本体边界内")
-            try:                                     # DR-026 双盲意图检测(只观测不阻断)+ 使用度埋点
+            try:                                     # DR-026、DR-073 核对业务对象，记录实际使用情况
                 import intent_check, usage_stat
                 _ic = intent_check.cross_check(_dq["q_intent"], sql, ir_gate)
                 if _ic["verdict"] == "mismatch" and engine_plan:
@@ -6244,7 +6260,7 @@ def chat_stream():
                             yield push("intent_repair", True, f"[{idx}] 按问句提到的业务对象重写查询")
                 if _ic["verdict"] == "mismatch" and engine_plan:  # 已保存技能复用的 SQL 只观测不阻断(DR-026)
                     unresolved.append(_ic)
-                    yield push("intent_repair", False, f"[{idx}] 查询与问句对象仍对不上,不作为答案给出")
+                    yield push("intent_repair", False, f"[{idx}] 查询对象与问题仍不一致，已跳过该查询。")
                     continue
                 yield push("intent_crosscheck", _ic["verdict"] in ("aligned", "unknown"),
                            f"[{idx}] " + intent_check.step_of(_ic)["info"])
@@ -6455,7 +6471,7 @@ def diagnose_stream():
         # ③ schema 约束生成(LLM 只能在召回边界内作答)
         allowed = sorted({(o.get("cn") or o["id"]) for o in rel_objs})
         schema = "\n".join(f"表 {o.get('table')}({o.get('cn')}): " + ", ".join(a_.get("cn") or a_["col"] for a_ in (o.get("attrs") or [])[:10]) for o in rel_objs if o.get("table"))
-        yield sse({"type": "status", "text": "受本体边界约束生成候选根因(约 30-90s)…"})
+        yield sse({"type": "status", "text": "正在所选本体范围内分析可能的原因…"})
         prompt = f"""你是制造业根因诊断专家。仅依据下面给定的本体对象、关系与表结构,诊断异常。
 异常现象:{q}
 [允许引用的对象(白名单,路径只能用这些)]:{"、".join(allowed)}
@@ -8742,14 +8758,9 @@ _ACC_MIN_N = 5          # 样本下限:低于此不报准确率——小样本�
 _ACC_CACHE = {"ts": 0, "val": None}
 
 def _review_history(force=False):
-    """⑥ 可解释性第三问「历史上类似情况准确率?」——聚合人审结论。
+    """按评审前的关系状态和动词汇总人工通过率。
 
-    统计范围:只统计带 human_review 的关系,按**系统原判**(review_prior_status)分组算人审同意率。
-    这才是工程师真正要问的那一问:"系统说 verified 时,人有多少次认同?"
-    另按动词分组,暴露"哪类语义关系机器最容易判错"。
-
-    诚实规范:样本 < _ACC_MIN_N 时返回 insufficient 且**不给百分比**——两三条记录算出的
-    百分比是噪声而非证据,展示出来只会误导工程师建立错误的信任。缓存 5 分钟。
+    仅计入已评审的关系。样本小于 _ACC_MIN_N 时不返回比例，结果缓存 5 分钟。
     """
     if not force and _ACC_CACHE["val"] is not None and time.time() - _ACC_CACHE["ts"] < 300:
         return _ACC_CACHE["val"]

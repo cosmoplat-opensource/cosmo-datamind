@@ -1,18 +1,18 @@
 # DR-068 · 逻辑删除的「未删除」取值按实际数据记录
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-063-auto-cross-check-and-qa-cleaning]]、[[DR-065-end-to-end-parity-code-contracts-and-scoped-keys]]、
-  [[DR-067-scenario-regression-benchmark]];实证=`tests/unit/test_live_rows.py`、`tests/scenarios/fixtures.py`
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-063](DR-063-auto-cross-check-and-qa-cleaning.md)、[DR-065](DR-065-end-to-end-parity-code-contracts-and-scoped-keys.md)、
+  [DR-067](DR-067-scenario-regression-benchmark.md);实证=`tests/unit/test_live_rows.py`、`tests/scenarios/fixtures.py`
 
-## 上下文 / Context
+## 背景
 
 逻辑删除有三处各自判断「哪些行未删除」:构建体检把 NULL、0、'0'、'N'、'n'、'false'、空串都算未删除;
 复核脚本少了空串,删除列只认四个固定列名;问数的关联提示与口径校验则固定为「删除标记 = 0」。
 删除标记写成 'N'/'Y' 的库上,口径校验会拦下正确的 SQL,提示给出的条件(`= 0`)会把全部行过滤掉;
 用 NULL 表示未删除的库上,`= 0` 会漏掉这部分行。
 
-## 决定 / Decision
+## 设计决定
 
 - 删除列名规则与表示「未删除」的取值写入 `specs/models/valid_rows_rules.json` 的 `soft_delete.detect`,
   `ontology_domain` 读取后供构建体检使用;复核脚本独立发布,自带同样的常量,由单测核对一致。

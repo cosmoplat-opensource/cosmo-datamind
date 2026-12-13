@@ -12,6 +12,15 @@ import metric_contract
 from governance_model import GovernanceInputError
 
 
+def numeric_sql(column):
+    """SQLite SUM accepts text as zero. Count only finite numbers in trusted column expressions."""
+    return f"(typeof({column}) IN ('integer','real') AND {column} BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308)"
+
+
+def numeric_count(column):
+    return f"COUNT(CASE WHEN {numeric_sql(column)} THEN 1 END)"
+
+
 def parse(sql, *, etl=False):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 64000:
         raise GovernanceInputError("请提供一条不超过 64000 字符的查询")

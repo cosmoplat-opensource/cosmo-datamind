@@ -2,12 +2,12 @@
 
 > 2026-11-13:本记录中「孤儿记录容忍」一项已由 [DR-100](DR-100-orphans-samples-and-iris.md) 取代——重叠率未达阈值的关系保持候选,不再判 verified。其余各项仍有效。
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-069-build-agent-real-model-gaps]]、[[DR-063-auto-cross-check-and-qa-cleaning]]、
-  [[DR-065-end-to-end-parity-code-contracts-and-scoped-keys]];实证=`tests/unit/test_build_agent_gaps2.py`
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-069](DR-069-build-agent-real-model-gaps.md)、[DR-063](DR-063-auto-cross-check-and-qa-cleaning.md)、
+  [DR-065](DR-065-end-to-end-parity-code-contracts-and-scoped-keys.md);实证=`tests/unit/test_build_agent_gaps2.py`
 
-## 上下文 / Context
+## 背景
 
 DR-069 复测后,14 条核心关系中 4 条停在候选、1 条缺失;对象类型仍有误分;电子制造没有代码包时「过站 → 线别」停在候选;
 第 12 轮构建耗时从 47 秒增至约 115 秒(DR-069 记为多 10~30 秒,低估了)。逐项查明的原因:
@@ -22,7 +22,7 @@ DR-069 复测后,14 条核心关系中 4 条停在候选、1 条缺失;对象类
 - 复测中还发现:首轮范围里没有企业表时,模型把「企业」与「企业调研记录」都绑到调研表;
   问数召回只数命中个数,「配置 → config」让一串配置表挤掉了问句里原样出现的「计量关系」。
 
-## 决定 / Decision
+## 设计决定
 
 1. **孤儿记录容忍**:子键与父键键名相容、父键是父表的标识键(词根与表的核心名一致)、父键唯一、重叠不低于 20%、
    匹配去重值不少于 3 个时判为已验证,证据记录孤儿比例,说明里写明「关联取数时这部分不会出现」;验收认可该证据。

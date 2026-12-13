@@ -12,7 +12,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中运行：
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中运行：
 
 ```sh
 python -m pytest -q tests/unit/test_graph_browser_evidence.py

@@ -1,12 +1,12 @@
 # DR-080 · 问数先探查再作答、按结果核对、角色键与取值出处
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-04
-- **关联 / Refs**: [[DR-079-bird-comparison-exact-answer-and-key-names]]、[[DR-073-candidate-triage-and-independent-judging]];
+- **状态**　accepted
+- **日期**　2026-10-04
+- **关联**　[DR-079](DR-079-bird-comparison-exact-answer-and-key-names.md)、[DR-073](DR-073-candidate-triage-and-independent-judging.md);
   实证=`tests/unit/test_qa_explore.py`、`tests/unit/test_role_keys.py`、`tests/unit/test_intent_check.py`;
   实验=`../08_对比实验/结果报告.md`
 
-## 上下文 / Context
+## 背景
 
 BIRD Mini-Dev 对比实验中,DataMind 问数(精确作答)在测试集上只有 23.5%。
 同一骨干模型的 ReAct 智能体为 42.6%,换用 DataMind 本体后为 43.4%,说明问题不在本体。
@@ -23,7 +23,7 @@ BIRD Mini-Dev 对比实验中,DataMind 问数(精确作答)在测试集上只有
    另两个 JOIN 被拦下。业务库中同类情况常见:制单人与审核人都指向员工,出库仓与入库仓都指向仓库。
 7. **日期格式与取值位置要靠猜。** 上下文不给日期列的格式;问句里的编号、名称、金额不知道对应哪一列。
 
-## 决定 / Decision
+## 设计决定
 
 1. **先探查。** 规划时模型可先输出只读探查查询(`{"probes": [...]}`),看到结果后再给出分析。
    - 每轮最多 3 条,每条最多返回 20 行,最多 2 轮;最后一轮要求必须给出分析;

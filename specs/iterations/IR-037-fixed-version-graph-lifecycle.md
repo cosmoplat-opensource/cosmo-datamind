@@ -10,7 +10,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中执行以下相关回归。浏览器用例使用合成资产和临时服务。
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中执行以下相关回归。浏览器用例使用合成资产和临时服务。
 
 ```sh
 python -m pytest -q -n 2 --dist=loadfile tests/unit/test_interactive_ontology_graph*.py \

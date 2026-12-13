@@ -1,12 +1,12 @@
 # DR-067 · 场景回归基准:两种数据形态端到端比对标准答案
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-01
-- **关联 / Refs**: [[DR-064-unified-method-across-scenarios]]、[[DR-065-end-to-end-parity-code-contracts-and-scoped-keys]]、
-  [[DR-066-ai-era-development-paradigms]];
+- **状态**　accepted
+- **日期**　2026-10-01
+- **关联**　[DR-064](DR-064-unified-method-across-scenarios.md)、[DR-065](DR-065-end-to-end-parity-code-contracts-and-scoped-keys.md)、
+  [DR-066](DR-066-ai-era-development-paradigms.md);
   实证=`tests/scenarios/fixtures.py`、`tests/scenarios/bench.py`、`tests/scenarios/test_scenarios.py`、`scripts/scenario_bench.py`
 
-## 上下文 / Context
+## 背景
 
 DR-063…065 期间发现的缺陷包括:问数计数翻倍(关联缺租户条件、未排除已删除行)、口径校验误拦已验证关系、
 模型超时后降级构建全库、上传的代码包未被读取、构建流中途因变量名覆盖而中断。这些缺陷都是用真实数据
@@ -14,7 +14,7 @@ DR-063…065 期间发现的缺陷包括:问数计数翻倍(关联缺租户条�
 
 单元测试覆盖各模块的局部行为,发现不了「各模块单独正确、组合后出错」的问题。
 
-## 决定 / Decision
+## 设计决定
 
 把「端到端跑 + 与标准答案比对」做成随每次提交运行的基准:
 

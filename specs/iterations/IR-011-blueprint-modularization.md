@@ -2,7 +2,7 @@
 
 - **状态 / Status**: in-progress
 - **日期 / Date**: 2026-07-31
-- **关联 / Refs**: [[DR-043-blueprint-modularization]]、[[DR-044-json-store-abstraction]];实证=`srv_context.py`、`server.py`、集成套件 531/531 全绿(满环境;若见 5 项 apply/undo/engine 失败,系 engine_config.json 的 driver 在当前环境未注册所致,非回归——见 ARCHITECTURE §5.1)
+- **关联 / Refs**: [DR-043](../decisions/DR-043-blueprint-modularization.md)、[DR-044](../decisions/DR-044-json-store-abstraction.md);实证=`srv_context.py`、`server.py`、集成套件 531/531 全绿(满环境;若见 5 项 apply/undo/engine 失败,系 engine_config.json 的 driver 在当前环境未注册所致,非回归——见 ARCHITECTURE §5.1)
 
 ## 目标 Goal
 

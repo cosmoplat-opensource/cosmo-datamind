@@ -983,7 +983,7 @@
     },
     {
       "id": "DEMO-GRAPHS-01",
-      "criterion": "随仓分发的构建产物里,verified 关系都带完整证据(质量闸不判不通过);演示说明只列出实际存在的图谱",
+      "criterion": "随仓本体中标记为 verified 的关系均有完整证据，演示说明只列出实际存在的图谱",
       "tests": [
         "tests/unit/test_shipped_graphs.py::test_every_shipped_graph_has_evidence_behind_its_verified_relations",
         "tests/unit/test_shipped_graphs.py::test_the_demo_readme_lists_only_graphs_that_exist"
@@ -3773,7 +3773,7 @@
       "id": "PR1-LIFECYCLE-01",
       "decision": "DR-159",
       "status": "delivered",
-      "criterion": "本体生命周期:工作目录经符号链接时编辑仍生效;迁移跳过坏图谱并完成;启动时对齐外部改写;基线按内容寻址只存一份;已删除本体只在历史视图可读;开关与机器人功能同一配置来源;问数闸门不与写锁/RDF 锁形成死锁,SQL 在锁外执行后复核,数据写入不使进行中的问答失效,空白图谱项被忽略;执行器不丢刚返回的结果,设计运行有总时限;修复请求在锁外核对新鲜度时,若同号请求已先完成修复,返回其受理结果",
+      "criterion": "本体生命周期:工作目录经符号链接时编辑仍生效;迁移跳过坏图谱并完成;启动时对齐外部改写;基线按内容寻址只存一份;已删除本体只在历史视图可读;开关与机器人功能同一配置来源;问数约束检查不与写锁/RDF 锁形成死锁,SQL 在锁外执行后复核,数据写入不使进行中的问答失效,空白图谱项被忽略;执行器不丢刚返回的结果,设计运行有总时限;修复请求在锁外核对新鲜度时,若同号请求已先完成修复,返回其受理结果",
       "tests": [
         "tests/unit/test_deepqa_host_integration.py::test_legacy_delete_during_sql_is_not_blocked_and_discards_result",
         "tests/unit/test_lifecycle_gate_review_fixes.py::test_symlinked_workdir_edit_and_rewrite_publish_new_versions",
@@ -4837,8 +4837,9 @@
       "decision": "DR-195",
       "iteration": "IR-056",
       "status": "delivered",
-      "criterion": "分域审核术语和候选别名。同名跨域时先澄清，表名、相近业务域及同字段不同取值范围均需避免误解，执行时再查来源。",
+      "criterion": "按业务域审核术语和候选别名。提取别名时区分同段内不同字段及名称相近的字段。同名跨域时先澄清，表名、相近业务域及同字段不同取值范围均需避免误解，执行时再查来源。",
       "tests": [
+        "tests/unit/test_governance_boundaries.py::test_aliases_stay_with_the_named_field_within_a_sentence",
         "tests/unit/test_governance_cycle.py::test_domain_choice_before_planning_and_wrong_binding_rejected",
         "tests/unit/test_governance_cycle.py::test_qualified_homonym_keeps_its_scope_and_explicit_table",
         "tests/unit/test_governance_cycle.py::test_same_domain_scope_needs_corresponding_sql_predicate"
@@ -4953,8 +4954,11 @@
       "decision": "DR-195",
       "iteration": "IR-056",
       "status": "delivered",
-      "criterion": "以样例表验证月度金额、产量、毛利率的缺失值处理，检查产品线维表主键及字段。",
+      "criterion": "核对月度金额、产量和产品线毛利率。缺失值、非数值和无穷值不能按零计入汇总，另需核对维表主键及字段。",
       "tests": [
+        "tests/unit/test_governance_metrics.py::test_invalid_measurements_are_never_aggregated_as_zero",
+        "tests/unit/test_governance_boundaries.py::test_numeric_rule_rejects_nonfinite_storage",
+        "tests/unit/test_governance_boundaries.py::test_blank_values_are_missing_in_profiles_and_cannot_prove_uniqueness",
         "tests/unit/test_governance_metrics.py::test_actual_profit_precedes_cost_and_incomplete_month_is_partial",
         "tests/unit/test_governance_metrics.py::test_bad_month_ranges_and_missing_fields",
         "tests/unit/test_governance_metrics.py::test_monthly_output_on_either_schema",

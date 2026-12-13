@@ -1,11 +1,11 @@
 # DR-073 · 候选关系分流、问数选表修正与澄清、抽样截断标记与独立评审
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-03
-- **关联 / Refs**: [[DR-072-whole-dataset-evaluation]]、[[DR-067-scenario-regression-benchmark]];
+- **状态**　accepted
+- **日期**　2026-10-03
+- **关联**　[DR-072](DR-072-whole-dataset-evaluation.md)、[DR-067](DR-067-scenario-regression-benchmark.md);
   实证=`tests/unit/test_build_agent_gaps2.py`、`tests/scenarios/bench.py`
 
-## 上下文 / Context
+## 背景
 
 DR-072 的全库评估留下四个问题:
 
@@ -14,7 +14,7 @@ DR-072 的全库评估留下四个问题:
 3. 部分关系因孤儿记录停在候选,拦下了问数(账单明细 66% 的账单编号在账单表中找不到);
 4. 评估本身有边界:数据是抽样(大表只保留最新 2 万行)、只有一人判定真伪、只在能碳一个库上测。
 
-## 决定 / Decision
+## 设计决定
 
 ### 一、候选关系分流(`relation_triage.py`)
 

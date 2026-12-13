@@ -1,9 +1,7 @@
-# 本体半自动构建链路 · 显式编排说明(DR-050/052)
-#
-# 本文件不参与运行，用于说明 /api/build/inquire 的实际执行顺序、阻断条件和降级路径。
-# code 锚点由 tests/meta/test_ontology_pipeline_doc.py 回打源码,防止说明与实现悄悄漂移。
-# 每个节点的 sse_steps 列出它对外推送的步骤名;tests/meta/test_models.py 核对构建代码推送的步骤
-# 与这里登记的完全一致(多登记或漏登记均不通过),防止改代码后说明过时(DR-066)。
+# 本体半自动构建流程（DR-050、DR-052）
+# 说明 /api/build/inquire 的执行顺序、验证条件和失败处理。本文件不参与运行。
+# tests/meta/test_ontology_pipeline_doc.py 核对实现入口。
+# tests/meta/test_models.py 对照 sse_steps 与服务端事件名称。
 
 name: ontology_semi_automatic_build
 description: 范围/CQ → 行业/标准参照 → 来源整理 → 技能方法 → LLM 提议 → 语义复核 → 数据验证 → 参照注释 → 指标反解与核验 → 验收 → 人工复核
@@ -13,13 +11,13 @@ version: "3.1"
 
 principles:
   - 验收结果采用 pass/review/fail 三态
-  - LLM 只提议对象、关系和候选键,不得自评 verified
+  - LLM 只提议对象、关系和候选键。关系验证结果由数据检查确定
   - verified 只来自通过引用完整性检查的声明外键或可回放的完整值域裁决证据
   - 语义复核结果只触发人工复核，不覆盖可重复的数据验证结果
-  - candidate/gap 保留失败证据,不静默删除
-  - CQ 是构建输入与构建后验收;未提供时覆盖率为空而不是零或伪造值
-  - 行业/标准可不选;参照缺口待审、强约束缺口阻断,均不得为通过模板而编造证据
-  - 标准机器可读资产固定版本本地加载;不跟随 RDF/XSD import 联网,缺失时不得伪装就绪
+  - candidate 和 gap 保留未通过检查的依据
+  - 能力问题（CQ）用于限定构建范围及验收，未提供时不计算覆盖率
+  - 行业与标准可选。参照模式的缺项进入待审清单，违反强约束时验收不通过
+  - 在本地加载固定版本的标准文件，不联网解析 RDF 或 XSD 的外部引用，缺失时记录原因
   - 指标与关系同等:verified 只来自「可编译 ∧ 只读执行成功 ∧ 与参照一致」,certified 只能由人授予
   - 业务问题提议的概念/主题仅验证取数依据，业务含义和派生公式不自动认证；失效绑定退出问数上下文
 
@@ -45,7 +43,7 @@ nodes:
   - id: reference_asset_load
     type: deterministic
     code: "standard_assets.py:status / prompt_context / trace"
-    desc: 离线解析本地 RDF/XSD,核验文件、许可来源和内容指纹;资产缺失进入参照质量门
+    desc: 离线解析本地 RDF/XSD,核验文件、许可来源和内容指纹;资产缺失记入参照检查结果
 
   - id: evidence_manifest
     type: deterministic
@@ -278,4 +276,4 @@ edges:
 result_semantics:
   pass: 无阻断问题、无待审项且 CQ 已通过
   review: 候选关系、语义争议、定义不足、CQ 未提供/未完全支撑或软参照存在缺口
-  fail: 图结构不自洽、verified 证据契约被破坏或强约束存在缺口
+  fail: 图结构存在冲突、verified 证据契约被破坏或强约束存在缺口

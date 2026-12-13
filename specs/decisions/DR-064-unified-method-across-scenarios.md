@@ -1,14 +1,14 @@
 # DR-064 · 统一两种场景的半自动构建方法:概念层线索、场景画像与技能分层
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-060-build-preflight-sampling-and-rounds]]、[[DR-061-energy-carbon-skill-and-modeling-review]]、
-  [[DR-062-cross-check-and-cleaning-as-skills]]、[[DR-063-auto-cross-check-and-qa-cleaning]];
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-060](DR-060-build-preflight-sampling-and-rounds.md)、[DR-061](DR-061-energy-carbon-skill-and-modeling-review.md)、
+  [DR-062](DR-062-cross-check-and-cleaning-as-skills.md)、[DR-063](DR-063-auto-cross-check-and-qa-cleaning.md);
   实证=`concept_hints.py`、`build_prep.py:scenario|suggest_references|plan`、`server.py:build_inquire`、
   `skills_seed/ontology-build-method/`、`skills_seed/electronics-manufacturing-ontology/`、
   `skills_seed/ontology-cross-check/scripts/cross_check.py:valid_rows_channel`、`tests/unit/test_concept_hints.py`
 
-## 上下文 / Context
+## 背景
 
 平台先后在两类数据上做了半自动构建,各自形成了一套做法:
 
@@ -24,7 +24,7 @@
 两边遇到的是同一个问题的两面:**表不等于概念**,以及**先定有效行,再判唯一与重叠**。
 专用脚本不能复用到别的湖仓(厂码写死),能碳的做法又没有覆盖「多表一概念」。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 概念层线索(`concept_hints.py`,确定性、只读)
 

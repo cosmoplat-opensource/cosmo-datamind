@@ -1,10 +1,10 @@
 # DR-146 · 持久化运行、会话隔离与工件追溯
 
-- **状态 / Status**: accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
-- **日期 / Date**: 2026-11-02
-- **关联 / Refs**: [[DR-044-json-store-abstraction]]、[[DR-056-evidence-integrity-and-isolated-validation]]、[[DR-141-unified-domain-semantic-graph]]、[[DR-144-behavior-tree-compilation-as-ontology-application]]
+- **状态**　accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
+- **日期**　2026-11-02
+- **关联**　[DR-044](DR-044-json-store-abstraction.md)、[DR-056](DR-056-evidence-integrity-and-isolated-validation.md)、[DR-141](DR-141-unified-domain-semantic-graph.md)、[DR-144](DR-144-behavior-tree-compilation-as-ontology-application.md)
 
-## 上下文 / Context
+## 背景
 
 DataMind 当前 JOBS 与源项目的会话都主要依赖进程内状态，无法作为完整的跨重启运行历史。
 DataMind 已有对话持久化：本体对话保存在服务端 ont_chats.json，构建对话历史保存在浏览器 localStorage。
@@ -13,7 +13,7 @@ AgentService 当前使用一个 RLock 包围整次任务处理，包括模型调
 本体版本、模型配置、证据、编译器与产物必须形成稳定关联，不能只用文件名或当前工作目录推断来源。
 新版本发布与旧证据失效是不同事件，不应把所有历史产物一律标记失效。
 
-## 决定 / Decision
+## 设计决定
 
 1. **元数据事务化**：建议以工作目录内 SQLite 保存新增本体版本、资产索引、运行、事件及会话关联，复用平台路径限定和原子写入；现有聊天存储无需立即全量迁移，存储实现须满足可靠关联与恢复要求。
 2. **工件发布有序**：先写工件并核验摘要，再事务提交可见索引和终态，避免出现成功记录却缺少工件。

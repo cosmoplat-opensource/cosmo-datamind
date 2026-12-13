@@ -10,7 +10,7 @@
 - 在合成数据上分别验证异常阻断、无关字段正常查询、预警认领及复查。
 - 验证字段级加工血缘、无关子查询排除、模型证据与业务关系分离。
 - 对照年度订单金额和加权毛利率，查看字段检查结果和计算口径。
-- 在六表示例库上按月复算毛利率，验证同步和流式响应、起止月份、缺失成本及零分母。
+- 在六表示例库上按月复算毛利率，验证同步和流式响应、起止月份、缺失成本、非数值、无穷值及零分母。
 
 ## 复现
 
@@ -23,4 +23,5 @@ python tests/frontend/governance-cycle.py
 python tests/frontend/governance-journey.py
 python tests/frontend/governance-candidates.py
 python tests/frontend/governance-register.py
+python tests/frontend/quickstart-browser.py
 ```

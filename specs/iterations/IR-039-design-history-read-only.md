@@ -10,7 +10,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中执行以下回归。控制器测试需要 Node 在命令搜索路径中。
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中执行以下回归。控制器测试需要 Node 在命令搜索路径中。
 
 ```sh
 python -m pytest -q tests/unit/test_robotics_design_ui.py tests/unit/test_robotics_design_service.py tests/unit/test_robotics_design_http.py

@@ -5,7 +5,7 @@
 - **状态 / Status**: delivered（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159；原计划的逐步人审节点未单独记录）
 - **日期 / Date**: 2026-11-05
 - **T07 结束时**：T07 实现与全量回归 GREEN；用户要求简化默认体验，T08 整轮交付暂缓，由 [DR-148](../decisions/DR-148-minimal-robotics-task-workflow.md) / [IR-020](IR-020-minimal-robotics-task-workflow.md) 优先打通构建到行为树生成。
-- **关联 / Refs**: [[DR-141-unified-domain-semantic-graph]]、[[DR-142-robotics-source-recipes-and-reverse-build]]、[[DR-143-parameter-contracts-calibration-and-readiness]]、[[DR-145-local-domain-registration-and-application-ui]]、[[DR-146-persistent-build-runs-and-artifact-manifests]]、[[DR-147-robotics-migration-and-compatibility-validation]]。
+- **关联 / Refs**: [DR-141](../decisions/DR-141-unified-domain-semantic-graph.md)、[DR-142](../decisions/DR-142-robotics-source-recipes-and-reverse-build.md)、[DR-143](../decisions/DR-143-parameter-contracts-calibration-and-readiness.md)、[DR-145](../decisions/DR-145-local-domain-registration-and-application-ui.md)、[DR-146](../decisions/DR-146-persistent-build-runs-and-artifact-manifests.md)、[DR-147](../decisions/DR-147-robotics-migration-and-compatibility-validation.md)。
 - **前置**：[IR-018](IR-018-robotics-build-api-and-ui.md) 已于 2026-11-04 经用户确认 delivered。
 - **范围**：机器人知识维护、重建合并与评审发布。任务提取和行为树应用另立迭代。
 - **流程依据**：先登记需求与验收映射，再依次运行失败测试、实现及回归；本轮范围确认与各批测试覆盖确认分别记录。
@@ -42,7 +42,7 @@ API、RDF 类与字段标识不随文案改名；后续界面禁止把上述三�
 | AssetStore.add_version 已保存不可变 RDF/XML，parent_version_id 只验证同资产；没有工作头、并发条件或审核记录 | 增加治理事务服务、候选工作头/修订号、请求去重和追加式审核记录；保存总是生成新版本 |
 | publish_version 校验 consumer 后更新发布状态，没有署名、理由、所审差异或证据范围 | 领域发布服务在同一事务核对精确版本/摘要和审核记录，再登记发布；保留既有内部 API 兼容性 |
 | 候选载荷只验证 RDF/XML 语法；consumer.validate_graph 检查协议/SHACL/模板，并允许未解决作者参数 | 分开“可保存的缺信息草稿”“结构可发布”“任务证据是否足够”；不要求草稿先具备全部业务知识 |
-| grounding.resolve_request 已读取零件类型、工位/载具/槽位、参数配置和确认状态 | 表单操作映射到这些实际 RDF 关系；生成侧继续读取同一权威载荷，不能建立另一套编辑 JSON 真相源 |
+| grounding.resolve_request 已读取零件类型、工位/载具/槽位、参数配置和确认状态 | 表单操作映射到这些实际 RDF 关系；生成侧继续读取同一权威载荷，编辑后的 JSON 不得作为另一套独立数据源 |
 | compatibility_confirmed 当前检查来源主 XML hash、类型/实现/槽位、确认状态、依据字符串和到期时间 | 新治理版本增加节点模型与受影响配置范围的证据约束、审核关联和撤销检查；不能直接把状态字符串改成 confirmed |
 | invocation 身份由 tree_id/index 组成，步骤移动时同一索引可能代表不同调用 | 重建采用显式基线和语义前置条件；身份不明/顺序改变阻止自动重放，不按旧序号匹配 |
 | 版本详情从 metadata.build_run_id 读取原构建 result/artifacts | 增加版本专属验证报告/下载登记；编辑版本不能下载原构建 OWL 冒充当前版本 |

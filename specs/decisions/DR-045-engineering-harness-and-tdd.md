@@ -1,11 +1,10 @@
 # DR-045 · 工程校验与 TDD 基础设施
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[IR-007-tdd-foundation]]、[[DR-046-deterministic-module-unit-tests]];实证=`pyproject.toml`、`.github/workflows/ci.yml`、`.pre-commit-config.yaml`、`tests/meta/test_doc_consistency.py`
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[IR-007](../iterations/IR-007-tdd-foundation.md)、[DR-046](DR-046-deterministic-module-unit-tests.md);实证=`pyproject.toml`、`.github/workflows/ci.yml`、`.pre-commit-config.yaml`、`tests/meta/test_doc_consistency.py`
 
-## 上下文 / Context
+## 背景
 
 本系统 SDD 规约成熟(34 DR / 6 IR),但工程校验缺失:
 无 CI、无 lint 配置、无覆盖率度量、依赖 0 条固定版本。
@@ -14,7 +13,7 @@
 连「为本体造漂移检测」的团队,自己的文档漂移都没有校验拦截。
 且 535 条 `chk()` 是**实现之后**补写的集成级表征锁,不是**实现之前**的失败验收(非 TDD)。
 
-## 决定 / Decision
+## 设计决定
 
 1. **单一事实源 `pyproject.toml`**:pytest 发现 + coverage(确定性模块)+ ruff + mypy 全在此声明。
 2. **lint 只抓真 bug**:ruff 选 `F`(pyflakes,含重复字典键 F601)+ `B`(bugbear,含闭包捕获 B023);

@@ -187,7 +187,7 @@ async function govLoad(){
  ${gvControl('technical_reviewer','普通标准技术联系人','关键数据元在草稿中单独复核')}
  <label>受影响的动作（可多选）<select multiple id="gv_actions" size="3"></select></label></div>
  <details><summary>附加文档与加工血缘</summary>
- <div class="gv-form">${gvControl('document','业务文档节选','如 实际毛利（别名：实毛、实际利润）','textarea')}
+ <div class="gv-form">${gvControl('document','业务文档节选','如 实际毛利（别名：实际毛利额）','textarea')}
  ${gvControl('sql','加工脚本（仅解析）','SELECT SUM(amount) AS total FROM orders','textarea')}
  ${gvControl('output','绑定的输出列','多列时指定输出别名')}</div>
  <button class="ghost" data-op="lineage">预览字段血缘</button> <button class="ghost" data-op="caliber">提取口径草稿</button>

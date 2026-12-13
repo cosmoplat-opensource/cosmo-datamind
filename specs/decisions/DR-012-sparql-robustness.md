@@ -39,5 +39,5 @@ rdflib 判为非法(`sendTextarea→ERR` vs `sendGood→ok 20`,首异点 char 13
 - `sparql 12并发全200(线程安全)`:12 并发默认示例全 200——锁定 #2。
 
 ## 关联
-- [[DR-006-security-model]](SPARQL 禁 SERVICE/FROM 外链;本 DR 补线程安全与报错诚实)
-- [[DR-010-iof-bfo-alignment]](SPARQL substrate = IOF 注释化 Turtle,与导出同底)
+- [DR-006](DR-006-security-model.md)
+- [DR-010](DR-010-iof-bfo-alignment.md)

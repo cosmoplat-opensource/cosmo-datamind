@@ -1,12 +1,12 @@
 # DR-061 · 能源与碳排放领域技能,以及「一表一对象」建模方式的复核
 
-- **状态 / Status**: accepted(技能);流水线结构调整改以技能落地,见 [[DR-062-cross-check-and-cleaning-as-skills]]
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-050-executable-ontology-build-gate]]、[[DR-059-long-document-evidence-and-energy-carbon-reference]]、
-  [[DR-060-build-preflight-sampling-and-rounds]];
+- **状态**　accepted(技能);流水线结构调整改以技能落地,见 [DR-062](DR-062-cross-check-and-cleaning-as-skills.md)
+- **日期**　2026-09-30
+- **关联**　[DR-050](DR-050-executable-ontology-build-gate.md)、[DR-059](DR-059-long-document-evidence-and-energy-carbon-reference.md)、
+  [DR-060](DR-060-build-preflight-sampling-and-rounds.md);
   实证=`skills_seed/energy-carbon-ontology/SKILL.md`、`tests/unit/test_energy_carbon_skill.py`
 
-## 上下文 / Context
+## 背景
 
 用现有流水线为能碳平台 5 个业务库(389 张业务表)构建本体后,对产出做了合理性复核,发现以下问题:
 
@@ -23,7 +23,7 @@
 「能源与碳排放分开」「数据驱动 + 数据验证」两个方向保持不变;「一表一对象」的产出只能作为
 映射层与证据层,领域本体还需要一个概念层。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 新增领域技能 `energy-carbon-ontology`(accepted)
 

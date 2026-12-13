@@ -1,10 +1,5 @@
 # -*- coding: utf-8 -*-
-"""文档-代码一致性自检(DR-045)。
-
-审计发现:他们为「本体」造了 drift_check/compat_check,自己的 ARCHITECTURE 路由/断言
-计数却曾漂移(文档称 119/531,实为 122/535)。本测试把真实计数与规范值对齐——
-代码一变即红,逼你同步更新文档与此常量。这是「文档漂移」的确定性校验。
-"""
+"""按源码核对架构说明、项目首页与设计索引的路由和检查点数量（DR-045）。"""
 import ast
 import re
 import pathlib
@@ -78,7 +73,7 @@ def _stale_counts(doc, *, skip_route_re=None):
 
 
 def test_architecture_doc_counts_not_stale():
-    """ARCHITECTURE.md 若写了具体路由/断言数,必须与规范值一致(抓已知的 119/531 漂移)。"""
+    """核对架构说明中的总数，分项统计除外。"""
     doc = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
     # 架构图里按文件分项列出(server 116 + bp_engine 5),这些不是总数
     stale = _stale_counts(doc, skip_route_re=r"server\.py|bp_\w+\.py|\+")
@@ -86,8 +81,17 @@ def test_architecture_doc_counts_not_stale():
 
 
 def test_readme_counts_not_stale():
-    """README 是用户第一入口,其断言数同样必须与规范值一致
-    (曾停在 531 而实际 535——此前 meta 测试只盯 ARCHITECTURE,漏了 README)。"""
+    """核对首页中的总数。"""
     doc = (ROOT / "README.md").read_text(encoding="utf-8")
     stale = _stale_counts(doc, skip_route_re=r"server\.py|bp_\w+\.py|\+")
     assert not stale, "README.md 计数已漂移: " + "; ".join(stale)
+
+
+def test_design_index_matches_documents_and_source_counts():
+    directory = ROOT / "specs"
+    index = (directory / "map.md").read_text(encoding="utf-8")
+    for group in ("decisions", "iterations"):
+        for page in (directory / group).glob("*.md"):
+            assert f"]({group}/{page.name})" in index, f"索引缺少 {page.name}"
+    assert f"{EXPECT_ROUTES} 个路由声明" in index
+    assert f"{EXPECT_ASSERTIONS} 个集成检查点" in index

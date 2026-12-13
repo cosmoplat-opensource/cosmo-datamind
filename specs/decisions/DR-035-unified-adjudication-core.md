@@ -1,11 +1,10 @@
 # DR-035 · 单一裁决核 dao_core(消两份漂移实现)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[DR-002-multimodal-llm-anti-hallucination-build]]、[[DR-011-generalized-adjudication]]、[[IR-008-adjudication-core-convergence]];实证=`dao_core.py`、`quick_build.py`、`tests/unit/test_dao_core.py`、108 表 demo(demo_metrics.db)265/104 逐值回归
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[DR-002](DR-002-multimodal-llm-anti-hallucination-build.md)、[DR-011](DR-011-generalized-adjudication.md)、[IR-008](../iterations/IR-008-adjudication-core-convergence.md);实证=`dao_core.py`、`quick_build.py`、`tests/unit/test_dao_core.py`、108 表 demo(demo_metrics.db)265/104 逐值回归
 
-## 上下文 / Context
+## 背景
 
 裁决逻辑此前有**两份漂移实现**,门槛已经不一致:
 
@@ -23,7 +22,7 @@
 两份各自演化,`quick_build` 少了 MIN_DISTINCT 与 PK-作子键排除,**结构上比它声称对齐的引擎更易假阳**;
 审计并指出两处此前未察觉的漂移(非唯一父键处置、命名校验口径)。
 
-## 决定 / Decision
+## 设计决定
 
 1. **抽出单一裁决核 `dao_core.py`**:自包含、零外部依赖(与本仓「quick_build 零依赖」一致),
    **与数据访问方式无关**——只吃「已抽取信号」(子/父键 distinct 集合、父键是否唯一、列名),

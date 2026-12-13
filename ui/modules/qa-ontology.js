@@ -92,7 +92,7 @@ function dqHeroScoped() {
     : '';
   const examples = names.length ? '' : `<div class="egs">${EG_Q.map(q => `<span class="eg" onclick="dqAskEg(${esc(JSON.stringify(q))})">${esc(q)}</span>`).join('')}</div>`;
   return `<div class="dq-hero"><h1>${title}</h1>`
-    + `<p>输入自然语言问题，系统在 ${source} 的对象、关系与可查询表边界内生成 SQL、图表和分析说明；执行过程与数据出处可追溯。</p>`
+    + `<p>输入问题后，可在结果中查看查询语句、数据来源和计算过程。</p>`
     + status + examples + `</div>`;
 }
 

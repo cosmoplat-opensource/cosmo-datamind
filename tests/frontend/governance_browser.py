@@ -1,9 +1,10 @@
 """Run directly in an isolated workdir. No online model and no production data."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import tempfile
 from threading import Thread
@@ -16,20 +17,35 @@ sys.path.insert(0, str(ROOT))
 
 
 @contextmanager
-def governance_page(evaluate=False):
+def governance_page(evaluate=False, *, tutorial=False):
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         work = Path(tmp) / "work"
         work.mkdir()
-        for seed in ("demo_ir.json", "action_types.json"):
-            shutil.copyfile(Path(os.environ.get("DATAMIND_TEST_FIXTURES", ROOT / "workdir")) / seed, work / seed)
-        db = Path(tmp) / "test.db"
-        shutil.copyfile(ROOT / "examples/demo_metrics.db", db)
+        if not tutorial:
+            for seed in ("demo_ir.json", "action_types.json"):
+                shutil.copyfile(Path(os.environ.get("DATAMIND_TEST_FIXTURES", ROOT / "workdir")) / seed, work / seed)
+        db = work / "demo.db" if tutorial else Path(tmp) / "test.db"
+        if tutorial:
+            for key in tuple(os.environ):
+                if key.startswith("DATAMIND_LLM_") or key in {"CLAW_DRIVER", "DATAMIND_PIN_DRIVER"}:
+                    del os.environ[key]
+            with closing(sqlite3.connect(db)) as conn:
+                conn.executescript((ROOT / "examples/sample_db.sql").read_text())
+        else:
+            shutil.copyfile(ROOT / "examples/demo_metrics.db", db)
         os.environ.update(
             DATAMIND_DB=str(db), DATAMIND_WORKDIR=str(work), DATAMIND_ENGINE_DIR=tmp, DATAMIND_OUTPUTS_DIR=tmp
         )
+        if tutorial:
+            import quick_build
+
+            ir = quick_build.build(str(db), str(work / "built_myfirst.json"), "我的第一张本体")
+            assert len(ir["objects"]) == len(ir["relations"]) == 6
+            assert sum(r["status"] == "verified" for r in ir["relations"]) == 4
         import server
 
-        server._drv_order = lambda *a, **k: []
+        if not tutorial:
+            server._drv_order = lambda *a, **k: []
         if evaluate:
             server._eval_sql_gen = lambda *a, **k: (
                 "SELECT round(sum(amount)/10000,1) FROM fact_sales_order WHERE status<>'returned'",
@@ -50,11 +66,13 @@ def governance_page(evaluate=False):
             page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort())
             page.goto(base, wait_until="networkidle")
             page.set_default_timeout(5500)
-            page.locator(".nav[data-p=quality]").click()
-            page.select_option("#gv_table", "fact_sales_order")
-            page.select_option("#gv_column", "amount")
+            if not tutorial:
+                page.locator(".nav[data-p=quality]").click()
+                page.select_option("#gv_table", "fact_sales_order")
+                page.select_option("#gv_column", "amount")
             yield page, base, errors
         finally:
             browser.close()
             http.shutdown()
             worker.join(5)
+            http.server_close()

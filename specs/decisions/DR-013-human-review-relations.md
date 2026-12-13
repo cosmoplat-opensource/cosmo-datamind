@@ -20,7 +20,7 @@
 4. **UI 三处**:
    - 新模块「**本体评审**」(#review,数据建模组):图谱选择 + 待审/已通过/已否决 KPI + 关系表逐条 通过/否决/改动词 + 撤销上一步;待审行高亮。
    - **本体图谱页边详情卡**追加人审动作行(通过/否决/改动词/评审队列↗);relation 详情端点失败时用边数据降级渲染(app 形状可用)。
-   - **构建结果卡**加「进入人审 ↗」——问询台构建 → 人审闭环。
+   - **构建结果卡**加「进入人审 ↗」——在构建结果中直接发起人工评审。
 
 ## 不变量
 
@@ -47,4 +47,4 @@
 
 ## 关联
 
-- [[DR-007-url-hash-routing]](反幻觉:verified 仅数据裁决)· [[DR-009-object-cn-display]](对话编辑白名单op)· [[DR-011-generalized-adjudication]](泛化裁决/semantic 字段,评审页展示其结论)
+- [DR-007](DR-007-url-hash-routing.md)· [DR-009](DR-009-object-cn-display.md)· [DR-011](DR-011-generalized-adjudication.md)

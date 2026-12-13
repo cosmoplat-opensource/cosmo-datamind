@@ -1,6 +1,8 @@
 """Read-only monthly measurements supported by the built-in manufacturing example."""
 import re
 
+from query_evidence import numeric_count
+
 
 def columns(conn, table):
     if table not in ('fact_sales_order', 'fact_production_output'):
@@ -20,7 +22,7 @@ def sales_query(fields, months=()):
     else:
         return ''
     # A missing amount or cost leaves the group unevaluable, not a zero-profit order.
-    profit = f'CASE WHEN count(amount)=count(*) AND count({required})=count(*) THEN {profit} END'
+    profit = f'CASE WHEN {numeric_count("amount")}=count(*) AND {numeric_count(required)}=count(*) THEN {profit} END'
     where = ''
     if months:
         if (len(months) != 2 or
@@ -28,7 +30,7 @@ def sales_query(fields, months=()):
                 or months[0] > months[1]):
             raise ValueError('无效的月份范围')
         where = f" WHERE substr(order_date,1,7) BETWEEN '{months[0]}' AND '{months[1]}'"
-    return (f'SELECT substr(order_date,1,7) AS 月, CASE WHEN count(amount)=count(*) THEN round(sum(amount)/10000.0,2) END AS 收入_万, '
+    return (f'SELECT substr(order_date,1,7) AS 月, CASE WHEN {numeric_count("amount")}=count(*) THEN round(sum(amount)/10000.0,2) END AS 收入_万, '
             f'round(({profit})/10000.0,2) AS 毛利_万, '
             f'round(100.0*({profit})/nullif(sum(amount),0),2) AS 毛利率_pct '
             f'FROM fact_sales_order{where} GROUP BY 1 ORDER BY 1')
@@ -37,7 +39,7 @@ def sales_query(fields, months=()):
 def production_query(fields):
     for day, qty in [('output_date', 'quantity'), ('stat_date', 'qty_actual')]:
         if {day, qty} <= fields:
-            return (f'SELECT substr({day},1,7) m, CASE WHEN count({qty})=count(*) THEN round(sum({qty}),0) END qty '
+            return (f'SELECT substr({day},1,7) m, CASE WHEN {numeric_count(qty)}=count(*) THEN round(sum({qty}),0) END qty '
                     'FROM fact_production_output GROUP BY 1 ORDER BY 1')
     return ''
 
@@ -89,7 +91,7 @@ def answer_status(question, plan, results, definition=None):
                 state, reason = 'answered', ''
             else:
                 state = 'partial' if computed else 'unanswered'
-                reason = '部分月份缺少必要字段值，或收入合计为零。'
+                reason = '部分月份的金额或毛利数据缺失、格式无效，或收入合计为零。'
             return {'state': state, 'requested': requested, 'computed': computed, 'reason': reason}
     if any(any(re.search(r'毛利率|margin', c, re.I) for c in r['data']['columns'])
            for r in results if r['data']['rows']):

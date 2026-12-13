@@ -204,7 +204,7 @@ async def main():
             await pg.wait_for_timeout(300)
             t = await pg.inner_text("#p_chat")
             ok("问数出结果", t.replace("\n", " ")[-70:])
-            (ok if ("意图" in t) else bad)("执行记录含双盲意图步骤")
+            (ok if ("意图" in t) else bad)("执行记录显示查询意图核对结果")
             # DR-032 锚定可视化改版后叫「本体如何约束本次分析」:四步链路 + 可展开的技术证据
             (ok if ("本体如何约束本次分析" in t) else bad)("对话框内出现本体约束区块")
             nsvg = await pg.evaluate(
@@ -278,9 +278,9 @@ async def main():
             (ok if vis and '"inview":true' in vis else bad)("常驻锚定条在视口内", str(vis))
             bt = await pg.inner_text("#dq_ancbar")
             (ok if picked[1][:8] in bt else bad)("锚定条显示锚定本体名", bt[:40])
-            # 改版后的常驻条:规划候选 / SQL 实际使用 / JOIN 三枚数字牌
-            (ok if ("规划候选" in bt and "SQL 实际使用" in bt) else bad)(
-                "锚定条显示规划候选与实际使用", bt[:60])
+            # 常驻栏分别显示候选表数、实际用表数和连接次数。
+            (ok if ("张候选表" in bt and "张实际用表" in bt) else bad)(
+                "本体约束栏区分候选表和实际用表", bt[:60])
             ok("锚定条反馈流程标记", "有 JOIN 计数" if "JOIN" in bt else "无 JOIN(合法)")
             await pg.click("#dq_ancbar button:has-text('查看约束说明')")
             await pg.wait_for_timeout(600)
@@ -290,11 +290,11 @@ async def main():
             await pg.click("#dq_ancbar button:has-text('在图谱中定位')")
             await pg.wait_for_timeout(4000)
             hb = await pg.inner_text("#g_hlbar")
-            (ok if "问数锚定视图" in hb else bad)("图谱页出现锚定高亮提示", hb[:70])
+            (ok if "本次查询" in hb and "规划候选" in hb else bad)("图谱页显示查询范围", hb[:70])
             import re as _re
-            m = _re.search(r"的\s*(\d+)/(\d+)\s*个对象", hb)
+            m = _re.search(r"图中共\s*(\d+)\s*个对象，规划候选\s*(\d+)\s*个", hb)
             # 小本体可能被整体召回(N==M),那是正确结果;要守的是 0<N<=M
-            (ok if m and 0 < int(m.group(1)) <= int(m.group(2)) else bad)(
+            (ok if m and 0 < int(m.group(2)) <= int(m.group(1)) else bad)(
                 "高亮数量有据且不超过本体规模", m.group(0) if m else hb[:50])
             if m and m.group(1) == m.group(2):
                 ok("本体被整体召回", "%s —— 小本体的正常结果,看不出淡出对比" % m.group(0))

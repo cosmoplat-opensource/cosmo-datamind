@@ -2,8 +2,8 @@
 
 - **状态 / Status**: delivered
 - **日期 / Date**: 2026-09-01
-- **关联 / Refs**: [[DR-052-build-industry-and-standard-references]]、
-  [[DR-050-executable-ontology-build-gate]]
+- **关联 / Refs**: [DR-052](../decisions/DR-052-build-industry-and-standard-references.md)、
+  [DR-050](../decisions/DR-050-executable-ontology-build-gate.md)
 
 ## 目标 Goal
 

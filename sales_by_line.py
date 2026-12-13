@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from query_evidence import numeric_count
+
 TABLES = {"fact_sales_order", "dim_product", "dim_product_line"}
 
 
@@ -53,11 +55,13 @@ def followup(previous, reply):
 
 
 def sql_for(target, with_margin):
-    fields = "CASE WHEN COUNT(s.amount)=COUNT(*) THEN ROUND(SUM(s.amount),2) END AS 销售额_元"
+    amounts = numeric_count("s.amount")
+    fields = f"CASE WHEN {amounts}=COUNT(*) THEN ROUND(SUM(s.amount),2) END AS 销售额_元"
     if with_margin:
+        profits = numeric_count(f"s.{target.margin}")
         fields += (
-            f", COUNT(*)-COUNT(s.{target.margin}) AS 缺毛利笔数, "
-            f"CASE WHEN COUNT(s.amount)=COUNT(*) AND COUNT(s.{target.margin})=COUNT(*) "
+            f", COUNT(*)-{profits} AS 缺毛利笔数, "
+            f"CASE WHEN {amounts}=COUNT(*) AND {profits}=COUNT(*) "
             f"THEN ROUND(100.0*SUM(s.{target.margin})/NULLIF(SUM(s.amount),0),2) END AS {target.ratio}_pct"
         )
     predicates = []
@@ -139,7 +143,7 @@ def verified_status(question, results, plan):
     if state != "answered":
         reason = (
             plan.get("unavailable")
-            or f"部分产品线缺少金额或{target.basis}毛利，或销售额合计为零。无法计算的位置保留为空。"
+            or f"部分产品线的金额或{target.basis}毛利缺失、格式无效，或销售额合计为零。无法计算的位置保留为空。"
         )
     return {"state": state, "requested": requested, "computed": computed, "reason": reason}
 
@@ -172,7 +176,7 @@ def rule_cards(question, results):
                 target.ratio,
                 "%",
                 target.margin,
-                f"{target.basis}毛利合计 ÷ 销售额合计 × 100。金额或毛利缺失、分母为零时留空。",
+                f"{target.basis}毛利合计 ÷ 销售额合计 × 100。金额或毛利缺失、格式无效或分母为零时留空。",
             )
         )
     return cards

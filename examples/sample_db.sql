@@ -1,16 +1,14 @@
--- COSMO DataMind 示例数据库
--- 用法: sqlite3 demo.db < examples/sample_db.sql
---
--- 造一个最小但完整的制造业数仓切片:3 张维表 + 2 张事实表 + 1 张汇总表。
--- 刻意保留两处「真实数据才有」的特征,好让本体构建有东西可裁决:
---   1) 表间无声明外键 —— 关系只能靠取值重叠自证(这正是半自动构建要解决的)
---   2) 同一实体在不同表里列名不同(line_id / prod_line_id) —— 考验列名词根判定
+-- COSMO DataMind 六表制造业示例（合成数据）
+-- 在新建的 SQLite 文件上运行。脚本会删除并重建以下六张同名表。
+-- 包含 3 张维表、2 张事实表和 1 张汇总表，未声明外键。
+-- 产品表的 prod_line_id 和生产线表的 line_id 表示同一生产线。
+-- 产品编号 prod_id 和产出记录编号 output_id 取值有重叠，业务含义不同。
 
 DROP TABLE IF EXISTS dim_product;
 CREATE TABLE dim_product (
   prod_id      INTEGER PRIMARY KEY,
   prod_name    TEXT,      -- 产品名称
-  prod_line_id INTEGER,   -- 所属产线(与 dim_production_line.line_id 同源,列名不同)
+  prod_line_id INTEGER,   -- 所属生产线，对应 dim_production_line.line_id
   unit_price   REAL       -- 单价(元)
 );
 

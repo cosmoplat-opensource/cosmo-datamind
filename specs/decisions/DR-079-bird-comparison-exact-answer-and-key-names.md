@@ -1,12 +1,12 @@
 # DR-079 · 与 EvoOntology 对比实验:精确作答、驼峰与复数表名、带角色前缀的键名
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-04
-- **关联 / Refs**: [[DR-077-in-db-dictionary-and-comment-veto]]、[[DR-062-cross-check-and-cleaning-as-skills]];
+- **状态**　accepted
+- **日期**　2026-10-04
+- **关联**　[DR-077](DR-077-in-db-dictionary-and-comment-veto.md)、[DR-062](DR-062-cross-check-and-cleaning-as-skills.md);
   实证=`tests/unit/test_exact_answer.py`、`tests/unit/test_dao_core.py`、`tests/unit/test_cross_check_skill.py`;
   实验记录=`../08_对比实验/README.md`
 
-## 上下文 / Context
+## 背景
 
 在 BIRD Mini-Dev 上与 EvoOntology(arXiv 2609.15779)做对比实验时,发现以下问题。
 
@@ -19,7 +19,7 @@
    结果 codebase_community 库的 9 条真外键全部被降为候选。
 4. **带角色前缀的键名被判为"列名词根不一致"。** 如 `OwnerUserId → users.Id`、`ExcerptPostId → posts.Id`,这类键名在业务库中很常见(created_by_user_id 等)。
 
-## 决定 / Decision
+## 设计决定
 
 1. **精确作答**(`/api/chat` 的 `answer_style: "exact"`):
    - 只取 1 个分析;

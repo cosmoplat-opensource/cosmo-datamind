@@ -721,24 +721,24 @@ chk("CH6 断开段→broken 且定位到段", _cqc.check_chain(["甲","丁"],_ci
 chk("CH7 节点不存在→unanswerable", _cqc.check_chain(["甲","不存在"],_cir)["verdict"]=="unanswerable")
 chk("CH8 链路断点进入待补清单", len(_cqc.chain_gaps(_cqc.check_chain(["甲","丁"],_cir)))>=1)
 
-print("=== IU. 双盲意图检测与使用度(DR-026)===")
+print("=== IU. 查询对象核对与使用统计(DR-026)===")
 import intent_check as _icm, json as _j2
 _iir=_j2.load(open("workdir/demo_ir.json"))
 _e=next(o for o in _iir["objects"] if o.get("cn")=="业务员维度表")
 _c=next(o for o in _iir["objects"] if o.get("cn")=="客户维度表")
 chk("IU1 意图一致→aligned", _icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_e['table']}", _iir)["verdict"]=="aligned")
-chk("IU2 答非所问→mismatch(校验放行也拦得住)", _icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_c['table']}", _iir)["verdict"]=="mismatch")
+chk("IU2 使用无关数据表时判为 mismatch", _icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_c['table']}", _iir)["verdict"]=="mismatch")
 chk("IU3 漏维度→partial", _icm.cross_check(f"{_e['cn']}和{_c['cn']}对比", f"SELECT * FROM {_e['table']}", _iir)["verdict"]=="partial")
 chk("IU4 无锚点→unknown(不冒充通过)", _icm.cross_check("随便看看", "SELECT 1", _iir)["verdict"]=="unknown")
 chk("IU5 CTE 不当作真实表", _icm.actual_intent(f"WITH tmp AS (SELECT * FROM {_e['table']}) SELECT * FROM tmp", _iir)["tables"]==[_e["table"].lower()])
 chk("IU6 mismatch 给出澄清建议而非直接给答案", "澄清" in _icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_c['table']}", _iir)["advice"])
-chk("IU7 两通道互不透传(声明只看问句)", not _icm.declared_intent(f"{_e['cn']}", _iir)["objects"][0].get("sql"))
+chk("IU7 问句对象记录不含 SQL", not _icm.declared_intent(f"{_e['cn']}", _iir)["objects"][0].get("sql"))
 _st=_icm.step_of(_icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_c['table']}", _iir))
 chk("IU8 步骤条目结构一致(step/ok/info)", set(_st)=={"step","ok","info"} and _st["ok"] is False)
 r=g("/api/ont/usage/demo"); _us=r.json()
 chk("IU9 使用度 200 + 覆盖率", r.status_code==200 and "coverage" in _us and _us["objects"]>0)
 chk("IU10 交叉证据强度(强/弱关系计数)", all(k in _us["top"][0] for k in ("strong_rels","weak_rels","calls")))
-chk("IU11 零调用不武断裁剪(标注窗口前提)", "窗口" in _us["note"])
+chk("IU11 未调用对象需结合统计窗口核对", "窗口" in _us["note"])
 r=g("/api/ont/usage/a..b"); chk("IU12 穿越键→400", r.status_code==400)
 r=g("/api/ont/usage/nope"); chk("IU13 图谱不存在→404", r.status_code==404)
 import usage_stat as _usm, tempfile as _tf
@@ -1167,7 +1167,7 @@ chk("AA9 M1 空输入不崩", _srvmod._stability_annotate({},{})[0]["jaccard"]==
 _sd=_srvmod._stability_annotate.__doc__ or ""
 chk("AA10 M1 明确不作否决权(设计留痕)", "不作否决权" in _sd or "不应因" in _sd)
 
-print("=== AB. 反馈反馈流程与历史准确率(⑤⑥)===")
+print("=== AB. 人工评审记录与分组通过率===")
 # 无数据时须如实降级,不给误导性百分比
 _a0=g("/api/ont/accuracy?force=1").json()
 chk("AB1 accuracy 端点可用", "overall" in _a0 and "min_n" in _a0)
@@ -1287,7 +1287,7 @@ chk("AN12 前端锚定渲染函数存在并被三处接线",
 chk("AN13 超出上限时显式说明截断(不静默少画)",
     "图中只画了 ${CAP} 个对象" in _qa_anchor and "仍在规划上下文中，模型可以使用" in _qa_anchor)
 chk("AN14 UI 先解释本体约束再提供技术证据", "本体如何约束本次分析" in _qa_anchor
-    and "为什么选入规划上下文" in _qa_anchor and "查看关系图（技术证据）" in _qa_anchor)
+    and "候选表的选择依据" in _qa_anchor and "查看关系图（技术证据）" in _qa_anchor)
 
 # ═══════════ AO. 选中图谱作锚定本体(DR-033)═══════════
 print("=== AO. 选中图谱作锚定本体(DR-033)===")
@@ -1375,14 +1375,14 @@ chk("AO24 锚定条在实时/终局/翻历史三处都刷新",
     (_ui+_qa_anchor).count("dqAncBar(") >= 5)
 chk("AO25 锚定条与气泡复用同一段渲染(bare 模式,不做第二份实现)",
     "function dqAnchorHTML(a,bare)" in _qa_anchor and "dqAnchorHTML(a,true)" in _qa_anchor and "return bare?inner:" in _qa_anchor)
-chk("AO26 可跳本体图谱高亮本次锚定的那一块",
-    "function dqAncHighlight" in _qa_anchor and "GRAPH_HL" in _qa_anchor and "问数锚定视图" in _ui)
+chk("AO26 可在本体图谱中定位实际用表",
+    "function dqAncHighlight" in _qa_anchor and "GRAPH_HL" in _qa_anchor and "个对应 SQL 使用的表" in _ui)
 chk("AO27 图谱渲染按高亮集淡出非锚定节点与关系",
     "function _g6build(g,hl)" in _graph_render and "hl.set.has(n.id)" in _graph_render
     and "hl.set.has(e.s)&&hl.set.has(e.t)" in _graph_render)
 chk("AO28 高亮提示条独立于 g_info(后者会被元数据覆盖回调覆写)",
     'id="g_hlbar"' in _ui and "$('#g_hlbar')" in _ui)
-chk("AO29 高亮可一键清除", "清除高亮，看完整图谱" in _ui)
+chk("AO29 高亮可一键清除", "清除高亮" in _ui and "GRAPH_HL=null;drawGraph(" in _ui)
 chk("AO30 新对话清空锚定条,不残留上一轮", "DQ_ANC_LAST=null;dqAncBar(null)" in _ui)
 chk("AO31 切到根因诊断清空锚定条(共用视图容器,免得指向另一条链路)",
     _ui.count("DQ_ANC_LAST=null;dqAncBar(null)") >= 3)

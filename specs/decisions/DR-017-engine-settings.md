@@ -20,9 +20,11 @@
 - 清 Key 只删配置不弹 env → GET 掩码仍显示;显式 `os.environ.pop`。
 - openclaw 运行时注册在 serve_claw import 时 —— available() 结果取决于 import 顺序,配置端点需主动触发。
 
-## 增补(同日):Claude Code 模型清单实测扩充
+## 运行时和连接验证
 
-用户指出 Opus 已到 5.0 —— **实测证实**(逐个跑 `claude -p --model X`):`claude-opus-5` 可用且为最新;别名 `opus` 现解析到 claude-opus-5、`sonnet`→claude-sonnet-5、`haiku`→claude-haiku-4-5(别名自动跟踪最新,推荐)。全量可用清单:claude-opus-5 / claude-opus-4-8 / claude-sonnet-5 / claude-fable-5 / claude-haiku-4-5-20251001 + 三个别名;`opus-5` 这种写法无效(已排除)。当前默认已切 claude-opus-5(连通 8.8s)。教训:**模型清单不靠记忆靠实测** —— 逐个真跑一条最小指令验证后才进选项。
+设置页中的模型列表是可编辑的候选项。服务端支持的模型和别名取决于运行时版本、服务地址和账号授权。保存端点配置后，页面显示“已配置”。更换端点或模型时，应重新测试连接。
+
+测试使用当前表单中的地址、密钥与模型名。留空的密钥只在地址与已保存端点一致时复用。收到 HTTP 响应后还要检查消息格式和正文。模型列表接口返回空列表或不兼容的结构时，用户仍可手动填写模型名。
 
 ## 边界
 

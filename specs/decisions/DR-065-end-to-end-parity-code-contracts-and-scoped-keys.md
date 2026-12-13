@@ -1,14 +1,14 @@
 # DR-065 · 两种场景逐环节走通:代码契约、有效行四规则、按来源库问数
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-064-unified-method-across-scenarios]]、[[DR-063-auto-cross-check-and-qa-cleaning]]、
-  [[DR-033-selected-ontology-as-anchor]];
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-064](DR-064-unified-method-across-scenarios.md)、[DR-063](DR-063-auto-cross-check-and-qa-cleaning.md)、
+  [DR-033](DR-033-selected-ontology-as-anchor.md);
   实证=`code_contracts.py`、`server.py:_read_asset_text|_gather_evidence|_adjudicate_ir|_qa_source_for|_validate_sql_ontology|_join_hints|build_context`、
   `quick_build.py`、`dao_core.py:key_name_ok`、`build_quality.py`、
   `skills_seed/ontology-cross-check/scripts/cross_check.py:valid_rows_channel`、`tests/unit/test_code_contracts.py`
 
-## 上下文 / Context
+## 背景
 
 DR-064 统一了方法。本轮让电子制造与能碳两个场景各自带着**原始资料**(数据、代码包、Word 文档)
 从头走完平台流程——接入、体检、取证、提议、裁决、复核、问数——逐环节看哪里不通用。
@@ -26,7 +26,7 @@ DR-064 统一了方法。本轮让电子制造与能碳两个场景各自带着*
 | 问数 | 中文问句只做整词匹配 | 「计量器具」召回不到「能源计量器具」 |
 | 问数 | 按编号关联不带租户 | 不同工厂同号区域被串在一起,实测计数虚高 |
 
-## 决定 / Decision
+## 设计决定
 
 1. **读取 zip 与 docx**(`code_contracts.read_zip / read_docx`):内存中读取,只取代码与文本类成员,
    单成员 1MB、总量 4MB 上限,不落盘;兼容 GBK 文件名;docx 去掉域代码,表格一行一条。

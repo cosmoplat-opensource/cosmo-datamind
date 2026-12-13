@@ -1,16 +1,15 @@
 # DR-006 · 安全模型(只读 / CSRF / 路径穿越 / 命令白名单 / SPARQL)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-07
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: `server.py` `_csrf_guard`/`_bad_gkey`/`load_ir`/`_edits_path`/`sparql`/`q`/`sql_is_readonly`/文件服务端点
+- **状态**　accepted
+- **日期**　2026-07-07
+- **关联**　`server.py` `_csrf_guard`/`_bad_gkey`/`load_ir`/`_edits_path`/`sparql`/`q`/`sql_is_readonly`/文件服务端点
 
-## 上下文 / Context
+## 背景
 系统跨域代理平台引擎、执行 SQL/SPARQL、读写文件、跑技能子进程,且面向工业级——须系统性收敛攻击面。
 一次针对性审计发现 `forged_` 图谱键可路径穿越读/写任意 `.json`(高危 LFI/写穿越)。
 
-## 决定 / Decision
-- **SQL 只读**:见 [[DR-001-local-readonly-execution]](`mode=ro` + `sql_is_readonly` + 单句执行,三重防写)。
+## 设计决定
+- **SQL 只读**:见 [DR-001](DR-001-local-readonly-execution.md)。
 - **CSRF**:全局 `before_request` 守卫——非安全方法且带 Origin/Referer 且 host≠本机 → 403;无源(curl/非浏览器)非 CSRF 面放行。覆盖所有写端点。
 - **路径穿越**:图谱键经 `_bad_gkey()` 校验(仅 `[A-Za-z0-9_.-]` 且禁 `..`)——`load_ir` 非法键返 None、`_edits_path` 非法键落固定安全名,堵住 `forged_../..` 读/写任意文件。文件服务(`/doc`/`/vendor`/`/platform`/`/api/outputs/file`)一律 realpath 归属校验或严格正则;`conn_preview` 表名 `^[A-Za-z0-9_]+$`;`build_delete` key `^built_[\w]+$`。
 - **命令执行**:skill/tool/deploy 名走白名单、无 `shell=True`、args 拦 `;&|$\`` 元字符;子进程 `run_job` 定向 stdout、超时 1800s。

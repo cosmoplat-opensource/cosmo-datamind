@@ -12,7 +12,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中运行 `python -m pytest -q tests/meta` 检查材料引用、公开复现入口与验收映射。运行 `python -m pytest -q tests/unit/test_robotics_modeling_evidence.py` 可核对建模夹具、证据解析及词表身份。阅读历史结论时，对照 DR、IR 和[规约索引](../map.md)中的日期、变更与测试范围。
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中运行 `python -m pytest -q tests/meta` 检查材料引用、公开复现入口与验收映射。运行 `python -m pytest -q tests/unit/test_robotics_modeling_evidence.py` 可核对建模夹具、证据解析及词表身份。阅读历史结论时，对照 DR、IR 和[规约索引](../map.md)中的日期、变更与测试范围。
 
 | 读者要复核的行为 | 仓库入口 |
 |---|---|

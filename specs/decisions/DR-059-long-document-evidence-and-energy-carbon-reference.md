@@ -1,15 +1,15 @@
 # DR-059 · 长文证据分块检索、跨轮关系入图、无数据取证与能源/碳排放行业参照
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-002-multimodal-llm-anti-hallucination-build]]、[[DR-035-unified-adjudication-core]]、
-  [[DR-050-executable-ontology-build-gate]]、[[DR-052-build-industry-and-standard-references]]；
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-002](DR-002-multimodal-llm-anti-hallucination-build.md)、[DR-035](DR-035-unified-adjudication-core.md)、
+  [DR-050](DR-050-executable-ontology-build-gate.md)、[DR-052](DR-052-build-industry-and-standard-references.md)；
   实证=`doc_chunks.py`、`server.py:_gather_evidence|_adjudicate_ir|build_inquire`、
   `quick_build.py:_declared_links`、`build_references.py:INDUSTRIES["energy_management"|"carbon_accounting"]`、
   `tests/unit/test_doc_chunks.py`、`tests/unit/test_server_adjudication.py`、
   `tests/unit/test_algorithm_evidence_regressions.py`、`tests/unit/test_build_references.py`
 
-## 上下文 / Context
+## 背景
 
 用能碳平台 5 个业务库的数据库设计文档做半自动构建时暴露出四个问题。这批资料有
 425 张表、4401 个字段、约 31.7 万字的中文说明,**只有结构、没有数据行**;另外,
@@ -25,7 +25,7 @@
    作为见证;子表为空或外键列全为 NULL 时这一检查必然为空,拿到了最高证据等级。
 4. **没有能源/碳排放行业参照。** 行业目录只有制造、化工、PCBA。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 长文分块检索(`doc_chunks.py`)
 

@@ -1,13 +1,13 @@
 # DR-062 · 把流水线流程沉淀为技能:多通道交叉复核与数据清洗
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-050-executable-ontology-build-gate]]、[[DR-051-editable-builtin-skills]]、
-  [[DR-061-energy-carbon-skill-and-modeling-review]];
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-050](DR-050-executable-ontology-build-gate.md)、[DR-051](DR-051-editable-builtin-skills.md)、
+  [DR-061](DR-061-energy-carbon-skill-and-modeling-review.md);
   实证=`skills_seed/ontology-cross-check/`(`SKILL.md`、`run.sh`、`scripts/cross_check.py`、`scripts/data_clean.py`)、
   `skills_seed/energy-carbon-ontology/SKILL.md`、`tests/unit/test_cross_check_skill.py`
 
-## 上下文 / Context
+## 背景
 
 DR-061 提出三项流水线结构调整(概念层先行、关系经由关联表表达、多通道裁决),状态为 proposed。
 复核中还发现编码冲突、标错的编码、悬空引用、迁移遗留空表等数据问题,原打算整理成清单交给平台方。
@@ -19,7 +19,7 @@ DR-061 提出三项流水线结构调整(概念层先行、关系经由关联表
 - 编码冲突、悬空引用在业务库中反复出现,逐次依赖人工反馈难以持续。应由智能体通过清洗与
   交叉验证处理:识别问题,给出带证据的处理规则,并在取数与复核时套用。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 流程映射进领域技能
 
@@ -65,6 +65,6 @@ DR-061 提出三项流水线结构调整(概念层先行、关系经由关联表
 - **直接改裁决器**:不做。裁决口径改动影响所有已有产物,需要单独评估误判与漏判;
   技能先以复核与清洗规则的形式落地,口径稳定后再考虑并入。
 - **自动更正源库**:不做。源库只读;更正只在清洗视图中生效。
-- **构建结束自动运行复核**:已由 [[DR-063-auto-cross-check-and-qa-cleaning]] 接上,问数时也套用清洗规则。
+- **构建结束自动运行复核**:已由 [DR-063](DR-063-auto-cross-check-and-qa-cleaning.md) 接上,问数时也套用清洗规则。
 - **概念层先行、关系经由关联表**:已写进领域技能的流程与规则,由提议阶段执行;
   流水线的「一表一对象」结构性约束仍在,待后续评估。

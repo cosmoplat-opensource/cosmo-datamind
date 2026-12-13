@@ -234,7 +234,7 @@ def new_capability_checks(c):
         record("问数：令牌无 qa.ask，经网关提问被拒", e.status == 403, f"{e.status}")
     tok = direct_token(["datamind:qa.ask", "datamind:build.run", "datamind:build.read"])
     st, ans = prov("POST", "/api/chat", tok, {"q": "各月收入趋势"})
-    record("问数：有 qa.ask 的令牌得到答案，响应标明是否为引擎未响应时的内置模板结果",
+    record("问数：有 qa.ask 的令牌得到答案，响应标明是否在未取得引擎计划时使用了内置模板",
            st == 200 and bool(ans.get("results")) and isinstance(ans.get("degraded", False), bool),
            f"结果 {len(ans.get('results') or [])} 组；degraded={ans.get('degraded', False)}")
 

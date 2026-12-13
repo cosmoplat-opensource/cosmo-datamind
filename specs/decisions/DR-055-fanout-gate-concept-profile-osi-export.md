@@ -1,10 +1,10 @@
 # DR-055 · 扇出关卡、概念画像与 OSI 风格导出
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-06
-- **关联 / Refs**: [[DR-054-metric-contract-and-lifecycle]]、[[DR-019-deepqa-upgrade]]、[[DR-033-selected-ontology-as-anchor]]、[[DR-049-relational-projection-and-explicit-pipeline]]、[[DR-016-mcp-action-server]]
+- **状态**　accepted
+- **日期**　2026-09-06
+- **关联**　[DR-054](DR-054-metric-contract-and-lifecycle.md)、[DR-019](DR-019-deepqa-upgrade.md)、[DR-033](DR-033-selected-ontology-as-anchor.md)、[DR-049](DR-049-relational-projection-and-explicit-pipeline.md)、[DR-016](DR-016-mcp-action-server.md)
 
-## 上下文 / Context
+## 背景
 
 - 口径拦截只管「表在不在白名单、JOIN 键落不落已验证关系」,不管粒度:一条合规 SQL 把订单表
   JOIN 到明细表再 `SUM(amount)`,键对合法,结果按子表行数放大。此前只靠提示词里的口径要求,
@@ -14,7 +14,7 @@
   减少工具选择方差。该数字来自对方 22 题的评测,只作方向性依据。
 - OWL 与关系表投影之外,与 dbt / Snowflake / BI 侧交换需要厂商中立的语义模型格式。
 
-## 决定 / Decision
+## 设计决定
 
 1. **扇出关卡**(`server._validate_sql_ontology` 第 ③ 步):按关系证据识别 JOIN 的父侧表;
    对父侧表限定列做 `SUM/AVG/COUNT(列)` 即拦截,给出改写提示(先在子表聚合到父粒度再 JOIN,

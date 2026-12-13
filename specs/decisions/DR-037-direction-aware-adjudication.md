@@ -1,11 +1,10 @@
 # DR-037 · 方向感知裁决;否决「朴素强门槛翻转」(数据实证)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[DR-035-unified-adjudication-core]]、[[DR-036-self-referential-and-role-keys]]、[[IR-008-adjudication-core-convergence]];实证=108 表 demo(demo_metrics.db)逐条测量 + 集成套件 531/531 全绿(满环境;若见 5 项 apply/undo/engine 失败,系 engine_config.json 的 driver 在当前环境未注册所致,非回归——见 ARCHITECTURE §5.1);`dao_core.fk_direction/should_reverse`
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[DR-035](DR-035-unified-adjudication-core.md)、[DR-036](DR-036-self-referential-and-role-keys.md)、[IR-008](../iterations/IR-008-adjudication-core-convergence.md);实证=108 表 demo(demo_metrics.db)逐条测量 + 集成套件 531/531 全绿(满环境;若见 5 项 apply/undo/engine 失败,系 engine_config.json 的 driver 在当前环境未注册所致,非回归——见 ARCHITECTURE §5.1);`dao_core.fk_direction/should_reverse`
 
-## 上下文 / Context
+## 背景
 
 IR-008 原计划把 quick_build 由 compat 门槛翻到「规范强门槛」
 (`MIN_DISTINCT=3` + 排除「子键即主键」,取自上游 `relation_discovery`)。
@@ -29,7 +28,7 @@ FK 列在少数几行下天然「低基数」或「恰好唯一」,被强门槛�
   正解是**反向**(定向),不是丢。
 - 32 条 **唯一但非声明PK**(如 `dim_bom.product_id→dim_product`):多为真 1:1 / 维度 FK,**应保留**。
 
-## 决定 / Decision
+## 设计决定
 
 1. **否决朴素强门槛翻转**:quick_build **维持 compat 门槛**——已在 108 表 demo 逐值验证,
    是本数据形态下召回更稳的选择;命名校验已覆盖假阳顾虑。

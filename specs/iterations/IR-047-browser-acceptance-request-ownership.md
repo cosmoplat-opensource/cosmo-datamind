@@ -17,7 +17,7 @@
 
 ## 复现
 
-在[项目测试环境](../../README.md#测试)中运行，确保 Node 可从 `PATH` 调用。
+在[项目测试环境](../../docs/guide/README.md#开发与测试)中运行，确保 Node 可从 `PATH` 调用。
 
 ```sh
 python -m pytest -q tests/frontend/business_name_browser.py

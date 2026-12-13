@@ -17,7 +17,7 @@
 
 ## 验证(实测协议往返)
 
-initialize/tools/list ✓;list_actions 出目录 ✓;低风险 report_repair invoke→executed ✓;高风险 adjust_delivery invoke→pending(回执声明须人批)✓;缺必填→isError,服务端校验原样透传 ✓;**人在界面批准后,Agent 经 get_action_status 看到 executed+审批人+意见+效果** —— 人机治理闭环成立 ✓。
+initialize/tools/list ✓;list_actions 出目录 ✓;低风险 report_repair invoke→executed ✓;高风险 adjust_delivery invoke→pending(回执声明须人批)✓;缺必填→isError,服务端校验原样透传 ✓;**人在界面批准后,Agent 经 get_action_status 看到 executed+审批人+意见+效果** —— 审批与执行记录成立 ✓。
 
 ## 边界
 

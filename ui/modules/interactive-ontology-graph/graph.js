@@ -17,8 +17,15 @@ function seed(text) {
   for (const char of text) value = Math.imul(value ^ char.codePointAt(0), 16777619);
   return value >>> 0;
 }
+const fontSize = 14, lineHeight = 17;
+let measure;
 function widthOf(text) {
-  return [...text].reduce((width, char) => width + (char.codePointAt(0) > 255 ? 12 : 6.7), 0);
+  if (measure === undefined) {
+    measure = globalThis.document?.createElement?.('canvas')?.getContext?.('2d') || null;
+    if (measure) measure.font = fontSize + 'px system-ui, sans-serif';
+  }
+  return measure ? measure.measureText(text).width :
+    [...text].reduce((width, char) => width + (char.codePointAt(0) > 255 ? fontSize : 8), 0);
 }
 function linesOf(text, width, limit = 4) {
   const lines = []; let line = '';
@@ -30,7 +37,11 @@ function linesOf(text, width, limit = 4) {
   }
   if (lines.length < limit && line) lines.push(line);
   if (!lines.length) lines.push('');
-  if (lines.join('').length < String(text).replaceAll('\n', '').length) lines[lines.length - 1] += '…';
+  if (lines.join('').length < String(text).replaceAll('\n', '').length) {
+    const last = [...lines.pop()];
+    while (last.length && widthOf(last.join('') + '…') > width) last.pop();
+    lines.push(last.join('') + '…');
+  }
   return lines;
 }
 
@@ -75,7 +86,7 @@ export class GraphView {
     this.grid.style.display = 'none'; svg.append(this.grid);
     this.viewport = element('g'); this.edgesLayer = element('g'); this.nodesLayer = element('g');
     this.viewport.append(this.edgesLayer, this.nodesLayer); svg.append(this.viewport);
-    this.fpsLabel = element('text', { x: 14, y: this.height - 14, 'font-size': 12, fill: '#60718b',
+    this.fpsLabel = element('text', { x: 14, y: this.height - 14, 'font-size': fontSize, fill: '#60718b',
       'font-family': 'system-ui, sans-serif', 'pointer-events': 'none', 'data-helper': 'fps' }, '0 FPS');
     this.fpsLabel.style.display = 'none'; svg.append(this.fpsLabel);
     svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Ontology graph');
@@ -164,9 +175,11 @@ export class GraphView {
     const isBox = this.options.rectangular || ['individual', 'literal', 'datatype', 'property'].includes(node.type);
     const wanted = this.options.dynamicLabelWidth ? Math.min(this.options.labelWidth, Math.max(96, widthOf(text) + 24)) : this.options.labelWidth;
     const circleMaximum = Math.max(68, Math.min(104, this.options.labelWidth * .45));
-    let width = isBox ? wanted : this.options.dynamicLabelWidth ? Math.max(68, Math.min(circleMaximum, widthOf(text) + 24)) : circleMaximum;
-    const lines = linesOf(text, isBox ? wanted - 20 : width - 18, isBox ? 4 : 3);
-    if (!isBox && individualCount && lines.length === 3) width = Math.max(width, 88);
+    let width = isBox ? wanted : this.options.dynamicLabelWidth ? Math.max(74, Math.min(circleMaximum, Math.ceil(widthOf(text)) + 24)) : circleMaximum;
+    const lines = linesOf(text, isBox ? wanted - 20 : width - 16, isBox ? 4 : 3);
+    // 圆形节点要容纳文本框的四角，下方另留实例计数的位置。
+    if (!isBox) width = Math.max(width, Math.ceil(Math.hypot(
+      Math.max(...lines.map(widthOf)) + 10, lines.length * lineHeight + (individualCount ? 28 : 8))));
     let height = isBox ? Math.max(44, lines.length * 17 + 22 + (individualCount ? 18 : 0)) : width;
     if (this.options.scaleByIndividuals && node.type === 'class') {
       const factor = 1 + Math.min(0.45, Math.sqrt(node.individuals?.length || 0) * 0.035);
@@ -185,9 +198,9 @@ export class GraphView {
     shape.setAttribute('vector-effect', 'non-scaling-stroke');
     if (node.type === 'expression') shape.setAttribute('stroke-dasharray', '5 3');
     dom.append(shape, element('title', {}, `${text}${individualCount ? ` (${individualCount})` : ''}\n${node.iri || node.value || ''}`));
-    const textElement = element('text', { 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif', 'font-size': 12,
+    const textElement = element('text', { 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif', 'font-size': fontSize,
       fill: '#21304b', 'pointer-events': 'none' });
-    lines.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (lines.length - 1) / 2) * 14 + 4 - (individualCount ? 9 : 0) }, line)));
+    lines.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (lines.length - 1) / 2) * lineHeight + 5 - (individualCount ? 10 : 0) }, line)));
     dom.append(textElement);
     if (individualCount) {
       const badgeWidth = Math.max(24, widthOf(String(individualCount)) * .84 + 12);
@@ -226,15 +239,15 @@ export class GraphView {
       : edge.label || shortIRI(edge.predicate || edge.kind);
     const full = text + (edge.cardinality === undefined ? '' : ` (${edge.cardinality})`);
     const trimmed = linesOf(full, 128, 2);
-    const width = Math.min(140, Math.max(34, ...trimmed.map(line => widthOf(line) * 11 / 12 + 10)));
-    const height = trimmed.length * 14 + 6;
+    const width = Math.min(140, Math.max(34, ...trimmed.map(line => widthOf(line) + 12)));
+    const height = trimmed.length * lineHeight + 6;
     const labelGroup = element('g');
     const visible = !this.options.compact || edge.kind !== 'subclass';
     if (visible) {
       labelGroup.append(element('rect', { x: -width / 2, y: -height / 2, width,
         height, rx: 4, fill: '#ffffff', 'fill-opacity': '.96', stroke: selected ? color : '#dfe5ef' }));
-      const textElement = element('text', { 'text-anchor': 'middle', 'font-size': 12, 'font-family': 'system-ui, sans-serif', fill: color });
-      trimmed.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (trimmed.length - 1) / 2) * 14 + 4 }, line)));
+      const textElement = element('text', { 'text-anchor': 'middle', 'font-size': fontSize, 'font-family': 'system-ui, sans-serif', fill: color });
+      trimmed.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (trimmed.length - 1) / 2) * lineHeight + 5 }, line)));
       labelGroup.append(textElement);
     }
     const leader = element('path', { fill: 'none', stroke: color, 'stroke-width': .8,

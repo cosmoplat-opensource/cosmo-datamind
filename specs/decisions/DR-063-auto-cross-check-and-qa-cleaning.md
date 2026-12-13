@@ -1,17 +1,17 @@
 # DR-063 · 构建后自动复核,问数时套用清洗规则
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-30
-- **关联 / Refs**: [[DR-062-cross-check-and-cleaning-as-skills]]、[[DR-033-selected-ontology-as-anchor]];
+- **状态**　accepted
+- **日期**　2026-09-30
+- **关联**　[DR-062](DR-062-cross-check-and-cleaning-as-skills.md)、[DR-033](DR-033-selected-ontology-as-anchor.md);
   实证=`build_cleaning.py`、`server.py:build_inquire|q|chat|chat_stream|_clean_steps`、
   `skills_seed/ontology-cross-check/`、`ui/index.html:BC.skills`、`tests/unit/test_build_cleaning.py`
 
-## 上下文 / Context
+## 背景
 
 DR-062 把多通道交叉复核与数据清洗做成了技能,但只能手动运行 `run.sh`,产出的清洗规则也没有被问数使用。
 规则停留在报告里,编码冲突、标错、悬空引用照样进入问数的答案。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. 构建后自动复核
 

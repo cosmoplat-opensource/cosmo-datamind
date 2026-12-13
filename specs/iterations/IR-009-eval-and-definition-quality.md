@@ -2,7 +2,7 @@
 
 - **状态 / Status**: in-progress
 - **日期 / Date**: 2026-07-31
-- **关联 / Refs**: [[PROPOSAL-sdd-tdd-improvement]];新增 DR-039(评测台)、DR-038(自适应 θ)
+- **关联 / Refs**: DR-039(评测台)、DR-038(自适应 θ)
 
 ## 目标 Goal
 

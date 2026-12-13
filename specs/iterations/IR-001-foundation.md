@@ -1,7 +1,7 @@
 # IR-001 · DataMind 基座(数据资产/建模/指标/治理/开发)
 
 - **状态**: delivered
-- **关联**: [[DR-001-local-readonly-execution]]、[[DR-005-frontend-design-system]];平台 DR-001(元模型 IR)
+- **关联**: [DR-001](../decisions/DR-001-local-readonly-execution.md)、[DR-005](../decisions/DR-005-frontend-design-system.md);平台 DR-001(元模型 IR)
 
 ## 目标 / Goal
 把平台 engine 的产物(示例数据本体 IR、应用本体 IR、107 指标、术语)产品化为可浏览、可查、可视化的前端基座,

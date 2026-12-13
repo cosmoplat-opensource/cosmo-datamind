@@ -64,6 +64,18 @@ def test_profile_handles_non_json_values_and_date_columns(shop):
     assert "date" in [a["kind"] for a in gov.suggestions(gov.profile(db, "imports", "day"))]
 
 
+def test_aliases_stay_with_the_named_field_within_a_sentence(shop):
+    client, _ = shop
+    document = (
+        "发货单号又名发运号。含税金额，又称含税额。"
+        "不含税金额（简称：未税额）；含税金额（别名：价税合计、含税总额）。"
+        "发票总额的别名是开票额，含税金额另列。"
+        "含税金额又称含税价，不含税金额又称未税价。含税金额（别名：含税额,价税合计）"
+    )
+    draft = save(client, **CARD, document=document)
+    assert draft["suggested_aliases"] == ["含税额", "价税合计", "含税总额", "含税价"]
+
+
 def test_only_matching_document_lines_give_reviewable_aliases(shop):
     client, _ = shop
     draft = save(client, **CARD, document="发货单号 又名：发运号\n含税金额为订单金额\n含税金额 简称：含税额")
@@ -142,3 +154,26 @@ def test_cannot_acknowledge_missing_or_already_handled_alert(shop):
     alert = client.get("/api/governance").get_json()["alerts"][0]
     for key, status in [("absent", 400), (alert["id"], 200), (alert["id"], 400)]:
         assert post(client, "ack", id=key, reviewer="值班员").status_code == status
+
+def test_blank_values_are_missing_in_profiles_and_cannot_prove_uniqueness(shop):
+    _, db = shop
+    with sqlite3.connect(db) as con:
+        con.executescript("""
+            CREATE TABLE imports(code TEXT);
+            INSERT INTO imports VALUES ('A'), (' '), (char(9)), (NULL), ('B');
+        """)
+    profile = gov.profile(db, "imports", "code")
+    assert (profile["missing"], profile["distinct"], profile["minimum"], profile["maximum"]) == (3, 2, "A", "B")
+    with sqlite3.connect(db) as con:
+        con.execute("DELETE FROM imports WHERE code IS NULL")
+    assert [r["kind"] for r in gov.suggestions(gov.profile(db, "imports", "code"))] == ["required"]
+
+
+def test_numeric_rule_rejects_nonfinite_storage(shop):
+    client, db = shop
+    item = save(client, **{**CARD, "kind": "numeric"})
+    with sqlite3.connect(db) as con:
+        con.execute("UPDATE orders SET amount=10")
+        con.execute("UPDATE orders SET amount=? WHERE id=1", (float("-inf"),))
+    result = gov.check(db, item)
+    assert result["state"] == "failed" and result["reasons"] == {"type": 1}

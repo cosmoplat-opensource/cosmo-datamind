@@ -1,18 +1,17 @@
 # DR-040 · 定义质量评分(把定义好不好变成数字)
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[DR-010-iof-bfo-alignment]]、[[DR-039-hallucination-eval-harness]]、[[IR-009-eval-and-definition-quality]];实证=`definition_eval.py`、`tests/unit/test_definition_eval.py`、demo 本体逐条评分 + 参考基准术语表
+- **状态**　accepted
+- **日期**　2026-07-31
+- **关联**　[DR-010](DR-010-iof-bfo-alignment.md)、[DR-039](DR-039-hallucination-eval-harness.md)、[IR-009](../iterations/IR-009-eval-and-definition-quality.md);实证=`definition_eval.py`、`tests/unit/test_definition_eval.py`、demo 本体逐条评分 + 参考基准术语表
 
-## 上下文 / Context
+## 背景
 
 DR-010 的完备度记分卡测**形式覆盖率**(有没有定义/反例/接地),回答「填没填」;
 但填了的定义**好不好**——是否属加种差、是否循环、有无反例、与领域参考基准是否契合——从未被量化。
 论文 RQ3 亦把「参考式定义评测」列为 future work。评测台(DR-039)测「关系真伪」,
 定义质量是与之**正交**的另一维:测「概念定义得对不对」。
 
-## 决定 / Decision
+## 设计决定
 
 建**确定性、离线**的定义质量评分 `definition_eval`,与完备度记分卡正交并用:
 

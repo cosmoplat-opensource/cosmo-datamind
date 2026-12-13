@@ -1,16 +1,15 @@
 # DR-043 · 单体路由蓝图化(计划 + 已起步)
 
-- **状态 / Status**: accepted(方案定;拆分本身按 IR-011 分步执行)
-- **日期 / Date**: 2026-07-31
-- **决策者 / Deciders**: Boss(用户) + Writer(Claude)
-- **关联 / Refs**: [[DR-044-json-store-abstraction]]、[[DR-035-unified-adjudication-core]];实证=`server.py`(5091 行/121 路由)
+- **状态**　accepted(方案定;拆分本身按 IR-011 分步执行)
+- **日期**　2026-07-31
+- **关联**　[DR-044](DR-044-json-store-abstraction.md)、[DR-035](DR-035-unified-adjudication-core.md);实证=`server.py`(5091 行/121 路由)
 
-## 上下文 / Context
+## 背景
 
 架构审计头号债务:`server.py` 5000+ 行 / 121 路由 / 单文件,5 个巨函数,跨切面逻辑重复。
 但它承载 531 条集成断言的行为契约,**贸然拆会打碎基线**。
 
-## 决定 / Decision
+## 设计决定
 
 分两步走,**先降耦合再拆路由**,每步集成套件回归验证:
 
@@ -29,7 +28,7 @@
 - **先降耦合的复利**:每抽出一个纯模块(dao_core/store/…),server 的隐式依赖就少一分,
   蓝图拆分时要搬的共享态随之减少。故第 1 步不是拖延,是给第 2 步铺路。
 
-## 影响 / Consequences
+## 影响
 
 - (+) 已把裁决/评测/持久化/命名校验从 server 剥为 4+ 个独立单测模块;server 减重、职责变清。
 - (+) 蓝图拆分有了明确、可回滚的分步方案与前置(共享上下文模块)。

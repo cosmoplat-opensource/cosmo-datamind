@@ -1,17 +1,17 @@
 # DR-144 · 受约束任务解析与版本化行为树应用
 
-- **状态 / Status**: accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
-- **日期 / Date**: 2026-11-02
-- **关联 / Refs**: [[DR-029-openai-compat-runtime-and-test-isolation]]、[[DR-141-unified-domain-semantic-graph]]、[[DR-143-parameter-contracts-calibration-and-readiness]]、[[DR-146-persistent-build-runs-and-artifact-manifests]]
+- **状态**　accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
+- **日期**　2026-11-02
+- **关联**　[DR-029](DR-029-openai-compat-runtime-and-test-isolation.md)、[DR-141](DR-141-unified-domain-semantic-graph.md)、[DR-143](DR-143-parameter-contracts-calibration-and-readiness.md)、[DR-146](DR-146-persistent-build-runs-and-artifact-manifests.md)
 
-## 上下文 / Context
+## 背景
 
 源项目已实现模型提取任务、实体锚定、多轮澄清、证据检查和确定性编译，但由独立服务及环境变量管理。
 其模型客户端校验完整消息协议、JSON 字段、拒答和截断，DataMind 普通 run_turn 的单消息接口不是等价替代。
 agent 的生成依赖受支持的固定模板与六个公开输入，并没有任意规划或任意资源调度能力。
 行为树生成属于消费本体的应用，既不是 OWL 导出格式，也不是现有动作中心的业务执行记录。
 
-## 决定 / Decision
+## 设计决定
 
 1. **迁入业务内核**：把任务服务和编译器作为 DataMind 本地领域模块调用，不依赖独立 Web 服务或 iframe。
 2. **模型只理解任务**：保留 operation、part、station、carrier、slot、unsupported_requests 六字段和明确选择/撤销规则，禁止模型直接生成 XML 或填物理参数。

@@ -1,15 +1,15 @@
 # DR-053 · 技能元数据的单一解析器、MCP 协议协商与图谱列表缓存
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-09-03
-- **关联 / Refs**: [[DR-016-action-layer-mcp]]、[[DR-021-skill-management]]、
-  [[DR-035-single-source-of-truth]]、[[DR-050-executable-ontology-build-gate]]、
-  [[DR-051-editable-builtin-skills]]；
+- **状态**　accepted
+- **日期**　2026-09-03
+- **关联**　[DR-016](DR-016-mcp-action-server.md)、[DR-021](DR-021-skill-management.md)、
+  [DR-035](DR-035-unified-adjudication-core.md)、[DR-050](DR-050-executable-ontology-build-gate.md)、
+  [DR-051](DR-051-editable-builtin-skills.md)；
   实证=`skill_registry.py:front_matter`、`server.py:_stat_sig|_graph_row|_qa_table_inventory`、
   `mcp_action_server.py:SUPPORTED_PROTOS|TOOLS`、`tests/unit/test_skill_registry.py`、
   `tests/unit/test_graph_cache.py`、`tests/unit/test_mcp_action_server.py`
 
-## 上下文 / Context
+## 背景
 
 三件事分别在三处暴露出同一类问题——**同一条规则被抄了多份,且各份并不一致**,
 以及**对外接口的规范符合度只靠手工验证**。
@@ -47,7 +47,7 @@ DR-051 之后内置技能可被改写、DR-021 允许上传自定义技能,这�
 首屏、图谱页、复核页、问数范围、编辑器、场景页。`_qa_table_inventory` 同理,
 每次问数与每次列表都要重开两个库问一遍「有哪些表」。
 
-## 决定 / Decision
+## 设计决定
 
 ### 1. front matter 解析收敛为一处
 

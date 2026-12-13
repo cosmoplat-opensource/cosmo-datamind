@@ -108,7 +108,7 @@ class TestBodyMinRate:
                 time.sleep(0.005)
             raise AssertionError("滴入式正文未被判失败")
         except TimeoutError:
-            assert time.monotonic() - t0 < 1.0, "拖得过久才失败,速率闸没起作用"
+            assert time.monotonic() - t0 < 1.0, "拖得过久才失败,最低速率限制没起作用"
 
     def test_bulk_upload_keeps_earning_time(self):
         """正常上传:一次读到大块数据,换来的时间足以覆盖后续传输,不能误杀。"""

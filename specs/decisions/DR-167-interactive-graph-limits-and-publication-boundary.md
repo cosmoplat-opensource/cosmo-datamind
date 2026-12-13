@@ -14,4 +14,4 @@
 
 ## 验收与兼容
 
-保留机器人固定版本身份、只读语义和显式实例归属；展示接口的当前名称与字段以 DR-170 为准。需求与测试映射见 `specs/acceptance.json` 的 STV-H01～H05。当前检出版本的复现方法见[仓库验证说明](../../README.md#测试)，历史阶段结果见[关联迭代记录](../iterations/IR-031-robotics-interactive-ontology-graph-visualization.md)。本决策不授权生产发布。
+保留机器人固定版本身份、只读语义和显式实例归属；展示接口的当前名称与字段以 DR-170 为准。需求与测试映射见 `specs/acceptance.json` 的 STV-H01～H05。当前检出版本的复现方法见[仓库验证说明](../../docs/guide/README.md#开发与测试)，历史阶段结果见[关联迭代记录](../iterations/IR-031-robotics-interactive-ontology-graph-visualization.md)。本决策不授权生产发布。

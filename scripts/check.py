@@ -182,7 +182,7 @@ def main():
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
                                   env, reports, results)
                     if args.suite in ("ui", "all"):
-                        for name in ("governance-cycle", "governance-journey", "governance-candidates", "governance-register"):
+                        for name in ("governance-cycle", "governance-journey", "governance-candidates", "governance-register", "quickstart-browser"):
                             run_check(name, [py, f"tests/frontend/{name}.py"], env, reports, results)
                         for name, file in (("master-workflows-browser", "master_workflows_browser.py"),
                                            ("result-scope-browser", "result_scope_browser.py"),

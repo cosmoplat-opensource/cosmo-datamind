@@ -6,7 +6,7 @@
 - **日期 / Date**: 2026-11-02
 - **最近更新**：2026-11-03
 - **当前环节**：T08 覆盖已确认，T09 演示补充与 CLI 已实现；89 项机器人测试、实际三场景演示及全量检查各段均通过；用户于 2026-11-03 确认没有问题并授权下一步，SDD 第⑨步交付完成。
-- **关联 / Refs**: [[DR-141-unified-domain-semantic-graph]]、[[DR-142-robotics-source-recipes-and-reverse-build]]、[[DR-143-parameter-contracts-calibration-and-readiness]]、[[DR-144-behavior-tree-compilation-as-ontology-application]]、[[DR-147-robotics-migration-and-compatibility-validation]]
+- **关联 / Refs**: [DR-141](../decisions/DR-141-unified-domain-semantic-graph.md)、[DR-142](../decisions/DR-142-robotics-source-recipes-and-reverse-build.md)、[DR-143](../decisions/DR-143-parameter-contracts-calibration-and-readiness.md)、[DR-144](../decisions/DR-144-behavior-tree-compilation-as-ontology-application.md)、[DR-147](../decisions/DR-147-robotics-migration-and-compatibility-validation.md)
 - **范围**：机器人离线输入、生成契约与三场景演示。
 - **验收映射**：[acceptance.json](../acceptance.json) 的 ROB-01～ROB-13。
 
@@ -23,7 +23,7 @@
 
 ### 已确认的草稿边界
 
-作者草稿是调试工件，不包含在线 XML 编辑器或独立 XML 编辑闭环。
+作者草稿是调试工件，不提供在线 XML 编辑器或单独的 XML 编辑流程。
 缺口由工程师在本体知识维护阶段补充参数、映射及依据，再发布并生成；已有知识足够的新任务可直接复用同一发布版本。
 调整步骤、控制流或自由技能组合仍超出当前固定模板范围。
 本轮任务入口接收已提取的六字段结构，不调用 LLM，也不验证提取结果与原始自然语言的一致性。

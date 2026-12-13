@@ -315,7 +315,7 @@ a{color:var(--acc)}
    <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">视图<button class="ghost" onclick="gReadable()">可读</button><button class="ghost" onclick="gFitAll()">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱">－</button></span>
    <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">布局<select id="g_layout" aria-label="布局" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)" style="width:120px"><option value="dagre">分层</option><option value="force">力导向</option><option value="circular">环形</option><option value="radial">辐射</option></select></span></div>
   <div id="g_evidence" hidden></div>
-  <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:12.5px"></div>
+  <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px"></div>
   <div style="position:relative"><div class="card" style="padding:6px"><div id="g_canvas"></div></div>
    <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
    <div class="muted" style="position:absolute;bottom:10px;left:14px;font-size:12px;pointer-events:none;background:rgba(255,255,255,.92);padding:2px 8px;border-radius:4px">大型图谱默认全图 · 点「可读」放大查看 · 点击节点/连线查看详情 · 滚轮缩放 · 拖拽平移</div></div></div>
@@ -371,7 +371,7 @@ a{color:var(--acc)}
  </div></div>
  <div id="skc_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
   <h3 style="margin:0 0 4px">技能对比实验</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px">同一建模目标 × 两组技能各跑一次<b>真实构建</b>(大语言模型抽取+数据验证，约 8-15 分钟)，对比产物差异。两组产物都会保留在「已构建本体」，可进图谱细看。</div>
+  <div class="muted" style="font-size:12px;margin-bottom:10px">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
   <textarea id="skc_q" rows="2" style="width:100%;margin-bottom:8px;resize:vertical"></textarea>
   <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" style="flex:1"></div>
   <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-size:13px;white-space:nowrap">B 组技能</span><input id="skc_b" placeholder="逗号分隔" style="flex:1"></div>
@@ -952,11 +952,11 @@ async function drawGraph(k){const seq=++graphDrawSequence;const g=await J('/api/
  const hl=(business&&GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
  const hb=$('#g_hlbar');
  if(hl&&hb){const inG=g.nodes.filter(x=>hl.set.has(x.id)).length;
+  const matched=g.nodes.filter(x=>(x.tables||[]).some(t=>hl.used.has(String(t).toLowerCase()))).length;
   hb.style.display='block';
-  hb.innerHTML=`<b style="color:#4A5FF3">问数锚定视图</b> · 本次问数锚定到该本体的 `
-   +`<b>${inG}/${g.nodes.length}</b> 个对象(着色)，其余淡出`
-   +(hl.used.size?` · 其中 <b>${hl.used.size}</b> 个被最终 SQL 真正用到(粗边框)`:'')
-   +` <a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮，看完整图谱</a>`;
+  hb.innerHTML=`<b style="color:#3046cf">本次查询</b>　图中共 ${g.nodes.length} 个对象，规划候选 <b>${inG}</b> 个`
+   +(matched?`，其中 <b>${matched}</b> 个对应 SQL 使用的表（浅黄色、粗边框）`:'')
+   +`　<a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮</a>`;
   if(inG===0)toast('本次锚定的对象不在该图谱中，未高亮',false);}
  else if(hb)hb.style.display='none';
  gChart=g6render('g_canvas',g,($('#g_layout')&&$('#g_layout').value)||'dagre',{onNode:showNodeDetail,onEdge:showEdgeDetail,hl:hl});}
@@ -1241,7 +1241,7 @@ async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e})
    <span class="muted" style="font-weight:400;font-size:12px">当前:${esc(EG.driver)}${_curOk?'':' — 未注册'} · 切换与模型修改即刻生效</span></h3>`
   +(_curOk?'':`<div class="muted" style="font-size:12px;color:#b45309;margin-bottom:8px">
      当前运行时 <code>${esc(EG.driver)}</code> 未注册，所有大模型环节会退回内置模板。
-     ${EG.llm&&EG.llm.ready?'上方端点已就绪，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
+     ${EG.llm&&EG.llm.ready?'上方端点已配置，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
   +(_others.length?'':`<div class="muted" style="font-size:12px">${EG.runtimes.length?'当前仅注册了 OpenAI 兼容端点运行时。':'当前没有已注册的运行时；请配置端点或接入上游本体引擎。'}
      接入引擎后此处会出现 Claude Code / Hermes / OpenClaw 等可选项。</div>`)
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
@@ -1291,40 +1291,39 @@ function egRenderLLM(){
  const lock=new Set(L.env_locked||[]);
  const lk=f=>lock.has(f)?' disabled title="该项由环境变量注入，界面不可覆盖"':'';
  $('#eg_llm').innerHTML=`<h3 style="margin:0 0 4px">OpenAI 兼容端点
-   <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已就绪':'未配置'}</span></h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px">
-   配好这一组即可使用深度问数与大模型建本体,<b>无需上游本体引擎</b>。
-   GLM、DeepSeek、Qwen、vLLM 自建等任何提供 <code>/chat/completions</code> 的服务都适用。</div>
+   <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已配置':'未配置'}</span></h3>
+  <div class="muted" style="font-size:14px;margin-bottom:10px">
+   模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-   <span class="muted" style="font-size:12px">快速填入端点:</span>
-   ${P.map(p=>`<button class="ghost" style="font-size:12px" onclick="egPreset(${jsAttr(p.base)})">${esc(p.name)}</button>`).join('')}</div>
-  <table style="width:100%;max-width:780px">
-   <tr><td style="width:96px">端点地址</td><td><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
-     placeholder="https://…/v1  写到 /v1 或 /v4 为止，不含 /chat/completions" style="width:100%"></td></tr>
+   <span class="muted" style="font-size:14px">常用端点</span>
+   ${P.map(p=>`<button class="ghost" style="font-size:14px" onclick="egPreset(${jsAttr(p.base)})">${esc(p.name)}</button>`).join('')}</div>
+  <table style="width:100%;max-width:925px">
+   <tr><td style="width:112px">端点地址</td><td><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
+     placeholder="https://…/v1  填写接口前缀，不含 /chat/completions" style="width:100%"></td></tr>
    <tr><td>API Key</td><td><input id="eg_l_key" type="password"
-     placeholder="${L.key_set?'已保存 '+esc(L.key||'')+',留空则不改动':'粘贴 Key'}" style="width:100%"></td></tr>
+     placeholder="${L.key_set?'已保存 '+esc(L.key||'')+'，留空则不改动':'填写 API Key'}" style="width:100%"></td></tr>
    <tr><td>模型</td><td>
      <select id="eg_l_pick" onchange="egPickModel()"${lk('model')} style="width:240px;display:none"></select>
      <input id="eg_l_model" value="${esc(L.model||'')}"${lk('model')}
        placeholder="如 glm-4.5" style="width:240px">
      <button class="ghost" onclick="egFetchModels(this)">拉取可用模型</button>
-     <div class="muted" style="font-size:12px;margin-top:3px">端点不提供模型列表时直接手填模型名即可</div>
+     <div class="muted" style="font-size:14px;margin-top:3px">端点不提供模型列表时直接手填模型名即可</div>
      <!-- 拉取结果另起一行：该文案有二十余字，若与下拉框/输入框/按钮挤在同一行,
           会溢出单元格约 180px 而被截成「已拉到 …」(旧截图 docs/img/07 即此形态)。 -->
-     <div class="muted" id="eg_l_ms" style="font-size:12px;margin-top:3px"></div></td></tr>
+     <div class="muted" id="eg_l_ms" style="font-size:14px;margin-top:3px"></div></td></tr>
    <tr><td>单轮超时</td><td><input id="eg_l_timeout" value="${esc(L.timeout||'')}"${lk('timeout')}
      placeholder="180" style="width:80px"> 秒
-     <span class="muted" style="font-size:12px;margin-left:8px">推理型模型的思考耗时也计入其中，设置过小会导致回复被截断</span></td></tr>
+     <span class="muted" style="font-size:14px;margin-left:8px">单次请求的最长等待时间</span></td></tr>
    <tr><td>回复上限</td><td><input id="eg_l_max" value="${esc(L.max_tokens||'')}"${lk('max_tokens')}
      placeholder="16384" style="width:80px"> tokens
-     <span class="muted" style="font-size:12px;margin-left:8px">思考内容占用同一份额度，设置过小时正文可能为空</span></td></tr>
+     <span class="muted" style="font-size:14px;margin-left:8px">请按模型支持的范围设置</span></td></tr>
   </table>
   <div style="display:flex;gap:8px;margin-top:10px">
    <button class="ghost" onclick="egLLMTest(this)">测试连接</button>
    <button onclick="egLLMSave(this)">保存并启用</button>
    ${L.ready?'<button class="ghost" style="color:#b91c1c" onclick="egLLMClear(this)">清除配置</button>':''}</div>
-  <div id="eg_l_out" class="muted" style="font-size:12.5px;margin-top:8px"></div>
-  ${lock.size?`<div class="muted" style="font-size:12px;margin-top:6px">灰显项由环境变量注入(${esc([...lock].join('、'))})，以部署配置为准，界面不覆盖。</div>`:''}`;}
+  <div id="eg_l_out" class="muted" style="font-size:14px;margin-top:8px"></div>
+  ${lock.size?`<div class="muted" style="font-size:14px;margin-top:6px">灰显项由环境变量注入(${esc([...lock].join('、'))})，以部署配置为准，界面不覆盖。</div>`:''}`;}
 function egPreset(base){const el=$('#eg_l_base'); if(el&&!el.disabled){el.value=base; el.focus();}}
 function egLLMBody(){return {base:($('#eg_l_base')||{}).value||'', key:($('#eg_l_key')||{}).value||'',
   model:($('#eg_l_model')||{}).value||'', timeout:($('#eg_l_timeout')||{}).value||'',
@@ -1346,18 +1345,17 @@ async function egFetchModels(btn){
 function egPickModel(){const sel=$('#eg_l_pick'), inp=$('#eg_l_model');
  if(sel&&inp&&sel.value){inp.value=sel.value;}}
 async function egLLMTest(btn){
- const o=$('#eg_l_out'); btn.disabled=true; o.innerHTML='<span class="muted">测试中…(推理型模型可能需要数十秒)</span>';
+ const o=$('#eg_l_out'); btn.disabled=true; o.innerHTML='<span class="muted">正在测试连接…</span>';
  const r=await J('/api/engine/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify(egLLMBody())}).catch(e=>({ok:false,error:''+e}));
  btn.disabled=false;
- if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">✗ 失败:${esc(r.error||'')}</span>`
+ if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">连接测试未通过。${esc(r.error||r.warn||'服务未返回有效正文。')}</span>`
    +(r.detail?`<div class="muted" style="margin-top:3px">${esc(r.detail)}</div>`:'');return;}
  const u=r.usage||{};
  o.innerHTML=`<span style="color:#16a34a">✓ 连通</span> · 延迟 ${r.ms} ms · 模型回复「${esc(r.reply)}」`
-  +(r.reasoning_chars?` · 思维链 ${r.reasoning_chars} 字`:'')
   +(u.completion_tokens?` · 本次用 ${u.completion_tokens} tokens`:'')
   +(r.warn?`<div style="color:#b45309;margin-top:3px">${esc(r.warn)}</div>`:'')
-  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">测试通过，但尚未保存 —— 点「保存并启用」后才会生效。</div>');}
+  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">连接测试通过。点击“保存并启用”以应用配置。</div>');}
 async function egLLMSave(btn){
  btn.disabled=true;
  const r=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -1562,18 +1560,21 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
   (d.results||[]).forEach((r,j)=>{const cols=r.data.columns||[];
-   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据 ${r.data.rows.length} 行 × ${cols.length} 列 · ${cols.map(c=>esc(c)).join('、')}</div>`;});
+   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据 ${r.data.rows.length} 行 × ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>`;});
   html+=`</div>`;});
- html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} + 智能引擎本地生成。</div>
+ html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
   <div style="margin-top:14px"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
  el.innerHTML=html;
  conv.turns.forEach((t,i)=>{((t.d&&t.d.results)||[]).forEach((r,j)=>{const c=el.querySelector('#rpc_'+i+'_'+j);if(c)dqChart(c,r);});});}
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
+function dqColumn(name){
+ return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/^(收入|毛利)_万$/,"$1（万元）");
+}
 function dqTable(data){const cols=data.columns||[];const all=data.rows||[];
  // 长序列取首5+末5(时序时末尾为最新期，与图表、洞察的取数范围一致)，中间省略；短序列全展示
  const rows=all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
- return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`+
+ return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
@@ -1586,6 +1587,19 @@ function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.cha
    series:cs.series.map(z=>{const rate=/毛利率_pct$/.test(z.name);
     return {...z,name:z.name.replace(/_pct$/,"（%）").replace(/_元$/,"（元）"),type:rate?"line":"bar",yAxisIndex:rate?1:0,
      itemStyle:{color:rate?"#b9500d":"#2362aa"},symbolSize:9,connectNulls:false};})});}
+ else if(ys.length===1&&/毛利率_pct$/.test(ys[0])){
+  const cs=chartSeries(r.data,ch);
+  const labels=cs.series.length===1 && cs.cats.length<=Math.floor(el.clientWidth/100);
+  mk(el,{animation:false,grid:{top:62,left:12,right:16,bottom:10,containLabel:true},
+   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',valueFormatter:v=>v==null?'无结果':v+'%'},
+   xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,fontSize:13,hideOverlap:true}},
+   yAxis:{type:'value',...AX,axisLabel:{...AX.axisLabel,fontSize:13,formatter:'{value}%'}},
+   series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type==='bar'?'bar':'line',
+    symbolSize:8,connectNulls:false,labelLayout:{hideOverlap:true},
+    data:z.data.map((value,i)=>labels&&ch.type!=='bar'&&value!=null&&value>0&&z.data[i+1]>0&&z.data[i-1]-value>Math.abs(value-z.data[i+1])?
+     {value,label:{position:'bottom'}}:value),
+    label:{show:labels,position:'top',fontSize:14,color:'#1e3a67',backgroundColor:'#fff',padding:[2,3],
+     formatter:p=>typeof p.value==='number'?p.value.toFixed(2)+'%':''}}))});}
  else{mk(el,{grid:{top:28,left:56,right:20,bottom:30},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
   ...(cs=>({xAxis:{type:'category',data:cs.cats,...AX},yAxis:{type:'value',...AX},
   series:cs.series.map(z=>({...z,type:r.chart.type||'line',connectNulls:false}))}))(chartSeries(r.data,ch))});}}
@@ -1597,12 +1611,19 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?'内置模板 · 本地执行':'demo-deep-qa'}</span>
    <span class="dq-t ${origin==='history'?'warn':'idx'}">${origin==='history'?'历史回放':'本次实时分析'}</span>
    <span class="dq-t idx">执行 ${d.steps.length} 步 · 成功 ${okN}</span>
-   ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="问数引擎没有给出分析计划,以下结果来自内置模板,可能没有针对你的问题">引擎未响应·内置模板结果</span>':''}
+   ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="未取得引擎生成的计划，请核对模板的适用范围和计算口径。">使用备用查询计划</span>':''}
    ${nres?`<span class="dq-t ok">${nres} 个图表</span>`:'<span class="dq-t warn">无图表结果</span>'}</div>`;
  html+=`<details class="dq-exec"${nres?'':' open'}><summary>执行记录(${d.steps.length})</summary><div class="dq-log">`+
   d.steps.map(s=>`<div class="dq-logstep"><span class="ck ${s.ok?'':'no'}">${s.ok?'✓':'✗'}</span><span>${s.ts?`<span class="muted">[${esc(s.ts)}]</span> `:''}<b>${esc(s.step)}</b>${s.info?' — '+esc(s.info):''}</span></div>`).join('')+`</div></details>`;
  if(d.narrative)html+=`<div class="dq-insight">${dqMD(d.narrative)}</div>`;
- if(d.evidence_card&&window.renderEvidenceCard){(window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;html+=renderEvidenceCard(d.evidence_card,'dq');}  // DR-119 依据卡
+ if(d.evidence_card && window.renderEvidenceCard){
+  (window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;
+  // 摘要与依据卡的结论相同时，只显示一次，保留原始记录供历史对话使用。
+  const repeated=d.narrative && d.evidence_card.conclusion===d.narrative;
+  html+=repeated
+   ? renderEvidenceCard({...d.evidence_card,conclusion:''},'dq')
+   : renderEvidenceCard(d.evidence_card,'dq');
+ }
  if(d.anchor)html+=dqAnchorHTML(d.anchor);        // DR-032 本体锚定可视化(含 SQL 实际命中)
  if((d.metric_cards||[]).length)   // A3 计算规则卡：命中指标的计算规则与出处，随答案可见
   html+=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">`+d.metric_cards.map(m=>
@@ -1616,13 +1637,13 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  (d.results||[]).forEach((r,i)=>{const cols=r.data.columns||[];
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4><div class="chart" id="dqc_${uid}_${i}"></div>
    <div class="dq-overview"><div class="ov-hd">数据概览</div>
-    <div class="ov-row"><span class="ov-l">数据行数:</span>${r.data.total_rows??r.data.rows.length}${r.data.total_rows>r.data.rows.length?`<span class="muted">(回放只保存了前 ${r.data.rows.length} 行)</span>`:''}</div>
-    <div class="ov-row"><span class="ov-l">数据列数:</span>${cols.length}</div>
-    <div class="ov-row"><span class="ov-l">列名:</span>${cols.map(c=>esc(c)).join('、')||'-'}</div></div>
-   <details><summary class="muted">数据预览${r.data.rows.length>10?'（首尾各 5 行）':''}</summary>${dqTable(r.data)}</details>
+    <div class="ov-row"><span class="ov-l">数据行数：</span>${r.data.total_rows??r.data.rows.length}${r.data.total_rows>r.data.rows.length?`<span class="muted">(回放只保存了前 ${r.data.rows.length} 行)</span>`:''}</div>
+    <div class="ov-row"><span class="ov-l">数据列数：</span>${cols.length}</div>
+    <div class="ov-row"><span class="ov-l">列名：</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
+   <details><summary class="muted">数据预览${r.data.rows.length>12?'（首尾各 5 行）':''}</summary>${dqTable(r.data)}</details>
    ${govCheckSummary(r)}<details><summary class="muted">查看 SQL</summary><pre>${esc(r.sql)}</pre></details></div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
- html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'智能引擎 · 本地执行'}</span>
+ html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'本地查询'}</span>
    ${d.elapsed!=null?`<span>· 耗时 ${d.elapsed}s</span>`:''}${d.session?`<span>· 会话 ${esc(d.session)}</span>`:''}
    <span style="flex:1"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">+ 保存为技能</a>`:''}
@@ -2030,7 +2051,7 @@ async function skcRun(){const parse=v=>v.split(/[,,]/).map(x=>x.trim()).filter(B
  const d=await J('/api/build/skill_compare',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({query:$('#skc_q').value.trim(),skills_a:parse($('#skc_a').value),skills_b:parse($('#skc_b').value)})}).catch(e=>({error:''+e}));
  if(d.error){$('#skc_msg').textContent=d.error;return;}
- toast('对比实验已启动(后台构建两组，约 4-10 分钟)',true);skcPoll();}
+ toast('对比实验已启动，正在后台构建两组本体。',true);skcPoll();}
 async function skcPoll(){if(SKC_TIMER)clearTimeout(SKC_TIMER);
  if($('#skc_modal').style.display==='none')return;
  const st=await J('/api/build/skill_compare/status').catch(()=>({}));

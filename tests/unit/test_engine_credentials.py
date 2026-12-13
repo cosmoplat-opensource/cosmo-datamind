@@ -126,3 +126,34 @@ def test_clearing_the_endpoint_unregisters_the_driver(monkeypatch):
     monkeypatch.delenv("DATAMIND_LLM_BASE")
     assert openai_runtime.register(ar) is False
     assert "openai" not in ar.available()
+
+def test_incompatible_chat_payloads_do_not_become_success_or_server_error(monkeypatch):
+    _saved(monkeypatch)
+    for body in ([], {"choices": {}}, {"choices": [None]}, {"choices": [{"message": ["无正文"]}]},
+                 {"choices": [{"message": {"content": 1}}]}, {"choices": [{"message": {}}]}):
+        _capture(monkeypatch, body)
+        response = server.app.test_client().post("/api/engine/llm/test", json={})
+        assert response.status_code == 200
+        data = response.get_json()
+        assert not data["ok"] and data["error"]
+
+
+def test_endpoint_distinguishes_truncation_and_malformed_optional_fields(monkeypatch):
+    _saved(monkeypatch)
+    _capture(monkeypatch, {"choices": [{"message": {"content": None}, "finish_reason": "length"}]})
+    data = server.app.test_client().post("/api/engine/llm/test", json={}).get_json()
+    assert not data["ok"] and "回复上限" in data["error"]
+    _capture(monkeypatch, {"choices": [{"message": {"content": "在线", "reasoning_content": 9}}], "usage": "?"})
+    data = server.app.test_client().post("/api/engine/llm/test", json={}).get_json()
+    assert data["ok"] and data["reply"] == "在线" and data["reasoning_chars"] == 0
+
+
+def test_malformed_model_list_has_a_readable_error(monkeypatch):
+    _saved(monkeypatch)
+    for body in (None, {"data": 4}, {"data": [None, "id"]}):
+        _capture(monkeypatch, body)
+        response = server.app.test_client().post("/api/engine/llm/models", json={})
+        assert response.status_code == 200 and "error" in response.get_json()
+    _capture(monkeypatch, {"data": [None, {}, {"id": "a"}, {"id": "a"}, {"id": "b"}]})
+    data = server.app.test_client().post("/api/engine/llm/models", json={}).get_json()
+    assert data == {"count": 2, "models": ["a", "b"]}

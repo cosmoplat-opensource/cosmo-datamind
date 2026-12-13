@@ -2,11 +2,11 @@
 
 > 引用的开发中间材料仅保留本地副本；历史记录不代表当前版本已验证。
 
-- **状态 / Status**: accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
-- **日期 / Date**: 2026-11-02
-- **关联 / Refs**: [[DR-050-executable-ontology-build-gate]]、[[DR-056-evidence-integrity-and-isolated-validation]]、[[DR-141-unified-domain-semantic-graph]]、集成技术方案（本地材料）
+- **状态**　accepted（2026-11-18 由仓库维护者确认：代码已于 2026-11-17 经 PR #1 合入 master，合入后的审查与修复见 DR-159）
+- **日期**　2026-11-02
+- **关联**　[DR-050](DR-050-executable-ontology-build-gate.md)、[DR-056](DR-056-evidence-integrity-and-isolated-validation.md)、[DR-141](DR-141-unified-domain-semantic-graph.md)、集成技术方案（本地材料）
 
-## 上下文 / Context
+## 背景
 
 源项目的 ontology_pipeline 能确定性抽取行为树及节点模型，但混合了 UR 模板、角色和示例业务知识。
 其固定模板和步骤定位不能代表对任意 BehaviorTree.CPP v4 XML 的支持。
@@ -16,7 +16,7 @@ ontology 自带生成入口与 agent 消费入口存在差异，不能将局部�
 平台必须提供从来源、候选、领域编辑到可消费发布物的完整流程。
 重建若只覆盖文件，会丢失人工补齐的实体映射与参数依据。
 
-## 决定 / Decision
+## 设计决定
 
 1. **独立构建配方**：增加机器人行为树逆向构建配方，与现有数据构建并列，输入明确区分主行为树和节点模型两种来源角色。
 2. **支持范围显式化**：首版只支持当前 UR 抓移放 profile 及其 BTCPP v4 结构子集，未知节点、模板差异和模型冲突返回定位信息。

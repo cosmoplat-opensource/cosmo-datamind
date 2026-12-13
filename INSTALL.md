@@ -6,11 +6,11 @@
 
 | 项 | 要求 | 说明 |
 |---|---|---|
-| Python | 3.10 及以上 | 与 `pyproject.toml` 一致;本轮在 3.13 上通过测试 |
+| Python | 3.10 及以上 | 版本要求见 `pyproject.toml` |
 | 操作系统 | macOS / Linux | 未在 Windows 上验证 |
-| 磁盘 | 约 200 MB | 含依赖与运行期产物 |
+| 磁盘 | 按实际数据量预留 | 包括虚拟环境、上传库、构建产物和运行日志。运行界面测试还需下载浏览器。 |
 | 可选 | playwright | 仅运行 UI 自动化测试时需要 |
-| 网络 | 可选 | 只在接入大模型端点时需要;其余功能离线可用 |
+| 网络 | 可选 | 安装依赖和访问远端数据库、模型等服务时需要网络。本地示例可离线运行。 |
 
 `sqlite3` 命令行工具用于导入示例库,不是必需的;也可以直接使用已有的 SQLite 文件。
 
@@ -23,7 +23,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-`requirements.txt` 分三档,文件内已注明:
+`requirements.txt` 列出 Python 依赖，外部数据源还可能需要单独安装驱动:
 
 | 档位 | 组件 | 缺失后果 |
 |---|---|---|
@@ -37,7 +37,7 @@ pip install -r requirements.txt
 
 ## 配置
 
-通过环境变量配置,`./start.sh` 会读取仓库根目录的 `.env`;在界面上保存的引擎配置写入 `workdir/engine_config.json`。
+启动脚本 `./start.sh` 会读取仓库根目录的 `.env`。在界面上保存的引擎配置写入工作目录下的 `engine_config.json`，默认为 `workdir/engine_config.json`。
 完整清单见 [`.env.example`](.env.example)。
 
 ### 必填（按需）
@@ -47,23 +47,20 @@ pip install -r requirements.txt
 | `DATAMIND_DB` | 只读 SQLite 数据源路径 | `python3 server.py` 默认指向仓库上一级目录的 `demo_metrics.db`,`./start.sh` 默认指向仓库内的 `examples/demo_metrics.db`;文件不存在时,相关接口标明"数据库不可用" |
 | `DATAMIND_ROBOTICS_ENABLED` | 机器人构建与应用功能开关 | 默认开启；设为 `0` 或 `false` 可关闭，修改后重启服务 |
 
-### 接入大模型（可选;深度问数和借助模型建本体需要）
+### 接入模型服务（可选）
 
 | 变量 | 说明 |
 |---|---|
-| `DATAMIND_LLM_BASE` | OpenAI 兼容端点前缀,写到 `/v1` 或 `/v4` 为止,不含 `/chat/completions` |
+| `DATAMIND_LLM_BASE` | OpenAI 兼容端点的接口前缀，不含 `/chat/completions` |
 | `DATAMIND_LLM_KEY` | API Key |
 | `DATAMIND_LLM_MODEL` | 模型名 |
 | `CLAW_DRIVER` | 设为 `openai` 表示优先使用上述端点 |
-| `DATAMIND_LLM_TIMEOUT` | 单轮超时秒数,默认 180 |
-| `DATAMIND_LLM_MAX_TOKENS` | 单次回复上限,默认 16384 |
+| `DATAMIND_LLM_TIMEOUT` | 单轮超时秒数，默认 180 |
+| `DATAMIND_LLM_MAX_TOKENS` | 单次回复上限，默认 16384 |
 
-`DATAMIND_LLM_BASE` 和 `DATAMIND_LLM_KEY` 缺任何一项,驱动都不会注册,系统返回"无可用运行时"。
-`DATAMIND_LLM_MODEL` 不设时使用驱动的默认模型名,建议显式设置。
+六表示例的本体构建和月度毛利率查询可离线执行。需要模型生成分析计划时，为 OpenAI 兼容驱动提供端点地址和密钥，建议同时指定账号可用的模型名。界面操作见[模型配置与问数核对](docs/TUTORIAL-llm-build-qa.md)。
 
-> **推理型模型需要放宽超时和回复上限。** 这类模型的思考内容占用同一份 token 额度,
-> 响应时间也更长。模型更慢时相应调大默认值（180 秒、16384）。设置过小的表现是:执行记录里 `llm_plan` 一栏
-> 只返回几十个字符,随后改用内置模板,原因是回复被截断。
+仅凭返回字数无法判断超时或截断。请求超时需核对响应时间和超时设置。服务返回 `finish_reason=length` 时，再检查回复上限和模型限制。
 
 ### 服务参数
 
@@ -89,15 +86,9 @@ curl -s http://127.0.0.1:8092/api/overview      # 数据源状态与本体规模
 curl -s http://127.0.0.1:8092/api/ont/runtimes  # 已注册的模型运行时
 ```
 
-重点看 `current_ready`:
+如果 `current_ready` 为 `false`，先按响应中的 `hint` 检查运行时配置。为 `true` 时，表示 `current` 在已注册的 `runtimes` 列表中。可在“引擎设置”中点击“测试连接”验证端点、密钥和模型名。
 
-```json
-{"current":"openai","current_ready":true,"runtimes":["openai"]}
-```
-
-`current_ready` 为 `false` 时,响应中的 `hint` 写明缺什么。
-`runtimes` 列出的是已注册的运行时:本机装有 Claude Code 或 Hermes 的命令行时,
-即使没有接入大模型端点,它们也会出现在列表里。模型是否接通以 `current_ready` 为准。
+运行系统级检查前，请确认服务和测试使用同一份示例数据库。
 
 完整回归:
 

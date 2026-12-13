@@ -1,11 +1,11 @@
 # DR-076 · 演示库按业务过程仿真重建:108 表基础库与 200 表验证库 v3
 
-- **状态 / Status**: accepted
-- **日期 / Date**: 2026-10-03
-- **关联 / Refs**: [[DR-075-contract-200-generator-v2]]、[[DR-074-contract-200-synthetic-db-evaluation]];
+- **状态**　accepted
+- **日期**　2026-10-03
+- **关联**　[DR-075](DR-075-contract-200-generator-v2.md)、[DR-074](DR-074-contract-200-synthetic-db-evaluation.md);
   实证=`tests/unit/test_demo108_generator.py`、`tests/unit/test_contract_200_generator.py`
 
-## 上下文 / Context
+## 背景
 
 DR-075 之后,对 200 表库做了第二轮独立审计(三名审计者分领域只读核查),共发现 120 项问题:严重 20 项、重要 77 项、一般 23 项。
 问题集中在两处:
@@ -19,7 +19,7 @@ DR-075 之后,对 200 表库做了第二轮独立审计(三名审计者分领域
   - 周期性记录(抄表、考勤)也按偏态分布抽取,仪表读数不累计,库存快照与库存移动无关;
   - 凭证科目随机,主数据属性随机,销售合同明细挂在采购合同上。
 
-## 决定 / Decision
+## 设计决定
 
 两个库都改为按业务过程仿真生成,生成后自动校验,不通过不发布。只用标准库;同一种子生成的库文件逐字节相同。
 

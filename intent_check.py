@@ -1,42 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""双盲意图检测 —— DR-026。
+"""核对问题提到的业务对象与查询实际引用的表（DR-026、DR-073）。
 
-《本体智能研究报告》电力案例:将复杂分析标准化为「获取对象→提取数据→计算指标」
-三步,并**配套双盲检测机制确保查询意图准确性**。
-
-本系统原有链路是单通道:问句 → LLM 生成 SQL → 本体约束校验 → 执行。
-本体约束校验管的是「SQL 合不合规」(表在不在白名单、JOIN 键落不落本体),
-管不了「**SQL 答的是不是用户问的那件事**」——一条完全合规的 SQL
-可以查一张完全不相干的表,校验放行,用户拿到一个像模像样的错答案。
-这正是排障表里的第一类症状:答非所问。
-
-「双盲」的实质是两条**互不透传**的通道各自判断意图,再比对:
-
-  通道 A(声明意图):只看自然语言问句 → 锚定本体对象 + 命中指标词
-  通道 B(实际意图):只看生成的 SQL   → 反解 FROM/JOIN 的表 → 映射回对象
-
-两条通道都不调 LLM,也都不看对方的结果——用模型验模型是同源偏差,
-"看起来对"会被判成"对"。确定性反解则可回放、可解释。
-
-判定:
-  aligned    B 覆盖了 A 声明的对象(SQL 确实在查用户问的东西)
-  partial    B 覆盖了一部分(可能漏了某个维度)
-  mismatch   B 与 A 完全不相交(高度可疑:答非所问)
-  unknown    A 未能锚定任何对象(问句太泛,无从比对——不做判断,不冒充通过)
+按对象名和别名识别问题范围，排除用于筛选的文本值。再从查询结构中提取数据表，
+对照本体中的表绑定。比对结果只反映对象覆盖情况，维度和指标口径另行核对。
 """
 import re
+
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+from sqlglot.optimizer.scope import Scope, build_scope
+
+import query_evidence
+from governance_model import GovernanceInputError
+from ir_shape import obj_names as _obj_names
+
 
 # DR-156 / IR-028 T06: SQLite quotes must not turn a correct count into a mismatch.
 _PART = r'(?:[A-Za-z_][A-Za-z0-9_]*|"[^"]+"|`[^`]+`|\[[^\]]+\])'
 _IDENT = _PART + r'(?:\s*\.\s*' + _PART + r')?'
-
-
-def _table_name(value):
-    return re.sub(r'["`\[\]\s]', '', value).lower()
-
-
-from ir_shape import obj_names as _obj_names           # 取名规则集中定义(超集)
 
 
 def declared_intent(question, ir):
@@ -64,20 +46,50 @@ def declared_intent(question, ir):
     return {"objects": objs, "metrics": metrics}
 
 
-def actual_intent(sql, ir):
-    """通道 B:只看 SQL。反解 FROM/JOIN 的表,映射回本体对象。
+def _query_references(sql):
+    """从最终查询回溯实际使用的数据源，排除未引用的公共表表达式。"""
+    tables, literals = set(), set()
+    try:
+        root = build_scope(query_evidence.parse(sql))
+        pending = [root] if root else []
+        seen = set()
+        while pending:
+            scope = pending.pop()
+            if scope in seen:
+                continue
+            seen.add(scope)
+            pending.extend(scope.union_scopes)
+            pending.extend(scope.subquery_scopes)
+            for _, source in scope.selected_sources.values():
+                if isinstance(source, Scope):
+                    pending.append(source)
+                elif isinstance(source, exp.Table) and source.name:
+                    tables.add(source.name.lower())
+            for predicate in scope.find_all(exp.EQ, exp.NEQ, exp.Like, exp.In):
+                clause = predicate.find_ancestor(exp.Where, exp.Having, exp.Select)
+                if not isinstance(clause, (exp.Where, exp.Having)):
+                    continue
+                if isinstance(predicate.this, exp.Column):
+                    values = predicate.expressions if isinstance(predicate, exp.In) else [predicate.expression]
+                elif isinstance(predicate.expression, exp.Column) and isinstance(predicate, (exp.EQ, exp.NEQ)):
+                    values = [predicate.this]
+                else:
+                    continue
+                for value in values:
+                    if isinstance(value, exp.Literal) and value.is_string and 2 <= len(value.this) <= 40:
+                        literals.add(value.this)
+    except (GovernanceInputError, SqlglotError, RecursionError, ValueError):
+        return set(), set()
+    return tables, literals
 
-    只认真实表:剔除 CTE 名与子查询别名——把 CTE 当成表会让「SQL 查了什么」失真。
-    """
-    s = re.sub(r"'(?:[^']|'')*'", "''", sql or "")       # 字符串常量里的词不是表名(DR-080)
-    ctes = {_table_name(m.group(1)) for m in
-            re.finditer(r"(?:\bwith\b|,)\s*(%s)\s+as\s*\(" % _IDENT, s, re.I)}
-    tabs = set()
-    for m in re.finditer(r"\b(?:from|join)\s+(%s)" % _IDENT, s, re.I):
-        t = _table_name(m.group(1))
-        t = t.split(".")[-1] if t.startswith("up.") else t   # 上传库前缀不影响表名比对
-        if t and t not in ctes:
-            tabs.add(t)
+
+def actual_intent(sql, ir):
+    """按查询块区分物理表、子查询别名和公共表表达式。"""
+    tables, _ = _query_references(sql)
+    return _intent_from_tables(tables, ir)
+
+
+def _intent_from_tables(tabs, ir):
     hit, seen = [], set()
     for o in ir.get("objects", []):
         t = (o.get("table") or "").lower()
@@ -90,16 +102,11 @@ def actual_intent(sql, ir):
                                if t not in {o["table"] for o in hit})}
 
 
-def _mask_filter_values(question, sql):
-    """把问句里被 SQL 原样用作筛选值的词(≥2 字)替换掉,再交给通道 A。
-
-    「设备故障导致的停机总时长」里的「设备」属于停机原因的取值「设备故障」,不是在问设备;
-    不去掉的话,按 reason_name='设备故障' 过滤、没有 JOIN 设备表的正确 SQL 会被判成答非所问(DR-077)。
-    只用 SQL 的字符串常量,不用它查了哪些表,通道 A 仍然看不到通道 B 的结论。"""
+def _mask_filter_values(question, literals):
+    """仅屏蔽与筛选条件相同的文本。投影列、标题和注释不能改变所问对象。"""
     q = question or ""
-    for lit in sorted({m.group(1) for m in re.finditer(r"'([^']{2,40})'", sql or "")}, key=len, reverse=True):
-        if lit in q:
-            q = q.replace(lit, " ")
+    for lit in sorted(literals, key=lambda x: (-len(x), x)):
+        q = q.replace(lit, " ")
     return q
 
 
@@ -118,43 +125,41 @@ def _linked(ka, kb, ir):
 
 
 def cross_check(question, sql, ir):
-    """双盲比对。两通道各自独立产出后才比,任一通道不参考对方中间结果。"""
-    a = declared_intent(_mask_filter_values(question, sql), ir)
-    b = actual_intent(sql, ir)
+    """比较问题提及的对象与查询引用的对象。"""
+    tables, literals = _query_references(sql)
+    a = declared_intent(_mask_filter_values(question, literals), ir)
+    b = _intent_from_tables(tables, ir)
     ka = {o["key"] for o in a["objects"]}
     kb = {o["key"] for o in b["objects"]}
 
     if not ka:
         return {"verdict": "unknown", "declared": a, "actual": b,
-                "reason": "问句未锚定到本体对象,无从比对意图——不做判断",
+                "reason": "未识别出问题所指的本体对象，无法比对。",
                 "advice": ""}
     inter = ka & kb
     missed = [o for o in a["objects"] if o["key"] not in kb]
     if not inter and _linked(ka, kb, ir):
         # SQL 用的表经已验证关系直接指向问句对象(考勤表的活动外键之于「活动」):通过外键列回答,不算答非所问(DR-080)
         return {"verdict": "partial", "declared": a, "actual": b, "overlap": 0.0, "missed": missed,
-                "reason": "SQL 未直接查询问句提到的对象,但所用的表经已验证关系与其相连: "
+                "reason": "以下对象仅通过已核实的关联关系与查询表相连，SQL 未直接查询它们："
                           + "、".join(o["cn"] for o in missed),
-                "advice": "答案经外键列间接覆盖问句对象,需标注覆盖方式"}
+                "advice": "请核对外键能否反映所问对象的实际范围。"}
     if not inter:
         return {"verdict": "mismatch", "declared": a, "actual": b,
                 "overlap": 0.0, "missed": missed,
-                "reason": "SQL 查询的表与问句提到的业务对象完全不相交",
-                "advice": "高度可疑的答非所问:建议向用户澄清,或重新生成 SQL,"
-                          "不应直接把结果当答案给出"}
+                "reason": "SQL 未引用问题所指对象对应的表。",
+                "advice": "请先澄清要统计的业务对象，再核对数据表。"}
     cov = round(len(inter) * 100.0 / len(ka), 1)
     if missed:
         return {"verdict": "partial", "declared": a, "actual": b,
                 "overlap": cov, "missed": missed,
-                "reason": "问句提到的部分对象未出现在 SQL 中: "
+                "reason": "SQL 未查询以下对象："
                           + "、".join(o["cn"] for o in missed),
-                "advice": "可能遗漏了某个维度,答案需标注覆盖范围"}
-    # 写明比对基数与对象名:通道 A 只能锚到本体里有的词,问句里那些没进本体的说法
-    # (「停机时长」之于「停机记录」)本就不参与比对。只说「覆盖了全部业务对象」,
-    # 容易被读成「问句问的都答了」—— 点出比对了哪几个,读的人才知道这句话的边界。
+                "advice": "请核对查询所含维度和统计范围。"}
+    # 仅说明已识别的业务对象，不推断其他维度或指标是否符合要求。
     return {"verdict": "aligned", "declared": a, "actual": b,
             "overlap": cov, "missed": [],
-            "reason": "SQL 覆盖了问句锚定到的 %d 个业务对象(%s)"
+            "reason": "SQL 覆盖了从问题中识别的 %d 个业务对象（%s）"
                       % (len(ka), "、".join(o["cn"] for o in a["objects"][:4])
                          + ("…" if len(a["objects"]) > 4 else "")),
             "advice": ""}

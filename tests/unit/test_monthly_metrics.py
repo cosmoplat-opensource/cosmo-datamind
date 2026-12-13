@@ -49,6 +49,7 @@ def test_monthly_margin_contract(tutorial, route):
     assert answer["answer_status"]["requested"] == ["毛利率"]
     assert answer["answer_status"]["state"] == "answered"
     assert [row["毛利率_pct"] for row in answer["results"][0]["data"]["rows"]] == expected
+    assert "2026-05 的销售收入为 234.55 万元，毛利为 34.50 万元，毛利率为 14.71%。" in answer["narrative"]
     with sqlite3.connect(db) as con:
         con.execute("ALTER TABLE fact_sales_order RENAME COLUMN cost TO unknown_cost")
     answer = ask()

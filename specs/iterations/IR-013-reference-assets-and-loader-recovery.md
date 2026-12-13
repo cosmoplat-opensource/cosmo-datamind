@@ -2,7 +2,7 @@
 
 - **状态 / Status**: delivered
 - **日期 / Date**: 2026-09-01
-- **关联 / Refs**: [[DR-052-build-industry-and-standard-references]]
+- **关联 / Refs**: [DR-052](../decisions/DR-052-build-industry-and-standard-references.md)
 
 ## 目标 Goal
 

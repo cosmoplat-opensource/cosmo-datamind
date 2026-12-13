@@ -67,6 +67,63 @@ def test_reopening_fixed_graph_revalidates_with_etag(live):
     assert calls == []
 
 
+
+@pytest.mark.parametrize('live', [{'prepare': support.prepare_candidate}], indirect=True)
+def test_device_class_layout(live):
+    """展示设备资源及其直接关联，检查图中节点、关系标签和图例的边界。"""
+    site, page, calls = live
+    ref = site.prepared['output_asset_ref']
+    page.set_viewport_size({'width': 1330, 'height': 1020})
+    page.goto(site.url + '/#robotics-view?asset=' + ref['ontology_id'] + '&version=' + ref['version_id']
+              + '&view=interactive-ontology-graph')
+    panel = interactive_graph_panel(page)
+    panel.get_by_label('节点详情', exact=True).select_option(label='设备资源')
+    panel.get_by_role('button', name='仅显示此类关联', exact=True).click()
+    expect(panel.locator('svg [data-node-id]')).to_have_count(7)
+    expect(panel.locator('svg [data-edge-id]')).to_have_count(6)
+    page.wait_for_timeout(1600)
+    panel.locator('[data-op="pause"]').click()
+    panel.locator('[data-op="fit"]').click()
+    canvas = panel.locator('svg').bounding_box()
+    assert canvas
+    layout = [('任务', .24, .34), ('技能调用', .24, .66), ('∪', .39, .50),
+              ('相机', .76, .29), ('夹爪', .76, .50), ('机械臂', .76, .71), ('设备资源', .56, .50)]
+    for label, x, y in layout:
+        node = panel.locator(f'svg [data-node-id][aria-label="{label}"]')
+        pos = node.bounding_box()
+        assert pos
+        page.mouse.move(pos['x'] + pos['width'] / 2, pos['y'] + pos['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(canvas['x'] + canvas['width'] * x, canvas['y'] + canvas['height'] * y, steps=6)
+        page.mouse.up()
+    panel.locator('[data-op="fit"]').click()
+    panel.locator('.interactive-ontology-graph-title').click()
+    page.mouse.move(0, 0)
+    panel.locator('svg').evaluate("""svg => {
+      const canvas = svg.getBoundingClientRect();
+      const nodes = [...svg.querySelectorAll('[data-node-id]')];
+      const labels = [...svg.querySelectorAll('[data-edge-id] g rect')];
+      if (labels.length !== 6) throw Error('缺少关系标签');
+      const boxes = [...nodes.map(n => n.querySelector('circle')), ...labels].map(e => {
+        const b = e.getBoundingClientRect();
+        if (b.left < canvas.left || b.right > canvas.right || b.top < canvas.top || b.bottom > canvas.bottom)
+          throw Error('节点或标签超出画布');
+        const text = e.parentElement.querySelector('text');
+        const t = text.getBoundingClientRect();
+        if (t.left < b.left || t.right > b.right || t.top < b.top || t.bottom > b.bottom)
+          throw Error('文字超出边框 ' + text.textContent);
+        return b;
+      });
+      boxes.forEach((a,i) => boxes.slice(i+1).forEach(b => {
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+          throw Error('节点或标签重叠');
+      }));
+    }""")
+    assert calls == []
+    if directory := os.environ.get('DATAMIND_PROOF_DIR'):
+        panel.screenshot(path=str(Path(directory) / 'robotics-interactive-ontology-graph-workspace.png'),
+                         animations='disabled')
+
 @pytest.mark.parametrize('live', [{'prepare': support.prepare_candidate}], indirect=True)
 def test_recycle_bin_graph_round_trip_preserves_fixed_version(live):
     from ontology_assets.lifecycle import LifecycleService
