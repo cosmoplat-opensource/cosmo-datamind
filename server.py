@@ -3726,8 +3726,8 @@ def metric_quick():
         try:
             _grain = (hit.get("time") or {}).get("grain") or ["month"]
             sql = metric_contract.compile_sql(hit, grain=_grain[0] if (hit.get("time") or {}).get("col") else None)
-        except ValueError as e:
-            return jsonify({"error": f"契约无法编译:{e}"}), 400
+        except ValueError:
+            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。"}), 400
         measure = hit["measure"]
         return _execute_metric(metric_db, hit, sql, measure["agg"], "契约计算规则(确定性编译)",
                                hit.get("status") or "candidate", measure.get("col") or "*")
@@ -3770,8 +3770,8 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
         return jsonify({"metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
-    except Exception as exc:
-        return jsonify({"error": str(exc), "sql": sql}), 400
+    except Exception:
+        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "sql": sql}), 400
 
 
 @app.get("/api/table/<name>/info")
@@ -4772,8 +4772,8 @@ def ont_forge():
         g = rdflib.Graph(); g.parse(data=ttl, format="turtle")
     except ImportError:
         return jsonify({"error": "锻造需要 rdflib(pip3 install rdflib)"}), 503
-    except Exception as e:
-        return jsonify({"error": f"OWL 生成失败: {e}"}), 400
+    except Exception:
+        return jsonify({"error": "OWL 生成失败，请检查图谱结构和命名空间。"}), 400
     report = _validate_shacl(g)
     shacl = report["status"]
     if shacl == "unavailable":
@@ -5255,8 +5255,8 @@ def _shacl_report(key, ir):
         g = rdflib.Graph(); g.parse(data=_ir_to_turtle(key, ir), format="turtle")
     except ImportError:
         return {"status": "unavailable", "detail": "未安装 rdflib"}
-    except Exception as e:                                       # noqa: BLE001
-        return {"status": "error", "detail": "导出的 Turtle 无法解析:" + str(e)[:120]}
+    except Exception:
+        return {"status": "error", "detail": "无法解析导出的 Turtle，请检查图谱结构。"}
     return _validate_shacl(g)
 
 
@@ -5269,8 +5269,8 @@ def _validate_shacl(g):
             conforms, _, txt = pyshacl.validate(g, shacl_graph=sg, inference="none")
     except ImportError:
         return {"status": "unavailable", "detail": "未安装 pyshacl", "triples": len(g)}
-    except Exception as e:                                       # noqa: BLE001
-        return {"status": "error", "detail": str(e)[:120], "triples": len(g)}
+    except Exception:
+        return {"status": "error", "detail": "SHACL 校验失败，请检查约束定义。", "triples": len(g)}
     violations = (txt or "").count("Constraint Violation")
     return {"status": "conforms" if conforms else "violations", "violations": 0 if conforms else violations, "triples": len(g)}
 
@@ -5947,6 +5947,10 @@ class _PlanReview:
             return _qa_decision_answer(question, self.ir, decision, self.validate, _qa_operator(body),
                                        scope=lambda table: self.scope(f"SELECT 1 FROM {_quote_ident(table)}"))
 
+    @staticmethod
+    def execution_failure(title):
+        return f"{title}: 查询执行失败，请检查数据源、字段和计算表达式。"
+
     def prepare(self, sql, results, steps, context):
         """只允许只读查询执行。改写后重新校验，已知的对象冲突必须消除。"""
         self.gate.fresh()
@@ -5955,7 +5959,7 @@ class _PlanReview:
             return None
         ok, reason = self.validate(sql)
         if not ok and self.engine_plan:
-            steps.append({"step": "ontology_gate", "ok": False, "info": "尝试修正查询，原因是" + reason})
+            steps.append({"step": "ontology_gate", "ok": False, "info": "查询未通过本体校验，将根据校验结果修正一次。" + reason})
             fixed = _repair_sql(self.question, context, sql, reason)
             if fixed:
                 sql = fixed
@@ -6110,7 +6114,7 @@ def _chat_impl():
             return jsonify(gate.failure(exc)), 409
         except Exception as e:
             err = str(e)[:200]
-            steps.append({"step": "exec_sql", "ok": False, "info": f'{a.get("title","")}: {err[:100]}'})
+            steps.append({"step": "exec_sql", "ok": False, "info": review.execution_failure(a.get("title", ""))})
         # DR-080 按结果核对:精确作答每次核对;报告式只在出错或空结果时核对。改写后照样过本体约束校验
         if review.engine_plan and (exact or err or (data is not None and not data["rows"])):
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
@@ -6124,8 +6128,8 @@ def _chat_impl():
                         steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
                     except QAContractError as exc:
                         return jsonify(gate.failure(exc)), 409
-                    except Exception as e2:
-                        steps.append({"step": "self_check", "ok": False, "info": "改写后执行出错:" + str(e2)[:80]})
+                    except Exception:
+                        steps.append({"step": "self_check", "ok": False, "info": "改写后的查询执行失败，请核对字段和计算表达式。"})
                 else:
                     steps.append({"step": "self_check", "ok": False, "info": "改写被本体约束校验拦下:" + str(whyr)[:80]})
             elif exact and data is not None:
@@ -6311,8 +6315,8 @@ def chat_stream():
                 yield {"type": "result", "index": idx - 1, "result": one}   # 渐进推送:每完成一图即出
             except QAContractError as exc:
                 yield {"type": "error", **gate.failure(exc)}; return
-            except Exception as e:
-                yield push("exec_sql", False, f"[{idx}] {title}: {str(e)[:90]}")
+            except Exception:
+                yield push("exec_sql", False, review.execution_failure(f"[{idx}] {title}"))
         if results:
             yield push("review", True, f"审视分析结果 · 检查数据完整性与统计方式 · {len(results)}/{len(analyses)} 项有效")
             yield {"type": "status", "text": "汇总数据,生成业务洞察报告…"}
@@ -7493,7 +7497,17 @@ def _load_conns():
     v = _load_json(_BUILD_CONN_F)
     return v if isinstance(v, list) else []
 
-_DSN_USERINFO = re.compile(r"(?<=//)[^/@]*@")
+_DSN_PREFIX = re.compile(r"(?:(?:jdbc:)?[A-Za-z][A-Za-z0-9+.-]*:)?//")
+
+
+def _without_dsn_userinfo(dsn, marker=""):
+    """仅处理地址部分。以最后一个 @ 为界，保留路径、查询参数和片段。"""
+    prefix = _DSN_PREFIX.match(dsn)
+    start = prefix.end() if prefix else 0
+    authority = re.split(r"[/?#]", dsn[start:], maxsplit=1)[0]
+    at = authority.rfind("@")
+    return dsn if at < 0 else dsn[:start] + marker + dsn[start + at + 1:]
+
 
 def _split_dsn_creds(dsn):
     """DSN → (去凭据的 DSN, user, password)。
@@ -7506,12 +7520,12 @@ def _split_dsn_creds(dsn):
     s = (dsn or "").strip()
     if not s: return "", "", ""
     u = _parse_dsn(s)
-    return _DSN_USERINFO.sub("", s), u.get("user") or "", u.get("password") or ""
+    return _without_dsn_userinfo(s), u.get("user") or "", u.get("password") or ""
 
 def _mask_conn(c):
     """对外回显用:抹掉 DSN 里可能残留的凭据(旧版本存下的记录仍带 userinfo)。"""
     if not isinstance(c, dict) or not c.get("dsn"): return c
-    return {**c, "dsn": _DSN_USERINFO.sub("***@", c["dsn"])}
+    return {**c, "dsn": _without_dsn_userinfo(c["dsn"], "***@")}
 
 def _sqlite_tables(path):
     try:
@@ -11374,7 +11388,7 @@ def _migrate_conn_secrets():
             _atomic_json(_CONN_SECRETS_F, d)
             try: os.chmod(_CONN_SECRETS_F, 0o600)
             except OSError: pass
-        _LOG.info("已将 %s 中的明文连接口令升级为静态加密存储", os.path.basename(_CONN_SECRETS_F))
+        _LOG.info("已将明文连接口令升级为静态加密存储")
     except Exception:
         _LOG.warning("连接凭据加密升级失败,原文件未改动;下次保存凭据时会再试")
 
@@ -11384,7 +11398,7 @@ def _parse_dsn(dsn):
     """jdbc:mysql://host:port/db 或 mysql://user:pass@host/db → 部件字典"""
     from urllib.parse import urlsplit
     s = re.sub(r"^jdbc:", "", (dsn or "").strip())
-    u = urlsplit(s if "://" in s else "//" + s)
+    u = urlsplit(s if _DSN_PREFIX.match(s) else "//" + s)
     return {"scheme": (u.scheme or "").lower(), "host": u.hostname or "", "port": u.port,
             "db": (u.path or "/").lstrip("/"), "user": u.username or "", "password": u.password or ""}
 

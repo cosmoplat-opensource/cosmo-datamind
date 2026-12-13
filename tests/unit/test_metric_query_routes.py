@@ -69,4 +69,6 @@ def test_missing_and_unbound_metric_and_legacy_query_failure(sales, monkeypatch)
     governance.blocking.return_value = ""
     monkeypatch.setattr(server, "q", Mock(side_effect=ValueError("offline")))
     failed = get("销量")
-    assert failed.status_code == 400 and failed.json["error"] == "offline"
+    assert failed.status_code == 400 and "指标查询失败" in failed.json["error"]
+    assert "offline" not in failed.get_data(as_text=True)
+    assert "sales" in failed.json["sql"]

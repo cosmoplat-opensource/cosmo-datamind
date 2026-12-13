@@ -959,7 +959,7 @@ def _date_slots(question, today):
             add(d, m[0], f"问句没有写年份,按 {d.year} 年理解" if d else "")
         return " "
     q = re.sub(r"(\d{1,2})月(\d{1,2})[日号]", short, q)
-    for m in re.finditer(r"([0-9]+|[一二两三四五六七八九十半]{1,3})\s*(个月|周|天)(以?后|之后)", q):
+    for m in re.finditer(r"(?<![0-9])([0-9]{1,7}|[一二两三四五六七八九十半]{1,3})\s*(个月|周|天)(以?后|之后)", q):
         offset = _offset_date(today, m[1], m[2])
         if offset:
             add(offset, m[0], f"从 {today.isoformat()} 起算")

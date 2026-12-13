@@ -20,7 +20,6 @@ spec = importlib.util.spec_from_file_location('interactive_ontology_graph_design
 assert spec is not None and spec.loader is not None
 support = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(support)
-browser = support.browser
 live = support.live
 prepared_seeds = support.prepared_seeds
 

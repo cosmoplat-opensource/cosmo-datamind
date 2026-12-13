@@ -852,6 +852,7 @@ def test_ground_param_via_order_and_invalid_pins(world):
 
 
 def test_invalid_duration_cannot_be_used_as_a_trial_date():
+    assert qd._date_slots("1230000001天以后", dt.date(2026, 1, 1))[0] == []
     assert qd._date_slots("999999999999999天以后", dt.date(2026, 1, 1))[0] == []
 
 

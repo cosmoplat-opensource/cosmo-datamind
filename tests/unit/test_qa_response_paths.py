@@ -37,14 +37,18 @@ def test_failed_candidates_preserve_input_errors(monkeypatch):
 
 
 def test_scope_and_contract_failures_are_observable(monkeypatch):
-    refusal = server.QAContractError("invalid_request", "数据源已更改")
+    refusal = server.QAContractError("invalid_request", "private connection details")
     with monkeypatch.context() as patch:
         patch.setattr(server, "_qa_scope_error", lambda *a: "invalid")
         assert events()[-1]["code"] == "ontology_not_queryable"
     for name in ("_qa_decision_answer", "_qa_decision_prep"):
         monkeypatch.setattr(server, name, Mock(side_effect=refusal))
-        assert chat().status_code == 409
-        assert events()[-1]["type"] == "error"
+        reply = chat()
+        event = events()[-1]
+        assert reply.status_code == 409 and event["type"] == "error"
+        for failure in (reply.json, event):
+            assert failure["code"] == "invalid_request"
+            assert failure["error"] == "问数请求不符合应用契约，请核对输入。"
     monkeypatch.setattr(server, "_qa_decision_prep", Mock(side_effect=RuntimeError("offline")))
     assert chat().status_code == 500
     with pytest.raises(RuntimeError, match="offline"):
@@ -171,6 +175,9 @@ def test_stream_rejects_unavailable_ontology_and_keeps_execution_errors(planned,
     stream = events()
     assert any(step.get("step") == "exec_sql" and not step["ok"] for step in stream)
     assert stream[-1]["type"] == "done" and stream[-1]["narrative"]
+    for result in (stream, chat().json):
+        assert "integer overflow" not in str(result)
+        assert "查询执行失败" in str(result)
 
 
 def test_plan_parser_recovers_wrapped_reply_and_failed_stream_uses_template(runtime_queue, planned, monkeypatch):

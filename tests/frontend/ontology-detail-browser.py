@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
 from domain_runs import RunStore
 from domain_runs.robotics_application_service import ApplicationService
@@ -28,22 +28,12 @@ from tests.robotics_design_browser_support import DesignSite
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def detail_seed(tmp_path_factory):
     root = tmp_path_factory.mktemp('detail-browser-seed') / 'assets'
     return root, prepare_seed(root)
-
-
-@pytest.fixture(scope='module')
-def browser():
-    with sync_playwright() as playwright:
-        executable = browser_executable()
-        instance = playwright.chromium.launch(executable_path=executable)
-        yield instance
-        instance.close()
 
 
 @pytest.fixture

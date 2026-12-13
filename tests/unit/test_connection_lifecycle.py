@@ -273,3 +273,19 @@ def test_stale_entries_no_credentials_and_empty_catalog(registry, make_sqlite, m
     assert client.post("/api/build/prep", json={"source": "demo"}).status_code == 400
     monkeypatch.setattr(server, "_fernet", lambda: None)
     assert server._dec_secret("enc:v1:invalid") == ""
+
+
+@pytest.mark.parametrize("prefix", ["mysql://", "jdbc:mysql://", ""])
+def test_connection_uses_the_last_separator_in_the_authority(prefix):
+    suffix = "db.local/orders@daily?owner=ops@example.org"
+    dsn = prefix + "alice:ab@cd@" + suffix
+    assert server._split_dsn_creds(dsn) == (prefix + suffix, "alice", "ab@cd")
+    assert server._mask_conn({"dsn": dsn}) == {"dsn": prefix + "***@" + suffix}
+    assert server._mask_conn({"dsn": prefix + suffix}) == {"dsn": prefix + suffix}
+
+
+@pytest.mark.parametrize("suffix", ["?owner=ops@example.org", "#ops@example.org"])
+def test_connection_without_path_keeps_at_signs_outside_the_authority(suffix):
+    dsn = "mysql://db.local" + suffix
+    assert server._split_dsn_creds(dsn) == (dsn, "", "")
+    assert server._mask_conn({"dsn": dsn}) == {"dsn": dsn}
