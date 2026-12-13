@@ -20,7 +20,12 @@ from srv_context import ro_connect
 import query_evidence
 import observability
 import governance_model as model
-from governance_model import field as field, impacts as impacts, metric_fields as metric_fields
+from governance_model import (
+    GovernanceInputError,
+    field as field,
+    impacts as impacts,
+    metric_fields as metric_fields,
+)
 
 KINDS = {
     "required": "完整性",
@@ -48,13 +53,13 @@ def _text(x, size=120):
     if x is None:
         return ""
     if not isinstance(x, str) or len(x) > size or "\x00" in x:
-        raise ValueError("字段类型或长度不符合要求")
+        raise GovernanceInputError("字段类型或长度不符合要求")
     return x.strip()
 
 
 def _words(words):
     if not isinstance(words, list) or len(words) > 50:
-        raise ValueError("请传入不超过 50 项的列表")
+        raise GovernanceInputError("请传入不超过 50 项的列表")
     return list(dict.fromkeys(s for x in words if (s := _text(x))))
 
 
@@ -62,9 +67,11 @@ def _columns(con, table):
     if (
         not table
         or table.lower().startswith("sqlite_")
-        or not con.execute("SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?", (table,)).fetchone()
+        or not con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?", (table,)
+        ).fetchone()
     ):
-        raise ValueError("数据表不在当前数据库")
+        raise GovernanceInputError("数据表不在当前数据库")
     return {r[1]: r[2] for r in con.execute("SELECT * FROM pragma_table_info(?)", (table,))}
 
 
@@ -81,7 +88,7 @@ def _source(path):
 def _check_col(con, table, column):
     cols = _columns(con, table)
     if column not in cols:
-        raise ValueError("字段不在当前数据表")
+        raise GovernanceInputError("字段不在当前数据表")
     return cols[column]
 
 
@@ -98,7 +105,7 @@ def profile(db, table, column):
         dtype = _check_col(con, table, column)
         col = _quoted(column)
         row = con.execute(
-            f"SELECT count(*),count(distinct {col}),coalesce(sum({col} is null or trim({col})=''),0),"
+            f"SELECT count(*),count(distinct {col}),coalesce(sum({col} is null or (typeof({col})='text' and trim({col},char(9,10,13,32))='')),0),"
             f"min({col}),max({col}) FROM {_quoted(table)}"
         ).fetchone()
         n, distinct, missing, lo, hi = row
@@ -155,38 +162,40 @@ def _draft(db, body, ir=None):
         )
     }
     if not item["name"] or not item["owner"] or item["kind"] not in KINDS:
-        raise ValueError("请填写名称、责任方并选择质量规则")
+        raise GovernanceInputError("请填写名称、责任方并选择质量规则")
     item["asset_type"] = item["asset_type"] or "物理表"
     if item["asset_type"] not in ASSETS:
-        raise ValueError("不支持的资产类型")
+        raise GovernanceInputError("不支持的资产类型")
     if item["data_type"] and item["data_type"] not in model.DATA_TYPES:
-        raise ValueError("未知数据元类型")
+        raise GovernanceInputError("未知数据元类型")
     if item["cde_code"]:
         item["cde_code"] = item["cde_code"].upper()
         if not re.fullmatch(r"[A-Z][A-Z0-9_.-]{0,63}", item["cde_code"]):
-            raise ValueError("数据元编码应以字母开头，可使用字母、数字、点、横线和下划线")
+            raise GovernanceInputError("数据元编码应以字母开头，可使用字母、数字、点、横线和下划线")
         if not all(item[k] for k in ("domain", "version", "definition", "source", "data_type")):
-            raise ValueError("关键数据元缺少业务域、版本、业务定义、标准依据或数据元类型")
+            raise GovernanceInputError("关键数据元缺少业务域、版本、业务定义、标准依据或数据元类型")
         if item["data_type"] == "金额" and not item["unit"]:
-            raise ValueError("金额数据元需要单位")
+            raise GovernanceInputError("金额数据元需要单位")
         if item["kind"] == "reference":
-            raise ValueError("请为关键数据元指定可回放的字段约束")
+            raise GovernanceInputError("请为关键数据元指定可回放的字段约束")
         if item["data_type"] == "枚举" and item["kind"] != "enum":
-            raise ValueError("枚举数据元需列明允许值")
+            raise GovernanceInputError("枚举数据元需列明允许值")
         if item["kind"] in ("minimum", "maximum", "numeric") and item["data_type"] not in ("金额", "数值"):
-            raise ValueError("数值约束需匹配金额或数值类型")
+            raise GovernanceInputError("数值约束需匹配金额或数值类型")
         if (
             item["kind"] in ("date", "text", "enum")
             and item["data_type"] != {"date": "日期", "text": "文本", "enum": "枚举"}[item["kind"]]
         ):
-            raise ValueError("字段约束与数据元类型不匹配")
+            raise GovernanceInputError("字段约束与数据元类型不匹配")
         item["technical_reviewer"] = ""
     with _source(db) as con:
         item["dtype"] = _check_col(con, item["table"], item["column"])
+        if item["scope_value"] and not item["scope_column"]:
+            raise GovernanceInputError("指定适用取值时需要选择范围列")
         if item["scope_column"]:
             item["scope_dtype"] = _check_col(con, item["table"], item["scope_column"])
             if not item["scope_value"]:
-                raise ValueError("请指定范围列取值")
+                raise GovernanceInputError("请指定范围列取值")
     item.update(
         id=uuid.uuid4().hex,
         state="draft",
@@ -198,15 +207,15 @@ def _draft(db, body, ir=None):
     if item["kind"] in ("minimum", "maximum"):
         try:
             v = float(body["value"])
-            if not math.isfinite(v):
+            if isinstance(body["value"], bool) or not math.isfinite(v):
                 raise ValueError
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("阈值须为有效数值") from exc
+            raise GovernanceInputError("阈值须为有效数值") from exc
         item["value"] = v
     if item["kind"] == "enum":
         item["value"] = _words(body.get("value"))
         if not item["value"]:
-            raise ValueError("枚举值不可为空")
+            raise GovernanceInputError("枚举值不可为空")
     document = _text(body.get("document"), 12000)
     proposed = []
     if document:
@@ -219,14 +228,16 @@ def _draft(db, body, ir=None):
     aliases = model.concept_candidates(ir or {}, item["table"], item["column"])
     item["alias_sources"] = {w: "已有概念或字段别名" for w in aliases}
     item["alias_sources"].update({w: "文档节选" for w in _words(proposed[:20])})
-    item["suggested_aliases"] = [w for w in item["alias_sources"] if w not in [item["name"], *item["aliases"]]]
+    item["suggested_aliases"] = [
+        w for w in item["alias_sources"] if w not in [item["name"], *item["aliases"]]
+    ]
     if body.get("sql"):
         line = query_evidence.lineage(body["sql"])
         out = item["output"].lower()
         if not out and len(line["outputs"]) == 1:
             out = next(iter(line["outputs"]))
         if out not in line["outputs"]:
-            raise ValueError("请选择加工脚本中的输出字段")
+            raise GovernanceInputError("请选择加工脚本中的输出字段")
         item["output"] = out
         item["value_fields"] = line["outputs"][out]
         item["inputs"] = sorted(set(line["outputs"][out] + line["conditions"]))
@@ -259,7 +270,7 @@ def _local_inputs(con, inputs):
             if table not in columns:
                 columns[table] = {k.lower(): v for k, v in _columns(con, tables[table]).items()}
             if name not in columns[table]:
-                raise ValueError("本库中缺少加工输入字段 " + key)
+                raise GovernanceInputError("当前数据库缺少加工输入字段，请核对来源表和列名")
             local[key] = columns[table][name]
     return local
 
@@ -271,13 +282,13 @@ def check(db, item, sql=None):
         with _source(db) as con:
             table = item["table"]
             if _check_col(con, table, item["column"]) != item["dtype"]:
-                raise ValueError("源字段类型已变化")
+                raise GovernanceInputError("源字段类型已变化")
             if _local_inputs(con, item.get("inputs", [])) != item.get("input_types", {}):
-                raise ValueError("加工输入已变化")
+                raise GovernanceInputError("加工输入已变化")
             if item["scope_column"]:
                 scope_type = _check_col(con, table, item["scope_column"])
                 if scope_type != item.get("scope_dtype", scope_type):
-                    raise ValueError("适用范围字段已变化")
+                    raise GovernanceInputError("适用范围字段已变化")
             if kind == "reference":
                 return result
             col = _quoted(item["column"])
@@ -296,43 +307,51 @@ def check(db, item, sql=None):
                             (*params, value),
                         ).fetchone():
                             return {**result, "state": "outside"}
+            # Classify each row once. For uniqueness, count values repeated after
+            # their first occurrence only among nonmissing, correctly typed rows.
+            clauses = [
+                f"WHEN {col} IS NULL OR (typeof({col})='text' AND trim({col},char(9,10,13,32))='') THEN 'missing'"
+            ]
             date_cond = f"date({col}) IS NULL OR date({col},'+0 days')<>substr({col},1,10)"
             numeric_cond = f"typeof({col}) NOT IN ('integer','real')"
-            type_cond = (
-                {"金额": numeric_cond, "数值": numeric_cond, "日期": date_cond, "文本": f"typeof({col})<>'text'"}.get(
-                    item.get("data_type")
-                )
-                if item.get("cde_code")
-                else None
+            expected = item.get("data_type") if item.get("cde_code") else ""
+            if kind in ("minimum", "maximum", "numeric") or expected in ("金额", "数值"):
+                clauses.append(f"WHEN {numeric_cond} THEN 'type'")
+            elif kind == "date" or expected == "日期":
+                clauses.append(f"WHEN {date_cond} THEN 'date'")
+            elif kind == "text" or expected == "文本":
+                clauses.append(f"WHEN typeof({col})<>'text' THEN 'type'")
+            if kind in ("minimum", "maximum"):
+                op, reason = ("<", "below") if kind == "minimum" else (">", "above")
+                clauses.append(f"WHEN {col}{op}? THEN '{reason}'")
+                params.insert(0, item["value"])
+            elif kind == "enum":
+                slots = ",".join("?" for _ in item["value"])
+                clauses.append(f"WHEN CAST({col} AS TEXT) NOT IN ({slots}) THEN 'enum'")
+                params[:0] = item["value"]
+            elif kind not in KINDS:
+                raise GovernanceInputError("未知规则")
+            distinct = f"count(DISTINCT {col})" if kind == "unique" else "0"
+            query = f"SELECT CASE {' '.join(clauses)} ELSE 'valid' END, count(*), {distinct} FROM {_quoted(table)}{where} GROUP BY 1"
+            rows = 0
+            reasons = {}
+            for reason, count, unique in con.execute(query, params):
+                rows += count
+                if reason != "valid":
+                    reasons[reason] = count
+                elif kind == "unique" and count > unique:
+                    reasons["duplicate"] = count - unique
+            bad = sum(reasons.values())
+            result.update(
+                rows=rows,
+                invalid=bad,
+                reasons=reasons,
+                state=("failed" if bad else "passed") if rows else "unchecked",
             )
-            if kind == "unique":
-                valid = f"CASE WHEN {type_cond} THEN NULL ELSE {col} END" if type_cond else col
-                count = f"count(*)-count(distinct {valid})"
-            else:
-                if kind in ("minimum", "maximum"):
-                    op = "<" if kind == "minimum" else ">"
-                    cond = f"typeof({col}) NOT IN ('integer','real') OR {col}{op}?"
-                    params.insert(0, item["value"])
-                elif kind == "enum":
-                    cond = f"CAST({col} AS TEXT) NOT IN (" + ",".join("?" for _ in item["value"]) + ")"
-                    params[:0] = item["value"]
-                elif kind == "date":
-                    cond = date_cond
-                elif kind == "numeric":
-                    cond = numeric_cond
-                elif kind == "text":
-                    cond = f"typeof({col})<>'text'"
-                elif kind == "required":
-                    cond = f"trim({col})=''"
-                else:
-                    raise ValueError("未知规则")
-                if type_cond and kind == "required":
-                    cond = f"({cond}) OR ({type_cond})"
-                count = f"coalesce(sum(CASE WHEN {col} IS NULL OR {cond} THEN 1 ELSE 0 END),0)"
-            rows, bad = con.execute(f"SELECT count(*),{count} FROM {_quoted(table)}{where}", params).fetchone()
-            result.update(rows=rows, invalid=bad, state=("failed" if bad else "passed") if rows else "unchecked")
+    except GovernanceInputError as exc:
+        result.update(state="error", reason=exc.hint)
     except (OSError, sqlite3.Error, ValueError):
-        result.update(state="error", reason="表或字段变化、读取失败或扫描超时")
+        result.update(state="error", reason="数据源读取失败或检查超时")
     observability.count("governance.check", state=result["state"])
     return result
 
@@ -347,7 +366,9 @@ class Registry:
         if not os.path.exists(self.path):
             return []
         with closing(ro_connect(self.path)) as con:
-            records = [json.loads(row[0]) for row in con.execute("SELECT payload FROM cards ORDER BY rowid DESC")]
+            records = [
+                json.loads(row[0]) for row in con.execute("SELECT payload FROM cards ORDER BY rowid DESC")
+            ]
         return [r for r in records if not active or r["state"] == "published"]
 
     @contextmanager
@@ -355,7 +376,9 @@ class Registry:
         with closing(sqlite3.connect(self.path, timeout=5)) as con, con:
             con.execute("BEGIN IMMEDIATE")
             con.execute("CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY,payload TEXT NOT NULL)")
-            con.execute("CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY,rule_id TEXT,payload TEXT NOT NULL)")
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY,rule_id TEXT,payload TEXT NOT NULL)"
+            )
             con.execute(
                 "CREATE TABLE IF NOT EXISTS monitor(singleton INTEGER PRIMARY KEY,interval INTEGER,next_run INTEGER,last_run INTEGER)"
             )
@@ -363,13 +386,15 @@ class Registry:
 
     @staticmethod
     def _save(con, item):
-        con.execute("INSERT OR REPLACE INTO cards VALUES(?,?)", (item["id"], json.dumps(item, ensure_ascii=False)))
+        con.execute(
+            "INSERT OR REPLACE INTO cards VALUES(?,?)", (item["id"], json.dumps(item, ensure_ascii=False))
+        )
 
     @staticmethod
     def _read(con, key):
         row = con.execute("SELECT payload FROM cards WHERE id=?", (_text(key),)).fetchone()
         if not row:
-            raise ValueError("治理记录不存在")
+            raise GovernanceInputError("治理记录不存在")
         return json.loads(row[0])
 
     @staticmethod
@@ -381,7 +406,8 @@ class Registry:
         alert = json.loads(row[0]) if row else {}
         active = bool(alert) and alert["state"] != "resolved"
         failed = item["state"] == "published" and (
-            check["state"] in ("error", "failed") or (check["state"] == "unchecked" and item["kind"] != "reference")
+            check["state"] in ("error", "failed")
+            or (check["state"] == "unchecked" and item["kind"] != "reference")
         )
         if failed:
             if not active:
@@ -438,7 +464,8 @@ class Registry:
             return False
         with self._write() as con:
             if not con.execute(
-                "UPDATE monitor SET next_run=?+interval*60 WHERE singleton=1 AND interval>0 AND next_run<=?", (now, now)
+                "UPDATE monitor SET next_run=?+interval*60 WHERE singleton=1 AND interval>0 AND next_run<=?",
+                (now, now),
             ).rowcount:
                 return False
         self.update("scan", {})
@@ -462,7 +489,11 @@ class Registry:
         changes = [
             (i, v)
             for i, v in results
-            if not live or any(i.get("check", {}).get(k) != v.get(k) for k in ("state", "rows", "invalid"))
+            if not live
+            or any(
+                i.get("check", {}).get(k) != v.get(k)
+                for k in ("state", "rows", "invalid", "reason", "reasons")
+            )
         ]
         if changes:
             with self._write() as con:
@@ -480,41 +511,43 @@ class Registry:
         item = self._read(con, body.get("id"))
         reviewer = _text(body.get("reviewer"))
         if not reviewer:
-            raise ValueError("请填写复核人")
+            raise GovernanceInputError("请填写复核人")
         if op == "retire":
             if item["state"] == "retired":
-                raise ValueError("已经停用")
+                raise GovernanceInputError("已经停用")
             item.update(state="retired", retired_by=reviewer, retired_at=_time())
             return item
         if item["state"] != "draft":
-            raise ValueError("只可复核和发布草稿")
+            raise GovernanceInputError("只可复核和发布草稿")
         if op == "technical":
             text = _text(body.get("technical", item["technical"]), 500)
             if not text:
-                raise ValueError("请核实并填写技术口径")
+                raise GovernanceInputError("请核实并填写技术口径")
             item.update(technical=text, technical_reviewer=reviewer, technical_at=_time())
             return item
         suggested = item.get("suggested_aliases", [])
-        approved = suggested if body.get("accept_aliases") is True else _words(body.get("accepted_aliases", []))
+        approved = (
+            suggested if body.get("accept_aliases") is True else _words(body.get("accepted_aliases", []))
+        )
         if not set(approved).issubset(suggested):
-            raise ValueError("请从候选别名中选择")
+            raise GovernanceInputError("请从候选别名中选择")
         item["aliases"] = _words(item["aliases"] + approved)
         if body.get("definition") is not None:
             item["definition"] = _text(body["definition"], 500)
         code = item.get("cde_code")
         if code:
             if not item.get("technical_at") or not item["definition"]:
-                raise ValueError("关键数据元需先完成技术复核及业务定义")
+                raise GovernanceInputError("关键数据元需先完成技术复核及业务定义")
             if item["technical_reviewer"].casefold() == reviewer.casefold():
-                raise ValueError("请由业务复核人单独确认关键数据元")
+                raise GovernanceInputError("请由业务复核人单独确认关键数据元")
             for row in con.execute("SELECT payload FROM cards"):
                 prior = json.loads(row[0])
                 if prior.get("cde_code") != code or not prior.get("published_at"):
                     continue
                 if prior["version"] == item["version"]:
-                    raise ValueError("数据元该版本已发布过，请使用新版本号")
+                    raise GovernanceInputError("数据元该版本已发布过，请使用新版本号")
                 if prior["state"] == "published" and prior["id"] != item.get("replaces"):
-                    raise ValueError("该数据元已有生效版本，请从该记录创建修订")
+                    raise GovernanceInputError("该数据元已有生效版本，请从该记录创建修订")
         if item.get("replaces"):
             previous = self._read(con, item["replaces"])
             if (
@@ -523,7 +556,7 @@ class Registry:
                 or previous.get("version") == item["version"]
                 or not item["version"]
             ):
-                raise ValueError("原版本已变更或版本号无效，请重新核对")
+                raise GovernanceInputError("原版本已变更或版本号无效，请重新核对")
             previous.update(state="retired", retired_by=reviewer, retired_at=_time(), replaced_by=item["id"])
             self._save(con, previous)
             self._alert(con, previous)
@@ -536,13 +569,13 @@ class Registry:
             observability.count("governance.update", operation=op)
             return {"checks": checks}
         if op not in ("draft", "technical", "publish", "retire", "ack", "monitor"):
-            raise ValueError("不支持的治理操作")
+            raise GovernanceInputError("不支持的治理操作")
         new = _draft(self.db, body, ir) if op == "draft" else None
         with self._write() as con:
             if op == "monitor":
                 interval = body.get("interval")
                 if type(interval) is not int or interval not in (0, 5, 15, 60, 1440):
-                    raise ValueError("检查间隔无效")
+                    raise GovernanceInputError("检查间隔无效")
                 first = int(time.time()) + interval * 60 if interval else 0
                 con.execute(
                     "INSERT INTO monitor VALUES(1,?,?,0) ON CONFLICT(singleton) DO UPDATE SET interval=excluded.interval,next_run=excluded.next_run",
@@ -550,16 +583,21 @@ class Registry:
                 )
                 result = {"interval": interval, "next_run": first}
             elif op == "ack":
-                row = con.execute("SELECT payload FROM alerts WHERE id=?", (_text(body.get("id")),)).fetchone()
+                row = con.execute(
+                    "SELECT payload FROM alerts WHERE id=?", (_text(body.get("id")),)
+                ).fetchone()
                 reviewer = _text(body.get("reviewer"))
                 if not row or not reviewer:
-                    raise ValueError("需要有效预警和处理人")
+                    raise GovernanceInputError("需要有效预警和处理人")
                 alert = json.loads(row[0])
                 if alert["state"] != "open":
-                    raise ValueError("预警已经处理")
-                alert.update(state="acknowledged", ack_by=reviewer, ack_at=_time(), note=_text(body.get("note"), 500))
+                    raise GovernanceInputError("预警已经处理")
+                alert.update(
+                    state="acknowledged", ack_by=reviewer, ack_at=_time(), note=_text(body.get("note"), 500)
+                )
                 con.execute(
-                    "UPDATE alerts SET payload=? WHERE id=?", (json.dumps(alert, ensure_ascii=False), alert["id"])
+                    "UPDATE alerts SET payload=? WHERE id=?",
+                    (json.dumps(alert, ensure_ascii=False), alert["id"]),
                 )
                 result = {"alert": alert}
             else:
@@ -571,10 +609,12 @@ class Registry:
                         or prior.get("version") == new["version"]
                         or not new["version"]
                     ):
-                        raise ValueError("修订须选择已发布的同一标准并填写新版本号")
+                        raise GovernanceInputError("修订须选择已发布的同一标准并填写新版本号")
                     if not body.get("sql"):
-                        if field(prior) != field(new) or (new.get("output") and new["output"] != prior.get("output")):
-                            raise ValueError("更换绑定字段或输出列时请重新提供加工脚本")
+                        if field(prior) != field(new) or (
+                            new.get("output") and new["output"] != prior.get("output")
+                        ):
+                            raise GovernanceInputError("更换绑定字段或输出列时请重新提供加工脚本")
                         for k in (
                             "inputs",
                             "value_fields",
@@ -590,7 +630,7 @@ class Registry:
                 if op != "retire":
                     item["check"] = check(self.db, item)
                     if item["check"]["state"] == "error" and op in ("technical", "publish"):
-                        raise ValueError("复核执行失败，请检查字段后再发布")
+                        raise GovernanceInputError("复核执行失败，请检查字段后再发布")
                     item["history"] = (item["history"] + [item["check"]])[-30:]
                 self._save(con, item)
                 if item["state"] != "draft":
@@ -650,7 +690,13 @@ class Registry:
                 path = upstream[field(item)]
                 if checks is not None:
                     checks.append(
-                        {**result, "name": item["name"], "version": item["version"], "kind": item["kind"], "path": path}
+                        {
+                            **result,
+                            "name": item["name"],
+                            "version": item["version"],
+                            "kind": item["kind"],
+                            "path": path,
+                        }
                     )
                 if result["state"] != "passed":
                     msg = {
@@ -658,7 +704,9 @@ class Registry:
                         "failed": f"{result.get('invalid')} 行不符合规则",
                         "error": "检查未能完成",
                     }
-                    return f"数据质量受限，{' ← '.join(path)} {msg[result['state']]}，请联系{item['owner']}复核"
+                    return (
+                        f"数据质量受限，{' ← '.join(path)} {msg[result['state']]}，请联系{item['owner']}复核"
+                    )
         except (OSError, sqlite3.Error, ValueError, KeyError):
             return "数据质量检查未能完成，请先复核治理记录和源表"
         return ""

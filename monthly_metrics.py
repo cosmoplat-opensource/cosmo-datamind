@@ -23,7 +23,9 @@ def sales_query(fields, months=()):
     profit = f'CASE WHEN count(amount)=count(*) AND count({required})=count(*) THEN {profit} END'
     where = ''
     if months:
-        if len(months) != 2 or not all(re.fullmatch(r'[0-9]{4}-(?:0[1-9]|1[0-2])', m) for m in months):
+        if (len(months) != 2 or
+                not all(isinstance(m, str) and re.fullmatch(r'[0-9]{4}-(?:0[1-9]|1[0-2])', m) for m in months)
+                or months[0] > months[1]):
             raise ValueError('无效的月份范围')
         where = f" WHERE substr(order_date,1,7) BETWEEN '{months[0]}' AND '{months[1]}'"
     return (f'SELECT substr(order_date,1,7) AS 月, CASE WHEN count(amount)=count(*) THEN round(sum(amount)/10000.0,2) END AS 收入_万, '
@@ -35,7 +37,7 @@ def sales_query(fields, months=()):
 def production_query(fields):
     for day, qty in [('output_date', 'quantity'), ('stat_date', 'qty_actual')]:
         if {day, qty} <= fields:
-            return (f'SELECT substr({day},1,7) m, round(sum({qty}),0) qty '
+            return (f'SELECT substr({day},1,7) m, CASE WHEN count({qty})=count(*) THEN round(sum({qty}),0) END qty '
                     'FROM fact_production_output GROUP BY 1 ORDER BY 1')
     return ''
 

@@ -4,6 +4,8 @@
 
 ## 验收
 
+- 核对台账筛选与 CSV 导出、同名术语、历史版本差异及批量字段影响。
+- 验证数据源异常恢复、复合键、有效记录取值以及跨表追溯路径。
 - 核对已确认指标的计算范围、关键数据元的审核顺序及同名术语消歧。
 - 在合成数据上分别验证异常阻断、无关字段正常查询、预警认领及复查。
 - 验证字段级加工血缘、无关子查询排除、模型证据与业务关系分离。
@@ -20,4 +22,5 @@ python scripts/scenario_bench.py
 python tests/frontend/governance-cycle.py
 python tests/frontend/governance-journey.py
 python tests/frontend/governance-candidates.py
+python tests/frontend/governance-register.py
 ```

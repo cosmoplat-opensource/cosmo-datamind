@@ -19,24 +19,28 @@ def tick(work, sources, now=None):
     return runs
 
 
+POLL_SECONDS = 30
 _lock = threading.Lock()
 _worker = None
 
 
-def start(work, sources):
+def start(work, sources, *, stop=None):
+    """Start one monitor per process. A supplied event allows an orderly shutdown."""
     global _worker
     with _lock:
         if _worker and _worker.is_alive():
-            return
+            return _worker
+        stopped = stop if stop is not None else threading.Event()
 
         def loop():
-            while True:
+            while not stopped.is_set():
                 try:
                     tick(work, sources())
                 except Exception:
                     # A bad source inventory must not silently stop future checks.
                     observability.count("governance.inventory_error")
-                threading.Event().wait(30)
+                stopped.wait(POLL_SECONDS)
 
         _worker = threading.Thread(target=loop, name="governance-monitor", daemon=True)
         _worker.start()
+        return _worker

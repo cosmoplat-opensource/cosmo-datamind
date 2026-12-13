@@ -50,16 +50,21 @@ function gvRows(d){
     ['发布复核',c.reviewer?c.reviewer+' · '+c.published_at:''],['停用',c.retired_by?c.retired_by+' · '+c.retired_at:'']];
    const review=c.state==='retired'?'':`<div class="gv-tools"><label>复核人<input aria-label="复核人" placeholder="姓名或工号"></label>
     ${c.state==='draft'?`<button data-op="publish" ${c.cde_code&&!c.technical_at?'disabled':''}>确认发布</button>`:'<button class="ghost" data-op="revise">创建修订</button>'}<button class="ghost" data-op="retire">${c.state==='draft'?'撤回草稿':'停用'}</button></div>`;
-   const history=(c.history||[]).slice().reverse().map(s=>`${esc(s.checked_at)} · ${esc(gvStates[s.state])} ${s.rows!=null?' · '+Number(s.invalid)+' / '+Number(s.rows)+' 行异常':''}`);
+   const history=(c.history||[]).slice().reverse().map(s=>esc(s.checked_at)+' · '+esc(gvrCheck(s,c.kind==='reference')));
    return `<details data-id="${esc(c.id)}"><summary>${gvSummary(c)}</summary><div class="gv-details">
     ${defs.filter(x=>x[1]).map(([k,v])=>`<div><b>${k}</b>　${esc(v)}</div>`).join('')}
     <div class="gv-note">最近一次检查　${history[0]||'无'}</div>
     ${history.length>1?'<details><summary>历史检查</summary>'+history.join('<br>')+'</details>':''}
+    <button type="button" class="ghost" data-review aria-expanded="false">版本与影响范围</button>
+    <div class="gvr-review" hidden></div>
     ${gvSign(c)}${gvCandidateTerms(c)}
     ${review}</div></details>`;
  }).join('')||'<p class="gv-note">当前库还没有标准。选择表和字段，查看画像后即可建立待复核的定义或质量规则。</p>';
+ gvrSetup(d);
 }
 async function gvOperate(event){
+ const reviewButton=event.target.closest("[data-review]");
+ if(reviewButton){await gvrReview(reviewButton);return;}
  const btn=event.target.closest('button[data-op]'); if(!btn||btn.disabled)return;
  const op=btn.dataset.op;
  const vals=Object.fromEntries(gvFields.map(k=>[k,$('#gv_'+k).value.trim()]));
@@ -189,7 +194,7 @@ async function govLoad(){
  <p class="gv-note">仅解析脚本。多列时指定输出列。提取的草稿只填入空白的业务定义和技术口径，请复核业务含义。</p><div class="gv-result" id="gv_parse"></div></details>
  <p class="gv-note">先保存草稿查看检查结果。发布后，未通过检查的字段会限制相应的问数与已选动作，其他字段仍可使用。</p>
  <button data-op="draft">保存草稿并检查</button></details>
- <div id="gv_status" class="gv-result" role="status"></div><div id="gv_records" class="gv-reviews"></div>`;
+ <div id="gv_status" class="gv-result" role="status"></div>${gvrPanel()}<div id="gv_records" class="gv-reviews"></div>`;
  box.onclick=e=>{const b=e.target.closest('button[data-kind]');if(b){$('#gv_new').open=true;$('#gv_kind').value=b.dataset.kind;}else gvOperate(e);};
  $('#gv_data_type').innerHTML=gvOption('','请选择类型')+d.data_types.map(v=>gvOption(v)).join('');
  $('#gv_kind').innerHTML=Object.entries(d.kinds).map(([value,text])=>gvOption(value,text)).join('');

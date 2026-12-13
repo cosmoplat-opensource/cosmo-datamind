@@ -84,6 +84,9 @@ def plan(conn, target, blocking):
         cols = list(conn.execute(f"PRAGMA table_info({table})"))
         if [r[1].lower() for r in cols if r[5]] != [key]:
             return {"analyses": [], "unavailable": "无法确认产品和产品线的唯一键，请先核实关联粒度。"}
+        required = {"prod_line_id"} if table == "dim_product" else {"prod_line_name"}
+        if not required.issubset({r[1].lower() for r in cols}):
+            return {"analyses": [], "unavailable": "缺少产品线编号或名称，请核实维表字段。"}
     if not target.orders or not target.basis:
         options = []
         if not target.orders:

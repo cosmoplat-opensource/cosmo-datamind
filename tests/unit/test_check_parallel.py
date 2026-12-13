@@ -204,11 +204,13 @@ def test_normal_unit_entry_honors_workers_and_keeps_failure_and_coverage_gates(
     assert calls[2][1] == module.unit_command(sys.executable, reports.resolve(), workers)
     expected = ['lint', 'types', 'unit']
     if exit_code != 2:
-        expected += ['coverage', 'coverage-core', 'coverage-routes']
+        expected += ['coverage', 'coverage-core', 'coverage-routes', 'coverage-governance']
     assert [name for name, _, _ in calls] == expected
     if exit_code != 2:
         assert '--fail-under=87' in calls[4][1]
         assert '--fail-under=61' in calls[5][1]
+        assert '--fail-under=99' in calls[6][1]
+        assert '--include=' + module.GOVERNANCE_MODULES in calls[6][1]
 
 
 @pytest.mark.parametrize('exit_code', [0, 1])
@@ -240,9 +242,11 @@ def test_ci_aggregate_merges_coverage_without_rerunning_tests_and_keeps_gates(
     assert module.main() == exit_code
     expected = ['lint', 'types', 'coverage-combine']
     if not exit_code:
-        expected += ['coverage', 'coverage-core', 'coverage-routes']
+        expected += ['coverage', 'coverage-core', 'coverage-routes', 'coverage-governance']
     assert [name for name, _, _ in calls] == expected
     assert calls[2][1] == [sys.executable, '-m', 'coverage', 'combine', '--keep', *map(str, inputs)]
     if not exit_code:
         assert '--fail-under=87' in calls[4][1]
         assert '--fail-under=61' in calls[5][1]
+        assert '--fail-under=99' in calls[6][1]
+        assert '--include=' + module.GOVERNANCE_MODULES in calls[6][1]

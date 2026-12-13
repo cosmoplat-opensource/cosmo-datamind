@@ -9,22 +9,23 @@ from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import traverse_scope, Scope
 
 import metric_contract
+from governance_model import GovernanceInputError
 
 
 def parse(sql, *, etl=False):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 64000:
-        raise ValueError("请提供一条不超过 64000 字符的查询")
+        raise GovernanceInputError("请提供一条不超过 64000 字符的查询")
     try:
         roots = [r for r in sqlglot.parse(sql, read="sqlite") if r is not None]
     except (SqlglotError, RecursionError, ValueError) as exc:
-        raise ValueError("无法解析查询结构，请检查 SQL") from exc
+        raise GovernanceInputError("无法解析查询结构，请检查 SQL") from exc
     if len(roots) != 1:
-        raise ValueError("一次只处理一条查询")
+        raise GovernanceInputError("一次只处理一条查询")
     root = roots[0]
     if etl and isinstance(root, (exp.Insert, exp.Create)):
         root = root.expression
     if not isinstance(root, (exp.Select, exp.SetOperation)):
-        raise ValueError("需要 SELECT 查询或带 SELECT 的加工脚本")
+        raise GovernanceInputError("需要 SELECT 查询或带 SELECT 的加工脚本")
     return root
 
 
@@ -278,7 +279,7 @@ def _matches_values(predicate, alias, col, values, deleted=()):
             if len(target.expressions) != 1 or not isinstance(target.expressions[0], exp.Literal):
                 return False
             default = target.expressions[0].this
-            if default not in live or (default in items) == negative:
+            if not need_null or default not in live or (default in items) == negative:
                 return False
             null_ok = True
             target = target.this
@@ -353,7 +354,7 @@ def _join_source(source):
         or len(source.selected_sources) != 1
         or source.outer_columns
     ):
-        raise ValueError("无法还原派生列")
+        raise GovernanceInputError("无法还原派生列")
     name, (_, source_table) = next(iter(source.selected_sources.items()))
     table, upstream = _join_source(source_table)
     projections = source.expression.expressions
@@ -369,7 +370,7 @@ def _join_source(source):
     return table, mapped
 
 
-def join_problem(sql, allowed, companions, scopes, parents):
+def join_problem(sql, allowed, companions, scopes, parents, *, matched=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING."""
     if not re.search(r"\bjoin\b|\bfrom\b[^;]*,", sql, re.I):
         return ""
@@ -436,6 +437,8 @@ def join_problem(sql, allowed, companions, scopes, parents):
                     parent = parents.get(pair) or parents.get(reverse)
                     if parent:
                         bound_parents[right if aliases[right] == parent else a] = parent
+                    if matched is not None:
+                        matched.add(pair)
                     valid = True
                 if not valid:
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"
@@ -472,8 +475,6 @@ def trace_problem(question, sql, ir):
     try:
         tree = parse(sql)
         used = {_table(t) for t in tree.find_all(exp.Table)}
-        cols = {c.name.lower() for c in tree.find_all(exp.Column)}
-        cols.update(u.name.lower() for j in tree.find_all(exp.Join) for u in j.args.get("using") or [])
     except (ValueError, SqlglotError, RecursionError):
         return "追溯路径无法核实"
     tables = {
@@ -482,19 +483,40 @@ def trace_problem(question, sql, ir):
         for k in (o.get("name"), o.get("id"), o.get("table"))
         if k
     }
+    required = used.intersection(tables.values())
+    if len(required) < 2:
+        return ""
+    # Match both endpoints on the actual JOIN. Seeing a key in a projection or a
+    # separate query block does not establish a trace between the source rows.
     rows, sk, tk = ir_shape.rels(ir)
-    links = []
+    directions = {}
+    companions = {}
     for r in rows:
         a, b = tables.get(r.get(sk)), tables.get(r.get(tk))
+        if a not in required or b not in required or not cq_check.relation_is_strong(r):
+            continue
         ev = r.get("evidence") or {}
-        if (
-            a in used
-            and b in used
-            and cq_check.relation_is_strong(r)
-            and str(ev.get("child_key", "")).lower() in cols
-        ):
-            links.append((a, b))
-    if len(used.intersection(tables.values())) > 1 and not links:
+        child, parent = (
+            [k.strip().lower() for k in str(ev.get(role) or "").split(",")]
+            for role in ("child_key", "parent_key")
+        )
+        if not all(child + parent) or len(child) != len(parent):
+            continue
+        keys = list(zip(child, parent, strict=True))
+        for x, y in keys:
+            for pair in [(a, x, b, y), (b, y, a, x)]:
+                directions[pair] = (a, b)
+                companions[pair] = (a, b, keys)
+    matched = set()
+    problem = join_problem(sql, directions, companions, {}, {}, matched=matched)
+    links = {directions[key] for key in matched}
+    reachable = {min(required)}
+    while True:
+        adjacent = {v for edge in links if reachable.intersection(edge) for v in edge}
+        if adjacent.issubset(reachable):
+            break
+        reachable.update(adjacent)
+    if problem or not required.issubset(reachable):
         return "缺少已核实的跨表追溯关系，请先确认业务关联键。"
     if trace_conflict(question, links):
         return "追溯依据不足，两类记录只共用上级对象。请补充订单分配、履约批次等明细关系"
@@ -537,8 +559,10 @@ def lineage(sql, *, suggest=False):
     Do not execute the script. Ambiguous names and stars require explicit binding.
     """
     tree = parse(sql, etl=True)
+    if any(clause.args.get("recursive") for clause in tree.find_all(exp.With)):
+        raise GovernanceInputError("无法确认递归查询的字段来源，请按步骤分别登记")
     if not isinstance(tree, exp.Select):
-        raise ValueError("暂不合并集合运算，请按分支解析")
+        raise GovernanceInputError("暂不合并集合运算，请按分支解析")
     outputs: dict = {}
     conditions = set()
     clauses = []
@@ -549,21 +573,24 @@ def lineage(sql, *, suggest=False):
         if id(block) not in needed:
             continue
         if block.subquery_scopes or block.outer_columns:
-            raise ValueError("请将条件子查询或重命名列列表改写为显式的连接和列别名")
+            raise GovernanceInputError("请将条件子查询或重命名列列表改写为显式的连接和列别名")
         needed.update(id(v) for _, v in block.selected_sources.values() if isinstance(v, Scope))
     for block in blocks:
         if id(block) not in needed:
             continue
         select = block.expression
         if not isinstance(select, exp.Select):
-            raise ValueError("暂不支持该子查询类型")
+            raise GovernanceInputError("暂不支持该子查询类型")
         sources = {k.lower(): v for k, (_, v) in block.selected_sources.items()}
 
         rows = set()
         for src in sources.values():
             if isinstance(src, exp.Table):
+                if not isinstance(src.this, exp.Identifier):
+                    raise GovernanceInputError("表值函数未绑定来源表，请先确认输入字段")
                 rows.add(_table(src) + ".*")
-            elif id(src) in tables:
+            else:
+                # Nonrecursive scopes are visited after all their referenced children.
                 rows.update(tables[id(src)])
         tables[id(block)] = rows
 
@@ -576,19 +603,19 @@ def lineage(sql, *, suggest=False):
                 return {_table(src) + "." + c.name.lower()}
             if isinstance(src, Scope) and c.name.lower() in outputs.get(id(src), {}):
                 return outputs[id(src)][c.name.lower()]
-            raise ValueError("字段归属不明确，请展开 * 并指定表别名")
+            raise GovernanceInputError("字段归属不明确，请展开 * 并指定表别名")
 
         named = {}
         for projection in select.expressions:
             name = projection.alias_or_name
             if not name or projection.is_star or name.lower() in named or projection.find(exp.Subquery):
-                raise ValueError("请显式列出字段并为每项计算提供唯一别名")
+                raise GovernanceInputError("请显式列出字段并为每项计算提供唯一别名")
             deps = set()
             for c in projection.find_all(exp.Column):
                 deps.update(resolve(c))
             if not deps and projection.find(exp.Count):
                 if not rows:
-                    raise ValueError("COUNT 没有可追溯的来源表")
+                    raise GovernanceInputError("COUNT 没有可追溯的来源表")
                 deps.update(rows)
             named[name.lower()] = deps
         outputs[id(block)] = named
@@ -599,7 +626,7 @@ def lineage(sql, *, suggest=False):
             if node is None:
                 continue
             if node.args.get("using") or node.args.get("method") == "NATURAL":
-                raise ValueError("加工血缘需要显式 ON 连接条件")
+                raise GovernanceInputError("加工血缘需要显式 ON 连接条件")
             if isinstance(node, exp.Join):
                 if node.args.get("on") is not None:
                     clauses.append("ON " + node.args["on"].sql(dialect="sqlite", comments=False))

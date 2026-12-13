@@ -8,14 +8,22 @@ from flask import jsonify, request
 
 import data_governance as gov
 import governance_model as model
+import governance_reports as reports
 import query_evidence as evidence
 from sqlglot.errors import SqlglotError
 
 
 def governance(registry, active_ir, ask):
-    reg = registry()
     try:
+        reg = registry()
         if request.method == "GET":
+            view = request.args.get("view")
+            if view == "register":
+                return jsonify(reports.register(reg.items(), request.args))
+            if view == "review":
+                return jsonify(reports.review(reg.items(), request.args.get("id"), active_ir() or {}))
+            if view:
+                raise model.GovernanceInputError("请指定台账或版本复核视图")
             if request.args.get("table"):
                 with gov._source(reg.db) as con:
                     return jsonify(columns=list(gov._columns(con, request.args["table"])))
@@ -25,6 +33,7 @@ def governance(registry, active_ir, ask):
             impact = gov.impacts(items, field, ir) if field else []
             return jsonify(
                 items=items,
+                snapshot=reports.snapshot(items),
                 impact=impact,
                 kinds=gov.KINDS,
                 assets=gov.ASSETS,
@@ -34,8 +43,10 @@ def governance(registry, active_ir, ask):
             )
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
-            raise ValueError("请提交对象")
+            raise model.GovernanceInputError("请提交 JSON 对象")
         op = body.get("op")
+        if op == "impact":
+            return jsonify(reports.batch_impact(reg.items(True), body.get("fields"), active_ir() or {}))
         if op == "lineage":
             return jsonify(evidence.lineage(body.get("sql"), suggest=True))
         if op == "profile":
@@ -57,11 +68,16 @@ def governance(registry, active_ir, ask):
                 except (TypeError, ValueError):
                     pass
             return jsonify(
-                profile=stats, candidates=candidates, cde_candidate=model.cde_candidate(stats, active_ir() or {})
+                profile=stats,
+                candidates=candidates,
+                cde_candidate=model.cde_candidate(stats, active_ir() or {}),
             )
         return jsonify(reg.update(op, body, active_ir() if op == "draft" else None))
-    except (ValueError, SqlglotError, RecursionError) as exc:
-        msg = str(exc) if type(exc) is ValueError else "无法识别该查询结构"
-        return jsonify(error=msg[:160]), 400
+    except model.GovernanceInputError as exc:
+        return jsonify(error=exc.hint), 400
+    except (SqlglotError, RecursionError):
+        return jsonify(error="无法识别该查询结构"), 400
+    except ValueError:
+        return jsonify(error="无法处理治理请求，请核对输入和数据源配置"), 400
     except (sqlite3.Error, OSError):
         return jsonify(error="治理记录或数据源读取失败，请检查连接或缩小扫描范围"), 503

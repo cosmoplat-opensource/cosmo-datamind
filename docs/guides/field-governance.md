@@ -49,6 +49,8 @@
 
 每条规则保留最近 30 次检查摘要，页面列出全部活动预警和最近 30 条已关闭预警。问数从 SQL 实际读取的字段开始，动作从显式绑定的字段开始，沿登记的加工链复检上游。动作发起和审批都会复检。简单单表等值条件可以排除无交集范围。无法确认时，会检查规则的整个适用范围。源库只读，需由数据责任方在源系统处理问题。
 
+按检查结果筛选、导出异常，或核对两个版本的差异，参见[治理台账、版本复核与变更影响分析](governance-review.md)。
+
 ## 追查来源与影响
 
 在「附加文档与加工血缘」粘贴一条查询，选择「预览字段血缘」。例如登记一个已交付订单金额指标时可用下列脚本。
@@ -90,7 +92,7 @@ WHERE s.status = 'delivered'
 
 ## 本地验证
 
-安装 `requirements-dev.txt` 后，在项目根目录运行。治理页面测试使用 Chromium。完整界面测试还需安装 Firefox 和 WebKit，版本由 requirements-ui.txt 指定的 Playwright 管理。
+安装 `requirements-dev.txt` 和 `requirements-ui.txt` 后，在项目根目录运行。治理页面测试使用 Chromium。完整界面测试还需安装 Firefox 和 WebKit，版本由 requirements-ui.txt 指定的 Playwright 管理。
 
 ```bash
 python scripts/scenario_bench.py

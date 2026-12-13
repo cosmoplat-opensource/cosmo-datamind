@@ -191,3 +191,21 @@ def test_scoped_role_key_needs_the_same_live_row_constraint():
     sql = "SELECT o.id FROM orders o JOIN products p ON o.other_pid=p.pid"
     assert not server._validate_sql_ontology(sql, ir, strict=True)[0]
     assert server._validate_sql_ontology(sql + " WHERE p.del=0", ir, strict=True)[0]
+
+
+def test_governance_exposes_only_validation_hints(shop, monkeypatch):
+    client, _ = shop
+    path = "/api/governance"
+    malformed = client.post(path, json={"op": "profile", "table": "orders", "column": "absent"})
+    assert malformed.status_code == 400 and malformed.get_json()["error"] == "字段不在当前数据表"
+    assert (
+        "SELECT" in client.post(path, json={"op": "lineage", "sql": "DELETE FROM orders"}).get_json()["error"]
+    )
+
+    def broken(*args, **kwargs):
+        raise ValueError("底层驱动消息：内部路径或查询参数")
+
+    monkeypatch.setattr(gov.Registry, "items", broken)
+    response = client.get(path)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "无法处理治理请求，请核对输入和数据源配置"

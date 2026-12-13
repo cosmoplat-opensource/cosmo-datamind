@@ -73,8 +73,14 @@ def test_gate_accepts_equivalent_forms_for_char_flag():
     assert not _ok(ev, "")
     assert not _ok(ev, " AND t.del_flag = 0")              # 固定写 0 在这种库上等于没排除
     for tail in (" AND t.del_flag = 'N'", " AND t.del_flag IN ('N')", " AND t.del_flag <> 'Y'",
-                 " AND t.del_flag != 'Y'", " AND t.del_flag NOT IN ('Y')", " AND COALESCE(t.del_flag, 'N') = 'N'"):
+                 " AND t.del_flag != 'Y'", " AND t.del_flag NOT IN ('Y')"):
         assert _ok(ev, tail), tail
+
+
+def test_char_null_is_live_only_when_the_source_confirms_it():
+    sql = " AND COALESCE(t.del_flag, 'N') = 'N'"
+    assert not _ok(_ev(live_values=["N"], deleted_values=["Y"]), sql)
+    assert _ok(_ev(live_values=["N", None], deleted_values=["Y"]), sql)
 
 
 def test_null_live_requires_keeping_nulls():

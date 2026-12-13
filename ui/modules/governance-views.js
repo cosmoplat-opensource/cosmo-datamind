@@ -13,6 +13,7 @@ function gvAlerts(d){
   const impact=[...new Set((a.impact||[]).filter(t=>t.state!=='draft').flatMap(t=>[t.name,...(t.actions||[])]))];
   return `<section data-alert-id="${esc(a.id)}"><b>${assigned?'已认领':'待处理'} · ${esc(a.name)}</b>　${esc(a.field)}
    <div>${ck.state==='unchecked'?'适用范围内无数据':ck.rows!=null?Number(ck.invalid)+' / '+Number(ck.rows)+' 行异常':esc(gvStates[ck.state])}　责任方 ${esc(a.owner)} · ${esc(a.opened_at)}</div>
+   ${gvrReasons(ck)?'<div>异常原因　'+esc(gvrReasons(ck))+'</div>':''}
    <div>影响范围　${impact.map(esc).join('、')||'本字段'}</div>
    ${assigned?`<div>由 ${esc(a.ack_by)} 认领 · ${esc(a.ack_at)}　${esc(a.note)}</div>`:
     '<div class="gv-tools"><label>处理人<input aria-label="处理人"></label><label>处理说明<input aria-label="处理说明" placeholder="选填"></label><button class="ghost" data-op="ack">认领预警</button></div>'}

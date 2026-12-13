@@ -18,6 +18,7 @@
 #gov_workspace code {white-space:pre-wrap;overflow-wrap:anywhere}
 #gov_workspace .gv-note {font-size:13px;color:#576e83}
 #gov_workspace .gv-reviews {max-height:440px;overflow:auto}
+#gov_workspace .gv-reviews:has(details[open]:not([hidden]) .gvr-review:not([hidden])) {max-height:none}
 #qe_body table {width:100%; min-width:760px; table-layout:fixed}
 #qe_body table th:first-child {width:24%}
 #qe_body table th:nth-child(2) {width:12%}
@@ -55,4 +56,36 @@
 #g_evidence:not([hidden]) ~ div #g_detail .gd-h {font-size:15px;margin-right:64px}
 @media(min-width:901px){
  #g_evidence:not([hidden]) ~ div #g_canvas {height:clamp(390px,52vh,680px)}
+}
+
+#gov_workspace :is(.gvr-panel,.gvr-review){font-size:14px;line-height:1.6;overflow-wrap:anywhere;min-width:0}
+#gov_workspace .gvr-panel[open]{padding:15px 17px;border:1px solid #d9e3ef;border-radius:9px;background:#f7faff;color:#263e58}
+#gov_workspace .gvr-panel summary{font-size:15px}
+#gov_workspace .gvr-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:15px 0}
+#gov_workspace .gvr-fields label{min-width:0}
+#gov_workspace .gvr-fields :is(select,input){height:38px;font-size:14px}
+#gov_workspace #gvr_fields{font-size:14px;line-height:1.5;margin:7px 0 12px}
+#gov_workspace #gvr_impact > label{display:block;margin-top:12px}
+#gov_workspace .gvr-review{margin:10px 0 0;padding:15px 18px;border:1px solid #d6e2ef;border-radius:8px;background:white}
+#gov_workspace .gvr-review h4{color:#1e476a;margin:14px 0 7px;font-size:15px}
+#gov_workspace .gvr-review h4:first-child{margin-top:0}
+#gov_workspace [data-review]{margin:10px 0 5px}
+#gov_workspace .gvr-diff{display:grid;grid-template-columns:minmax(8em,1fr) 2fr 2fr;border-bottom:1px solid #e1e8f1}
+#gov_workspace .gvr-diff > *{min-width:0;padding:8px 10px;white-space:pre-wrap}
+#gov_workspace h4 + .gvr-diff{font-weight:600;background:#edf3fa;color:#214365}
+#gov_workspace .gvr-path{background:#f2f7fb;border-left:3px solid #367b88;padding:8px 12px;margin:7px 0}
+#gov_workspace #gvr_paths .gvr-path{background:white}
+#gov_workspace .gvr-path > div{margin-top:5px;color:#295674}
+#gov_workspace .gvr-review .gv-note{display:block;margin-top:7px}
+#gov_workspace #gv_records > details[hidden],#gov_workspace .gvr-review[hidden]{display:none}
+@media(max-width:720px){
+ #gov_workspace .gvr-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ #gov_workspace .gvr-diff{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #gov_workspace .gvr-diff b{grid-column:1/-1;padding:8px 5px 0}
+ #gov_workspace .gvr-diff span{padding:4px 5px 8px}
+ #gov_workspace :is(.gvr-panel[open],.gvr-review){padding:10px}
+}
+@media(max-width:450px){
+ #gov_workspace .gvr-fields{grid-template-columns:minmax(0,1fr)}
+ #gov_workspace .gvr-fields :is(select,input){font-size:16px}
 }

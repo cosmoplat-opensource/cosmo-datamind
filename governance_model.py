@@ -9,6 +9,14 @@ DATA_TYPES = ("金额", "数值", "枚举", "日期", "文本")
 LAYERS = {"business": "业务逻辑", "annotation": "治理标注", "lineage": "加工血缘", "constraint": "规则约束"}
 
 
+class GovernanceInputError(ValueError):
+    """A field validation hint, independent of the underlying exception text."""
+
+    def __init__(self, hint: str):
+        self.hint = hint
+        super().__init__(hint)
+
+
 def field(item):
     return (item["table"] + "." + item["column"]).lower()
 
