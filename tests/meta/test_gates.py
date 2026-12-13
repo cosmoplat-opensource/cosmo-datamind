@@ -15,18 +15,22 @@ ROUTE_LAYER = {"server", "bp_actions", "bp_governance", "bp_engine", "bp_metrics
 def test_coverage_counts_the_route_layer_and_has_layered_floors():
     from fnmatch import fnmatch
 
-    run = CONFIG["tool"]["coverage"]["run"]
-    assert "." in run["source"]
+    from coverage import Coverage
+
+    config = Coverage(config_file=str(ROOT / "pyproject.toml"))
+    sources = {Path(path).resolve() for path in config.get_option("run:source")}
+    exclusions = [str(Path(pattern).absolute()) for pattern in config.get_option("run:omit")]
+    assert ROOT in sources
     production = set(ROOT.glob("*.py")) - {ROOT / name for name in ("test_all.py", "test_ui.py", "test_ui_ops.py")}
     for package in ("application_contracts", "domain_runs", "domains", "ontology_assets"):
         production.update((ROOT / package).rglob("*.py"))
     production.update((ROOT / "ath_adapter").glob("*.py"))
     production.add(ROOT / "scripts/service.py")
     for path in (ROOT / "skills_seed").glob("*/scripts/*.py"):
-        assert str(path.parent.relative_to(ROOT)) in run["source"]
+        assert path.parent in sources
         production.add(path)
     omitted = {str(p.relative_to(ROOT)) for p in production
-               if any(fnmatch(str(p.relative_to(ROOT)), pattern) for pattern in run.get("omit", []))}
+               if any(fnmatch(str(p), pattern) for pattern in exclusions)}
     assert not omitted, f"未计入覆盖率的生产模块 {sorted(omitted)}"
     assert CONFIG["tool"]["coverage"]["report"]["fail_under"] >= 99.0
     assert CONFIG["tool"]["coverage"]["run"]["branch"] is True

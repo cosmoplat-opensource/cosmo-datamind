@@ -21,14 +21,28 @@ markers = [
 [tool.coverage.run]
 branch = true
 # 统计服务、部署入口和运行时加载的技能。技能目录没有 __init__.py，需单列。
-source = [".", "skills_seed/ontology-cross-check/scripts"]
+# 子进程可能在临时目录中运行。所有进程按同一仓库根目录解析源码和工具路径。
+source = ["${COVERAGE_REPO_ROOT-.}", "${COVERAGE_REPO_ROOT-.}/skills_seed/ontology-cross-check/scripts"]
 # 测试、开发环境、基准评测、样例数据生成和校验工具不随服务运行。
 omit = [
-  "tests/*", "ath_adapter/e2e/*", "test_all.py", "test_ui.py", "test_ui_ops.py",
-  ".venv/*", "venv/*", "benchmark/*",
-  "scripts/build_*_db.py", "scripts/contract_200_*.py", "scripts/demo*.py",
-  "scripts/check.py", "scripts/test_*.py", "scripts/scenario_bench.py", "scripts/eval_anchoring.py",
-  "scripts/probe_robotics_baseline.py", "scripts/profile_contract_200_db.py", "scripts/validate_ossie_export.py",
+  "${COVERAGE_REPO_ROOT-.}/tests/*",
+  "${COVERAGE_REPO_ROOT-.}/ath_adapter/e2e/*",
+  "${COVERAGE_REPO_ROOT-.}/test_all.py",
+  "${COVERAGE_REPO_ROOT-.}/test_ui.py",
+  "${COVERAGE_REPO_ROOT-.}/test_ui_ops.py",
+  "${COVERAGE_REPO_ROOT-.}/.venv/*",
+  "${COVERAGE_REPO_ROOT-.}/venv/*",
+  "${COVERAGE_REPO_ROOT-.}/benchmark/*",
+  "${COVERAGE_REPO_ROOT-.}/scripts/build_*_db.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/contract_200_*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/demo*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/check.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/test_*.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/scenario_bench.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/eval_anchoring.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/probe_robotics_baseline.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/profile_contract_200_db.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/validate_ossie_export.py",
 ]
 
 [tool.coverage.report]

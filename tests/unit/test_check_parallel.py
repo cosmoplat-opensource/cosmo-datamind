@@ -261,3 +261,28 @@ def test_ci_aggregate_merges_coverage_without_rerunning_tests_and_keeps_gates(
         assert '--fail-under=61' in calls[5][1]
         assert '--fail-under=99' in calls[6][1]
         assert '--include=' + module.GOVERNANCE_MODULES in calls[6][1]
+
+
+def test_child_coverage_keeps_the_repository_root_outside_the_checkout(tmp_path):
+    """临时工作目录内的文件不能代替实际加载的生产模块。"""
+    from coverage import CoverageData
+
+    check = import_module('scripts.check')
+    env = check.isolated_env(tmp_path)
+    env.update(PYTHONPATH=str(check.ROOT), COVERAGE_FILE=str(tmp_path / 'child.coverage'))
+    entry = tmp_path / 'entry.py'
+    entry.write_text(
+        'import scripts.check\n'
+        'from llm_json import extract\n'
+        'assert extract(\'{"count": 3}\') == {"count": 3}\n'
+    )
+    subprocess.run(
+        [sys.executable, '-m', 'coverage', 'run', '--rcfile=' + str(check.ROOT / 'pyproject.toml'), str(entry)],
+        cwd=tmp_path, env=env, check=True, timeout=30,
+    )
+    data = CoverageData(basename=env['COVERAGE_FILE'])
+    data.read()
+    assert data.has_arcs()
+    assert data.lines(str(check.ROOT / 'llm_json.py'))
+    assert str(entry) not in data.measured_files()
+    assert str(check.ROOT / 'scripts/check.py') not in data.measured_files()

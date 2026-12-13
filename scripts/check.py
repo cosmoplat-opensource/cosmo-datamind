@@ -27,7 +27,7 @@ ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics
 
 
 def isolated_env(directory):
-    env = dict(os.environ)
+    env = dict(os.environ, COVERAGE_REPO_ROOT=str(ROOT))
     for key in tuple(env):
         if key.startswith("DATAMIND_") or key in {
             "CLAW_DRIVER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
