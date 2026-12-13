@@ -4982,6 +4982,27 @@
         "tests/unit/test_governance_query_evidence.py::test_trace_rejects_broken_or_missing_parent_evidence_and_uses_compound_keys",
         "tests/unit/test_live_rows.py::test_char_null_is_live_only_when_the_source_confirms_it"
       ]
+    },
+    {
+      "id": "GOV-ENTRY-01",
+      "decision": "DR-195",
+      "iteration": "IR-056",
+      "status": "delivered",
+      "criterion": "问数、流式响应和指标快捷查询按同一规则检查数据。追溯按完整的关联键组匹配，文件暂不可读、历史记录缺项和数据源离线时给出相应处理。",
+      "tests": [
+        "tests/unit/test_governance_entrypoints.py::test_busy_and_invalid_records_have_distinct_errors",
+        "tests/unit/test_governance_entrypoints.py::test_broken_registry_prevents_query_without_disclosing_source",
+        "tests/unit/test_governance_entrypoints.py::test_table_focus_and_unavailable_source_restrict_plans",
+        "tests/unit/test_governance_entrypoints.py::test_quick_metrics_apply_the_same_quality_restrictions",
+        "tests/unit/test_governance_entrypoints.py::test_graph_snapshot_failure_and_empty_projection",
+        "tests/unit/test_governance_entrypoints.py::test_configured_catalog_and_monitor_respect_source_types",
+        "tests/unit/test_governance_entrypoints.py::test_saved_query_skill_list_is_scoped_to_current_source",
+        "tests/unit/test_governance_entrypoints.py::test_compound_role_keys_retain_their_effective_row_constraints",
+        "tests/unit/test_governance_entrypoints.py::test_bad_history_cannot_change_an_order_question",
+        "tests/unit/test_governance_entrypoints.py::test_repair_rechecks_the_new_query_before_returning_rows",
+        "tests/unit/test_governance_entrypoints.py::test_role_keys_with_a_shared_component_offer_complete_alternatives",
+        "tests/unit/test_governance_entrypoints.py::test_skipped_standard_from_an_unselected_table"
+      ]
     }
   ],
   "planned_requirements": []

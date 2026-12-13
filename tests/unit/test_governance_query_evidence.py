@@ -80,7 +80,7 @@ def test_join_needs_every_part_of_declared_scope():
 
 
 def test_composite_keys_projections_and_aggregate_grain():
-    family = ("orders", "products", [("pid", "pid"), ("region", "area")])
+    family = [(("pid", "pid"), ("region", "area"))]
     reverse = ("products", "pid", "orders", "pid")
 
     def issue(sql, keys=None, parents=None):
@@ -89,7 +89,7 @@ def test_composite_keys_projections_and_aggregate_grain():
     assert "复合键" in issue(JOIN, {PAIR: family})
     assert not issue(JOIN + " AND o.region=p.area", {PAIR: family})
     other = "SELECT o.amount FROM products p JOIN orders o ON p.pid=o.pid"
-    assert not issue(other + " AND o.region=p.area", {reverse: family})
+    assert not issue(other + " AND o.region=p.area", {reverse: [(("pid", "pid"), ("area", "region"))]})
     assert "扇出" in issue(JOIN.replace("o.amount", "SUM(p.price)"), parents={PAIR: "products"})
     assert not issue(JOIN.replace("o.amount", "SUM(p.price*o.qty)"), parents={PAIR: "products"})
     assert not issue(JOIN.replace("orders o", "(SELECT * FROM orders) o"))
@@ -169,6 +169,7 @@ def test_trace_rejects_broken_or_missing_parent_evidence_and_uses_compound_keys(
     ir = sales_ir()
     assert not query.trace_problem("追溯订单", "SELECT id FROM orders", ir)
     ev = ir["links"][0]["evidence"]
+    ev["role_keys"] = [None]
     ev["child_key"] = "pid, region"
     assert "跨表" in query.trace_problem("追溯订单", JOIN, ir)
     ev["parent_key"] = "pid, area"

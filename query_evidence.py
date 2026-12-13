@@ -370,6 +370,24 @@ def _join_source(source):
     return table, mapped
 
 
+def relation_keys(child, parent, evidence):
+    """Emit oriented keys with every required column, including verified alternative roles."""
+    for spec in [evidence, *(evidence.get("role_keys") or [])]:
+        if not isinstance(spec, dict):
+            continue
+        left, right = (
+            [k.strip().lower() for k in str(spec.get(role) or "").split(",")]
+            for role in ("child_key", "parent_key")
+        )
+        if not all(left + right) or len(left) != len(right):
+            continue
+        keys = tuple(zip(left, right, strict=True))
+        reverse = tuple((y, x) for x, y in keys)
+        for x, y in keys:
+            yield (child, x, parent, y), keys
+            yield (parent, y, child, x), reverse
+
+
 def join_problem(sql, allowed, companions, scopes, parents, *, matched=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING."""
     if not re.search(r"\bjoin\b|\bfrom\b[^;]*,", sql, re.I):
@@ -414,13 +432,11 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None):
                     pair = (aliases[a], x, aliases[right], y)
                     if pair not in allowed:
                         continue
-                    family = companions.get(pair)
-                    if family:
-                        st, tt, cols = family
-                        if not all(
-                            (a, l, r) in keys if pair[0] == st else (a, r, l) in keys for l, r in cols
-                        ):
-                            return f"复合键关联 {st} 与 {tt} 须同时包含全部键列"
+                    alternatives = companions.get(pair)
+                    if alternatives and not any(
+                        all((a, lcol, rcol) in keys for lcol, rcol in cols) for cols in alternatives
+                    ):
+                        return f"复合键关联 {pair[0]} 与 {pair[2]} 须同时包含全部键列"
                     if pair in scopes:
                         if physical[a][1] is not None or physical[right][1] is not None:
                             return "带有效行约束的关联须显式保留来源表和限制条件"
@@ -495,18 +511,9 @@ def trace_problem(question, sql, ir):
         a, b = tables.get(r.get(sk)), tables.get(r.get(tk))
         if a not in required or b not in required or not cq_check.relation_is_strong(r):
             continue
-        ev = r.get("evidence") or {}
-        child, parent = (
-            [k.strip().lower() for k in str(ev.get(role) or "").split(",")]
-            for role in ("child_key", "parent_key")
-        )
-        if not all(child + parent) or len(child) != len(parent):
-            continue
-        keys = list(zip(child, parent, strict=True))
-        for x, y in keys:
-            for pair in [(a, x, b, y), (b, y, a, x)]:
-                directions[pair] = (a, b)
-                companions[pair] = (a, b, keys)
+        for pair, keys in relation_keys(a, b, r.get("evidence") or {}):
+            directions[pair] = (a, b)
+            companions.setdefault(pair, set()).add(keys)
     matched = set()
     problem = join_problem(sql, directions, companions, {}, {}, matched=matched)
     links = {directions[key] for key in matched}

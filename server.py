@@ -2609,39 +2609,18 @@ def _validate_sql_ontology(sql, ir, strict=False):
     for l in _rl:
         if not cq_check.relation_is_strong(l): continue
         ev = l.get("evidence") or {}
-        ck, pk = (ev.get("child_key") or "").lower(), (ev.get("parent_key") or "").lower()
         st, tt = o2t.get(str(l.get(_ks))), o2t.get(str(l.get(_kt)))
-        _req = _scope_requirements(ev)
-        if st and tt and ck and pk and (_req["tenant"] or _req["group"] or _req["live"] or _req["condition"]):
-            scopes[(st, ck, tt, pk)] = scopes[(tt, pk, st, ck)] = (st, tt, _req["tenant"], _req["group"], _req["live"],
-                                                                   _req["condition"])
-        if ck and pk and st and tt:
-            relkeys.add((st, ck, tt, pk)); relkeys.add((tt, pk, st, ck))
-            parents[(st, ck, tt, pk)] = tt
-            for _rk in ev.get("role_keys") or []:          # DR-080 经数据裁决的角色键同样认可
-                rc, rp = str(_rk.get("child_key") or "").lower(), str(_rk.get("parent_key") or "").lower()
-                if rc and rp:
-                    relkeys.add((st, rc, tt, rp)); relkeys.add((tt, rp, st, rc))
-                    parents[(st, rc, tt, rp)] = tt
-                    if (st, ck, tt, pk) in scopes:
-                        scopes[(st, rc, tt, rp)] = scopes[(tt, rp, st, rc)] = scopes[(st, ck, tt, pk)]
-                    rcs, rps = rc.split(','), rp.split(',')
-                    if len(rcs) == len(rps) > 1:
-                        rcomps = list(zip(rcs, rps))
-                        for c1, p1 in rcomps:
-                            relkeys.add((st, c1, tt, p1)); relkeys.add((tt, p1, st, c1))
-                            parents[(st, c1, tt, p1)] = tt
-                            companions[(st, c1, tt, p1)] = companions[(tt, p1, st, c1)] = (st, tt, rcomps)
-                            if (st, ck, tt, pk) in scopes:
-                                scopes[(st, c1, tt, p1)] = scopes[(tt, p1, st, c1)] = scopes[(st, ck, tt, pk)]
-            cks, pks = ck.split(","), pk.split(",")
-            if len(cks) == len(pks) > 1:                 # 复合键:逐列登记,并要求各列同时出现(DR-070)
-                comps = list(zip(cks, pks))
-                for c1, p1 in comps:
-                    relkeys.add((st, c1, tt, p1)); relkeys.add((tt, p1, st, c1))
-                    companions[(st, c1, tt, p1)] = companions[(tt, p1, st, c1)] = (st, tt, comps)
-                    if (st, ck, tt, pk) in scopes:
-                        scopes[(st, c1, tt, p1)] = scopes[(tt, p1, st, c1)] = scopes[(st, ck, tt, pk)]
+        if not st or not tt:
+            continue
+        req = _scope_requirements(ev)
+        for pair, key_columns in query_evidence.relation_keys(st, tt, ev):
+            relkeys.add(pair)
+            if pair[0] == st:
+                parents[pair] = tt
+            if len(key_columns) > 1:
+                companions.setdefault(pair, set()).add(key_columns)
+            if req["tenant"] or req["group"] or req["live"] or req["condition"]:
+                scopes[pair] = (st, tt, req["tenant"], req["group"], req["live"], req["condition"])
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]
@@ -2709,16 +2688,16 @@ def _validate_sql_ontology(sql, ir, strict=False):
             if _gp and not re.search(r"\b%s\.%s\s*=\s*'%s'" % (re.escape(al_of.get(_tt, "")), re.escape(_gp[0]),
                                                                re.escape(str(_gp[1]))), s, re.I):
                 return False, f"{_tt}.{cb if _tt == tb else ca} 的编码按分组复用,须限定 {_tt}.{_gp[0]} = '{_gp[1]}'"
-        _cp = companions.get((ta, ca, tb, cb))
-        if _cp:
-            _cst, _ctt, comps = _cp
-            al2 = {ta: a, tb: b}
-            for c1, p1 in comps:
-                x, y = re.escape(al2.get(_cst, "")), re.escape(al2.get(_ctt, ""))
-                if not re.search(r"\b%s\.%s\s*=\s*%s\.%s\b|\b%s\.%s\s*=\s*%s\.%s\b" % (
-                        x, re.escape(c1), y, re.escape(p1), y, re.escape(p1), x, re.escape(c1)), s, re.I):
-                    return False, (f"{_cst}→{_ctt} 是复合键关联,须同时写出 "
-                                   + " AND ".join(f"{_cst}.{c} = {_ctt}.{p}" for c, p in comps) + "(编码只在类别内唯一)")
+        alternatives = companions.get((ta, ca, tb, cb))
+        if alternatives:
+            def joined(c1, p1, x=re.escape(a), y=re.escape(b)):
+                lcol, rcol = re.escape(c1), re.escape(p1)
+                return re.search(r"\b%s\.%s\s*=\s*%s\.%s\b|\b%s\.%s\s*=\s*%s\.%s\b" %
+                                 (x, lcol, y, rcol, y, rcol, x, lcol), s, re.I)
+            if not any(all(joined(c1, p1) for c1, p1 in cols) for cols in alternatives):
+                choices = [" AND ".join(f"{ta}.{c} = {tb}.{p}" for c, p in group)
+                           for group in sorted(alternatives)]
+                return False, f"{ta} 与 {tb} 按复合键关联，须完整指定一组键列 " + " 或 ".join(choices)
         if ca == cb: continue
         if (ta, ca, tb, cb) not in relkeys:
             return False, f"JOIN 键 {ta}.{ca}={tb}.{cb} 不在本体已验证关系上(关联未经数据验证,已拦截)"
@@ -3019,19 +2998,22 @@ _PRONOUN = re.compile(r"它|这个|该|上述|同样|这些|其中|再看|还有
 def _carryover(question, history, ir):
     """B5 多轮指代:问句含指代词(或极短追问)时,把上文命中的本体对象显式延续进本问。
     本体即实体注册表 —— 不做通用 NLP,只在图谱对象里找。→ (增强问句, 延续对象串)"""
-    if not history: return question, ""
-    if isinstance(history[-1],dict):
-        prior=history[-1].get("q") or ""
-        if isinstance(prior,str) and len(question)<=128:
-            choices=_domain_terms(prior,ir)["choices"]
-            for domain in choices:
-                if question.strip(" 。，？?") in (domain,domain+"域","选择"+domain):
-                    return domain+" "+prior,"已选择"+domain
-        continued=sales_by_line.followup(history[-1].get("q") or "",question)
-        if continued:
-            return continued, "产品线与订单口径"
+    if not isinstance(history, (list, tuple)) or not history:
+        return question, ""
+    last = history[-1]
+    if not isinstance(last, dict) or not isinstance(last.get("q"), str):
+        return question, ""
+    prior = last["q"]
+    if len(question) <= 128:
+        choices = _domain_terms(prior, ir)["choices"]
+        for domain in choices:
+            if question.strip(" 。，？?") in (domain, domain+"域", "选择"+domain):
+                return domain+" "+prior, "已选择"+domain
+    continued = sales_by_line.followup(prior, question)
+    if continued:
+        return continued, "产品线与订单口径"
     if not (_PRONOUN.search(question) or len(question) <= 12): return question, ""
-    prev = " ".join(h.get("q", "") for h in history[-2:])
+    prev = " ".join(h["q"] for h in history[-2:] if isinstance(h, dict) and isinstance(h.get("q"), str))
     hits = []
     for o in ir.get("objects", []):
         cn = (o.get("cn") or "").strip()
@@ -3166,7 +3148,7 @@ def _monthly_sql(path, *, production=False, months=()):
     try:
         with closing(ro_connect(path)) as conn:
             fields = monthly_metrics.columns(conn, table)
-    except sqlite3.Error:
+    except (OSError, sqlite3.Error):
         return ''
     return monthly_metrics.production_query(fields) if production else monthly_metrics.sales_query(fields, months)
 
