@@ -27,13 +27,13 @@ pip install -r requirements.txt
 
 | 档位 | 组件 | 缺失后果 |
 |---|---|---|
-| 核心 | flask、requests、gunicorn | 服务或生产 WSGI 入口无法启动 |
-| 语义层 | rdflib、pyshacl | 服务正常;SPARQL、标准导出、SHACL 校验返回 503 并提示安装 |
+| 核心 | flask、requests、gunicorn、sqlglot | 服务或生产 WSGI 入口无法启动 |
+| 语义层 | rdflib、pyshacl、jsonschema | 影响 RDF 处理、SHACL 校验或机器人建模结果校验。缺少 pyshacl 时，系统会标明已跳过的校验 |
 | 按需 | openpyxl、pymysql、psycopg2-binary | 仅在上传 xlsx、实连 MySQL/Doris/PostgreSQL 时需要 |
 | 按需 | cryptography | 加密保存外部库的连接凭据;未安装时凭据以明文保存(仅属主可读)并告警 |
 | 按需 | JDK 11+、Hive JDBC 驱动(standalone jar) | 仅在实连 Hive 或 Spark Thrift Server 时需要;设 `DATAMIND_HIVE_JDBC_CLASSPATH` 指向驱动,`java` 不在 PATH 时设 `DATAMIND_JAVA`。查询经 `drivers/HiveJdbcBridge.java` 执行,表清单只读 JDBC 元数据 |
 
-`requirements.txt` 只规定版本下限。需要可复现的安装时,使用固定了版本的 `requirements-dev.txt`。
+字段血缘和指标口径核对依赖 SQL 解析结果。`requirements.txt` 固定了 sqlglot 的版本，其他依赖按需指定版本下限。开发和测试环境请使用固定直接依赖版本的 `requirements-dev.txt`。
 
 ## 配置
 

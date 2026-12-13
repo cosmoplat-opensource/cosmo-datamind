@@ -19,7 +19,7 @@ import time
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTE_LAYER = ("server.py,bp_actions.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
+ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
                "asset_lifecycle.py,bp_robotics.py,bp_robotics_application.py,bp_robotics_review.py,"
                "bp_robotics_task.py,bp_application_contracts.py")
 
@@ -178,6 +178,8 @@ def main():
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
                                   env, reports, results)
                     if args.suite in ("ui", "all"):
+                        for name in ("governance-cycle", "governance-journey", "governance-candidates"):
+                            run_check(name, [py, f"tests/frontend/{name}.py"], env, reports, results)
                         for name, file in (("master-workflows-browser", "master_workflows_browser.py"),
                                            ("result-scope-browser", "result_scope_browser.py"),
                                            ("business-name-browser", "business_name_browser.py"),

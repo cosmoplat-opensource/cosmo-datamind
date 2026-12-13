@@ -3,25 +3,37 @@
 function _g6build(g,hl){
  // 节点多时连线标签默认隐藏、悬停显示:几十条边汇到同一主表时,标签互相叠压、被连线穿过
  const quietLabels=g.nodes.length>40;
+ const measure=document.createElement?.("canvas")?.getContext?.("2d");
+ if(measure)measure.font="600 14px sans-serif";
+ // 不支持画布测量时按字符估算宽度，仍为标点和省略号预留空间。
+ const width=text=>measure?.measureText?.(text)?.width??
+  Array.from(text).reduce((w,ch)=>w+(/[a-z0-9_]/.test(ch)?9:15),0);
  const nodes=g.nodes.map(n=>{const kk=GKIND[n.kind]||GKIND.object;
   const on=!hl||hl.set.has(n.id);
   const hit=hl&&(n.tables||[]).some(t=>hl.used.has(String(t).toLowerCase()));
-  const _lb=String(n.name||n.id), _cjk=/[\u4e00-\u9fa5]/.test(_lb), _cap=_cjk?14:24;
-  const label=_lb.length>_cap?_lb.slice(0,_cap-1)+'…':_lb;
-  // 框宽随文字:13px 粗体下一个汉字约 14px、西文约 8px;固定 132px 时长名称会溢出框外
-  const tw=[...label].reduce((w,ch)=>w+(/[\u2e80-\uffff]/.test(ch)?14:8),0);
-  return {id:n.id,label,kind:n.kind,_n:n,size:[Math.max(132,Math.min(240,tw+28)),42],
-  style:{fill:on?kk.fill:'#F6F7FA',stroke:on?kk.stroke:'#DDE1EA',lineWidth:hit?3:(on?2:1),radius:8},
-  labelCfg:{style:{fill:on?kk.text:'#A9B0BF',fontSize:13,fontWeight:600}}};});
- const edges=g.edges.map(e=>{let st=GEST[e.status]||GEST.gap;if(e.semantic==='fail')st={c:'#dc2626',w:st.w,d:[2,4]};
+  const _lb=(n.quality_alerts?'⚠ ':'')+String(n.name||n.id), _cjk=/[\u4e00-\u9fa5]/.test(_lb), _cap=_cjk?14:24;
+  const lines=n.governance&&_lb.includes('.')?[_lb.slice(0,_lb.lastIndexOf('.')),_lb.slice(_lb.lastIndexOf('.')+1)]:[_lb];
+  const label=lines.map(part=>{
+   const chars=Array.from(part), cap=n.governance?32:_cap;
+   if(chars.length<=cap&&width(part)<=204)return part;
+   const shortened=chars.slice(0,cap);
+   while(shortened.length&&width(shortened.join('')+'…')>204)shortened.pop();
+   return shortened.join('')+'…';
+  }).join('\n');
+  const tw=Math.max(...label.split('\n').map(width));
+  return {id:n.id,label,kind:n.kind,_n:n,size:[Math.max(n.governance?100:132,Math.ceil(tw)+28),lines.length>1?58:42],
+  style:{fill:on?kk.fill:'#F6F7FA',stroke:n.quality_alerts&&on?'#c65123':on?kk.stroke:'#DDE1EA',lineWidth:hit?3:(on?2:1),radius:8},
+  labelCfg:{style:{fill:on?kk.text:'#A9B0BF',fontSize:14,fontWeight:600}}};});
+ const edges=g.edges.map(e=>{const tint=({annotation:'#4169ab',lineage:'#007f79',constraint:'#a75b14'})[e.relation_kind];
+  let st=tint?{c:tint,w:2,d:e.relation_kind==='constraint'?[6,3]:undefined}:GEST[e.status]||GEST.gap;if(e.semantic==='fail')st={c:'#dc2626',w:st.w,d:[2,4]};
   if(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))st={c:'#E3E6ED',w:1,d:st.d};
   return {source:e.s,target:e.t,label:e.verb||'',_e:e,
   style:{stroke:st.c,lineWidth:st.w,lineDash:st.d,endArrow:{path:G6.Arrow.triangle(7,8,0),fill:st.c}},
-  labelCfg:{autoRotate:true,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#C7CBD6':(e.status==='verified'?'#64748b':'#d46b08'),fontSize:12,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
+  labelCfg:{autoRotate:true,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#C7CBD6':tint||(e.status==='verified'?'#64748b':'#d46b08'),fontSize:tint?14:12,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
  return {nodes,edges};
 }
-function _g6layout(lay,n){const big=n>40;
- return lay==='dagre'?{type:'dagre',rankdir:'LR',align:'UL',nodesep:big?14:26,ranksep:big?70:52,controlPoints:true}
+function _g6layout(lay,n,governed=false){const big=n>40;
+ return lay==='dagre'?{type:'dagre',rankdir:'LR',align:'UL',nodesep:big?14:26,ranksep:governed?82:big?70:52,controlPoints:true}
   :lay==='force'?{type:'force',preventOverlap:true,linkDistance:130,nodeStrength:-70,edgeStrength:.6}
   :lay==='circular'?{type:'circular'}:{type:'radial',unitRadius:130,preventOverlap:true,nodeSize:120};}
 function g6render(containerId,g,lay,opts){opts=opts||{};
@@ -31,7 +43,7 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
  // 孤立对象不参与分层布局,布局完成后按网格排在连通部分下方;此时关闭初始动画,免得动画把网格位置覆盖掉
  const iso=nodes.filter(n=>!degrees[n.id]);
  const gridIso=lay==='dagre'&&iso.length>=8&&iso.length<nodes.length;
- const graph=new G6.Graph({container:containerId,width:c.offsetWidth,height:c.offsetHeight||480,layout:_g6layout(lay,nodes.length),
+ const graph=new G6.Graph({container:containerId,width:c.offsetWidth,height:c.offsetHeight||480,layout:_g6layout(lay,nodes.length,edges.some(e=>e._e.relation_kind)),
   defaultNode:{type:'rect',size:[132,42],style:{radius:8},anchorPoints:[[0,0.5],[1,0.5]]},
  defaultEdge:{type:lay==='dagre'?'polyline':'quadratic',style:{radius:12,offset:18}},
   modes:{default:['drag-canvas','zoom-canvas','drag-node']},fitView:false,animate:!gridIso});
@@ -48,7 +60,7 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
   iso.forEach((n,i)=>graph.addItem('node',{...n,x:left+colW/2+(i%cols)*colW,y:y0+Math.floor(i/cols)*60}));};
  // 布局完成后再自适应,且缩放不超过 1:异步布局完成前调用 fitView 时内容尚未展开,会被放大到约 7 倍。
  // 聚焦不用动画:动画未完时 320 ms 后的第二次 fit 会打断它,视图停在空白处
- const fit=()=>{try{graph.fitView([24,48,24,48]);const z=graph.getZoom();
+ const fit=()=>{try{graph.fitView(g.nodes.some(n=>n.governance)?[15,15,15,15]:[24,48,24,48]);const z=graph.getZoom();
   if(z>1){graph.zoomTo(1);graph.fitCenter();}
   else if(graph.__view==='readable'&&nodes.length>40&&z<.85){graph.zoomTo(.85);const item=graph.findById(graph.__focusId);
    if(item)graph.focusItem(item,false);else graph.fitCenter();}

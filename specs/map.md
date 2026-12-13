@@ -18,6 +18,12 @@ COSMO DataMind 是「数据治理 × 本体 × 深度问数」原型：
 > DataMind 是**下游产品化前端**,复用其 engine/技能,但采用**独立的本地执行、路由、安全与命名规则**——
 > 本 `specs/` 只记录 DataMind 自身的决定与迭代,与平台 specs 前缀独立、勿混用。
 
+## 数据治理与取数口径
+
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 207，历史版本的计数见下文。
+
+[DR-195 字段治理及关系分类](decisions/DR-195-field-governance.md) ／ [IR-056 验收与复现](iterations/IR-056-field-governance.md)
+
 ## 机器人构建与应用交互
 
 [DR-172](decisions/DR-172-application-guidance-and-return-navigation.md) 与 [IR-033](iterations/IR-033-application-guidance-and-return-navigation.md)：应用检查提示、统一完善入口、浏览器后退与操作恢复。AGN-01～AGN-04。

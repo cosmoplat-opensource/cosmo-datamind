@@ -1,9 +1,8 @@
 # 快速入门
 
-本例从六张 SQLite 表生成本体，再用中文查询月度毛利率。建库、建本体和 SQL 复算可在本机离线完成。自然语言问数需要 OpenAI 兼容的模型端点，可使用仓库自带的驱动。
+本例从六张 SQLite 表生成本体，再用中文查询月度毛利率。建库、建本体、按内置模板问数和 SQL 复算均可在本机离线完成。下文另列接入模型后进行开放式提问的步骤。
 
-示例库是合成数据,其中的业务现象是预先构造的,可以稳定复现。文中的命令输出和截图取自 2026 年 11 月的版本;
-模型生成的分析文字每次会有出入,数值以示例库为准。
+示例库使用合成数据。截图来自 2026 年 11 月的版本，部分界面与当前版本略有差异。核对数值时请使用同一份示例库。
 
 ---
 
@@ -53,9 +52,16 @@ sqlite3 demo.db < examples/sample_db.sql
 | `prod_id` 与 `output_id` 都是从 1 开始的自增键 | 两列取值 100% 重合但并无关联,检验能否识别这种巧合 |
 | 2026-04 起成本上升 | 留一个可以问出来的业务现象 |
 
-## 3. 配置模型并启动
+## 3. 启动服务
 
-以智谱 GLM 为例(换成 DeepSeek、Qwen、OpenAI 或自建的 vLLM 服务,只改前三个变量):
+离线试用时，在项目根目录运行以下命令，另开一个终端进行第 4 步。
+
+```bash
+export DATAMIND_DB="$PWD/demo.db"
+python3 server.py
+```
+
+打开 http://127.0.0.1:8092 后，可直接使用第 5 步的月度毛利率模板。需要模型分析时，可选择以下启动方式。示例使用智谱 GLM，服务地址、凭据和模型名请按实际配置填写。
 
 ```bash
 export DATAMIND_DB="$PWD/demo.db"
@@ -112,11 +118,9 @@ python3 quick_build.py demo.db workdir/built_myfirst.json 我的第一张本体
 
 ![深度问数页:已选定「我的第一张本体」](docs/img/02-pick-ontology.png)
 
-输入:
+离线试用时输入“按订单月份统计销售毛利率”。如需限定时间，可输入“按月统计 2026 年 4 月至 2026 年 5 月的收入和销售毛利率”。此处收入按订单金额合计。月份按下单日期确定。
 
-> 最近几个月毛利率的变化趋势
-
-各月毛利率(由示例库直接算出,可用 SQL 工作台核对):
+下图是接入模型后询问“最近几个月毛利率的变化趋势”的历史示例。该问句没有限定月数。复核时使用全部六个月的订单，所得结果如下。
 
 | 月份 | 毛利率 % |
 |---|---|
@@ -133,13 +137,15 @@ python3 quick_build.py demo.db workdir/built_myfirst.json 我的第一张本体
 
 ```sql
 SELECT substr(order_date, 1, 7) AS month,
-       round(100.0 * (sum(amount) - sum(cost)) / nullif(sum(amount), 0), 2) AS gross_margin_pct
+       CASE WHEN count(amount) = count(*) AND count(cost) = count(*)
+            THEN round(100.0 * (sum(amount) - sum(cost)) / nullif(sum(amount), 0), 2)
+       END AS gross_margin_pct
 FROM fact_sales_order
 GROUP BY substr(order_date, 1, 7)
 ORDER BY month;
 ```
 
-4 月起毛利率大幅下降,就是第 2 步预置的成本上升。答案由三部分组成:
+本例在 4 月起上调成本，毛利率随之下降。如果某月订单金额或成本存在缺失，或当月订单金额合计为零，该月的毛利率留空。上图中的模型分析包含以下三部分。
 
 - **分析文字。** 由模型根据查询结果写出,每次措辞不同。这次模型除了整体趋势,还按产品线和区域各做了一次分析。
 - **依据卡。** 列出每条查询及其结果编号,可展开查看 SQL。「实际取数截至」是查询所读表的时间列最大值。

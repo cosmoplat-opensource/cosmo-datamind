@@ -27,7 +27,7 @@ def test_server_strings_are_escaped_before_reaching_innerhtml():
 
 
 def test_failed_requests_are_not_rendered_as_empty_success():
-    assert re.search(r"async function qualityLoad\(\)\{const d=await J\('/api/quality'\);\s*if\(d\.error\)", INDEX)
+    assert re.search(r"async function qualityLoad\(loadCards=true\)\{const d=await J\('/api/quality'\);\s*if\(d\.error\)", MODULES["governance.js"])
     assert re.search(r"async function glossaryLoad\(\)\{const d=await J\('/api/glossary'\);\s*if\(d\.error\)", INDEX)
     upload = INDEX[INDEX.index("async function dqUpload"):][:1200]
     assert "if(d.error)" in upload and "catch(e)" not in upload

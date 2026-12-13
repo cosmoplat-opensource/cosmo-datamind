@@ -185,9 +185,19 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
                         "provenance": {"directSource": t, "adaptedFrom": [], "excerptedFrom": None}})
     # Resolve implicit REFERENCES only after every table's ordered PK is known.
     tabs = [t for t in tabs if t in cols_of]
+    declared = {}
+    excluded = []
     for t in tabs:
         _check_budget(deadline)
-        links.extend(_declared_links(t, primary_keys))
+        for link in _declared_links(t, primary_keys):
+            target = link["target_concept"]
+            key = (link.get("evidence") or {}).get("child_key")
+            if key:
+                declared.setdefault((t, key), set()).add(target)
+            if tables and target not in cols_of:
+                excluded.append({"source":t,"column":key,"target":target})
+                continue
+            links.append(link)
 
     # A declared FK fixes the child→parent direction.  Block overlap inference
     # in both directions for that pair; otherwise unique child values can create
@@ -249,7 +259,14 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
                                             min_distinct=1, exclude_pk_child=False)
                 st = verdict["status"]
                 if st == "drop": continue
-                if verdict.get("name_mismatch"):
+                conflict = (declared.get((t,c)) and pt not in declared[(t,c)])
+                if conflict or (not self_ref and c==pk and pk_of[t]==c and cunique and punique):
+                    st = "candidate"
+                    reason = "该列已有其他声明目标" if conflict else "两侧均为独立同名主键"
+                    note = f"{reason}，取值重叠不足以认定业务关系，待人工复核"
+                    ev = {"child_key":c,"parent_key":pk,"overlap":round(ov,1),"source":"key_overlap",
+                          "identity_conflict":reason}
+                elif verdict.get("name_mismatch"):
                     note = (f"{c}→{pt}.{pk} 重叠{ov:.0f}% 但键名词根不一致"
                             f"({key_stem(c)}≠{key_stem(pk)}),疑为自增键值域巧合,送审")
                     ev = {"child_key": c, "parent_key": pk, "overlap": round(ov, 1),
@@ -265,7 +282,7 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
                            "name_ok": bool(name_supported), "theta": dao_core.MIN_OVERLAP,
                            "direction": ("self" if self_ref else
                                          ("ambiguous" if cunique and punique else "child_to_parent")),
-                           "decision": verdict["reason"]})
+                           "decision": ev.get("identity_conflict", verdict["reason"])})
                 link = {"source_concept": t, "target_concept": pt, "verb": "关联",
                         "status": st, "evidence_status": st,
                         "semantic": "not_reviewed", "semantic_status": "not_reviewed",
@@ -285,7 +302,7 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
 
     ir = {"scenario": {"name": name, "style": "quick_build(数据驱动)",
                        "object_count": len(objects), "relation_count": len(links),
-                       "query_errors": list(query_errors)},
+                       "out_of_scope_references": excluded, "query_errors": list(query_errors)},
           "objects": objects, "relations": links}
     if action_types:
         if isinstance(action_types, (str, os.PathLike)):
@@ -304,6 +321,10 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
         if not isinstance(source, dict) or not isinstance(source.get('id'), str):
             raise ValueError('source 须包含登记的数据源 id')
         ir['build_manifest'] = {'source': {'id': source['id'], 'name': str(source.get('name') or source['id'])}}
+    import data_governance, governance_model
+    registry=data_governance.Registry(os.path.dirname(os.path.abspath(out)),db)
+    evidence=governance_model.evidence(registry.items(True),{t:[c for c,_ in cols] for t,cols in cols_of.items()})
+    governance_model.attach(ir,evidence)
     ir["build_quality"] = build_quality.evaluate(ir)
     ir["gaps"] = ir["build_quality"]["gaps"]
     tmp = None

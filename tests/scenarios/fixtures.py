@@ -216,3 +216,39 @@ def merge_contract(path):
             'invalid_sql': 'SELECT COUNT(*) AS n FROM outsiders',
             'ir': {'objects': [{'id': 'customer', 'name': 'customers', 'table': 'customers'}],
                    'relations': []}}
+
+
+def governed_orders(path):
+    """Two colliding ID sequences and one nullable margin, expected values set here."""
+    _create(path,{
+        "orders":("id INTEGER PRIMARY KEY,amount REAL,state TEXT,margin REAL",[(1,100,"done",25),(2,60,"open",None)]),
+        "work_orders":("id INTEGER PRIMARY KEY,qty INT",[(1,10),(2,34)])})
+    return {"db":path,"question":"已交付金额是多少","delivered":100,"total":160,
+            "contract":{"name":"已交付金额","table":"orders","measure":{"col":"amount","agg":"sum"},
+                        "filters":[{"col":"state","op":"=","value":"done"}],"status":"certified","certified_by":"复核人"}}
+
+def product_line_orders(path):
+    """One product line. Unshipped order has no actual margin. One zero denominator."""
+    _create(path, {
+        "fact_sales_order": ("order_id INTEGER PRIMARY KEY, prod_id INT, amount REAL, gross_profit_actual REAL, status TEXT",
+                             [(1,1,100,35,"delivered"),(2,1,100,None,"undelivered"),(3,2,0,0,"delivered")]),
+        "dim_product": ("prod_id INTEGER PRIMARY KEY, prod_line_id INT",[(1,10),(2,20)]),
+        "dim_product_line": ("prod_line_id INTEGER PRIMARY KEY, prod_line_name TEXT",[(10,"A"),(20,"B")])})
+    ir={"objects":[{"name":t,"id":t,"table":t} for t in ("fact_sales_order","dim_product","dim_product_line")],
+        "links":[{"source":left,"target":right,"status":"verified","evidence":{"child_key":k,"parent_key":k}}
+                 for left,right,k in [("fact_sales_order","dim_product","prod_id"),
+                                       ("dim_product","dim_product_line","prod_line_id")]]}
+    return {"db":path,"ir":ir,"all":200,"delivered":100,"margin_pct":35}
+
+
+def governance_cycle(path):
+    """含订单号和汇总金额两列，用于分别验证标识字段和金额依赖。"""
+    """Shared term in two domains. The downstream table contains a plausible but stale total."""
+    _create(path, {
+        "raw_lines": ("amt REAL, state TEXT", [(30,"done"), (None,"done")]),
+        "summary": ("id INT, total REAL", [(21, 85)]),
+        "jobs": ("id INT, qty INT", [(37, 4)]),
+    })
+    return {"db":path, "term":"单号", "job_id":37, "after_repair":85,
+            "sales_question":"已交付订单金额总计", "recovered_amount":55,
+            "mapping":"SELECT SUM(amt) AS total FROM raw_lines WHERE state='done'"}

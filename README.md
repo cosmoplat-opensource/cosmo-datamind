@@ -6,6 +6,8 @@ COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。�
 
 [快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
 
+[字段标准、质量检查与指标溯源](docs/guides/field-governance.md)
+
 ## 在本机运行
 
 在 macOS 或 Linux 上安装 Python 3.10 或更高版本，在终端执行以下命令。第一次试用可直接打开随仓库提供的制造运营示例库，无需配置模型密钥。

@@ -171,8 +171,8 @@ def test_a_self_reference_takes_the_parent_side_from_the_key_not_from_the_join_o
 
 
 def test_the_rewrite_suggested_by_the_block_message_is_itself_accepted():
-    ok, why = _v("SELECT c.region, SUM(x.amount) FROM dim_customer c JOIN (SELECT cust_no, SUM(amount) AS amount "
-                 "FROM fact_sales_order GROUP BY cust_no) x ON c.cust_id = x.cust_no GROUP BY 1")
+    ok, why = _v("SELECT c.region, SUM(x.amount) FROM dim_customer c JOIN (SELECT cust_id AS cust_no, SUM(amount) AS amount "
+                 "FROM fact_sales_order GROUP BY cust_id) x ON c.cust_id = x.cust_no GROUP BY 1")
     assert ok, why
 
 
