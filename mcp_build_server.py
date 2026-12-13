@@ -105,9 +105,7 @@ def _record_event(job, ev):
     if kind == "step":
         job["events"].append("· %s%s" % (ev.get("step", "?"),
                                          (" · " + str(ev.get("info", "")))[:200] if ev.get("info") else ""))
-    elif kind == "log":
-        job["events"].append("  " + str(ev.get("text", ""))[:300])
-    elif kind == "status":
+    elif kind in ("log", "status"):
         job["events"].append("  " + str(ev.get("text", ""))[:300])
     elif kind == "error":
         job["error"] = str(ev.get("error", "构建失败"))

@@ -274,6 +274,35 @@ const cases = {
     await f.ctx.bcDelBuilt('built_order',new Element());
     assert.equal(f.run('BC.base'),'built_order');assert.ok(f.state.messages.includes('无权限删除'));
   },
+  async engine_config_update() {
+    const f=fixture(), button=new Element(), calls=[];
+    f.run('let EG=null;'+ui.slice(ui.indexOf('async function egPost('),ui.indexOf('async function egSaveModel(')));
+    let refreshes=0;
+    f.ctx.egLoad=async()=>{refreshes++;};
+    f.ctx.J=async(url,options)=>{
+      assert.equal(url,'/api/engine/config');
+      assert.equal(options.method,'POST');
+      assert.equal(button.disabled,true);
+      calls.push(JSON.parse(options.body).llm);
+      if(calls.length===2)throw new Error('配置未保存');
+      return {llm:{ready:calls.length===1}};
+    };
+    f.$('#eg_l_model').value='local';
+    await f.ctx.egLLMSave(button);
+    assert.equal(button.disabled,false);
+    assert.equal(calls[0].model,'local');
+    assert.equal(f.run('EG.llm.ready'),true);
+    await f.ctx.egLLMClear(button);
+    assert.equal(button.disabled,false);
+    assert.equal(refreshes,1);
+    assert.equal(f.run('EG.llm.ready'),true);
+    assert.match(f.state.messages.at(-1),/配置未保存/);
+    await f.ctx.egLLMClear(button);
+    assert.equal(button.disabled,false);
+    assert.deepEqual(calls[2],{base:'',key:'',model:'',timeout:'',max_tokens:''});
+    assert.equal(f.run('EG.llm.ready'),false);
+    assert.equal(refreshes,2);
+  },
   async engine_empty_registry() {
     const f=fixture();f.ctx.egRenderLLM=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});

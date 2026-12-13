@@ -32,9 +32,7 @@ def _has_genus_differentia(d):
         j = d.find(m)
         if 0 <= j <= 4 and len(d) - j - 1 >= 6:
             return True
-    if re.search(r"\b(a|an)\b.+\b(that|which|used to|is a)\b", d, re.I):
-        return True
-    return False
+    return re.search(r"\b(a|an)\b.+\b(that|which|used to|is a)\b", d, re.I) is not None
 
 
 def _bigrams(s):

@@ -111,9 +111,7 @@ def sql_is_readonly(sql):
     if s is None or re.search(r"\binto\b", s, re.I):
         return False  # SELECT INTO / INTO OUTFILE / INTO DUMPFILE are writes too
     # WITH 开头需排除内嵌写语句(WITH cte AS(...) DELETE ...)
-    if re.match(r"^\s*with\b", s, re.I) and _SQL_WRITE.search(s):
-        return False
-    return True
+    return not (re.match(r"^\s*with\b", s, re.I) and _SQL_WRITE.search(s))
 
 
 # 保护 json 文件读-改-写(edits/chats),防并发丢更新/损坏。server 与各 blueprint 共用同一把锁。

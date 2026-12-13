@@ -82,6 +82,16 @@
     function savedAnswers(){for(const gap of state.session?.gaps||[])
       if(gap.saved_answer && !state.answers[gap.id])state.answers[gap.id]=copy(gap.saved_answer);}
     function identity(payload){const key=JSON.stringify(payload);if(lastRequest?.key!==key)lastRequest={key,id:requestId()};return lastRequest.id;}
+    function finishRequest(token,failure){
+      if(dead || token!==generation)return;
+      if(failure){
+        const {error,operation}=failure;
+        state.error={message:error?.message || '请求失败，请稍后重试。',code:error?.code,operation};
+      }
+      state.busy=false;
+      notify();
+      return state.session;
+    }
     async function load(ref,sid,admission){
       const token=++generation;pending?.abort();state={session:null,answers:{},noteDrafts:{},notice:null,error:null,busy:true};notify();
       try{
@@ -92,8 +102,8 @@
           throw Object.assign(new Error('该任务已使用其它本体版本，请查看当前任务后继续。'),{code:'task_scope_changed'});
         if((sid && result.session_id!==sid) || (ref && (result.ontology_id!==ref.ontology_id || result.version_id!==ref.version_id || result.mode!==ref.mode)))throw new Error('返回的任务身份不匹配。');
         state.session=result;savedAnswers();
-      }catch(e){if(dead || token!==generation)return;state.error={message:e.message,code:e.code};}
-      if(dead || token!==generation)return;state.busy=false;notify();return state.session;
+      }catch(error){return finishRequest(token,{error});}
+      return finishRequest(token);
     }
     async function submit(operation,args){
       if(dead || state.busy || !state.session)return;
@@ -129,8 +139,8 @@
         if(operation==='completion'&&result.gaps?.length)
           state.notice=(state.notice?state.notice+'；':'')+'已保存本次填写内容；还需完成：'+remainingInformation(result.gaps)+'。';
         lastRequest=null;
-      }catch(e){if(dead || token!==generation)return;state.error={message:e.message,code:e.code,operation};}
-      if(dead || token!==generation)return;state.busy=false;notify();return state.session;
+      }catch(error){return finishRequest(token,{error,operation});}
+      return finishRequest(token);
     }
     return {snapshot,open:(ref,admission)=>load(ref,null,admission),restore:(sid,ref)=>load(ref,sid),
       setAnswer(id,answer){if(answer==null)delete state.answers[id];else state.answers[id]=copy(answer);},

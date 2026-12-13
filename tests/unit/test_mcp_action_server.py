@@ -5,13 +5,6 @@ mcp = pytest.importorskip("mcp_action_server")
 
 
 class TestToolDeclarations:
-    def test_every_tool_is_fully_declared(self):
-        """name/title/description/inputSchema 齐备:缺一样,客户端就得靠猜来用它。"""
-        for t in mcp.TOOLS:
-            assert t["name"] and t["title"] and t["description"]
-            assert t["inputSchema"]["type"] == "object"
-            assert t["inputSchema"].get("additionalProperties") is False
-
     def test_required_params_are_declared_in_schema(self):
         by = {t["name"]: t for t in mcp.TOOLS}
         assert set(by["invoke_action"]["inputSchema"]["required"]) == {

@@ -66,9 +66,9 @@ def _substitutable(cur, side, min_rem, ratio=0.5):
         owners[r].add(x)
     out = set()
     for x, rs in after.items():
-        if x.isdigit():
-            out.add(x)
-        elif len(rs) >= min_rem and sum(1 for r in rs if len(owners[r]) >= 2) / len(rs) >= ratio:
+        if x.isdigit() or (
+            len(rs) >= min_rem and sum(1 for r in rs if len(owners[r]) >= 2) / len(rs) >= ratio
+        ):
             out.add(x)
     return out
 

@@ -13,6 +13,16 @@ import mcp_build_server as builds
 
 
 @pytest.mark.parametrize("module", [actions, builds])
+def test_every_tool_is_fully_declared(module):
+    names = [tool["name"] for tool in module.TOOLS]
+    assert names and len(set(names)) == len(names)
+    for tool in module.TOOLS:
+        assert tool["name"] and tool["title"] and tool["description"]
+        assert tool["inputSchema"]["type"] == "object"
+        assert tool["inputSchema"].get("additionalProperties") is False
+
+
+@pytest.mark.parametrize("module", [actions, builds])
 def test_stdio_recovers_after_tool_error(monkeypatch, capsys, module):
     requests = [
         {"method": "tools/list"},
@@ -91,14 +101,18 @@ def test_build_job_request_and_error_events(monkeypatch):
         lambda *a, **kw: (
             {
                 "state": "error",
-                "events": [None, {"type": "log", "text": "phase 1"}, {"type": "tick"}],
+                "events": [
+                    None, {"type": "log", "text": "phase 1"}, {"type": "tick"},
+                    {"type": "status", "text": "等待重试"},
+                ],
                 "error": "offline",
             },
             None,
         ),
     )
     job, _ = builds._fetch_job("bj_1")
-    assert job["error"] == "offline" and "phase 1" in str(job["events"])
+    assert job["error"] == "offline"
+    assert job["events"] == ["  phase 1", "  等待重试"]
     assert builds.call_tool("wait_build", {"job_id": "bj_1", "timeout": "invalid"})[1]
     monkeypatch.setattr(builds, "_http", lambda *a, **kw: (None, "offline"))
     for tool in ("review_queue", "get_quality"):

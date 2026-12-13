@@ -7,12 +7,6 @@ mcp = pytest.importorskip("mcp_build_server")
 
 
 class TestToolDeclarations:
-    def test_every_tool_is_fully_declared(self):
-        for t in mcp.TOOLS:
-            assert t["name"] and t["title"] and t["description"]
-            assert t["inputSchema"]["type"] == "object"
-            assert t["inputSchema"].get("additionalProperties") is False
-
     def test_start_build_requires_q_only(self):
         by = {t["name"]: t for t in mcp.TOOLS}
         assert by["start_build"]["inputSchema"]["required"] == ["q"]

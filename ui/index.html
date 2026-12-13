@@ -1381,23 +1381,22 @@ async function egLLMTest(btn){
   +(u.completion_tokens?` · 本次用 ${u.completion_tokens} tokens`:'')
   +(r.warn?`<div style="color:#b45309;margin-top:3px">${esc(r.warn)}</div>`:'')
   +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">连接测试通过。点击“保存并启用”以应用配置。</div>');}
+async function egUpdateLLM(btn,llm){
+ btn.disabled=true;
+ try{
+   const result=await egPost({llm});
+   if(result)await egLoad();
+   return result;
+ }finally{btn.disabled=false;}}
 async function egLLMSave(btn){
- btn.disabled=true;
- const r=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({llm:egLLMBody()})}).catch(e=>({error:''+e}));
- btn.disabled=false;
- if(r.error){toast(r.error,false);return;}
- EG=r; egLoad();
- const okk=!!(r.llm&&r.llm.ready);
- toast(okk?(r.switched_from?`已保存并启用 · 当前运行时已从 ${r.switched_from} 切到 OpenAI 兼容端点`:'已保存并启用')
-          :'已保存，但端点或 Key 不全，尚未启用', okk);}
+ const r=await egUpdateLLM(btn,egLLMBody());
+ if(!r)return;
+ const ready=!!r.llm?.ready;
+ toast(ready?(r.switched_from?`已保存并启用 · 当前运行时已从 ${r.switched_from} 切到 OpenAI 兼容端点`:'已保存并启用')
+          :'已保存，但端点或 Key 不全，尚未启用', ready);}
 async function egLLMClear(btn){
- btn.disabled=true;
- const r=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({llm:{base:'',key:'',model:'',timeout:'',max_tokens:''}})}).catch(e=>({error:''+e}));
- btn.disabled=false;
- if(r.error){toast(r.error,false);return;}
- EG=r; egLoad(); toast('已清除端点配置',true);}
+ if(await egUpdateLLM(btn,{base:'',key:'',model:'',timeout:'',max_tokens:''}))
+   toast('已清除端点配置',true);}
 
 async function egSaveModel(r){const m=($('#eg_m_'+r)&&$('#eg_m_'+r).value.trim())||'';
  const body=r==='claude-code'?{claude_model:m}:r==='hermes'?{hermes_model:m,hermes_provider:($('#eg_hp')&&$('#eg_hp').value)||''}:{};
