@@ -235,7 +235,20 @@ def test_server_falls_back_to_lookup_when_the_solver_fails(wired, monkeypatch):
     prep = _prep(wired, "哪些工序任务拖期了?")
     monkeypatch.setattr(qd, "answer", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert server._qa_decision_answer("哪些工序任务拖期了?", wired["ir"], prep) is None
-    assert "boom" in prep["error"] and any(s[0] == "decision_error" for s in server._qa_decision_steps(prep))
+    steps = server._qa_decision_steps(prep)
+    assert prep["error"] == "决策计算失败" and "boom" not in str(steps)
+    assert any(s[0] == "decision_error" and not s[1] for s in steps)
+
+
+def test_failed_decision_selection_keeps_driver_details_private(wired, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("private driver details")
+
+    monkeypatch.setattr(qd, "classify", fail)
+    prep = _prep(wired, "哪些工序任务拖期了?")
+    assert prep["route"] == {"type": "lookup"}
+    assert prep["error"] == "问题分类失败"
+    assert "private driver details" not in str(server._qa_decision_steps(prep))
 
 
 def test_plain_questions_on_plain_graphs_add_no_decision_steps(wired):

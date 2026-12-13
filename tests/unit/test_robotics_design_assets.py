@@ -38,11 +38,15 @@ def test_confirmed_abox_is_a_distinct_run_without_extra_model_calls(tmp_path):
     assert final['design_input']['mapping_sha256']
 
 
-def test_design_candidate_detail_and_download_without_ur_contract(tmp_path):
+@pytest.fixture
+def stored_candidate(tmp_path):
     h = Harness(tmp_path / 'store')
-    state = h.candidate()
+    return h, h.candidate(), AssetStore(h.root)
+
+
+def test_design_candidate_detail_and_download_without_ur_contract(stored_candidate):
+    h, state, assets = stored_candidate
     ref = state['output_asset_ref']
-    assets = AssetStore(h.root)
     version = assets.get_version(**ref)
     raw = assets.read_payload(**ref)
     assert version['publication_state'] == 'candidate' and version['publication_mode'] is None
@@ -173,11 +177,9 @@ def test_generic_design_cannot_be_submitted_through_old_build_completion_contrac
 
 
 @pytest.mark.parametrize('change', ['payload', 'metadata', 'report'])
-def test_design_reader_rejects_corrupt_candidate_or_cross_revision_artifacts(tmp_path, change):
-    h = Harness(tmp_path / 'store')
-    state = h.candidate()
+def test_design_reader_rejects_corrupt_candidate_or_cross_revision_artifacts(stored_candidate, change):
+    h, state, assets = stored_candidate
     ref = state['output_asset_ref']
-    assets = AssetStore(h.root)
     version = assets.get_version(**ref)
     if change == 'payload':
         (h.root / version['path']).write_bytes(b'<tampered/>')

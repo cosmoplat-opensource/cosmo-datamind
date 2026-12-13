@@ -558,14 +558,17 @@ def test_id_reference_named_after_parent_is_orphan_tolerant():
     assert key_links.identifier_reference("dev_no", "inst__inst_device", "dev_no")
 
 
+def _sampled_database(make_sqlite):
+    return make_sqlite({
+        "big": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(10)]),
+        "small": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(5)]),
+        "_dm_tables": ("table_name TEXT PRIMARY KEY, source_table TEXT, comment TEXT, rows_est INTEGER",
+                       [("big", "big", "", 100000), ("small", "small", "", 5)]),
+    })
+
+
 def test_sample_limited_relations_marked(make_sqlite):
-    import sqlite3
-    db = make_sqlite({"big": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(10)]),
-                      "small": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(5)])})
-    con = sqlite3.connect(db)
-    con.execute("CREATE TABLE _dm_tables (table_name TEXT PRIMARY KEY, source_table TEXT, comment TEXT, rows_est INTEGER)")
-    con.executemany("INSERT INTO _dm_tables VALUES (?,?,?,?)", [("big", "big", "", 100000), ("small", "small", "", 5)])
-    con.commit(); con.close()
+    db = _sampled_database(make_sqlite)
     ir = {"objects": [{"name": "s", "table": "small"}, {"name": "b", "table": "big"}],
           "relations": [{"source_concept": "s", "target_concept": "b", "status": "candidate", "note": "弱重叠",
                          "evidence": {"child_key": "k", "parent_key": "k", "overlap": 15.0}}]}
@@ -576,13 +579,7 @@ def test_sample_limited_relations_marked(make_sqlite):
 
 
 def _sampled(make_sqlite, status, source="key_overlap"):
-    import sqlite3
-    db = make_sqlite({"big": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(10)]),
-                      "small": ("id INTEGER, k TEXT", [(i, f"K{i}") for i in range(5)])})
-    con = sqlite3.connect(db)
-    con.execute("CREATE TABLE _dm_tables (table_name TEXT PRIMARY KEY, source_table TEXT, comment TEXT, rows_est INTEGER)")
-    con.executemany("INSERT INTO _dm_tables VALUES (?,?,?,?)", [("big", "big", "", 100000), ("small", "small", "", 5)])
-    con.commit(); con.close()
+    db = _sampled_database(make_sqlite)
     ir = {"objects": [{"name": "s", "table": "small"}, {"name": "b", "table": "big"}, {"name": "s2", "table": "small"}],
           "relations": [{"source_concept": "s", "target_concept": "b", "status": status, "evidence_status": status,
                          "note": "重叠 100%",

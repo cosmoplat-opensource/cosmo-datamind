@@ -17,7 +17,6 @@ if str(ROOT) not in sys.path:
 from tests.browser_runtime import browser_executable  # noqa: E402
 
 
-ROOT = Path(__file__).resolve().parents[2]
 LONG_NAME = "订单与客户跨组织的本体构建示例_" + "long_name_" * 12
 PROFILE = {"version": 1, "industry": {"id": "none", "mode": "reference"},
            "ontology_standard": {"id": "bfo_iof", "mode": "reference"}}

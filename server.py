@@ -1451,9 +1451,9 @@ def _qa_decision_prep(question, ir, keys, anchor):
             # DR-123 固定词表没认出来:请模型在图谱实际声明的选项里选一个;选中后仍由确定性求解作答
             prep["route"] = qa_decision.classify_assisted(question, ir, prep["rules"], prep["actions"], prep["connect"],
                                                           lambda p: _qa_route_ask(p, keys))
-    except Exception as exc:            # noqa: BLE001 —— 决策层出错不影响查数
+    except Exception:
         prep["route"] = {"type": "lookup"}
-        prep["error"] = f"{type(exc).__name__}: {exc}"[:160]
+        prep["error"] = "问题分类失败"
     observability.count("qa.route", type=prep["route"]["type"])        # 只记类型,不记问句
     return prep
 
@@ -1513,8 +1513,8 @@ def _qa_decision_answer(question, ir, prep, validate=None, operator="问数助�
     try:
         return qa_decision.answer(question, ir, prep["rules"], prep["actions"], prep["route"], prep["connect"],
                                   prep["anchored"], validate=validate, invoke=simulate, operator=operator, scope=scope)
-    except Exception as exc:            # noqa: BLE001
-        prep["error"] = f"{type(exc).__name__}: {exc}"[:160]
+    except Exception:
+        prep["error"] = "决策计算失败"
         return None
 
 
@@ -1595,7 +1595,7 @@ def _qa_decision_steps(prep):
                     + (f" · 规则 {r['rule'].get('cn')}" if r.get("rule") else "") + (f" · 动作 {r['action'].get('cn')}" if r.get("action") else "")
                     + (f" · {r['root_id']}" if r.get("root_id") else "")))
     if prep.get("error"):
-        out.append(("decision_error", False, "决策层出错,改按查数处理 · " + prep["error"]))
+        out.append(("decision_error", False, prep["error"] + "，已改为查询数据。"))
     return out
 
 
@@ -2837,6 +2837,17 @@ def _sole_column_owners(tables):
     return {c: t for c, t in owner.items() if t}
 
 
+def _qa_missing_reference(sql, error):
+    """仅回显查询中已有的表名或字段名，不传递数据库异常原文。"""
+    kind, _, identifier = str(error).partition(": ")
+    label = {"no such table": "表", "no such column": "字段"}.get(kind)
+    if not label:
+        return ""
+    name = identifier.rsplit(".", 1)[-1].casefold()
+    token = next((word for word in re.findall(r"[\w$]+", sql) if word.casefold() == name), "")
+    return f"查询引用的{label}“{token}”不存在。" if token else f"查询引用的{label}不存在。"
+
+
 def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
     """查询读到的表是否都在所选范围内(所选本体、显式选择的数据表)。未限定范围时直接通过。
     由 SQLite 自己解析语句(EXPLAIN + 授权回调),带引号的标识符、嵌套查询和 CTE 都能认出。"""
@@ -2867,7 +2878,7 @@ def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
             if denied:
                 scope = "所选本体与数据表" if strict else "显式选择的数据表"
                 return False, "表 " + denied[0] + " 不在" + scope + "范围内"
-            return False, "所选表范围内无法准备查询:" + str(exc)[:120]
+            return False, _qa_missing_reference(sql, exc) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
         except OSError:
             return False, "无法打开所选表的数据源"
     return True, ""
@@ -2881,9 +2892,9 @@ def _qa_prepare_check(sql):
             _attach_uploads(con)
             con.execute("EXPLAIN " + sql).fetchone()
     except sqlite3.Error as exc:
-        msg = str(exc)
-        if msg.startswith(("no such table", "no such column")):
-            return False, "查询引用了不存在的表或列:" + msg[:120]
+        reason = _qa_missing_reference(sql, exc)
+        if reason:
+            return False, reason
     except OSError:
         pass
     return True, ""

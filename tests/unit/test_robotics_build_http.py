@@ -30,7 +30,7 @@ def test_robotics_defaults_on_and_explicit_environment_switch_is_respected(tmp_p
     assert _config(app, tmp_path)[1] is not expected
 
 
-def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
+def _server_env(tmp_path, **settings):
     import os
     env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
     work = tmp_path / 'work'
@@ -39,6 +39,11 @@ def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
     env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
                DATAMIND_DOMAIN_STORAGE_ROOT=str(tmp_path / 'storage'),
                DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    return {**env, **settings}
+
+
+def test_real_server_enables_robotics_without_an_explicit_switch(tmp_path):
+    env = _server_env(tmp_path)
     code = '''from server import app
 try:
     with app.test_client() as client:
@@ -405,14 +410,7 @@ def test_real_server_mounts_routes_and_disabled_mode_keeps_legacy_endpoints(tmp_
     # A subprocess imports actual server.py so a test-only Blueprint wiring cannot pass.
     import importlib
     importlib.import_module('bp_robotics')
-    import os
-    env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
-    work = tmp_path / 'work'
-    work.mkdir()
-    (work / 'demo_ir.json').write_bytes(data_bytes())
-    env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
-               DATAMIND_ROBOTICS_ENABLED='0', DATAMIND_DOMAIN_STORAGE_ROOT=str(tmp_path / 'storage'),
-               DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    env = _server_env(tmp_path, DATAMIND_ROBOTICS_ENABLED='0')
     code = '''import json
 from server import app
 with app.test_client() as client:
@@ -436,15 +434,9 @@ print(json.dumps({'passed':True}))
 def test_actual_server_enabled_build_and_new_process_history_use_the_same_storage(tmp_path):
     import importlib
     importlib.import_module('bp_robotics')
-    import os
-    env = {k: v for k, v in os.environ.items() if not k.startswith('DATAMIND_')}
-    work, root = tmp_path / 'work', tmp_path / 'storage'
-    work.mkdir()
-    (work / 'demo_ir.json').write_bytes(data_bytes())
-    env.update(DATAMIND_WORKDIR=str(work), DATAMIND_DB=str(ROOT / 'examples/demo_metrics.db'),
-               DATAMIND_ROBOTICS_ENABLED='1', DATAMIND_DOMAIN_STORAGE_ROOT=str(root),
-               DATAMIND_ROBOTICS_MAX_PENDING='2', DATAMIND_ROBOTICS_TIMEOUT_SECONDS='30',
-               DATAMIND_ENGINE_DIR=str(tmp_path / 'no-engine'), DATAMIND_OUTPUTS_DIR=str(tmp_path / 'no-outputs'))
+    root = tmp_path / 'storage'
+    env = _server_env(tmp_path, DATAMIND_ROBOTICS_ENABLED='1',
+                      DATAMIND_ROBOTICS_MAX_PENDING='2', DATAMIND_ROBOTICS_TIMEOUT_SECONDS='30')
     code = '''import hashlib,json,time
 from server import app
 from tests.build_runtime_support import BASE_URL,multipart

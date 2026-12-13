@@ -20,13 +20,10 @@ from playwright.sync_api import expect
 from domain_runs import RunStore
 from ontology_assets import AssetStore
 from tests.build_pipeline_support import bad_xml, failure_result
-from tests.robotics_browser_support import (LiveSite, choose_robotics, download_from_ui, fill_robotics,
+from tests.robotics_browser_support import (LiveSite, choose_robotics, done, download_from_ui, fill_robotics,
                                             submit_from_ui, wait_run_ui, wait_version_ui)
 from tests.robotics_support import SOURCE, MODELS
 from tests.build_runtime_support import upload_args
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 
 @pytest.fixture
@@ -35,31 +32,8 @@ def live(tmp_path, request, browser):
     output = output / re.sub(r'[^a-zA-Z0-9_-]', '_', request.node.name)
     options = getattr(request, 'param', {})
     site = LiveSite(tmp_path / 'site', output, **options)
-    context = page = None
-    try:
-        context = browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
-        page = context.new_page()
-        page.set_default_timeout(4000)
-        page.set_default_navigation_timeout(15000)
-        site.observe(page)
+    with site.browser_page(browser, timeout=4000) as page:
         yield site, page
-    finally:
-        try:
-            if page is not None:
-                page.screenshot(path=str(output / 'final.png'), full_page=True)
-        except Exception as exc:
-            site.evidence['screenshot_error'] = str(exc)
-        finally:
-            try:
-                if context is not None:
-                    context.close()
-            finally:
-                site.close()
-
-
-def done(site):
-    assert not site.evidence['page_errors'], site.evidence['page_errors']
-    site.evidence['assertions_completed'] = True
 
 
 def test_real_fixture_browser_and_backend_are_available(live):

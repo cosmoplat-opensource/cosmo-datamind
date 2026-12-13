@@ -25,9 +25,6 @@ from tests.ontology_detail_integration_support import (
     task_hash, task_records,
 )
 from tests.robotics_design_browser_support import DesignSite
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 
 @pytest.fixture(scope='module')
@@ -52,16 +49,8 @@ def live(tmp_path, request, browser, detail_seed, monkeypatch):
         return info
 
     site = DesignSite(tmp_path / 'site', output, prepare=prepare)
-    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
-    page = context.new_page(); page.set_default_timeout(4000); page.set_default_navigation_timeout(20000)
-    site.observe(page)
-    try:
+    with site.browser_page(browser, timeout=4000, navigation_timeout=20000, require_screenshot=True) as page:
         yield site, page, site.prepared
-    finally:
-        try:
-            page.screenshot(path=str(output / 'final.png'), full_page=True)
-        finally:
-            context.close(); site.close()
 
 
 def open_detail(site, page, record):

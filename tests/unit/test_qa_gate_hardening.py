@@ -74,6 +74,11 @@ def test_missing_column_is_reported_by_the_gate_not_at_execution(make_sqlite, mo
     ir = {"objects": [{"id": "orders", "table": "orders"}], "links": []}
     ok, why = server._qa_validate_sql("SELECT total_amt FROM orders", ir)
     assert not ok and "total_amt" in why
+    assert "no such column" not in why and "字段" in why
+    assert server._qa_missing_reference("SELECT 1", "no such table: private_detail") == "查询引用的表不存在。"
+    assert server._qa_missing_reference("SELECT o.总额 FROM orders o", "no such column: o.总额") == "查询引用的字段“总额”不存在。"
+    ok, why = server._qa_prepare_check("SELECT * FROM archived_orders")
+    assert not ok and "archived_orders" in why and "表" in why and "no such table" not in why
     assert server._qa_validate_sql("SELECT amount FROM orders", ir) == (True, "")
 
 

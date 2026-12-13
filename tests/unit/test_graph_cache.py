@@ -8,6 +8,8 @@ IR 文件、编辑栈、数据库三者任一变化都必须重算。
 """
 import json
 import os
+import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -37,41 +39,31 @@ class TestStatSig:
 
 
 class TestTableInventoryCache:
-    def test_returns_copies_so_callers_cannot_poison_cache(self, monkeypatch, tmp_path):
-        """调用方拿到的是副本:_qa_graph_profile 之类若就地改集合,不能污染下一次调用。"""
-        db = tmp_path / "m.db"
-        import sqlite3
-        con = sqlite3.connect(str(db)); con.execute("CREATE TABLE t1(a)"); con.commit(); con.close()
-        monkeypatch.setattr(server, "DB", str(db))
+    @pytest.fixture(autouse=True)
+    def inventory(self, make_sqlite, tmp_path, monkeypatch):
+        monkeypatch.setattr(server, "DB", make_sqlite({"t1": ("a", [])}, "m.db"))
         monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "none.db"))
-        server._INV_CACHE["sig"] = None
+        monkeypatch.setattr(server, "_INV_CACHE", {})
+
+    def test_returns_copies_so_callers_cannot_poison_cache(self):
+        """调用方拿到的是副本:_qa_graph_profile 之类若就地改集合,不能污染下一次调用。"""
 
         main, _ = server._qa_table_inventory()
         main.add("污染表")
         main2, _ = server._qa_table_inventory()
         assert "污染表" not in main2 and "t1" in main2
 
-    def test_new_table_invalidates_cache(self, monkeypatch, tmp_path):
+    def test_new_table_invalidates_cache(self):
         """上传新表后必须立刻可见——缓存住旧清单会让新表被判为「未接入」。"""
-        import sqlite3
-        db = tmp_path / "m.db"
-        con = sqlite3.connect(str(db)); con.execute("CREATE TABLE t1(a)"); con.commit(); con.close()
-        monkeypatch.setattr(server, "DB", str(db))
-        monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "none.db"))
-        server._INV_CACHE["sig"] = None
         assert "t2" not in server._qa_table_inventory()[0]
 
-        con = sqlite3.connect(str(db)); con.execute("CREATE TABLE t2(a)"); con.commit(); con.close()
+        with closing(sqlite3.connect(server.DB)) as con:
+            con.execute("CREATE TABLE t2(a)")
+            con.commit()
         assert "t2" in server._qa_table_inventory()[0]
 
-    def test_second_call_does_not_reopen_database(self, monkeypatch, tmp_path):
+    def test_second_call_does_not_reopen_database(self, monkeypatch):
         """命中时不得再连库——这正是加缓存要省掉的开销。"""
-        import sqlite3
-        db = tmp_path / "m.db"
-        con = sqlite3.connect(str(db)); con.execute("CREATE TABLE t1(a)"); con.commit(); con.close()
-        monkeypatch.setattr(server, "DB", str(db))
-        monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "none.db"))
-        server._INV_CACHE["sig"] = None
         server._qa_table_inventory()
 
         calls = []

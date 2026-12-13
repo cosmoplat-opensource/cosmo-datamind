@@ -17,13 +17,10 @@ from playwright.sync_api import expect
 from rdflib import Graph, RDF
 
 from ontology_assets import AssetStore
-from tests.robotics_browser_support import LiveSite, choose_robotics, fill_robotics, submit_from_ui, wait_run_ui
+from tests.robotics_browser_support import LiveSite, choose_robotics, done, fill_robotics, submit_from_ui, wait_for, wait_run_ui
 from tests.robotics_support import S, config, trees
 from tests.robotics_task_support import BASIS, TEXT, assert_generated, expected_xml, model_server, tree_json
 from tests.storage_pipeline_support import fresh_payload
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 
 class TaskSite(LiveSite):
@@ -53,26 +50,8 @@ def live(tmp_path, request, browser):
     output = output / re.sub(r'[^a-zA-Z0-9_-]', '_', request.node.name)
     with model_server(*replies) as (url, calls):
         site = TaskSite(tmp_path / 'site', output, model_url=url)
-        context = browser.new_context(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
-        page = context.new_page()
-        page.set_default_timeout(3500)
-        page.set_default_navigation_timeout(15000)
-        site.observe(page)
-        try:
+        with site.browser_page(browser, calls=calls) as page:
             yield site, page, calls
-        finally:
-            try:
-                page.screenshot(path=str(output / 'final.png'), full_page=True)
-            except Exception as exc:
-                site.evidence['screenshot_error'] = str(exc)
-            site.evidence['model_requests'] = [{'path': c['path'], 'payload': c['payload']} for c in calls]
-            context.close()
-            site.close()
-
-
-def done(site):
-    assert not site.evidence['page_errors']
-    site.evidence['assertions_completed'] = True
 
 
 @contextmanager
@@ -815,7 +794,6 @@ def test_new_task_during_slow_model_response_cannot_restore_old_form(live):
         new_sid = panel.get_attribute('data-session-id')
         release.set()
         # Poll the real old session to observe completion rather than sleeping a guessed duration.
-        from tests.robotics_browser_support import wait_for
         wait_for(lambda: site.get('/api/robotics/tasks/' + original_sid)['status'] != 'running')
         page.reload()
         expect(panel).to_have_attribute('data-session-id', new_sid)

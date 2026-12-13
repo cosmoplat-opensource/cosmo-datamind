@@ -1,5 +1,4 @@
 """IR-026 integration fixtures: real design/store/core, synthetic model transport only — DR-154."""
-from copy import deepcopy
 import hashlib
 import importlib
 import json
@@ -12,7 +11,7 @@ from rdflib.compare import isomorphic
 from ontology_assets import AssetStore
 from ontology_assets.robotics_design import DesignAssets
 from tests.robotics_adaptation_support import role_map
-from tests.robotics_design_support import Harness, proposals, reply
+from tests.robotics_design_support import Harness
 from tests.robotics_support import S, config
 from tests.robotics_task_support import BASIS, EXPIRY, TEXT, model
 
@@ -34,19 +33,7 @@ def candidate(root, *, missing_role=None):
     if missing_role is None:
         state = h.candidate()
     else:
-        classes, properties = deepcopy(proposals())
-        classes['classes'] = [c for c in classes['classes'] if c['id'] != missing_role]
-        for kind in ('object_properties', 'data_properties'):
-            properties[kind] = [p for p in properties[kind] if not any(missing_role in p.get(field, [])
-                for field in ('domain_ids', 'range_ids', 'class_ids'))]
-        h.runtime.responses.append(reply(classes)); state = h.submit(description='合成测试：仅按通用骨架构建')
-        h.run(); state = h.get(state)
-        state = h.service.confirm_classes(state['session_id'], request_id='confirm-classes',
-            expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-        h.runtime.responses.append(reply(properties)); h.message(state); h.run(); state = h.get(state)
-        h.service.confirm_schema(state['session_id'], request_id='confirm-schema',
-            expected_revision=state['revision'], snapshot_sha256=state['snapshot_sha256'])
-        h.run(); state = h.get(state)
+        state = h.candidate_without_role(missing_role, description='合成测试：仅按通用骨架构建')
     return h, state, state['output_asset_ref']
 
 
