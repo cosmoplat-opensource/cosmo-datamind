@@ -186,7 +186,8 @@ def _project(source, context, name):
             if cls in nodes:
                 nodes[cls]['individuals'].append(_id(term))
         for p, o in sorted(graph.predicate_objects(term), key=lambda pair: tuple(map(str, pair))):
-            if isinstance(o, Literal):
+            # Keep the same scope as the fixed version detail. Labels and comments are already in base().
+            if isinstance(o, Literal) and properties.get(str(p), {}).get('type') == 'data':
                 item['data'].append({'predicate': str(p), 'value': str(o), 'datatype': str(o.datatype) if o.datatype else '',
                                      'language': o.language or ''})
             elif o in subjects and p != RDF.type:

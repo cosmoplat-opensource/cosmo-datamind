@@ -5039,8 +5039,9 @@
       "decision": "DR-196",
       "iteration": "IR-057",
       "status": "delivered",
-      "criterion": "归档和交换保留模型身份、字段及关系的业务审核结论，报告无校验对象的情况。",
+      "criterion": "归档和交换保留模型身份、字段及关系的业务审核结论，报告无校验对象的情况。图谱和详情按数据属性声明统计个体数据值。",
       "tests": [
+        "tests/unit/test_interactive_ontology_graph_projection.py::test_annotations_are_not_individual_data_values",
         "tests/unit/test_turtle_iris.py::test_export_scopes_equivalent_names_and_separates_candidate_evidence",
         "tests/unit/test_graph_management.py::test_forge_uses_the_same_named_snapshot_for_rdf_and_json",
         "tests/unit/test_turtle_iris.py::test_quick_build_freezes_physical_fields_and_unreviewed_definitions",
@@ -5053,8 +5054,10 @@
       "decision": "DR-196",
       "iteration": "IR-057",
       "status": "delivered",
-      "criterion": "技术复核记录与发布内容一致，动作审批使用发起申请时的定义。",
+      "criterion": "技术复核记录与发布内容一致，动作审批使用发起申请时的定义。普通比较要求实际取值，缺值检查须显式配置。",
       "tests": [
+        "tests/unit/test_rule_engine.py::test_comparisons_require_an_observed_value",
+        "tests/unit/test_qa_decision.py::test_rule_counts_exclude_missing_values",
         "tests/unit/test_ontology_contracts.py::test_technical_review_cannot_be_reused",
         "tests/unit/test_action_boundary_regressions.py::test_pending_approval_uses_requested_definition"
       ]

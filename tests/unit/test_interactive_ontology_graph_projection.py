@@ -324,3 +324,19 @@ def test_anonymous_expression_and_malformed_union_are_distinct():
     graph.add((head, RDF.rest, head))
     with pytest.raises(ValueError, match="并集"):
         api()._project(graph, {}, "非法并集")
+
+
+def test_annotations_are_not_individual_data_values():
+    from ontology_assets import detail_view
+
+    source = TTL + """
+        s:note a owl:AnnotationProperty .
+        s:a rdfs:label "装配臂"@zh ; rdfs:comment "用于装配"@zh ; s:note "待复核" ; s:unknown "无声明" .
+    """
+    version, raw = fixed(Graph().parse(data=source, format="turtle").serialize(format="xml", encoding="utf-8"))
+    view = api().project_version(version, raw)
+    item = next(i for i in view["individuals"] if i["id"] == NS + "a")
+    assert item["labels"] == [{"language": "zh", "value": "装配臂"}] and item["definition"] == "用于装配"
+    data = {(d["predicate"], d["value"]) for d in item["data"]}
+    detail = detail_view.project(version, raw)
+    assert data == {(d["property"], d["value"]) for d in detail["data_assertions"]} == {(NS+"code", ""), (NS+"n", "0")}

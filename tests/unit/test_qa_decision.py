@@ -919,3 +919,17 @@ def test_trial_optional_field_and_executor_recommendation(trial_world):
 
     _, report = _whatif(trial_world, "如果客户A新增一张订单,12月5日能否按期交付?", simulate, actions=[action])
     assert "建议甲" in str(report["evidence_card"])
+
+
+def test_rule_counts_exclude_missing_values(world):
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("CREATE TABLE machines (id INTEGER, status TEXT)")
+        db.executemany("INSERT INTO machines VALUES (?,?)", enumerate([None, "", "运行", "维护"]))
+    rule = dict(RULES[0], on="machines")
+    for op, expected in [("!=", ["3"]), ("missing", ["0", "1"]), ("exists", ["2", "3"])]:
+        rule["when"] = [{"field": "status", "op": op, "value": "运行"}]
+        result = qd.evaluate_rule(rule, world["connect"], key_cols=["id"])
+        assert result["method"] == "sql" and not result["mismatch"]
+        assert result["keys"] == expected and result["count"] == len(expected)
+    rule["when"] = [{"field": "absent", "op": "!=", "value": "运行"}]
+    assert qd.evaluate_rule(rule, world["connect"]) is None

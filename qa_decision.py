@@ -535,7 +535,7 @@ def rule_sql(rule):
         if not _ident(f):
             return None
         if op in _SQL_OPS:
-            where.append(f'"{f}" {_SQL_OPS[op]} {_lit(w.get("value"))}')
+            where.append(f"(\"{f}\" <> '' AND \"{f}\" {_SQL_OPS[op]} {_lit(w.get('value'))})")
         elif op == "exists":
             where.append(f"(\"{f}\" IS NOT NULL AND \"{f}\" <> '')")
         elif op == "missing":
@@ -552,6 +552,11 @@ def evaluate_rule(rule, connect, sample=500, key_cols=None):
     表不存在时返回 None。"""
     t = rule.get("on")
     if not _ident(t) or not _has_table(connect, t):
+        return None
+    # SQLite 可能将未匹配的双引号标识符当作字符串。字段缺失时无法对该表作出判定。
+    fields = {row["name"] for row in _rows(connect, f'PRAGMA table_xinfo("{t}")')}
+    if any(not isinstance(c, dict) or not isinstance(c.get("field"), str) or c["field"] not in fields
+           for c in rule.get("when") or []):
         return None
     total = _scalar(connect, f'SELECT COUNT(*) FROM "{t}"') or 0
     sql = rule_sql(rule)
