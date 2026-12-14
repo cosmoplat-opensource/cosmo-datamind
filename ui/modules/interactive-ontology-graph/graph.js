@@ -1,5 +1,5 @@
 /* Ontology graph layout — DR-166 / DR-185 / DR-190. */
-import { label, shortIRI } from './model.js';
+import { label, predicateLabel } from './model.js';
 import { placeLabels } from './labelLayout.js';
 import { routeEdges } from './edgeRouting.js';
 
@@ -17,7 +17,7 @@ function seed(text) {
   for (const char of text) value = Math.imul(value ^ char.codePointAt(0), 16777619);
   return value >>> 0;
 }
-const fontSize = 14, lineHeight = 17;
+const fontSize = 15, lineHeight = 19;
 let measure;
 function widthOf(text) {
   if (measure === undefined) {
@@ -89,7 +89,7 @@ export class GraphView {
     this.fpsLabel = element('text', { x: 14, y: this.height - 14, 'font-size': fontSize, fill: '#60718b',
       'font-family': 'system-ui, sans-serif', 'pointer-events': 'none', 'data-helper': 'fps' }, '0 FPS');
     this.fpsLabel.style.display = 'none'; svg.append(this.fpsLabel);
-    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Ontology graph');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '交互式本体图谱');
     svg.style.touchAction = 'none';
     this.handlers = {
       pointerdown: event => this.beginPan(event),
@@ -174,13 +174,13 @@ export class GraphView {
     const individualCount = node.type === 'class' ? new Set(node.individuals || []).size : 0;
     const isBox = this.options.rectangular || ['individual', 'literal', 'datatype', 'property'].includes(node.type);
     const wanted = this.options.dynamicLabelWidth ? Math.min(this.options.labelWidth, Math.max(96, widthOf(text) + 24)) : this.options.labelWidth;
-    const circleMaximum = Math.max(68, Math.min(104, this.options.labelWidth * .45));
-    let width = isBox ? wanted : this.options.dynamicLabelWidth ? Math.max(74, Math.min(circleMaximum, Math.ceil(widthOf(text)) + 24)) : circleMaximum;
+    const circleMaximum = Math.max(88, Math.min(104, this.options.labelWidth * .45));
+    let width = isBox ? wanted : this.options.dynamicLabelWidth ? Math.max(80, Math.min(circleMaximum, Math.ceil(widthOf(text)) + 24)) : circleMaximum;
     const lines = linesOf(text, isBox ? wanted - 20 : width - 16, isBox ? 4 : 3);
     // 圆形节点要容纳文本框的四角，下方另留实例计数的位置。
     if (!isBox) width = Math.max(width, Math.ceil(Math.hypot(
       Math.max(...lines.map(widthOf)) + 10, lines.length * lineHeight + (individualCount ? 28 : 8))));
-    let height = isBox ? Math.max(44, lines.length * 17 + 22 + (individualCount ? 18 : 0)) : width;
+    let height = isBox ? Math.max(44, lines.length * lineHeight + 22 + (individualCount ? 18 : 0)) : width;
     if (this.options.scaleByIndividuals && node.type === 'class') {
       const factor = 1 + Math.min(0.45, Math.sqrt(node.individuals?.length || 0) * 0.035);
       width *= factor; height *= factor;
@@ -203,11 +203,11 @@ export class GraphView {
     lines.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (lines.length - 1) / 2) * lineHeight + 5 - (individualCount ? 10 : 0) }, line)));
     dom.append(textElement);
     if (individualCount) {
-      const badgeWidth = Math.max(24, widthOf(String(individualCount)) * .84 + 12);
-      const badgeY = height / 2 - 14;
-      dom.append(element('rect', { x: -badgeWidth / 2, y: badgeY - 7, width: badgeWidth, height: 14, rx: 7,
+      const badgeWidth = Math.max(28, widthOf(String(individualCount)) + 12);
+      const badgeY = height / 2 - 17;
+      dom.append(element('rect', { x: -badgeWidth / 2, y: badgeY - 9, width: badgeWidth, height: 18, rx: 9,
         fill: selected ? '#f6c66f' : '#c7ddf8', 'pointer-events': 'none' }));
-      dom.append(element('text', { x: 0, y: badgeY + 3.5, 'text-anchor': 'middle', 'font-size': 12,
+      dom.append(element('text', { x: 0, y: badgeY + 5, 'text-anchor': 'middle', 'font-size': 14,
         'font-family': 'system-ui, sans-serif', 'font-weight': 650, fill: '#315176',
         class: 'individual-count', 'pointer-events': 'none' }, String(individualCount)));
     }
@@ -230,13 +230,13 @@ export class GraphView {
     }
     dom.replaceChildren();
     const selected = edge.id === this.selectedId || edge.predicate === this.selectedId || edge.selected;
-    const color = selected ? '#b63e23' : edge.kind === 'relation' ? '#9162b6' : edge.kind === 'value' ? '#3c8a6c' : '#71819a';
+    const color = selected ? '#b63e23' : edge.kind === 'relation' ? '#774794' : edge.kind === 'value' ? '#236b50' : '#495f80';
     const path = element('path', { fill: 'none', stroke: color, 'stroke-width': selected ? 3.5 : 1.5,
       'marker-end': `url(#${this.instanceId}-arrow)`, 'vector-effect': 'non-scaling-stroke' });
     if (['subclass', 'membership', 'disjoint'].includes(edge.kind)) path.setAttribute('stroke-dasharray', edge.kind === 'disjoint' ? '3 4' : '7 4');
     const hit = element('path', { fill: 'none', stroke: 'transparent', 'stroke-width': 14 });
     const text = edge.labels?.length ? label({ ...edge, iri: edge.predicate }, this.language)
-      : edge.label || shortIRI(edge.predicate || edge.kind);
+      : edge.label || predicateLabel(edge.predicate || edge.kind, this.language);
     const full = text + (edge.cardinality === undefined ? '' : ` (${edge.cardinality})`);
     const trimmed = linesOf(full, 128, 2);
     const width = Math.min(140, Math.max(34, ...trimmed.map(line => widthOf(line) + 12)));

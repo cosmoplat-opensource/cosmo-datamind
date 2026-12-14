@@ -26,7 +26,7 @@ const cases={
   f.c.gChart={destroy(){destroyed++;}};
   f.run("let loaded={},GRAPH_CUR={key:'demo'},GRAPH_HL={old:true};");
   f.c.addEventListener=(name,handler)=>{if(name==='ontology-lifecycle-changed') f.changed=handler;};
-  vm.runInContext(ui.slice(ui.indexOf('let G_DELETED_SELECTION'),ui.indexOf('// 与平台原版一致的 G6 渲染')),f.ctx);
+  vm.runInContext(ui.slice(ui.indexOf('let G_DELETED_SELECTION'),ui.indexOf('const GKIND=')),f.ctx);
   f.$('#g_sel').value='demo';
   await f.c.graphs('built_other_database');
   assert.deepEqual(drawn,[]);assert.equal(f.$('#g_sel').value,'');

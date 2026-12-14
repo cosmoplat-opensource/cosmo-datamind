@@ -1,6 +1,6 @@
 # IR-031 · 机器人交互式本体图谱与构建可视化
 
-状态：delivered。原交付日期：2026-11-17。机器人范围与命名修订日期：2026-11-19。
+状态：delivered。原交付日期为 2026-11-17，机器人范围与命名于 2026-11-19 修订。当前界面名称与断言统计见 [IR-058](IR-058-ontology-terminology.md)。
 
 ## 目标与范围
 
@@ -26,7 +26,7 @@
 - [x] **STV-R05**：固定版本新旧机器人本体使用同一浏览体验，保留类别关系、实例事实、属性及并集含义，并按版本摘要验证来源。
 - [x] **STV-R06**：画布只读操作不触发模型或本体写入，多画布并存与销毁不串状态，错误不会显示另一资产作为成功结果。
 
-验收标准及对应测试见 [STV-R01～STV-R06](../acceptance.json)。交互与规模约束见 [DR-166](../decisions/DR-166-interactive-ontology-graph-visualization.md) 和 [DR-167](../decisions/DR-167-interactive-graph-limits-and-publication-boundary.md)。[设备资源关联图](../../docs/img/robotics-interactive-ontology-graph-workspace.png) 取自浏览器验收示例。选择“设备资源”并点击“仅显示此类关联”，图中显示 7 个节点和 6 条连线。拖动节点可调整位置，右侧显示所选类别的定义。图中“25”是技能调用的实例数。该示例仅供查看本体结构。
+验收标准及对应测试见 [STV-R01～STV-R06](../acceptance.json)。交互与规模约束见 [DR-166](../decisions/DR-166-interactive-ontology-graph-visualization.md) 和 [DR-167](../decisions/DR-167-interactive-graph-limits-and-publication-boundary.md)。[设备资源关联图](../../docs/img/robotics-interactive-ontology-graph-workspace.png) 取自浏览器验收示例。选择“设备资源”并点击“仅显示此类关联”，图中显示 7 个节点和 6 条连线。拖动节点可调整位置，右侧显示所选类的定义。图中“25”是技能调用的实例数。该示例仅供查看本体结构。
 
 ## 验证范围与复现
 

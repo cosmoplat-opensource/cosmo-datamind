@@ -42,8 +42,19 @@ def test_quickstart():
                 setTimeout(() => resolve(centers() === start), 150);
             })""")
             bounds = page.evaluate("""() => {
-                const boxes = gChart.getNodes().map(node => {
+                const overlaps = (a,b) => a.minX < b.maxX && b.minX < a.maxX &&
+                    a.minY < b.maxY && b.minY < a.maxY;
+                const names = gChart.getEdges().map(edge => edge.getContainer().get('children')
+                    .find(shape => shape.get('name') === 'text-bg-shape').getBBox());
+                const nodes = gChart.getNodes();
+                if (names.some((box,i) => names.slice(i+1).some(other=>overlaps(box,other)) ||
+                    nodes.some(node=>overlaps(box,node.getBBox())))) throw Error('关系标签重叠');
+                const boxes = nodes.map(node => {
                     const box = node.getBBox();
+                    const label = node.getContainer().get('children').find(s=>s.get('type')==='text').getBBox();
+                    const shape = node.getKeyShape().getBBox();
+                    if (label.minX < shape.minX || label.maxX > shape.maxX ||
+                        label.minY < shape.minY || label.maxY > shape.maxY) throw Error('节点名称超出边框');
                     const p = gChart.getCanvasByPoint(box.minX, box.minY);
                     const q = gChart.getCanvasByPoint(box.maxX, box.maxY);
                     return {left:p.x, top:p.y, right:q.x, bottom:q.y};
@@ -98,6 +109,34 @@ def test_quickstart():
         expect(bar.locator(".qa-proof-flow")).to_contain_text("6 张候选表")
         expect(bar.locator(".qa-proof-flow")).to_contain_text("0 个 JOIN")
         proof("04-anchor-chain", "#dq_ancbar .qa-proof")
+        bar.get_by_text("查看关系图（技术证据）", exact=True).click()
+        diagram = bar.locator(".qa-graph-wrap svg")
+        expect(diagram.locator("rect")).to_have_count(6)
+        expect(diagram.locator("path")).to_have_count(4)
+        diagram.evaluate("""svg => {
+          const boxes = Array.from(svg.querySelectorAll('rect'), rect => rect.getBBox());
+          for (const text of svg.querySelectorAll('text')) {
+            const t = text.getBBox(), b = text.parentNode.querySelector('rect').getBBox();
+            if (t.x < b.x || t.y < b.y || t.x+t.width > b.x+b.width || t.y+t.height > b.y+b.height)
+              throw Error('技术证据图文字越界 ' + text.textContent);
+          }
+          for (const line of svg.querySelectorAll('path')) {
+            for (let i=1; i < line.getTotalLength()-1; i++) {
+              const p = line.getPointAtLength(i);
+              if (boxes.some(b=>p.x>b.x+.1 && p.x<b.x+b.width-.1 && p.y>b.y+.1 && p.y<b.y+b.height-.1))
+                throw Error('连线穿过表框');
+            }
+          }
+        }""")
+        # 历史记录未保存解析结果，不能按 SQL 里的任意字符串统计连接次数。
+        page.evaluate("""() => {
+          const anchor = {objects:[{table:'a'}, {table:'A'}, {table:'b'}], relations:[]};
+          const legacy = dqAnchorWithResults(anchor, [{sql:"SELECT 'JOIN b' FROM a"}]);
+          const html = dqAnchorHTML(legacy);
+          if (!html.includes('未核实') || html.includes('0 个 JOIN') || html.includes('未用于查询的候选表'))
+            throw Error('历史记录凭空补出了连接次数或用表结论');
+          if (dqAnchorModel(legacy).all.length !== 2) throw Error('候选表没有按物理名称去重');
+        }""")
         page.set_viewport_size({"width": 1440, "height": 648})
         bar.locator(".qa-link").last.click()
         expect(page.locator("#g_hlbar")).to_contain_text("1 个对应 SQL 使用的表")
@@ -119,6 +158,38 @@ def test_quickstart():
         assert "local-config-only" not in settings.inner_html()
         assert "已就绪" not in settings.inner_text()
         proof("08-engine-ready", "#eg_llm")
+        # 同一对节点可有多个角色。两条关系的证据和评审目标必须一一对应。
+        import json
+        import server
+        work = Path(server.WORK)
+        assert work.resolve() == Path(os.environ["DATAMIND_WORKDIR"]).resolve()
+        model = json.loads((work / "built_myfirst.json").read_text())
+        old = next(r for r in model["relations"] if r["target_concept"] == "dim_customer")
+        model["relations"] = [dict(old, role=role, evidence={"child_key": key, "parent_key": "id"})
+                              for role, key in [("售达方", "sold_id"), ("送达方", "ship_id")]]
+        (work / "built_role_check.json").write_text(json.dumps(model))
+        page.click(".nav[data-p=graph]")
+        page.select_option("#g_sel", "built_role_check")
+        page.wait_for_function("() => GRAPH_CUR.key === 'built_role_check' && GRAPH_CUR.edges.length === 2")
+        page.wait_for_function("""() => gChart.__layoutReady && !gChart.isAnimating?.() &&
+            gChart.getEdges().every(e=>!!e.getModel()._e.role)""")
+        labels = page.evaluate("""() => gChart.getEdges().map(e=>{
+            const shape = e.getContainer().get('children').find(c=>c.get('type')==='text');
+            return {role:shape.attr('text'), ...shape.getCanvasBBox()};
+        })""")
+        left, right = labels
+        assert {left['role'], right['role']} == {'售达方', '送达方'}
+        assert left['maxY'] < right['minY'] or right['maxY'] < left['minY'], labels
+        target = next(item for item in labels if item['role'] == '送达方')
+        page.locator("#g_canvas canvas").first.click(position={
+            'x': (target['minX'] + target['maxX']) / 2, 'y': (target['minY'] + target['maxY']) / 2})
+        card = page.locator("#g_detail")
+        expect(card).to_contain_text("送达方")
+        expect(card).to_contain_text("ship_id")
+        expect(card).not_to_contain_text("sold_id")
+        card.get_by_role("button", name="确认业务关系", exact=True).click()
+        assert page.evaluate("RVM.target").endswith("#送达方")
+        page.evaluate("rvmClose()")
         assert not errors, errors
 
 

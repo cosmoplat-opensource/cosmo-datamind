@@ -205,13 +205,13 @@ async def main():
             t = await pg.inner_text("#p_chat")
             ok("问数出结果", t.replace("\n", " ")[-70:])
             (ok if ("意图" in t) else bad)("执行记录显示查询意图核对结果")
-            # DR-032 锚定可视化改版后叫「本体如何约束本次分析」:四步链路 + 可展开的技术证据
-            (ok if ("本体如何约束本次分析" in t) else bad)("对话框内出现本体约束区块")
+            # DR-032 取数依据分列候选表和实际查询使用的表。
+            (ok if ("查询使用的数据表" in t) else bad)("对话框内出现本体约束区块")
             nsvg = await pg.evaluate(
-                "document.querySelectorAll('#p_chat .dq-card svg rect').length")
+                "document.querySelectorAll('#p_chat .dq-card .qa-graph-wrap svg rect').length")
             (ok if nsvg > 0 else bad)("锚定图渲染出对象节点", f"{nsvg} 个方框")
             nline = await pg.evaluate(
-                "document.querySelectorAll('#p_chat .dq-card svg line').length")
+                "document.querySelectorAll('#p_chat .dq-card .qa-graph-wrap svg path').length")
             ok("锚定图关系连线", f"{nline} 条")
             (ok if ("候选连接依据" in t or nline == 0) else bad)("有关系时给出候选连接依据")
         except Exception as _e:
@@ -338,7 +338,7 @@ async def main():
                 await pg.wait_for_timeout(300)
                 t4 = await pg.inner_text("#p_chat .dq-card:last-of-type")
                 (ok if "缓存结果" not in t4 else bad)("重复提问同样真跑,不给缓存答案")
-                (ok if "本体如何约束本次分析" in t3 else bad)("示例问数同样给出本体约束区块")
+                (ok if "查询使用的数据表" in t3 else bad)("示例问数同样给出本体约束区块")
                 # 「新对话 + 点示例」应当自成一条流程,并落进历史对话
                 conv1 = await pg.evaluate("dqAllConv().length")
                 (ok if conv1 == conv0 + 1 else bad)("示例问数自建一条新会话", f"{conv0}→{conv1}")

@@ -1,12 +1,22 @@
 /* 评审台(DR-107):关系表、证据展开、取值样例、筛选、批量确认与否决、分流移出的关系。
    数据来自 /api/ont/review;写操作经 rvmOpen / rvmSubmit(index.html)提交到 /api/ont/apply。 */
 const RV = {data: null, filter: {pending: true, status: '', q: ''}, shown: 50, picked: new Set(), open: new Set(), samples: {}};
-const RV_STATUS = {verified: '已验证', asserted: '人工断言', candidate: '待取证', inferred: '推理得出', gap: '待补', rejected: '已否决'};
+const RV_STATUS = {verified: '已验证', asserted: '人工确认', candidate: '候选', inferred: '推理得出', gap: '证据不足', rejected: '已否决'};
 const RV_PAGE = 50;
 // rvLoad(index.html)的请求序号:连续切换图谱时只采用最后一次请求的结果,晚到的响应丢弃(DR-161)
 let RV_LOAD_SEQ = 0;
 
 // 关系在评审里的键:源->目标,同一对对象有多种关系时带 #角色(DR-114),与后端的 rel: 引用写法一致
+function rvSemanticStatus(status) {
+  const label = {pass:'通过', approved:'已批准', model_supported:'模型支持', fail:'存疑', disputed:'有争议', rejected:'已否决'};
+  if (!Object.hasOwn(label, status)) return '<span class="muted">未评估</span>';
+  return `<span class="tag ${['fail', 'disputed', 'rejected'].includes(status) ? 'warn' : 'ok'}">${label[status]}</span>`;
+}
+function rvObjectStatus(obj) {
+  if (obj.confirmed) return '<span class="tag ok">人工确认</span>';
+  if (obj.candidate) return '<span class="tag warn">候选</span>';
+  return '<span class="muted">无人工确认记录</span>';
+}
 function rvKey(r) { return r.s + '->' + r.t + (r.role ? '#' + r.role : ''); }
 function rvPct(v) { return typeof v === 'number' && isFinite(v) ? (Math.round(v * 10) / 10) + '%' : '-'; }
 function rvYes(v) { return v === true ? '是' : v === false ? '否' : '-'; }
@@ -40,7 +50,7 @@ function rvEvidenceHTML(r) {
     add('证据范围', `<span class="tag warn">不完整</span> ${esc(sides || '取证被截断或未完成')}${ev.verified_on_sample ? '；在抽样数据上成立，须在全量数据上核对' : ''}`);
   }
   if (r.note) add('判定说明', esc(r.note));
-  if (r.why_review) add('还缺什么', esc(r.why_review));
+  if (r.why_review) add('待核实事项', esc(r.why_review));
   if (r.reason || r.by) add('评审记录', esc([r.by, r.time, r.reason].filter(Boolean).join(' · ')));
   const key = rvKey(r), sm = RV.samples[key];
   let samples = `<button class="ghost" onclick="rvSamples(${jsAttr(key)})">看取值样例</button>`;
@@ -64,14 +74,14 @@ function rvRowHTML(r) {
        <button class="ghost" onclick="rvOp('reject_relation',${jsAttr(key)})">否决</button>
        <button class="ghost" onclick="rvVerb(${jsAttr(key)},${jsAttr(r.verb)})">改动词</button>
        <button class="ghost" style="color:#b91c1c" onclick="rvDelRel(${jsAttr(key)})">删除</button>`
-    : `<button class="ghost" onclick="rvOp('confirm_relation',${jsAttr(key)})">恢复为断言</button>`;
+    : `<button class="ghost" onclick="rvOp('confirm_relation',${jsAttr(key)})">重新确认</button>`;
   const open = RV.open.has(key);
   return `<tr class="${r.pending ? 'rv-pending' : ''}">
     <td><input type="checkbox" aria-label="选择这条关系" ${RV.picked.has(key) ? 'checked' : ''} onchange="rvPick(${jsAttr(key)},this.checked)"></td>
     <td>${esc(r.sn)} → ${esc(r.tn)}<div class="muted rv-ids">${esc(r.s)} → ${esc(r.t)}</div></td>
     <td>${esc(r.verb)}${r.role ? ` <span class="muted">· ${esc(r.role)}</span>` : ''}</td><td><span class="tag ${tag}">${esc(RV_STATUS[r.status] || r.status || '-')}</span></td>
     <td>${r.overlap != null ? esc(r.overlap) + '%' : '<span class="muted">-</span>'}</td>
-    <td>${r.semantic === 'pass' ? '<span class="tag ok">通过</span>' : r.semantic === 'fail' ? '<span class="tag warn">存疑</span>' : '<span class="muted">-</span>'}</td>
+    <td>${rvSemanticStatus(r.semantic)}</td>
     <td>${human}</td>
     <td><button class="ghost" aria-expanded="${open}" onclick="rvToggle(${jsAttr(key)})">${open ? '收起依据' : '查看依据'}</button> ${ops}</td></tr>`
     + (open ? `<tr class="rv-evrow"><td></td><td colspan="7">${rvEvidenceHTML(r)}</td></tr>` : '');
@@ -80,11 +90,11 @@ function rvRowHTML(r) {
 function rvAsideHTML(items) {
   if (!items || !items.length) return '';
   return `<details class="rv-aside"><summary>构建时被分流移出图谱的关系（${items.length} 条）</summary>
-    <div class="muted">这些关系因没有数据证据或证据明显不成立，没有进入图谱。确有业务依据的，可以加回为人工断言。</div>
+    <div class="muted">这些关系因没有数据证据或证据明显不成立，没有进入图谱。确有业务依据的，可说明依据并重新确认。</div>
     <table><tr><th>关系</th><th>动词</th><th>处理</th><th>原因</th><th>操作</th></tr>${items.map(x =>
       `<tr><td>${esc(x.sn)} → ${esc(x.tn)}</td><td>${esc(x.verb)}</td>
        <td>${x.decision === 'defer' ? '暂缓（无数据）' : '自动驳回'}</td><td>${esc(x.reason || '-')}</td>
-       <td><button class="ghost" onclick="rvAddBack(${jsAttr(x.s + '->' + x.t)},${jsAttr(x.verb)})">加回为人工断言</button></td></tr>`).join('')}</table></details>`;
+       <td><button class="ghost" onclick="rvAddBack(${jsAttr(rvKey(x))},${jsAttr(x.verb)})">重新确认关系</button></td></tr>`).join('')}</table></details>`;
 }
 
 function rvDraw() {
@@ -132,10 +142,13 @@ function rvPickAll(on) {
 }
 
 async function rvSamples(key) {
-  const [pair, role] = key.split('#'), [s, t] = pair.split('->'), graph = RV.data.graph;
+  const snapshot = RV.data;
+  const row = snapshot?.rows.find(r => rvKey(r) === key);
+  if (!row) return;
+  const {s, t, role} = row, graph = RV.data.graph;
   RV.samples[key] = 'loading'; rvDraw();
   const d = await J(`/api/ont/relation/${encodeURIComponent(graph)}?s=${encodeURIComponent(s)}&t=${encodeURIComponent(t)}${role ? '&role=' + encodeURIComponent(role) : ''}&samples=1`).catch(e => ({error: '' + e}));
-  if (!RV.data || RV.data.graph !== graph) return;          // 取样期间换了图谱:丢弃晚到的结果
+  if (RV.data !== snapshot) return;  // 切换或刷新后不显示先前版本的样例。
   RV.samples[key] = d.error ? {error: d.error} : (d.samples || {error: '没有取到样例'});
   rvDraw();
 }

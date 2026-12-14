@@ -12,6 +12,8 @@
 
 [字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 207，历史版本的计数见下文。
 
+[DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
+
 [DR-196 本体版本与指标复算](decisions/DR-196-ontology-contracts.md) ／ [IR-057 验收与复现](iterations/IR-057-ontology-contracts.md)
 
 [DR-195 字段治理及关系分类](decisions/DR-195-field-governance.md) ／ [IR-056 验收与复现](iterations/IR-056-field-governance.md)

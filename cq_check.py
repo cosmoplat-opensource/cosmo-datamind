@@ -40,14 +40,14 @@ def relation_is_strong(relation):
     if relation.get("human_review") == "rejected":
         return False
     status = relation.get("status") or relation.get("evidence_status") or ""
+    semantic = relation.get("semantic_status") or relation.get("semantic") or ""
+    if semantic in {"rejected", "disputed"}:
+        return False
     if status == "asserted":
         return True
     if ((relation.get("evidence") or {}).get("cross_check") or {}).get("verdict") == "refuted":
         return False
-    if status != "verified":
-        return False
-    semantic = relation.get("semantic_status") or relation.get("semantic") or ""
-    return semantic not in {"fail", "rejected", "disputed"}
+    return status == "verified" and semantic != "fail"
 
 
 from ir_shape import rels as _rels                     # IR 形状集中定义

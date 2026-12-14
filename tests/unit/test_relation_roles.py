@@ -137,3 +137,64 @@ def test_a_build_keeps_two_roles_proposed_between_the_same_tables(tmp_path, make
     assert set(got) == {"首道工序", "末道工序"}
     assert got["首道工序"]["evidence"]["child_key"] == "first_operation_id" and got["末道工序"]["evidence"]["child_key"] == "last_operation_id"
     assert got["首道工序"]["status"] == got["末道工序"]["status"] == "verified"
+
+
+def test_relation_detail_matches_review_role_and_binding(monkeypatch):
+    ir = _ir(FIRST, dict(LAST, card="N:1", semantic_status="disputed", evidence={
+        "child_key": "last_op_id", "parent_key": "op_id", "overlap_pct": 0,
+    }))
+    monkeypatch.setattr(server, "load_ir_edited", lambda key: ir)
+    graph = server.ir_to_graph("roles", ir)
+    assert graph["nodes"][0]["tables"] == ["work_order"]
+    client = server.app.test_client()
+
+    def read(**extra):
+        return client.get("/api/ont/relation/roles", query_string=dict(s="工单", t="工序", **extra))
+
+    assert read().status_code == 409
+    assert read(role="其他").status_code == 404
+    data = read(role="末道工序").get_json()
+    assert data["role"] == "末道工序" and data["child_key"] == "last_op_id"
+    assert data["card"] == "N:1" and data["overlap_pct"] == 0
+    assert not data["usable"] and data["semantic_status"] == "disputed"
+    assert read(role="首道工序").get_json()["overlap_pct"] == 100
+    ir["relations"].append(dict(LAST))
+    assert read(role="末道工序").status_code == 409
+    with pytest.raises(ValueError, match="角色"):
+        server._find_rel_any(ir, "rel:工单->工序#末道工序")
+
+
+@pytest.mark.parametrize("state", ["disputed", "rejected"])
+def test_human_confirmation_cannot_cancel_explicit_semantic_conflict(state):
+    import cq_check
+    relation = {**FIRST, "status": "asserted", "semantic_status": state}
+    assert not cq_check.relation_is_strong(relation)
+    assert not server.ir_to_graph("roles", _ir(relation))["edges"][0]["usable"]
+
+
+def test_object_details_include_all_bound_tables_without_assigning_one(monkeypatch):
+    model = {"objects": [{"id": "reports", "kind": "ice", "name": "检验报告",
+                         "tables": ["header", "items", "items"], "field_count": 3}],
+             "links": [], "metric_layers": {"atomic": [{"id": t, "name": t, "table": t}
+                                                        for t in ["header", "items", "other"]]}}
+    monkeypatch.setattr(server, "load_ir_edited", lambda key: model)
+    data = server.app.test_client().get("/api/ont/object/sample/reports").get_json()
+    assert data["tables"] == ["header", "items"] and not data["table"]
+    assert [(m["code"], m["table"]) for m in data["metrics"]] == [("header","header"), ("items","items")]
+    assert data["description"].startswith("信息内容实体") and "3 个" in data["description"]
+    assert server.ir_to_graph("sample", model)["nodes"][0]["tables"] == data["tables"]
+
+
+def test_review_and_graph_distinguish_missing_review_from_confirmation(monkeypatch):
+    model = _ir({**LAST, "semantic_status": "disputed"})
+    model["objects"][0].update(table=None, tables="work_order")
+    model["objects"][1].update(tables=["plan"], confirmed=True, candidate=True)
+    monkeypatch.setattr(server, "load_ir_edited", lambda key: model)
+    review = server.app.test_client().get("/api/ont/review?graph=sample").get_json()
+    row = review["rows"][0]
+    assert row["semantic"] == "disputed" and row["pending"]
+    assert row["child_table"] == "work_order" and not row["parent_table"]
+    for objects in (review["objects"], server.ir_to_graph("sample", model)["nodes"]):
+        items = {o["id"]: o for o in objects}
+        assert items["工单"]["tables"] == ["work_order"] and not items["工单"]["confirmed"]
+        assert items["工序"]["confirmed"] and not items["工序"]["candidate"]

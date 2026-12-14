@@ -58,11 +58,13 @@ curl -fsS http://127.0.0.1:8092/api/ont/runtimes
 | 订单成本 | `fact_sales_order.cost` | 按订单记录，可与同一笔订单的金额相减。 |
 | 生产线日产能 | `dim_production_line.capacity` | 生产线的能力参数。直接连接每日产出记录后累加，可能重复计算。 |
 | 实际产量 | `fact_production_output.qty_actual` | 按产出记录汇总。日报表已按天、按生产线汇总，同期数据不能再与明细相加。 |
-| 日报直通率 | `dws_production_daily.pass_rate` | [示例脚本](../examples/sample_db.sql)按合格数合计除以实际产量合计计算。跨日汇总需回到分子与分母。 |
+| 产出合格率 | `dws_production_daily.pass_rate` | 按生产线和日期汇总，合格数合计除以实际产量合计。日报保存四位小数。 |
+
+跨日计算时，应从[生产产出明细](../examples/sample_db.sql)分别汇总 `qty_pass` 和 `qty_actual`，再计算比率。直接平均日报合格率会给不同产量的日期相同的权重。示例没有首次检验、返修和复检记录，无法据此计算直通率（FPY）。[美国质量学会的 FPY 定义](https://asq.org/quality-resources/quality-glossary)明确区分首次通过与返修、复检后通过的情形。
 
 ### 核对关系
 
-在“本体图谱”中点击连线，检查两端关联字段、父键唯一性、取值重叠及条件限制。在“本体评审”中逐项处理证据不足的关系。
+在“本体图谱”中点击连线，先核对关系方向及角色，再检查连接字段、父键唯一性、取值重叠率和适用条件。在“本体评审”中逐项处理证据不足的关系。
 
 | 状态 | 含义 | 复核内容 |
 | --- | --- | --- |

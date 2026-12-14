@@ -154,14 +154,14 @@ def test_model_ui_stage_confirmations_final_downloads_and_history(live):
     before_posts = len(site.design_posts()); page.reload()
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
     assert len(site.design_posts()) == before_posts and len(calls) == 1
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input'); assert len(calls) == 1
     page.get_by_label('建模要求', exact=True).fill('补充关系与参数属性')
     click_operation(page, '发送建模要求', '/messages')
     wait_design(page, sid, 'properties', 'awaiting_confirmation'); assert len(calls) == 2
     schema = session(site, sid)
     old_json = DesignService(site.root, read_only=True).export_revision(sid, schema['revision'], format='json')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    click_operation(page, '确认定义并构建个体', '/confirm-schema')
     wait_completed_design(page, site, sid)
     final = session(site, sid); ref = final['output_asset_ref']
     assert len(calls) == 2 and RunStore(site.root, read_only=True).get_run(final['run_id'])['operation'] == 'extract_abox'
@@ -183,7 +183,7 @@ def test_model_ui_stage_confirmations_final_downloads_and_history(live):
     expect(page.get_by_label('设计修订', exact=True)).to_be_visible()
     assert DesignService(site.root, read_only=True).export_revision(sid, schema['revision'], format='json') == old_json
     assert session(site, sid)['revision'] == final['revision'] and len(calls) == 2
-    click_operation(page, '返回类别修改', '/edit-classes')
+    click_operation(page, '修改类定义', '/edit-classes')
     changed = session(site, sid)
     assert changed['stage'] == 'classes' and changed['output_asset_ref'] is None
     assert changed['class_confirmation'] is None and changed['schema_confirmation'] is None
@@ -245,16 +245,16 @@ def prepare_waiting(root):
 def start_property_design(page, site):
     sid = ui_admit(page, site)['session_id']
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
-    click_operation(page, '开始关系与属性设计', '/messages')
+    click_operation(page, '开始属性设计', '/messages')
     return sid
 
 
 def confirm_design_in_browser(page, site):
     sid = start_property_design(page, site)
     wait_design(page, sid, 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    click_operation(page, '确认定义并构建个体', '/confirm-schema')
     return sid
 
 
@@ -280,7 +280,7 @@ def test_history_cannot_retry_current_failed_design(live):
     selector.select_option('1')
     expect(panel.locator('.rd-status')).to_contain_text('历史修订 1 · 只读')
     expect(retry).to_have_count(0)
-    expect(panel.get_by_role('button', name='返回类别修改')).to_have_count(0)
+    expect(panel.get_by_role('button', name='修改类定义')).to_have_count(0)
     expect(panel.get_by_role('button', name='发送建模要求')).to_have_count(0)
     selector.select_option('current')
     expect(retry).to_be_enabled()
@@ -317,7 +317,7 @@ def test_graph_warning_preserves_saved_revision_and_recovers_on_read(live, tmp_p
                                    json=route.request.post_data_json, base_url=BASE_URL)
             route.fulfill(status=response.status_code, json=response.json)
         page.route('**/confirm-classes', confirm, times=1)
-        receipt = click_operation(page, '确认类别', '/confirm-classes')
+        receipt = click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
     expect(design).to_have_attribute('data-revision', '2')
     warning = design.get_by_text(receipt['interactive_graph_warning']['message'], exact=True)
@@ -372,7 +372,7 @@ def test_persistent_graph_failure_keeps_design_and_history_readable(live, tmp_pa
         warning = design.get_by_text('当前修订的图谱暂时无法显示，设计内容不受影响。可稍后刷新重试。', exact=True)
         expect(warning).to_be_visible()
         expect(graph).to_be_hidden()
-        expect(design.get_by_role('button', name='确认类别', exact=True)).to_be_enabled()
+        expect(design.get_by_role('button', name='确认类定义', exact=True)).to_be_enabled()
         expect(design.get_by_text('设计文件缺失或损坏。')).to_have_count(0)
         page.reload()
         wait_design(page, sid, 'classes', 'awaiting_confirmation')
@@ -401,7 +401,7 @@ def test_failed_design_read_offers_explicit_reread(live):
     reread.click()
     design = wait_design(page, sid, 'classes', 'awaiting_confirmation')
     expect(reread).to_have_count(0)
-    expect(design.get_by_role('button', name='确认类别', exact=True)).to_be_enabled()
+    expect(design.get_by_role('button', name='确认类定义', exact=True)).to_be_enabled()
     assert (db_rows(site.root), blob_bytes(site.root)) == before
     assert site.design_posts() == [] and calls == []
     done(site)
@@ -563,15 +563,15 @@ def test_current_design_has_no_revision_selector_and_preserves_history(live):
     expect(page.get_by_label('设计修订', exact=True)).to_be_visible()
     expect(page.get_by_test_id('robotics-design-diff')).to_have_count(0)
     expect(page.get_by_test_id('robotics-design')).to_contain_text('测试修订：补充技能能力说明。')
-    expect(page.get_by_role('button', name='确认类别', exact=True)).to_be_enabled()
+    expect(page.get_by_role('button', name='确认类定义', exact=True)).to_be_enabled()
     assert DesignService(site.root, read_only=True).get_revision(sid, 1)['state']['result']['classes'][0]['definition'] == old
     assert db_rows(site.root) == before and session(site, sid)['revision'] == 2 and calls == []
     page.get_by_label('设计修订', exact=True).select_option('1')
     expect(page.get_by_test_id('robotics-design-diff')).to_be_visible()
-    expect(page.get_by_role('button', name='确认类别', exact=True)).to_have_count(0)
+    expect(page.get_by_role('button', name='确认类定义', exact=True)).to_have_count(0)
     assert db_rows(site.root) == before and site.design_posts() == []
     page.get_by_label('设计修订', exact=True).select_option('current')
-    expect(page.get_by_role('button', name='确认类别', exact=True)).to_be_enabled()
+    expect(page.get_by_role('button', name='确认类定义', exact=True)).to_be_enabled()
     assert site.design_posts() == []
     done(site)
 
@@ -598,12 +598,12 @@ def test_application_adaptation_build_enters_library_without_application_selecti
     site, page, calls = live
     admitted = ui_admit(page, site); sid = admitted['session_id']
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
     page.get_by_label('建模要求', exact=True).fill('确认通用关系和属性')
     click_operation(page, '发送建模要求', '/messages')
     wait_design(page, sid, 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    click_operation(page, '确认定义并构建个体', '/confirm-schema')
     wait_completed_design(page, site, sid)
     ref = session(site, sid)['output_asset_ref']
     page.get_by_role('link', name='查看本体候选', exact=True).click()
@@ -711,7 +711,7 @@ def test_application_adaptation_missing_tbox_opens_class_revision_without_model_
     for table in ('versions', 'sources', 'runs'):
         assert after[table] == before[table]
     assert len(after['design_revisions']) == len(before['design_revisions']) + 1
-    expect(page.get_by_role('button', name='返回类别修改', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='修改类定义', exact=True)).to_be_visible()
     done(site)
 
 
@@ -787,7 +787,7 @@ def test_schema_gap_completion_requires_tab_then_explicit_send_and_preserves_sta
     posts = len(site.design_posts())
     editor.focus(); editor.press('Tab')
     completion = editor.input_value()
-    assert 'ParameterBinding' in completion and '类别' in completion
+    assert 'ParameterBinding' in completion and '类定义' in completion
     assert len(site.design_posts()) == posts and len(calls) == initial_calls
     assert db_rows(site.root) == before
     send = page.get_by_role('button', name='确认并发送建模要求', exact=True)
@@ -799,7 +799,7 @@ def test_schema_gap_completion_requires_tab_then_explicit_send_and_preserves_sta
     wait_design(page, original['session_id'], 'classes', 'awaiting_confirmation')
     assert len(calls) == initial_calls + 1
     assert json.dumps(edited, ensure_ascii=False) in calls[-1]['payload']['messages'][0]['content']
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, original['session_id'], 'properties', 'awaiting_input')
     expect(editor).to_have_attribute('placeholder', re.compile('hasBinding.*Tab'))
     expect(editor).to_have_value('')
@@ -888,7 +888,7 @@ def test_cpp_type_gap_opens_properties_without_reconfirming_classes_or_calling_m
     expect(editor).to_have_attribute('placeholder', re.compile('cppType.*Tab'))
     expect(page.get_by_test_id('schema-repair-hints')).to_have_count(0)
     editor.focus(); editor.press('Tab')
-    assert 'cppType' in editor.input_value() and '保持已确认类别不变' in editor.input_value()
+    assert 'cppType' in editor.input_value() and '保持已确认类定义不变' in editor.input_value()
     assert len(calls) == initial_calls
     click_operation(page, '确认并发送建模要求', '/messages')
     wait_design(page, original['session_id'], 'properties', 'awaiting_confirmation')
@@ -896,7 +896,7 @@ def test_cpp_type_gap_opens_properties_without_reconfirming_classes_or_calling_m
     assert session(site, original['session_id'])['class_confirmation'] == original['class_confirmation']
     assert any(p['id'] == 'cppType' for p in session(site, original['session_id'])['result']['data_properties'])
     confirmation = page.get_by_test_id('design-confirmation')
-    expect(confirmation.get_by_role('button', name='确认骨架并构建实例', exact=True)).to_be_visible()
+    expect(confirmation.get_by_role('button', name='确认定义并构建个体', exact=True)).to_be_visible()
     assert confirmation.bounding_box()['y'] < 450
     expect(editor).not_to_be_visible()
     expect(editor).to_have_attribute('placeholder', '可继续输入修改意见')
@@ -962,7 +962,7 @@ def test_model_running_shows_animation_and_completion_promotes_confirmation(live
         expect(panel).to_have_attribute('aria-busy', 'true')
         spinner = progress.locator('.rd-progress-spinner')
         assert spinner.evaluate('node=>getComputedStyle(node).animationName') != 'none'
-        expect(page.get_by_role('button', name='确认类别', exact=True)).to_have_count(0)
+        expect(page.get_by_role('button', name='确认类定义', exact=True)).to_have_count(0)
         expect(page.get_by_label('建模要求', exact=True)).not_to_be_visible()
         assert len(calls) == 1
     finally:
@@ -971,7 +971,7 @@ def test_model_running_shows_animation_and_completion_promotes_confirmation(live
     expect(progress).not_to_be_visible()
     expect(panel).to_have_attribute('aria-busy', 'false')
     primary = page.get_by_test_id('design-confirmation')
-    expect(primary.get_by_role('button', name='确认类别', exact=True)).to_be_visible()
+    expect(primary.get_by_role('button', name='确认类定义', exact=True)).to_be_visible()
     assert primary.bounding_box()['y'] < 450
     expect(page.get_by_label('建模要求', exact=True)).not_to_be_visible()
     page.get_by_text('继续提修改意见', exact=True).click()
@@ -1066,10 +1066,10 @@ def test_design_steps_put_compact_controls_before_canvas_and_keep_definitions(li
     sid = ui_admit(page, site)['session_id']
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
     assert_compact_design_controls(page)
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
     assert_compact_design_controls(page)
-    click_operation(page, '开始关系与属性设计', '/messages')
+    click_operation(page, '开始属性设计', '/messages')
     panel = wait_design(page, sid, 'properties', 'awaiting_confirmation')
     assert_compact_design_controls(page)
     panel.get_by_text('查看完整定义与说明', exact=True).click()
@@ -1115,12 +1115,12 @@ def test_schema_repair_completion_returns_to_application_flow_with_new_candidate
     page.get_by_label('建模要求', exact=True).fill('补齐应用所需类别')
     click_operation(page, '确认并发送建模要求', '/messages')
     wait_design(page, sid, 'classes', 'awaiting_confirmation')
-    click_operation(page, '确认类别', '/confirm-classes')
+    click_operation(page, '确认类定义', '/confirm-classes')
     wait_design(page, sid, 'properties', 'awaiting_input')
     page.get_by_label('建模要求', exact=True).fill('补齐应用所需关系与属性')
     click_operation(page, '确认并发送建模要求', '/messages')
     wait_design(page, sid, 'properties', 'awaiting_confirmation')
-    click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    click_operation(page, '确认定义并构建个体', '/confirm-schema')
     task = page.get_by_test_id('robotics-task')
     expect(task).to_have_attribute('data-status', 'idle', timeout=40000)
     final = session(site, sid); new = final['output_asset_ref']

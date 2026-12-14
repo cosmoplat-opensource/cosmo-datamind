@@ -5061,6 +5061,24 @@
         "tests/unit/test_ontology_contracts.py::test_technical_review_cannot_be_reused",
         "tests/unit/test_action_boundary_regressions.py::test_pending_approval_uses_requested_definition"
       ]
+    },
+    {
+      "id": "ONT-TERMS-058",
+      "decision": "DR-197",
+      "iteration": "IR-058",
+      "status": "delivered",
+      "criterion": "业务关系按方向和角色复核。详情区分定义域的并集和多条声明，固定版本分别统计命名个体与三类断言，未记录的检查不能显示为通过。",
+      "tests": [
+        "tests/unit/test_qa_anchor_ui.py::test_sql_usage_ignores_literals_comments_and_cte_aliases",
+        "tests/unit/test_qa_anchor_ui.py::test_sql_usage_keeps_quoted_spaces_and_counts_only_explicit_join_keywords",
+        "tests/unit/test_qa_anchor_ui.py::test_missing_or_partial_sql_evidence_does_not_prove_nonuse",
+        "tests/unit/test_relation_roles.py::test_relation_detail_matches_review_role_and_binding",
+        "tests/unit/test_relation_roles.py::test_object_details_include_all_bound_tables_without_assigning_one",
+        "tests/unit/test_interactive_ontology_graph_projection.py::test_detail_distinguishes_union_from_multiple_domains",
+        "tests/unit/test_interactive_ontology_graph_projection.py::test_annotations_and_declarations_do_not_create_business_assertions",
+        "tests/unit/test_ontology_detail_ui.py::test_structure_status_requires_an_explicit_result",
+        "tests/unit/test_ontology_detail_ui.py::test_multiple_class_memberships_and_literal_metadata"
+      ]
     }
   ],
   "planned_requirements": []

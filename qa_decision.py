@@ -5,7 +5,7 @@
 各项作用都依赖图谱中的声明;图谱没有对应内容时该项不起作用,问题交回原来的 NL2SQL:
 
 1. 上下文按锚定对象召回:作用对象在锚定子图内的约束与判定规则全部带上;使用提醒先取作用于锚定对象的。
-2. 未接入属性拦截:问句包含点亮矩阵 ``lighting.unlit`` 中的属性词(如"实际完工")时不生成 SQL,答复缺少的数据及来源系统。
+2. 未接入属性拦截:问句包含数据接入矩阵 ``lighting.unlit`` 中的属性词(如"实际完工")时不生成 SQL,答复缺少的数据及来源系统。
 3. 业务词解析:概念名与别名按最长匹配;图谱声明 ``clock`` 时把时间词换算成日期区间。
 4. 问题分型与求解:
      查数      NL2SQL(不在本模块)
@@ -644,7 +644,7 @@ def _next_for_rules(fired_rules, actions):
 def lookup_card(question, results, ir, used, metric_cards, anchored, caveats_used, rules, actions, narrative=""):
     sql_text = " ".join(str(r.get("sql") or "") for r in results or [])
     in_sql = {t for t in anchored if re.search(r"(?<![A-Za-z0-9_])" + re.escape(t) + r"(?![A-Za-z0-9_])", sql_text)}
-    # 约束、点亮矩阵按对象名登记,SQL 里出现的是表名:表出现了,对象的各种指代都算出现
+    # 约束、数据接入矩阵按对象名登记,SQL 里出现的是表名:表出现了,对象的各种指代都算出现
     for o in _objects(ir):
         if _table_of(o) in in_sql:
             in_sql |= {str(o[k]) for k in ("id", "name", "table") if o.get(k)}

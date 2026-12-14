@@ -1290,8 +1290,8 @@ chk("AN12 结果卡、实时消息和会话记录均保留本体分析范围",
     "function dqAnchorHTML" in _qa_anchor and "dqAnchorHTML(d.anchor)" in _ui
     and "dqAnchorHTML(ev.anchor)" in _qa_stream and "anchor:done.anchor" in _stream_code)
 chk("AN13 超出上限时显式说明截断(不静默少画)",
-    "图中只画了 ${CAP} 个对象" in _qa_anchor and "仍在规划上下文中，模型可以使用" in _qa_anchor)
-chk("AN14 UI 先解释本体约束再提供技术证据", "本体如何约束本次分析" in _qa_anchor
+    "图中显示 ${keep.length} / ${all.length} 个节点" in _qa_anchor and "${drawn.length} / ${rels.length} 条关系" in _qa_anchor)
+chk("AN14 UI 先解释本体约束再提供技术证据", "查询使用的数据表" in _qa_anchor
     and "候选表的选择依据" in _qa_anchor and "查看关系图（技术证据）" in _qa_anchor)
 
 # ═══════════ AO. 选中图谱作锚定本体(DR-033)═══════════
@@ -1678,7 +1678,8 @@ chk("AO33 回退提示显示在锚定条头部(默认可见,不藏在折叠区)"
 # 边样式表 EST 是图谱与锚定子图共用的集中定义,定义在更靠前处;
 # 探针只截锚定段会漏掉它(ReferenceError),故一并带上。
 _est=_ui[_ui.index("const EST="):_ui.index("const GEST=EST;")]
-_fn=_est+"\n"+_qa_anchor
+_review=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","review.js"),encoding="utf-8").read()
+_fn=_review+"\n"+_est+"\n"+_qa_anchor
 _big={"objects":[{"key":f"o{i}","cn":f"对象{i}","table":f"t{i}","reason":"数据源限定","ncol":3}
                  for i in range(60)],
       "relations":[{"s":f"t{40+i}","t":f"t{50+i}","verb":"关联","status":"verified",
@@ -1687,15 +1688,15 @@ _big={"objects":[{"key":f"o{i}","cn":f"对象{i}","table":f"t{i}","reason":"数�
 _probe2=("const esc=x=>String(x==null?'':x).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\n"
    +_fn+"\nconst h=dqAnchorHTML("+json.dumps(_big,ensure_ascii=False)+");"
    +"console.log(JSON.stringify({rect:(h.match(/<rect /g)||[]).length,line:(h.match(/<path /g)||[]).length,"
-   +"cut:/图中只画了/.test(h),sum:/108|60 个对象/.test(h)}));")
+   +"cut:h.includes('图中显示 16 / 60 个节点、8 / 8 条关系'),sum:h.includes('候选 60 张表')}));")
 try:
     _o2=_sp.run(["node","-e",_probe2],capture_output=True,text=True,timeout=20)
     _j2=json.loads(_o2.stdout.strip())
     chk("AN15 截断只画上限内对象", _j2["rect"]==16, str(_j2))
     chk("AN15b 截断时优先保留有关系的对象(连线为 8 条)", _j2["line"]==8, str(_j2))
-    chk("AN15c 截断时给出说明", _j2["cut"])
+    chk("AN15c 截断时给出说明", _j2["cut"] and _j2["sum"], str(_j2))
 except Exception as _e:
-    chk("AN15 截断策略探针", False, f"node 探针失败: {_e} / {_o2.stdout[:120] if '_o2' in dir() else ''}")
+    chk("AN15 截断策略探针", False, f"node 探针失败: {_e} / {(_o2.stderr or _o2.stdout)[:400] if '_o2' in dir() else ''}")
 
 print(f"\n{'='*40}\n结果: {P} 通过 / {F} 失败 / {len(skips)} 条件跳过")
 if fails:

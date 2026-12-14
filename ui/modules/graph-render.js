@@ -4,7 +4,7 @@ function _g6build(g,hl){
  // 节点多时连线标签默认隐藏、悬停显示:几十条边汇到同一主表时,标签互相叠压、被连线穿过
  const quietLabels=g.nodes.length>40;
  const measure=document.createElement?.("canvas")?.getContext?.("2d");
- if(measure)measure.font="600 15px sans-serif";
+ if(measure)measure.font="600 16px sans-serif";
  // 不支持画布测量时按字符估算宽度，仍为标点和省略号预留空间。
  const width=text=>measure?.measureText?.(text)?.width??
   Array.from(text).reduce((w,ch)=>w+(/[a-z0-9_]/.test(ch)?9:15),0);
@@ -23,13 +23,36 @@ function _g6build(g,hl){
   const tw=Math.max(...label.split('\n').map(width));
   return {id:n.id,label,kind:n.kind,_n:n,size:[Math.max(n.governance?100:132,Math.ceil(tw)+28),lines.length>1?58:42],
   style:{fill:hit?'#fff1d2':on?kk.fill:'#F6F7FA',stroke:n.quality_alerts&&on?'#c65123':hit?'#97520a':on?kk.stroke:'#DDE1EA',lineWidth:hit?4:(on?2:1),radius:8},
-  labelCfg:{style:{fill:hit?'#723700':on?kk.text:'#A9B0BF',fontSize:15,fontWeight:600}}};});
+  labelCfg:{style:{fill:hit?'#723700':on?kk.text:'#A9B0BF',fontSize:16,fontWeight:600}}};});
+ const edgeLabel=chars=>{
+  if(width(chars.join(''))<=112)return chars.join('');
+  const text=chars.slice(0,14);
+  while(text.length&&width(text.join('')+'…')>112)text.pop();
+  return text.join('')+'…';
+ };
  const edges=g.edges.map(e=>{const tint=({annotation:'#4169ab',lineage:'#007f79',constraint:'#a75b14'})[e.relation_kind];
-  let st=tint?{c:tint,w:2,d:e.relation_kind==='constraint'?[6,3]:undefined}:GEST[e.status]||GEST.gap;if(e.semantic==='fail')st={c:'#dc2626',w:st.w,d:[2,4]};
+  let st=tint?{c:tint,w:2,d:e.relation_kind==='constraint'?[6,3]:undefined}:GEST[e.status]||GEST.gap;if(e.semantic==='fail'||['rejected','disputed','fail'].includes(e.semantic_status))st={c:'#dc2626',w:st.w,d:[2,4]};
   if(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))st={c:'#E3E6ED',w:1,d:st.d};
-  return {source:e.s,target:e.t,label:e.verb||'',_e:e,
+  const role=String(e.role||'').trim(), name=role||e.verb||'';
+  const label=edgeLabel(Array.from(name));
+  return {source:e.s,target:e.t,label,_e:e,
   style:{stroke:st.c,lineWidth:st.w,lineDash:st.d,endArrow:{path:G6.Arrow.triangle(7,8,0),fill:st.c}},
-  labelCfg:{autoRotate:true,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#C7CBD6':tint||(e.status==='verified'?'#64748b':'#d46b08'),fontSize:14,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
+  labelCfg:{autoRotate:false,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#C7CBD6':tint||(st.c==='#dc2626'?'#a71e1e':e.status==='verified'?'#4b607c':e.status==='asserted'?'#3546ab':'#a34b00'),fontSize:15,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
+ // 同一对对象的不同角色和反向关系各用一条弧线，避免覆盖彼此的标签和点击区域。
+ const pairs=new Map();
+ for(const edge of edges){
+  if(edge.source===edge.target)continue;
+  const key=JSON.stringify([edge.source,edge.target].sort());
+  if(!pairs.has(key))pairs.set(key,[]);
+  pairs.get(key).push(edge);
+ }
+ for(const group of pairs.values()){
+  if(group.length<2)continue;
+  group.forEach((edge,i)=>{
+   edge.type='quadratic';
+   edge.curveOffset=(edge.source<edge.target?1:-1)*(i-(group.length-1)/2)*72;
+  });
+ }
  return {nodes,edges};
 }
 function _g6layout(lay,n,governed=false){const big=n>40;
@@ -65,7 +88,13 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
   else if(graph.__view==='readable'&&nodes.length>40&&z<.85){graph.zoomTo(.85);const item=graph.findById(graph.__focusId);
    if(item)graph.focusItem(item,false);else graph.fitCenter();}
  }catch(_){}};
- graph.on('afterlayout',()=>{addIsolated();fit();graph.__layoutReady=true;});
+ graph.on('afterlayout',()=>{
+  // 分层布局的控制点按端点生成。平行边改用按角色分配的偏移量。
+  if(lay==='dagre'&&edges.some(e=>e.curveOffset!=null))for(const edge of graph.getEdges()){
+   if(edge.getModel().curveOffset!=null)graph.updateItem(edge,{controlPoints:[]});
+  }
+  addIsolated();fit();graph.__layoutReady=true;
+ });
  graph.data({nodes:gridIso?nodes.filter(n=>degrees[n.id]):nodes,edges});graph.render();
  fit();setTimeout(fit,320);
  if(nodes.length>40){const show=(e,v)=>{try{graph.updateItem(e.item,{labelCfg:{style:{opacity:v,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:v}}}});}catch(_){}};

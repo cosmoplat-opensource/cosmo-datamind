@@ -55,7 +55,7 @@ CREATE TABLE dws_production_daily (
   stat_date     TEXT,     -- 统计日期
   line_id       INTEGER,  -- 产线
   qty_actual    INTEGER,  -- 当日实际产量
-  pass_rate     REAL      -- 当日直通率
+  pass_rate     REAL      -- 当日该生产线的产出合格率（合格数合计 / 实际产量合计）
 );
 
 INSERT INTO dim_production_line VALUES

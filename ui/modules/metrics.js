@@ -88,7 +88,7 @@ async function lineage(name){
  const actions=isC?`<div class="step" style="border-top:1px dashed #E5E9F2;padding-top:8px">
    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
     确认人 <input id="ml_who" placeholder="姓名或工号" value="${esc(who)}" style="width:140px"> 意见 <input id="ml_reason" placeholder="确认依据(可选)" style="width:260px">
-    ${st!=='certified'?`<button onclick="metricStatus(${jsAttr(name)},'certified')" title="由业务人员确认计算规则；等价于关系的人工断言">业务确认</button>`:''}
+    ${st!=='certified'?`<button onclick="metricStatus(${jsAttr(name)},'certified')" title="由业务人员确认指标定义和计算规则，复算结果单独记录">业务确认</button>`:''}
     ${st!=='deprecated'?`<button class="ghost" onclick="metricStatus(${jsAttr(name)},'deprecated')">停用</button>`:''}
     ${(st==='certified'||st==='deprecated')?`<button class="ghost" onclick="metricStatus(${jsAttr(name)},'candidate')">撤回为待核验</button>`:''}
    </div><div class="muted" style="margin-top:4px">「已核验」只能由核验产生，人工只能授予「业务已确认」或「停用」。</div></div>`

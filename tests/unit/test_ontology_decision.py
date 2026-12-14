@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""工艺路线层与决策层(DR-117):约束、路线、点亮矩阵挂在已建模的对象上,路线由关系按方向核验。"""
+"""工艺路线层与决策层(DR-117):约束、路线、数据接入矩阵挂在已建模的对象上,路线由关系按方向核验。"""
 import json
 from pathlib import Path
 
@@ -85,7 +85,7 @@ def test_quality_check_lists_decision_items_still_waiting_for_a_person():
     assert {"constraints_without_evidence", "routes_without_evidence"} <= types
 
 
-# ── 点亮矩阵与审计 ──────────────────────────────────────────────────
+# ── 数据接入矩阵与审计 ──────────────────────────────────────────────────
 
 def test_audit_counts_evidence_rules_and_data_sources():
     ir = {**IR, "constraints": [od.normalize_constraint(DRY, IR),

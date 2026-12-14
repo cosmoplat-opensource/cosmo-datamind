@@ -4,6 +4,15 @@ export const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
 export const OWL = 'http://www.w3.org/2002/07/owl#';
 export const XSD = 'http://www.w3.org/2001/XMLSchema#';
 
+const predicateNames = new Map([
+  [RDF + 'type', '属于类'], [RDFS + 'subClassOf', '子类关系'], [OWL + 'unionOf', '并集成员'],
+  [OWL + 'equivalentClass', '等价类'], [OWL + 'disjointWith', '不相交类']
+]);
+export function predicateLabel(iri, language = 'zh') {
+  if (language === 'iri') return iri;
+  return (language === 'zh' && predicateNames.get(iri)) || shortIRI(iri);
+}
+
 export function shortIRI(iri = '') {
   if (iri.startsWith('_:')) return iri;
   const last = iri.replace(/[\/#:]$/, '').split(/[\/#:]/).pop();

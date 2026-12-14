@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from rdflib import BNode, Graph, Literal, OWL, RDF, RDFS, URIRef, XSD
+from rdflib import BNode, Graph, Literal, OWL, RDF, RDFS, URIRef
 from rdflib.collection import Collection
 from rdflib.compare import to_canonical_graph
 
@@ -12,11 +12,14 @@ from domains.robotics.modeling.common import digest
 from domains.robotics.modeling.export import tbox_owl
 from domains.robotics.modeling._schema import validate_namespace
 
+from . import projection_facts
 from .payloads import robotics_version_mode
 
 
 # DR-191: cache validators change whenever the projection code does.
-PROJECTION_DIGEST = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+PROJECTION_DIGEST = hashlib.sha256(
+    Path(__file__).read_bytes() + Path(projection_facts.__file__).read_bytes()
+).hexdigest()
 MAX_INPUT_TRIPLES = 200_000
 MAX_TYPED_SUBJECTS = 20_000
 
@@ -111,13 +114,9 @@ def _project(source, context, name):
         return {'id': _id(term), 'iri': _id(term), 'type': kind, 'labels': labels(term),
                 'definition': str(next(iter(sorted(graph.objects(term, RDFS.comment), key=str)), ''))}
 
-    class_terms = set()
-
     def add_node(term, kind='class'):
         if term is None or isinstance(term, Literal):
             return None
-        if kind == 'class':
-            class_terms.add(term)
         key = _id(term)
         if key in nodes:
             return key
@@ -164,23 +163,14 @@ def _project(source, context, name):
         for s, t in graph.subject_objects(predicate):
             add_node(s); add_node(t)
             add_edge(edges, kind, s, predicate, t)
-    # An explicit type assertion also identifies a class in declaration-free OWL.
-    # Vocabulary declarations (owl:Class, owl:Ontology, etc.) are not instance data.
-    reserved_namespaces = tuple(map(str, (RDF, RDFS, OWL, XSD)))
-    subjects = set()
-    for subject, kind in graph.subject_objects(RDF.type):
-        if not isinstance(subject, URIRef):
-            continue
-        if kind == OWL.NamedIndividual:
-            subjects.add(subject)
-        elif kind in class_terms or (isinstance(kind, URIRef)
-                and (kind in (OWL.Thing, RDFS.Resource) or not str(kind).startswith(reserved_namespaces))):
-            add_node(kind)
-            subjects.add(subject)
+    subjects = projection_facts.memberships(graph)
+    predicates = projection_facts.object_predicates(graph)
+    for cls in sorted({t for types in subjects.values() for t in types}, key=_id):
+        add_node(cls)
     for term in sorted(subjects, key=_id):
         check_budget(entities=1)
         item = base(term, 'individual')
-        item['types'] = sorted({_id(t) for t in graph.objects(term, RDF.type) if isinstance(t, (URIRef, BNode)) and t != OWL.NamedIndividual})
+        item['types'] = sorted(_id(t) for t in subjects[term])
         item['data'] = []
         for cls in item['types']:
             if cls in nodes:
@@ -190,7 +180,7 @@ def _project(source, context, name):
             if isinstance(o, Literal) and properties.get(str(p), {}).get('type') == 'data':
                 item['data'].append({'predicate': str(p), 'value': str(o), 'datatype': str(o.datatype) if o.datatype else '',
                                      'language': o.language or ''})
-            elif o in subjects and p != RDF.type:
+            elif o in subjects and p in predicates:
                 add_edge(relations, 'relation', term, p, o)
         individuals[_id(term)] = item
     supported = {OWL.unionOf, OWL.disjointWith, OWL.equivalentClass}

@@ -34,11 +34,11 @@ const cases={
   assert.throws(()=>design.repairContext(response,'unrelated'),/不属于当前设计/);
   response.report.application_id='data.deep_qa';assert.throws(()=>design.repairContext(response,'s1'),/不属于当前设计/);},
  stages(){const hints=design.repairContext(report(),'s1');const classes=design.repairSuggestion(hints,'classes'),properties=design.repairSuggestion(hints,'properties');
-  assert.ok(classes.includes('本轮仅修订类别'));assert.ok(classes.includes('ParameterBinding'));
-  assert.ok(classes.includes('关系与属性在类别确认后处理'));assert.ok(!classes.includes('hasBinding'));
-  assert.ok(properties.includes('保持已确认类别不变'));assert.ok(properties.includes('hasBinding'));
+  assert.ok(classes.includes('本轮仅修订类定义'));assert.ok(classes.includes('ParameterBinding'));
+  assert.ok(classes.includes('类定义确认后再修改属性'));assert.ok(!classes.includes('hasBinding'));
+  assert.ok(properties.includes('保持已确认类定义不变'));assert.ok(properties.includes('hasBinding'));
   assert.ok(properties.includes('literalValue'));
-  assert.ok(properties.includes('不编造实例'));},
+  assert.ok(properties.includes('个体及其断言须有 XML 来源依据'));},
  escaped_html(){const issue=gap('classes','<img src=x onerror=alert(1)>');issue.message='<script>alert(1)</script>';
   const html=app.renderIssue(issue);assert.ok(!html.includes('<img')&&!html.includes('<script>'));assert.ok(html.includes('&lt;'));},
  historical(){const response=report();response.freshness='stale';const hints=design.repairContext(response,'s1');

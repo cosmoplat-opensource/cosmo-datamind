@@ -30,6 +30,22 @@ const row = (s, t, extra = {}) => ({s, t, sn: s, tn: t, verb: '引用', status: 
 const data = rows => ({graph: 'built_x', counts: {pending: rows.filter(r => r.pending).length}, rows, set_aside: []});
 
 const cases = {
+  async review_follows_role_and_revision() {
+    const f = fixture(), a = row('订单','客户',{role:'售达方'}), b = row('订单','客户',{role:'送达方'});
+    f.ctx.rvRender(data([a,b]));
+    const key = f.ctx.rvKey(b);
+    f.state.reply = {samples: {matched: ['旧记录']}};
+    const pending = f.ctx.rvSamples(key);
+    assert.equal(new URL(f.state.fetched[0], 'https://example.test').searchParams.get('role'), b.role);
+    f.ctx.rvRender(data([a]));
+    await pending;
+    assert.equal(f.run("RV.samples['订单->客户#送达方']"), undefined);
+    await f.ctx.rvSamples(key);
+    assert.equal(f.state.fetched.length, 1);
+    assert.match(f.ctx.rvObjectStatus({candidate:false}), /无人工确认记录/);
+    assert.match(f.ctx.rvObjectStatus({candidate:true}), /候选/);
+    assert.match(f.ctx.rvObjectStatus({confirmed:true}), />人工确认</);
+  },
   evidence_shows_keys_counts_orphans_and_reasons() {
     const f = fixture(); f.ctx.rvRender(data([row('订单', '客户')]));
     const html = f.ctx.rvEvidenceHTML(f.run('RV.data.rows[0]'));

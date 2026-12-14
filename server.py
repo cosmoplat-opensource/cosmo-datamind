@@ -605,21 +605,17 @@ def ir_to_graph(key, ir):
     aliases = {}
     for i, obj in enumerate(ir.get("objects") or []):
         identity = obj.get("name") if use_names else obj.get("id")
-        if use_names:
-            tables = obj.get("tables", [])
-            indicators = obj.get("indicators", [])
-            fields = obj.get("field_count", 0)
-        else:
-            tables = [obj.get("table")]
-            indicators = obj.get("supported_metrics", [])
-            fields = obj.get("attr_count", len(obj.get("attrs") or []))
+        tables = ir_shape.table_bindings(obj)
+        indicators = obj.get("indicators" if use_names else "supported_metrics") or []
+        fields = ir_shape.field_count(obj)
         identity = identity or _obj_key(obj, i)
         alternate = obj.get("id" if use_names else "name")
         if alternate:
             aliases[alternate] = identity
         nodes.append({
             "id": identity, "name": obj.get("cn") or obj.get("name"),
-            "kind": obj.get("kind", "object"), "candidate": bool(obj.get("candidate")),
+            "kind": obj.get("kind", "object"), "candidate": bool(obj.get("candidate")) and not obj.get("confirmed"),
+            "confirmed": obj.get("confirmed") is True,
             "tables": tables, "indicators": indicators, "fields": fields,
             **_iof_node_ann(obj, bfo_enabled),
         })
@@ -635,7 +631,7 @@ def ir_to_graph(key, ir):
         verb = link.get("verb", "关联")
         edges.append({
             "s": left, "t": right, "verb": verb, "status": link.get("status", ""),
-            **({"role": link["role"]} if link.get("role") else {}),
+            **({"role": ir_shape.rel_role(link)} if ir_shape.rel_role(link) else {}),
             "overlap": link.get("overlap_pct", link.get("overlap")),
             "human_review": link.get("human_review", ""),
             "usable": cq_check.relation_is_strong(link),
@@ -1218,15 +1214,9 @@ def _graph_name(key):
 
 
 def _obj_table(o):
-    """对象绑定的表名。两种写法都要认:示例/构建端点用 `table`,quick_build 产出用 `tables[]`。
-    只认 `table` 会把 quick_build 的本体判成「无绑表对象」而静默回退 demo ——
-    「自己建的本体拿不来问数」这条主链路曾因此是断的。"""
-    t = o.get("table")
-    if t: return t
-    # 跳过 tables 里的空值/None:取第一个真正有内容的,否则空串会被当成"有表"
-    for x in (o.get("tables") or []):
-        if x: return x
-    return None
+    """保留首表读取顺序。需要唯一绑定时使用 ir_shape.single_table。"""
+    tables = ir_shape.table_bindings(o)
+    return tables[0] if tables else None
 
 
 _SQL_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"   # 标识符白名单(表名/列名),全站消毒共用
@@ -3622,7 +3612,7 @@ def _relation_samples(ir, src, tgt, ev, limit=5):
 
 @app.get("/api/ont/review")
 def ont_review():
-    """人机协同人审队列:全部关系 + 状态/语义评审/取值重合/人审结论;待审 = 未人审的 candidate 或语义存疑"""
+    """按业务角色分别列出物理键证据、语义检查和人工复核结果。"""
     key = request.args.get("graph", _active_graph_key())
     if _bad_gkey(key): return jsonify({"error": "bad key"}), 400
     ir = load_ir_edited(key)
@@ -3632,11 +3622,11 @@ def ont_review():
     for o in ir.get("objects", []):
         oid = str(o.get("id") or o.get("name"))
         disp[oid] = o.get("cn") or o.get("name") or oid
-    tab = {str(o.get("id") or o.get("name")): (_obj_table(o) or "") for o in ir.get("objects", [])}
+    tab = {str(o.get("id") or o.get("name")): ir_shape.single_table(o) for o in ir.get("objects", [])}
     rows = []
     for l in rels:
         s, t = str(l.get(ks)), str(l.get(kt))
-        st, sem, hr = l.get("status", ""), l.get("semantic", ""), l.get("human_review", "")
+        st, sem, hr = l.get("status", ""), l.get("semantic_status") or l.get("semantic", ""), l.get("human_review", "")
         rows.append({"s": s, "t": t, "sn": disp.get(s, s), "tn": disp.get(t, t),
                      "role": ir_shape.rel_role(l), "ref": ir_shape.rel_ref(l),      # DR-114 同一对对象的多种关系各占一行
                      # DR-107 评审依据:取证的键、取值统计、孤儿与抽样情况、裁决说明、分流给出的「还缺什么」
@@ -3648,14 +3638,14 @@ def ont_review():
                      "semantic": sem, "overlap": l.get("overlap", l.get("overlap_pct")),
                      "human_review": hr, "reason": l.get("review_reason", ""),
                      "by": l.get("review_by", ""), "time": l.get("review_time", ""),
-                     "pending": (hr == "") and (st == "candidate" or sem == "fail")})
+                     "pending": (hr == "") and (st == "candidate" or sem in {"fail", "disputed", "rejected"})})
     rows.sort(key=lambda r: (not r["pending"], r["status"] == "rejected", r["s"]))
     objs = []
     for o in ir.get("objects", []):
         oid = str(o.get("id") or o.get("name"))
         cand = bool(o.get("candidate", False)) and not o.get("confirmed", False)
         objs.append({"id": oid, "name": o.get("cn") or o.get("name") or oid, "kind": o.get("kind", "object"),
-                     "candidate": cand, "tables": [x for x in (o.get("tables") or [o.get("table")]) if x],
+                     "candidate": cand, "confirmed": o.get("confirmed") is True, "tables": ir_shape.table_bindings(o),
                      "by": o.get("review_by", ""), "reason": o.get("review_reason", ""), "time": o.get("review_time", "")})
     objs.sort(key=lambda x: (not x["candidate"], x["id"]))
     counts = {"total": len(rows), "pending": sum(1 for r in rows if r["pending"]),
@@ -3869,18 +3859,27 @@ def _find_rel_any(ir, rid):
     不替调用方挑一条(DR-114):评审结论落到哪种业务关系上必须是明确的。"""
     ref = ir_shape.parse_rel_ref(rid)
     if not ref: return None
-    rels, ks, kt = _rels(ir)
-    # 端点先规范化:关系里存的是主键,而对话里给的常是中文名
-    src, dst, role = _okey(ir, ref[0]), _okey(ir, ref[1]), ref[2]
-    found = [l for l in rels if str(l.get(ks)) == src and str(l.get(kt)) == dst]
+    return _relation_by_role(ir, *ref)
+
+
+def _relation_by_role(ir, source, target, role):
+    """未指定角色时优先取唯一的无角色关系，其他多重匹配均需明确角色。"""
+    src, dst = _okey(ir, source), _okey(ir, target)
+    rows, ks, kt = ir_shape.rels(ir)
+    names = ir_shape.object_aliases(ir.get("objects") or [])
+    found = [row for row in rows
+             if names.get(row.get(ks), row.get(ks)) == src and names.get(row.get(kt), row.get(kt)) == dst]
     if role is not None:
-        return next((l for l in found if ir_shape.rel_role(l) == role), None)
+        found = [row for row in found if ir_shape.rel_role(row) == role.strip()]
+    elif len(found) > 1:
+        plain = [row for row in found if not ir_shape.rel_role(row)]
+        if len(plain) == 1:
+            return plain[0]
     if len(found) > 1:
-        plain = [l for l in found if not ir_shape.rel_role(l)]
-        if len(plain) == 1: return plain[0]
-        raise ValueError(f"{src} 与 {dst} 之间有多条关系,请指明角色:"
-                         + "、".join(ir_shape.rel_ref(l) for l in found))
+        raise ValueError(f"{src} 与 {dst} 之间有多条匹配关系，请核对关系角色和重复记录。"
+                         + "、".join(ir_shape.rel_ref(row) for row in found))
     return found[0] if found else None
+
 
 def _find_obj_any(ir, oid):
     """按主键定位对象;主键不中时再按中文名、表名、业务别名找。
@@ -4457,42 +4456,49 @@ def ont_object(key, oid):
          or next((x for x in objs if not x.get("id") and x.get("name") == oid), None)
          or next((x for x in objs if x.get("name") == oid), None))
     if not o: return jsonify({"error": "对象不存在"}), 404
-    rels = [{"dir": "out" if l.get("source") == o.get("id") else "in", "verb": l.get("verb"),
-             "other": l.get("target") if l.get("source") == o.get("id") else l.get("source"), "status": l.get("status")}
-            for l in ir.get("links", []) if o.get("id") in (l.get("source"), l.get("target"))]
     object_key = o.get("id") or o.get("name")
-    rels.extend({"dir": "out" if relation.get("source_concept") == object_key else "in",
-                 "verb": relation.get("verb"),
-                 "other": (relation.get("target_concept") if relation.get("source_concept") == object_key
-                           else relation.get("source_concept")),
-                 "status": relation.get("status"),
-                 "evidence_status": relation.get("evidence_status") or relation.get("status"),
-                 "semantic_status": relation.get("semantic_status") or relation.get("semantic", "")}
-                for relation in ir.get("relations", [])
-                if object_key in (relation.get("source_concept"), relation.get("target_concept")))
-    # 对象描述/说明(对齐平台『对象描述』):由 kind/表/中文/证据来源构造
+    rels = []
+    for link in ir_shape.bound_relations(ir):
+        if object_key not in (link["source"], link["target"]):
+            continue
+        outgoing = link["source"] == object_key
+        rels.append({"dir": "out" if outgoing else "in", "verb": link.get("verb"),
+                     "other": link["target"] if outgoing else link["source"], "status": link.get("status"),
+                     "role": ir_shape.rel_role(link), "usable": cq_check.relation_is_strong(link),
+                     "evidence_status": link.get("evidence_status") or link.get("status"),
+                     "semantic_status": link.get("semantic_status") or link.get("semantic", "")})
     KMAP = {"object": "对象", "event": "事件", "action": "动作", "asset": "资产", "role": "角色", "ice": "信息内容实体"}
-    tb = "、".join(ir_shape.table_bindings(o))
+    tables = ir_shape.table_bindings(o)
+    bound = {t.casefold() for t in tables}
     ev = o.get("evidence", {}) or {}
-    src = "、".join(ev.get("sources", []) or []) or "IR"
+    src = "、".join(ev.get("sources", []) or [])
     bfo_enabled = _bfo_enabled_for_ir(ir)
     bfo = (o.get("bfo") or _KIND_BFO.get(o.get("kind"), "MaterialEntity")) if bfo_enabled else ""
     defn = (o.get("definition") or "").strip()
     cex = (o.get("counterExample") or "").strip()
-    desc = f'{KMAP.get(o.get("kind"),"对象")}「{o.get("cn") or o.get("name")}」' + (f'(BFO:{bfo})' if bfo else '') + (f',绑定表 {tb}' if tb else '') + f';字段 {len(o.get("attrs",[]))} 个;证据来源 {src}。'
-    if defn: desc += f' 定义:{defn}'                      # IOF 属加种差定义
-    if cex: desc += f'(反例:{cex})'                       # IOF counterExample,辅助辨伪
-    # 业务指标:按表匹配指标目录,带编码/描述/类型(对齐平台『业务指标管理』)
+    desc = f'{KMAP.get(o.get("kind"),"对象")}「{o.get("cn") or o.get("name") or object_key}」'
+    if bfo:
+        desc += f"（上层类 {bfo}）"
+    if tables:
+        desc += "对应数据表 " + "、".join(tables)
+    desc += f"，共 {ir_shape.field_count(o)} 个字段。"
+    if src:
+        desc += f"来源为{src}。"
+    summary = desc
+    if defn:
+        desc += " " + defn
+    if cex:
+        desc += f"（反例为{cex}）"
     LNAME = {"atomic": "原子指标", "derived": "派生指标", "composite": "复合指标"}
     metrics = []
     for lk, arr in (ir.get("metric_layers") or {}).items():
         for m in arr:
-            if (m.get("table") or "").lower() == tb.lower() and tb:
-                metrics.append({"name": m.get("name"), "code": m.get("id"), "desc": m.get("desc"),
+            if (m.get("table") or "").casefold() in bound:
+                metrics.append({"name": m.get("name"), "code": m.get("id"), "table": m["table"], "desc": m.get("desc"),
                                 "type": LNAME.get(lk, lk), "unit": m.get("unit")})
-    return jsonify({"id": o.get("id"), "cn": o.get("cn"), "name": o.get("name"), "kind": o.get("kind"),
-                    "table": o.get("table"), "pk": o.get("pk"), "candidate": o.get("candidate"),
-                    "description": desc, "scene": o.get("scene") or o.get("scenario") or "",
+    return jsonify({"id": object_key, "cn": o.get("cn"), "name": o.get("name"), "kind": o.get("kind"),
+                    "tables": tables, "table": tables[0] if len(tables) == 1 else None, "pk": o.get("pk"), "candidate": o.get("candidate"),
+                    "description": desc, "summary": summary, "scene": o.get("scene") or o.get("scenario") or "",
                     "attrs": o.get("attrs", []), "supported_metrics": o.get("supported_metrics", []),
                     "metrics": metrics, "evidence": ev, "relations": rels,
                     # ── IOF-AV 机读注释(供审计/导出/前端展示)──
@@ -4506,36 +4512,32 @@ def ont_object(key, oid):
 
 @app.get("/api/ont/relation/<key>")
 def ont_relation(key):
-    """关系详情(证据卡)—— src/tgt 由 query 传;对齐 render.js 连线详情面板"""
+    """按方向和业务角色读取关系证据，保留旧格式中的基数和取值重叠率。"""
     src, tgt = request.args.get("s", ""), request.args.get("t", "")
-    role = request.args.get("role")                                   # DR-114 同一对对象有多种关系时指明角色
-    _match = lambda x: role is None or ir_shape.rel_role(x) == role   # noqa: E731
     ir = load_ir_edited(key) or {}
-    links = ir.get("links") or []
-    l = next((x for x in links if x.get("source") == src and x.get("target") == tgt and _match(x)), None)
+    try:
+        l = _relation_by_role(ir, src, tgt, request.args.get("role"))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
     if not l:
-        rels = ir.get("relations") or []
-        l = next((x for x in rels if x.get("source_concept") == src and x.get("target_concept") == tgt and _match(x)), None)
-        if l: l = {"source": src, "target": tgt, "verb": l.get("verb"), "status": l.get("status"),
-                   "evidence_status": l.get("evidence_status"), "semantic_status": l.get("semantic_status"),
-                   "founded_relation": l.get("founded_relation"), "temporal": l.get("temporal"),
-                   "semantic": l.get("semantic"), "note": l.get("note", ""),
-                   "evidence": {**(l.get("evidence") or {}), "overlap_pct": l.get("overlap")}}
-    if not l: return jsonify({"error": "关系不存在"}), 404
-    ev = l.get("evidence", {})
+        return jsonify({"error": "关系不存在"}), 404
+    ev = l.get("evidence") or {}
+    overlap = next((value for source in (ev, l) for k in ("overlap_pct", "overlap")
+                    if (value := source.get(k)) is not None), None)
     categories = {}
     for obj in ir.get("objects", []):
         oid = obj.get("id") or obj.get("name")
         if oid:
             categories[oid] = obj.get("bfo") or ontology_grounding.default_category(obj.get("kind"))
-    grounding = _iof_edge_ann(l, l.get("verb"), categories.get(src), categories.get(tgt),
+    grounding = _iof_edge_ann(l, l.get("verb"), categories.get(_okey(ir, src)), categories.get(_okey(ir, tgt)),
                               _bfo_enabled_for_ir(ir))
-    detail = {"source": src, "target": tgt, "verb": l.get("verb"), "status": l.get("status"),
+    detail = {"source": src, "target": tgt, "role": ir_shape.rel_role(l),
+                    "usable": cq_check.relation_is_strong(l), "verb": l.get("verb"), "status": l.get("status"),
                     "evidence_status": l.get("evidence_status") or l.get("status"),
                     "semantic_status": l.get("semantic_status") or l.get("semantic", ""),
                     "candidate": l.get("candidate"), "note": l.get("note", ""), "card": l.get("card", ""),
                     "child_key": ev.get("child_key"), "parent_key": ev.get("parent_key"),
-                    "overlap_pct": ev.get("overlap_pct"), "child_distinct": ev.get("child_distinct"),
+                    "overlap_pct": overlap, "child_distinct": ev.get("child_distinct"),
                     "sources": ev.get("sources", []),
                     "founded_relation": grounding["founded_relation"],
                     "grounding_iri": grounding["grounding_iri"],
@@ -5750,12 +5752,7 @@ def _qa_scope(body):
 
 
 def _qa_anchor_explanation(anchor, results=None):
-    """把本体规划候选与最终 SQL 事实分开，供解释型界面直接呈现。
-
-    ``anchor.objects/relations`` 是交给规划器的候选范围，不等同于 SQL 实际使用。
-    最终表清单只从成功返回的结果 SQL 的 FROM/JOIN 反解；JOIN 数量只统计 SQL
-    中真实出现的 JOIN 关键字，避免把“7 条候选关系”误说成“执行了 7 次 JOIN”。
-    """
+    """按结果 SQL 的查询块统计物理表和显式 JOIN，缺少依据时保留未知状态。"""
     objects = [o for o in (anchor or {}).get("objects", []) if isinstance(o, dict)]
     relations = [r for r in (anchor or {}).get("relations", []) if isinstance(r, dict)]
     ontology = (anchor or {}).get("ontology") or {}
@@ -5764,51 +5761,36 @@ def _qa_anchor_explanation(anchor, results=None):
         reason = str(obj.get("reason") or "其他依据")
         by_reason.setdefault(reason, []).append(str(obj.get("table") or ""))
 
-    if results is None:
-        return {
-            "phase": "planning",
-            "ontology_object_count": ontology.get("objects") or len(objects),
-            "context_object_count": len(objects),
-            "relation_candidate_count": len(relations),
-            "used_tables": [],
-            "context_only_tables": [str(o.get("table") or "") for o in objects if o.get("table")],
-            "sql_join_count": None,
-            "result_sql_count": 0,
-            "selection": [{"reason": k, "count": len(v), "tables": v}
-                          for k, v in by_reason.items()],
-        }
-
-    used_tables, join_count, sql_count = [], 0, 0
-    part = r'(?:[A-Za-z_][A-Za-z0-9_]*|"[^"]+"|`[^`]+`|\[[^\]]+\])'
-    ident = part + r'(?:\s*\.\s*' + part + r')?'
-    def table_name(value):
-        return re.sub(r'["`\[\]\s]', '', value).lower()
+    tables = {}
+    join_count = sql_count = 0
+    complete = bool(results)
     for result in results or []:
-        sql = str((result or {}).get("sql") or "")
+        sql = str((result or {}).get("sql") or "").strip()
         if not sql:
+            complete = False
             continue
         sql_count += 1
-        join_count += len(re.findall(r"\bjoin\b", sql, re.I))
-        ctes = {table_name(m.group(1)) for m in
-                re.finditer(r"(?:\bwith\b|,)\s*(%s)\s+as\s*\(" % ident, sql, re.I)}
-        for match in re.finditer(r"\b(?:from|join)\s+(%s)" % ident, sql, re.I):
-            table = table_name(match.group(1))
-            if table.startswith("up."):
-                table = table.split(".")[-1]
-            if table and table not in ctes and table not in used_tables:
-                used_tables.append(table)
+        try:
+            parsed = sql_structure.analyze(sql)
+        except (sql_structure.ParseError, RecursionError):
+            complete = False
+            continue
+        join_count += parsed["join_count"]
+        for table in parsed["tables"]:
+            tables[table.removeprefix("up.")] = None
 
-    used_set = set(used_tables)
-    context_only = [str(o.get("table") or "") for o in objects
-                    if o.get("table") and str(o.get("table")).lower() not in used_set]
+    # 规划期间尚未执行查询。执行后如有结果无法解析，不推断其余候选表是否参与查询。
+    context_only = [str(o["table"]) for o in objects
+                    if o.get("table") and str(o["table"]).lower() not in tables] if complete else []
     return {
-        "phase": "complete",
-        "ontology_object_count": ontology.get("objects") or len(objects),
+        "phase": "planning" if results is None else "complete",
+        "usage_complete": complete,
+        "ontology_object_count": ontology.get("objects"),
         "context_object_count": len(objects),
         "relation_candidate_count": len(relations),
-        "used_tables": used_tables,
+        "used_tables": list(tables),
         "context_only_tables": context_only,
-        "sql_join_count": join_count,
+        "sql_join_count": join_count if complete else None,
         "result_sql_count": sql_count,
         "selection": [{"reason": k, "count": len(v), "tables": v}
                       for k, v in by_reason.items()],
@@ -11783,7 +11765,7 @@ _configure_metrics(load_graph=lambda k: (None if _bad_gkey(k) else (load_ir_edit
                    open_writable=lambda k: _open_writable(k), db_for_source=lambda s: _db_for_source(s),
                    write_json=lambda path,value: _atomic_json(path,value), write_lock=_WRITE_LOCK, default_graph=_active_graph_key)
 app.register_blueprint(_bp_metrics)
-# ── 工艺路线层与决策层 blueprint(DR-117):约束 / 工艺路线 / 点亮矩阵 / 审计 ──
+# ── 工艺路线层与决策层 blueprint(DR-117):约束 / 工艺路线 / 数据接入矩阵 / 审计 ──
 from bp_decision import bp_decision as _bp_decision, configure_decision as _configure_decision  # noqa: E402
 
 

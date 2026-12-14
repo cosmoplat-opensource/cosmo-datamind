@@ -55,13 +55,13 @@ async function beginRepair(reply,requestId,fetch=g.fetch.bind(g)){
 // DR-152: lead with the review task; preserve technical evidence behind disclosures.
 function presentation(result,esc,{classes=[]}={}){
  if(!result)return '';
- const groups=[['classes','描述哪些对象','类别'],['object_properties','对象之间的联系','关系'],['data_properties','需要记录的信息','属性']];
+ const groups=[['classes','类'],['object_properties','对象属性'],['data_properties','数据属性']];
  const labels=new Map([...classes,...(result.classes||[])].map(row=>[row.id,row.label||row.id]));
  const names=ids=>(ids||[]).map(id=>labels.get(id)||id).join('、')||'未声明';
  const populated=groups.filter(([key])=>result[key]?.length);
- const overview=populated.length?'<section class="rd-design-summary"><h4>本轮设计摘要</h4><div class="rd-design-counts">'+populated.map(([key,title,kind])=>`<div><strong>${result[key].length}</strong><span>${title}（${kind}）</span><small>${esc(result[key].slice(0,5).map(row=>row.label||row.id).join('、'))}${result[key].length>5?' 等':''}</small></div>`).join('')+'</div><p class="rd-review-help">先核对这些内容是否符合你的场景；完整定义可在下方展开查看。</p></section>':'';
- const questions=result.competency_questions?.length?'<details class="rd-design-details"><summary>希望本体回答的问题（'+result.competency_questions.length+'）</summary><ul>'+result.competency_questions.map(q=>`<li>${esc(q.question)}</li>`).join('')+'</ul></details>':'';
- const tables=populated.map(([key,title,kind])=>`<details class="rd-design-details"><summary>查看${kind}设计详情（${result[key].length}）</summary><div class="rd-table"><table><thead><tr><th>名称与定义</th><th>${key==='classes'?'所属上级类别':key==='object_properties'?'连接哪些对象':'记录在什么对象上'}</th></tr></thead><tbody>${result[key].map(row=>`<tr><td><b>${esc(row.label||row.id)}</b><p>${esc(row.definition||'定义未记录')}</p><details><summary>技术标识</summary><code>${esc(row.id)}</code>${row.datatype?`<p>数据类型：${esc(row.datatype)}</p>`:''}</details></td><td>${esc(key==='classes'?names(row.parent_ids):key==='object_properties'?names(row.domain_ids)+' → '+names(row.range_ids):names(row.class_ids?.length?row.class_ids:row.domain_ids))}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
+ const overview=populated.length?'<section class="rd-design-summary"><h4>本轮设计摘要</h4><div class="rd-design-counts">'+populated.map(([key,kind])=>`<div><strong>${result[key].length}</strong><span>${kind}</span><small>${esc(result[key].slice(0,5).map(row=>row.label||row.id).join('、'))}${result[key].length>5?' 等':''}</small></div>`).join('')+'</div><p class="rd-review-help">展开各项可核对定义和标识。</p></section>':'';
+ const questions=result.competency_questions?.length?'<details class="rd-design-details"><summary>验收问题（'+result.competency_questions.length+'）</summary><ul>'+result.competency_questions.map(q=>`<li>${esc(q.question)}</li>`).join('')+'</ul></details>':'';
+ const tables=populated.map(([key,kind])=>`<details class="rd-design-details"><summary>查看${kind}设计详情（${result[key].length}）</summary><div class="rd-table"><table><thead><tr><th>名称与定义</th><th>${key==='classes'?'父类':key==='object_properties'?'定义域 → 值域':'定义域'}</th></tr></thead><tbody>${result[key].map(row=>`<tr><td><b>${esc(row.label||row.id)}</b><p>${esc(row.definition||'定义未记录')}</p><details><summary>技术标识</summary><code>${esc(row.id)}</code>${row.datatype?`<p>数据类型：${esc(row.datatype)}</p>`:''}</details></td><td>${esc(key==='classes'?names(row.parent_ids):key==='object_properties'?names(row.domain_ids)+' → '+names(row.range_ids):names(row.class_ids?.length?row.class_ids:row.domain_ids))}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
  return overview+questions+tables;
 }
 function repairContext(response,sid,adaptation=false){
@@ -71,7 +71,7 @@ function repairContext(response,sid,adaptation=false){
  const matches=adaptation?report.origin_session?.id===sid:issues.some(i=>(i.repair_actions||[]).some(a=>a.action_id==='robotics.revise_tbox'&&a.target?.resource_id===sid));
  if(!matches)throw Error('检查报告不属于当前设计，请从对应本体的应用检查重新进入。');
  const items=adaptation?issues:issues.filter(i=>(i.repair_actions||[]).some(a=>a.action_id==='robotics.revise_tbox'&&a.target?.resource_id===sid));
- if(!items.length)throw Error('检查报告中没有当前设计的骨架缺项。');
+ if(!items.length)throw Error('当前设计的检查报告未列出缺失的类或属性。');
  return {items,freshness:adaptation?'current':response.freshness,checkId:report.check_id,
    taskRef:report.task_ref,mode:adaptation?report.mode:report.context?.mode,
    revision:adaptation?report.origin_session?.revision:items[0].repair_actions.find(a=>a.action_id==='robotics.revise_tbox'&&a.target?.resource_id===sid)?.target.expected_revision};
@@ -84,11 +84,11 @@ function repairSuggestion(context,stage){
   const kind=Object.hasOwn(groups,term?.kind)?term.kind:'other';
   if(role&&!groups[kind].includes(role))groups[kind].push(role);
  }
- const parts=keys=>keys.filter(key=>groups[key].length).map(key=>({classes:'类别',object_properties:'关系',data_properties:'数据属性',other:'术语'})[key]+' '+groups[key].join('、')).join('；');
- const basis='沿用受控词表和 XML 证据，不编造实例。';
- if(stage==='properties')return '根据此前应用检查，请核对并补充'+(parts(['object_properties','data_properties','other'])||'关系与数据属性')+'，保持已确认类别不变。'+basis;
+ const parts=keys=>keys.filter(key=>groups[key].length).map(key=>({classes:'类',object_properties:'对象属性',data_properties:'数据属性',other:'术语'})[key]+' '+groups[key].join('、')).join('；');
+ const basis='个体及其断言须有 XML 来源依据。';
+ if(stage==='properties')return '根据应用检查结果核对并补充'+(parts(['object_properties','data_properties','other'])||'对象属性和数据属性')+'，保持已确认类定义不变。'+basis;
  const classes=parts(['classes','other']);
- return '根据此前应用检查，本轮仅修订类别'+(classes?'：请核对并补充'+classes:'，请核对现有类别')+'，保留其它类别及层次。关系与属性在类别确认后处理。'+basis;
+ return '根据此前应用检查，本轮仅修订类定义'+(classes?'：请核对并补充'+classes:'，请核对现有类定义')+'，保留其他类及层次。类定义确认后再修改属性。'+basis;
 }
 function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,context=null,contextError='',dead=false,editorPhase=null,completionPending=false;
  const contextual=!!(options.checkId||options.adaptationId),abort=new AbortController();
@@ -102,7 +102,7 @@ function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,cont
  editor.className='rd-editor';progress.className='rd-progress';progress.hidden=true;progress.dataset.testid='design-progress';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');progress.setAttribute('aria-atomic','true');
  actions.className='rd-confirm-bar';actions.dataset.testid='design-confirmation';actions.hidden=true;
  host.replaceChildren(heading,progress,actions,editor,hint,secondary,graphWarning,graphHost,body);editor.append(input);const summary=document.createElement('summary'),label=document.createElement('label');label.textContent='建模要求';label.htmlFor='rd_message';input.id='rd_message';editor.prepend(summary,label);const send=document.createElement('button');send.textContent=contextual?'确认并发送建模要求':'发送建模要求';editor.append(send);
- const startProperties=document.createElement('button');startProperties.textContent='开始关系与属性设计';editor.append(startProperties);
+ const startProperties=document.createElement('button');startProperties.textContent='开始属性设计';editor.append(startProperties);
  input.oninput=()=>c.setMessage(input.value);send.onclick=()=>c.sendMessage();
  function complete(){if(!context)return;c.setMessage(repairSuggestion(context,c.snapshot().session?.stage));input.focus();input.setSelectionRange(input.value.length,input.value.length);}
  input.onkeydown=e=>{
@@ -110,7 +110,7 @@ function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,cont
   const suggestion=repairSuggestion(context,c.snapshot().session?.stage),text=input.value;
   if(text.length<suggestion.length&&suggestion.startsWith(text)&&input.selectionStart===text.length&&input.selectionEnd===text.length){e.preventDefault();complete();}
  };
- startProperties.onclick=()=>{if(!c.snapshot().messageText.trim())c.setMessage('请基于已确认的类别、建模要求和上传的 XML，设计对象关系与数据属性；只采用来源支持的信息，不明确的内容列为待明确项。');return c.sendMessage();};
+ startProperties.onclick=()=>{if(!c.snapshot().messageText.trim())c.setMessage('请根据已确认的类定义、建模要求和上传的 XML 设计对象属性和数据属性，列出缺少来源依据的待确认项。');return c.sendMessage();};
  function completionLink(ref){
   if(options.adaptationId)return '#robotics-task?adaptation='+encodeURIComponent(options.adaptationId)+'&revised='+encodeURIComponent(ref.version_id);
   if(options.checkId)return g.RoboticsTask.link(ref.ontology_id,ref.version_id,context?.mode||'real')+'&assess=1'+(context?.taskRef?.session_id?'&task='+encodeURIComponent(context.taskRef.session_id):'');
@@ -131,13 +131,13 @@ function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,cont
  host.setAttribute('aria-busy',String(waiting||s.busy));
  progress.hidden=!(waiting||s.busy);
  if(!progress.hidden){
-  const message=waiting?(row.stage==='abox'?'正在构建本体实例，请稍候…':row.status==='queued'?'已提交，等待模型处理，请稍候…':'大模型正在生成设计，请稍候…'):'正在提交操作，请稍候…';
+  const message=waiting?(row.stage==='abox'?'正在构建个体及其断言…':row.status==='queued'?'已提交，等待模型处理，请稍候…':'正在生成设计…'):'正在提交操作，请稍候…';
   const content=`<span class="rd-progress-spinner" aria-hidden="true"></span><span>${message}</span>`;
   if(progress.innerHTML!==content)progress.innerHTML=content;
  }
- const primary=awaiting&&!history?(row.stage==='classes'?['confirmClasses','确认类别']:row.stage==='properties'?['confirmSchema','确认骨架并构建实例']:null):null;
+ const primary=awaiting&&!history?(row.stage==='classes'?['confirmClasses','确认类定义']:row.stage==='properties'?['confirmSchema','确认定义并构建个体']:null):null;
  actions.hidden=!primary&&(!ref||history);
- actions.innerHTML=primary?`<span>设计已生成，请核对后确认</span><button class="rd-primary-confirm" data-op="${primary[0]}" ${s.busy?'disabled':''}>${primary[1]}</button>`:ref&&!history?`<span>本体实例已保存</span><a class="ra-button" href="${esc(completionLink(ref))}">${contextual?'返回应用检查':'打开图谱界面'}</a>`:'';
+ actions.innerHTML=primary?`<span>设计已生成，请核对后确认</span><button class="rd-primary-confirm" data-op="${primary[0]}" ${s.busy?'disabled':''}>${primary[1]}</button>`:ref&&!history?`<span>个体及其断言已保存</span><a class="ra-button" href="${esc(completionLink(ref))}">${contextual?'返回应用检查':'打开图谱界面'}</a>`:'';
  hint.innerHTML=contextError?`<p role="alert" data-testid="schema-repair-context-error">${esc(contextError)}</p>`:'';
  const stage=selected?.state?.stage||row.stage;
  const statusLabel=({queued:'排队中',running:'运行中',needs_description:'等待建模要求',awaiting_input:'等待输入',awaiting_confirmation:'等待确认',completed:'已完成',failed:'失败',interrupted:'已中断'})[row.status]||row.status;
@@ -145,14 +145,14 @@ function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,cont
  if(history){
   revisionLabel=selected?.revision===s.historyRevision?'历史修订 '+s.historyRevision+' · 只读':'正在读取历史修订 '+s.historyRevision+'…';
  }
- heading.innerHTML=`<div><h3 class="rd-stage-guide">${esc(({classes:'第 1 步：类别设计',properties:'第 2 步：关系与属性设计',abox:'第 3 步：实例构建'})[stage]||stage)}</h3><p class="rd-status">${esc(revisionLabel)} · 执行未验证</p></div>${(s.error||row.error)?`<p role="alert">${esc(s.error?s.error.message+readNotice(s):row.error?.message||'设计失败')}</p>`:''}`;
+ heading.innerHTML=`<div><h3 class="rd-stage-guide">${esc(({classes:'第 1 步　设计类及其层次',properties:'第 2 步　定义对象属性和数据属性',abox:'第 3 步　构建个体及其断言'})[stage]||stage)}</h3><p class="rd-status">${esc(revisionLabel)} · 执行未验证</p></div>${(s.error||row.error)?`<p role="alert">${esc(s.error?s.error.message+readNotice(s):row.error?.message||'设计失败')}</p>`:''}`;
  heading.append(historyBox);
  const reviewOptions={classes:row.class_confirmation?.classes||[]};
  body.innerHTML=`<details><summary>查看完整定义与说明</summary>
  ${needsProperties&&!selected?presentation({classes:row.class_confirmation?.classes||result?.classes||[]},esc):result?`${result.reply?`<details class="rd-design-details"><summary>查看模型设计说明</summary><p>${esc(result.reply)}</p></details>`:''}${presentation(result,esc,reviewOptions)}`:''}</details>
  ${selected?`<section data-testid="robotics-design-diff"><h4>与当前设计的差异</h4><details open><summary>历史设计</summary>${presentation(selected.state.result,esc)}</details><details open><summary>当前设计</summary>${presentation(row.result,esc)}</details></section>`:''}
  ${ref?`<p>设计候选已保存 · 执行未验证</p><a href="${esc(g.RoboticsAssets.versionLink(ref.ontology_id,ref.version_id))}">查看本体候选</a>`:''}`;
- secondary.innerHTML=`${rereadButton(s)}${!history&&!waiting&&row.revision?'<button data-op="editClasses">返回类别修改</button>':''}${!history&&failed?'<button data-op="retry">重试设计</button>':''}`;
+ secondary.innerHTML=`${rereadButton(s)}${!history&&!waiting&&row.revision?'<button data-op="editClasses">修改类定义</button>':''}${!history&&failed?'<button data-op="retry">重试设计</button>':''}`;
  [...actions.querySelectorAll('[data-op]'),...secondary.querySelectorAll('[data-op]')].forEach(b=>{b.disabled=s.busy;b.onclick=()=>c[b.dataset.op]();});
  const phase=[row.stage,row.status,row.revision].join(':');
  if(phase!==editorPhase){editor.open=!awaiting||!!s.messageText.trim();editorPhase=phase;}

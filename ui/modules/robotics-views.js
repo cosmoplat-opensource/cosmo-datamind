@@ -91,7 +91,7 @@
       const select=host.querySelector('#rv_node');
       select.innerHTML='<option value="">选择节点查看详情</option>'+visibleNodes.map((n,i)=>`<option value="${escape(n.id)}">${i+1}. ${escape(n.label)}</option>`).join('');
       host.querySelector('#rv_search_result').textContent='';
-      if(!visibleNodes.length){plot.innerHTML='<div class="ra-empty">'+(view==='relations'&&host.querySelector('#rv_group').value==='business'?'该本体尚未包含业务对象与配置实例。类别定义不等于实例，可切换到技能与流程或全部对象。':'当前范围没有可展示的实例，请切换筛选范围或实例类型。')+'</div>';return;}
+      if(!visibleNodes.length){plot.innerHTML='<div class="ra-empty">'+(view==='relations'&&host.querySelector('#rv_group').value==='business'?'该本体尚未包含业务对象与配置实例。可切换至“技能与流程”或“全部对象”。':'当前范围没有可展示的实例，请切换筛选范围或所属类。')+'</div>';return;}
       if(!global.G6)throw Error('图形组件加载失败，请刷新页面重试。');
       canvas=new global.G6.Graph({container:plot,width:plot.clientWidth,height:plot.clientHeight,
         ...(view==='relations'?{layout:{type:'dagre',rankdir:'LR',nodesep:24,ranksep:95}}:{}),
@@ -114,8 +114,8 @@
       const tree=view==='behavior-tree';selectedTree=tree?data.main_tree:null;
       host.innerHTML=`<a class="ra-back" href="${escape(detailLink)}">← 返回本体详情</a>
         <header class="rt-heading"><div><span class="rt-eyebrow">机器人本体 · ${tree?'行为树视图':'关系图'}</span><h2>${escape(data.name)}</h2><p>${history ? '历史查看' : '当前'}：版本 ${escape(data.version_number)} · 只读浏览</p></div><p>${escape(data.application_compatibility?.status==='not_assessed'?'尚未检查':(data.application_compatibility?.reasons||[]).join('；'))}</p>${taskAction(data.mode || 'real')}</header>
-        <p class="rv-help">${tree?'本体流程 · 非任务生成结果。显示本体保存的流程与参数绑定；具体任务的参数以生成结果为准。':'展示当前版本的实例及实例间关系。新旧本体使用相同分组；类别和属性定义请在本体详情中查看。'}</p>
-        <section class="card rv-toolbar">${tree?`<label>行为树<select id="rv_tree" aria-label="行为树">${data.trees.map(t=>`<option value="${escape(t.name)}">${escape(t.name)}${t.name===data.main_tree?' · 主流程':' · 子树'}</option>`).join('')}</select></label>`:'<label>展示范围<select id="rv_group" aria-label="展示范围"><option value="business">业务对象与配置</option><option value="skills">技能与流程</option><option value="other">参数与其他对象</option><option value="all">全部对象</option></select></label><label>实例类型<select id="rv_type" aria-label="实例类型"><option value="">全部类型</option></select></label>'}
+        <p class="rv-help">${tree?'当前版本保存的流程与参数绑定如下。任务的实际参数请查看行为树生成结果。':'展示当前版本的实例及实例间关系。类与属性定义见本体详情的“术语层”。'}</p>
+        <section class="card rv-toolbar">${tree?`<label>行为树<select id="rv_tree" aria-label="行为树">${data.trees.map(t=>`<option value="${escape(t.name)}">${escape(t.name)}${t.name===data.main_tree?' · 主流程':' · 子树'}</option>`).join('')}</select></label>`:'<label>展示范围<select id="rv_group" aria-label="展示范围"><option value="business">业务对象与配置</option><option value="skills">技能与流程</option><option value="other">参数与其他对象</option><option value="all">全部对象</option></select></label><label>所属类<select id="rv_type" aria-label="所属类"><option value="">全部类型</option></select></label>'}
         <form id="rv_search"><label>查找节点<input id="rv_query" placeholder="输入节点名称" autocomplete="off"></label><button class="ghost" type="submit">查找</button></form><span id="rv_search_result" role="status"></span>
         ${tree?'<button type="button" class="ghost" id="rv_tree_back" hidden>返回上一级</button>':''}<div class="rv-controls"><button type="button" data-zoom="in" aria-label="放大">＋</button><button type="button" data-zoom="out" aria-label="缩小">−</button><button type="button" id="rv_fit">适应画布</button></div></section>
         <p class="rv-help" id="rv_scope_notice" role="status"></p>

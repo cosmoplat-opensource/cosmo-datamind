@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""IR 形状兼容规则的集中定义。
-
-系统里并存两种 IR 形状:示例图谱用 ``links``(端点键 source/target),构建产物用
-``relations``(端点键 source_concept/target_concept)。这条兼容规则此前在
-server / cq_check / drift_check / compat_check / module_split / health_check
-六处各抄一份——形状一旦扩展(如第三种端点键),就要改六个地方且极易漏改。
-对象可指代名称的取名规则同理,cq_check 与 intent_check 各有一份且**不一致**:
-intent_check 少收了 app 形状的 ``tables``,多表概念在意图核验里无法按表名指代。
-
-本模块只依赖 stdlib,供全部确定性检查模块与 server 共同 import。
-"""
+"""统一读取两种版本的本体模型，保留对象标识、表绑定和关系角色。"""
 from __future__ import annotations
 
 
 def table_bindings(obj):
     """按原顺序保留所有物理表映射，单表字段与列表中的重复项只记一次。"""
-    return list(dict.fromkeys(t.strip() for t in [obj.get("table"), *(obj.get("tables") or [])]
+    tables = obj.get("tables") or []
+    if isinstance(tables, str):
+        tables = [tables]
+    return list(dict.fromkeys(t.strip() for t in [obj.get("table"), *tables]
                               if isinstance(t, str) and t.strip()))
+
+
+def field_count(obj):
+    """保留旧版模型登记的字段数，只有明细时按明细计数。"""
+    return next((n for n in (obj.get("field_count"), obj.get("attr_count"))
+                 if type(n) is int and n >= 0), len(obj.get("attrs") or []))
 
 
 def single_table(obj):

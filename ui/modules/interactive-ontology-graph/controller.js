@@ -68,7 +68,7 @@ export class InteractiveOntologyGraphController {
   }
   draw(){
     const view=this.projected();
-    if(exceedsCanvasLimit(view)){this.callbacks.onNotice?.('当前范围过大，请收起其它类别或选择局部范围。');return false;}
+    if(exceedsCanvasLimit(view)){this.callbacks.onNotice?.('当前范围过大，请收起其他类或选择局部范围。');return false;}
     if(!this.state.classFocusId && !this.state.local)this.overviewLimited=false;
     this.graph.setData(view);this.graph.setSelection(this.state.selectedId);return true;
   }
@@ -76,7 +76,7 @@ export class InteractiveOntologyGraphController {
   toggleClass(id){
     if(this.dead)return;
     const node=this.state.nodes.get(id);
-    if(!node?.individuals?.length){this.callbacks.onNotice?.(this.context?.kind==='design'?'当前设计阶段尚未构建实例。':'该类别没有显式归属实例。');return;}
+    if(!node?.individuals?.length){this.callbacks.onNotice?.(this.context?.kind==='design'?'当前设计阶段尚未构建实例。':'该类没有直接声明的实例。');return;}
     const old={...this.expanded};
     if(this.expanded[id]){delete this.expanded[id];delete this.pages[id];}else this.expanded[id]=50;
     this.state.expanded=new Set(Object.keys(this.expanded));

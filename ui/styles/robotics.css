@@ -394,10 +394,10 @@ aside.rv-sidebar {display:block;width:auto;border:1px solid var(--line);border-r
 @media(prefers-reduced-motion:reduce){.rd-progress-spinner{animation:none;}}
 
 /* Fixed-version detail tabs and bounded rendering — DR-155. */
-.od-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
-.od-summary .card {display:flex;flex-direction:column;gap:10px;padding:20px 24px;min-width:0;}
+.od-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:10px;}
+.od-summary .card {display:flex;flex-direction:column;gap:8px;padding:16px 12px;min-width:0;overflow-wrap:anywhere;}
 .od-summary strong {font-size:28px;color:var(--acc);}
-.od-summary span {font-size:13px;color:var(--sub);}
+.od-summary span {font-size:14px;color:var(--sub);}
 .od-tabs {display:flex;gap:6px;max-width:100%;min-width:0;overflow:auto;padding:4px 2px 12px;}
 .od-tabs button {flex:none;background:transparent;color:var(--sub);border:1px solid transparent;border-radius:8px;}
 .od-tabs button[aria-selected=true] {color:var(--acc);background:#eef2ff;border-color:#dbe1ff;}

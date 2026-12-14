@@ -68,6 +68,7 @@ def _tokens(sql):
 class _Parser:
     def __init__(self, sql):
         self.t = _tokens(sql)
+        self.join_count = 0
         self.match = {}
         stack = []
         for i, tok in enumerate(self.t):
@@ -262,6 +263,8 @@ class _Parser:
             if not self.join_word(i):
                 raise ParseError(f"FROM 子句里无法解析:{self.t[i][1]}")
             while self.join_word(i, hi):
+                if self.kw(i) == "join":
+                    self.join_count += 1
                 natural = natural or self.kw(i) == "natural"
                 i += 1
 
@@ -307,14 +310,14 @@ def _resolve(cores, core, alias):
 
 
 def analyze(sql):
-    """解析一条 SELECT 语句 → {"tables": [真实表], "cores": [{id, tables: [(别名, 表)]}],
+    """解析一条 SELECT 语句 → {"tables": [真实表], "join_count": 显式 JOIN 数, "cores": [{id, tables: [(别名, 表)]}],
     "pairs": [{a, ca, b, cb, ta, tb, core, on, joined}], "usings": [{core, alias, table, cols, earlier: [(别名, 表)]}],
     "aggs": [(函数, 括号里的内容, 查询块)]}。pairs 只含两侧都解析到真实表的等式;joined 表示两个别名都在本块的 FROM 里。"""
     p = _Parser(sql)
     p.query(0, len(p.t), set(), None)
     if not p.cores:
         raise ParseError("没有 SELECT")
-    out: dict = {"tables": [], "cores": [], "pairs": [], "usings": [], "aggs": []}
+    out: dict = {"tables": [], "join_count": p.join_count, "cores": [], "pairs": [], "usings": [], "aggs": []}
     for core in p.cores:
         real = [(it["alias"], it["table"]) for it in core["items"] if it["kind"] == "table"]
         out["tables"] += [t for _a, t in real]

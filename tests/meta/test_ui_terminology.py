@@ -20,8 +20,8 @@ UI = ROOT / "ui" / "index.html"
 MUST_TRANSLATE = {
     "CQ": "验收问题",
     "verified": "已验证",
-    "candidate": "待取证",
-    "asserted": "人工断言",
+    "candidate": "候选",
+    "asserted": "人工确认",
     "inferred": "推理得出",
     "LLM": "大语言模型",
     "Skill": "技能",
@@ -96,3 +96,18 @@ def test_quality_result_has_chinese_names():
     assert build_quality.result_text("fail") == "不通过"
     src = UI.read_text(encoding="utf-8")
     assert "qrText(" in src, "界面应经 qrText 统一转换验收结果,而非直出字段值"
+
+
+def test_ontology_summary_and_review_use_distinct_terms():
+    """检查中文界面的 OWL 名称和工作台关系状态，保留接口原值。"""
+    modules = UI.parent / "modules"
+    detail = (modules / "ontology-detail.js").read_text(encoding="utf-8")
+    graph = (modules / "interactive-ontology-graph" / "panel.js").read_text(encoding="utf-8")
+    review = (modules / "review.js").read_text(encoding="utf-8")
+    for term in ("类", "对象属性", "数据属性", "命名个体"):
+        assert f"'{term}'" in detail and f"'{term}'" in graph
+    for term in ("术语层", "断言层", "类断言", "对象属性断言", "数据属性断言", "定义域"):
+        assert f"'{term}'" in detail
+    for value in ("asserted", "verified", "candidate"):
+        assert f"{value}: '{MUST_TRANSLATE[value]}'" in review
+        assert f"n:RV_STATUS.{value}" in UI.read_text(encoding="utf-8")

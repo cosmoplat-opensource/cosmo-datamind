@@ -1,16 +1,16 @@
 /* Interactive ontology graph workspace and read-only details — DR-166 / IR-031 T05 / DR-192. */
 import {InteractiveOntologyGraphController} from './controller.js';
-import {label} from './model.js';
+import {label,predicateLabel} from './model.js';
 export function mountPanel(host,{canvasId=null,embedded=false}={}){
   host.className='interactive-ontology-graph-panel';host.dataset.testid='interactive-ontology-graph-panel';
   host.innerHTML=`${embedded?'':'<div class="interactive-ontology-graph-title"><strong>机器人交互式本体图谱</strong><span class="interactive-ontology-graph-context"></span></div>'}
-    <div class="interactive-ontology-graph-toolbar"><form><input aria-label="查找节点" placeholder="搜索类别、关系、实例"><button>查找</button></form>
+    <div class="interactive-ontology-graph-toolbar"><form><input aria-label="查找节点" placeholder="搜索类、属性、个体"><button>查找</button></form>
     <button type="button" data-op="readable">可读视图</button><button type="button" data-op="fit">适应画布</button><button type="button" data-op="pause">暂停布局</button>
     <button type="button" data-op="in" aria-label="放大">＋</button><button type="button" data-op="out" aria-label="缩小">−</button>
     <button type="button" data-op="types">显示属性类型</button><label>展示范围<select aria-label="展示范围"><option value="all">全部对象</option><option value="business">业务对象与配置</option><option value="skills">技能与流程</option></select></label></div>
     <p class="interactive-ontology-graph-notice" role="status"></p><div class="interactive-ontology-graph-workspace"><div class="interactive-ontology-graph-plot"><svg aria-label="机器人交互式本体图谱"></svg>
-    <div class="interactive-ontology-graph-legend">蓝色圆圈：类别 · 橙色方框：实例 · 绿色：数据值<br>双击类别展开实例，拖动节点调整位置，拖动画布查看其他节点</div></div>
-    <aside class="interactive-ontology-graph-details"><label>节点详情<select aria-label="节点详情"><option value="">选择对象查看详情</option></select></label><div class="interactive-ontology-graph-entity">点击类别或连线，查看定义、属性和来源。</div></aside></div>
+    <div class="interactive-ontology-graph-legend">蓝色圆形表示类，橙色方框表示个体，绿色方框表示字面量，∪ 表示并集。<br>双击类节点可展开实例，拖动节点或画布可调整视图。</div></div>
+    <aside class="interactive-ontology-graph-details"><label>节点详情<select aria-label="节点详情"><option value="">选择对象查看详情</option></select></label><div class="interactive-ontology-graph-entity">点击节点或连线，查看定义、属性和来源。</div></aside></div>
     <p class="interactive-ontology-graph-counts"></p>`;
   const q=s=>host.querySelector(s),svg=q('svg'),plot=q('.interactive-ontology-graph-plot'),details=q('.interactive-ontology-graph-entity'),notice=q('.interactive-ontology-graph-notice'),nodeSelect=q('select[aria-label="节点详情"]');
   if(canvasId){plot.id=canvasId;nodeSelect.id='rv_node';details.id='rv_properties';}
@@ -22,7 +22,7 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
   function counts(){
     if(!current)return;
     const visible=controller.graph.data;
-    q('.interactive-ontology-graph-counts').textContent=`${current.nodes.filter(n=>n.type==='class').length} 个类别 · ${current.properties.length} 个关系与属性 · 当前显示 ${visible.nodes.length} 个节点、${visible.edges.length} 条连线 · ${current.individuals.length} 个显式实例`;
+    q('.interactive-ontology-graph-counts').textContent=`${current.nodes.filter(n=>n.type==='class').length} 个类 · ${current.properties.filter(p=>p.type==='object').length} 个对象属性 · ${current.properties.filter(p=>p.type==='data').length} 个数据属性 · ${current.individuals.length} 个命名个体 · 当前显示 ${visible.nodes.length} 个节点、${visible.edges.length} 条连线`;
     for(const [id,dom] of controller.graph.nodeElements){
       const change=controller.changes.added.includes(id)?'added':controller.changes.modified.includes(id)?'modified':'';
       dom.setAttribute('data-change',change);
@@ -42,36 +42,43 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
     show(controller.state.entity(controller.state.selectedId));
     return true;
   }
+  function classTerm(id){
+    const item=controller.state.entity(id);
+    const expr=item?.expression;
+    if(expr?.operator==='unionOf')return '（'+expr.operands.map(key=>label(controller.state.entity(key)||key)).join(' 或 ')+'）';
+    return label(item||id);
+  }
   function show(entity){
     details.replaceChildren();selected=entity?.id||null;nodeSelect.value=selected||'';
-    if(!entity){text(details,'p','点击类别或连线查看详情。');return;}
-    text(details,'h3',label(entity));
-    text(details,'p',({class:'类别',individual:'实例',property:'属性定义',expression:'类别表达式',literal:'数据值'})[entity.type]||'关系');
+    if(!entity){text(details,'p','点击节点或连线查看详情。');return;}
+    const predicate = entity.predicate && controller.state.properties.get(entity.predicate);
+    text(details,'h3',entity.predicate ? (predicate ? label(predicate) : predicateLabel(entity.predicate)) : label(entity));
+    text(details,'p',({class:'类',individual:'命名个体',property:'属性定义',object:'对象属性',data:'数据属性',datatype:'数据类型',expression:'类表达式',literal:'字面量'})[entity.type]||'关系');
     if(entity.definition)text(details,'p',entity.definition);
-    if(entity.predicate){const prop=controller.state.properties.get(entity.predicate);text(details,'p',`${label(controller.state.entity(entity.source))} → ${label(prop||entity.predicate)} → ${label(controller.state.entity(entity.target))}`);}
+    if(entity.predicate){text(details,'p',`${label(controller.state.entity(entity.source))} → ${predicate ? label(predicate) : predicateLabel(entity.predicate)} → ${label(controller.state.entity(entity.target))}`);}
     const id=text(details,'details','');text(id,'summary','对象标识');text(id,'code',entity.iri||entity.id);
     if(entity.type==='class'){
       button(details,'仅显示此类关联',()=>setClassScope(entity.id));
       if(controller.state.classFocusId)button(details,'显示完整图谱',()=>setClassScope(null));
       const total=entity.individuals?.length||0,offset=controller.pages[entity.id]||0,shown=Math.min(controller.expanded[entity.id]||0,total-offset);
-      text(details,'p',`显式实例：已显示 ${shown} / ${total}${shown?` · 范围 ${offset+1}～${offset+shown}`:''}`);
+      text(details,'p',`直接声明的实例：已显示 ${shown} / ${total}${shown?` · 范围 ${offset+1}～${offset+shown}`:''}`);
       button(details,shown?'收起实例':'展开实例',()=>{controller.toggleClass(entity.id);show(entity);});
       if(shown&&offset)button(details,'上一页实例',()=>{controller.page(entity.id,-1);show(entity);});
       if(shown&&offset+shown<total)button(details,'下一页实例',()=>{controller.page(entity.id);show(entity);});
       if(offset+shown<total&&shown)button(details,'继续显示实例',()=>{controller.loadMore(entity.id);show(entity);});
       const props=current.properties.filter(p=>p.domains.includes(entity.id));
-      if(props.length){text(details,'h4','关系与数据属性');for(const prop of props)text(details,'p',`${label(prop)} → ${prop.ranges.map(id=>label(controller.state.entity(id)||id)).join('、')}`);}
+      if(props.length){text(details,'h4','对象属性和数据属性');for(const prop of props)text(details,'p',`${label(prop)} → ${prop.ranges.map(classTerm).join(' 且 ')||'未声明'}`);}
     }
     const property=controller.state.properties.get(entity.id);
     if(property){
-      text(details,'p',`作用对象：${property.domains.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
-      text(details,'p',`目标或类型：${property.ranges.map(id=>label(controller.state.entity(id)||id)).join('、')||'未声明'}`);
+      text(details,'p',`定义域：${property.domains.map(classTerm).join(' 且 ')||'未声明'}`);
+      text(details,'p',`值域：${property.ranges.map(classTerm).join(' 且 ')||'未声明'}`);
     }
     const individual=controller.state.individuals.get(entity.id);
     if(individual){
       if(entity.type!=='individual')text(details,'h4','实例');
-      button(details,'查看实例关系',()=>{controller.state.toggleRelations();controller.draw();counts();});
-      button(details,'展开数据值',()=>{controller.state.toggleData();controller.draw();counts();});
+      button(details,'查看对象属性断言',()=>{controller.state.toggleRelations();controller.draw();counts();});
+      button(details,'展开字面量',()=>{controller.state.toggleData();controller.draw();counts();});
       const dl=document.createElement('dl');details.append(dl);
       for(const value of individual.data||[]){text(dl,'dt',label(controller.state.properties.get(value.predicate)||value.predicate));text(dl,'dd',String(value.value));}
       const ul=document.createElement('ul');details.append(ul);
@@ -111,14 +118,14 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
     setOptions();
     if(!controller.draw()){
       controller.graph.setData({nodes:[],edges:[]});controller.overviewLimited=true;
-      notice.textContent='当前范围超出同屏上限，请选择或搜索类别查看局部关联。';
+      notice.textContent='当前范围超出同屏上限，请选择或搜索类名查看局部关联。';
     }else notice.textContent=current.warnings.join(' ');
     show(controller.state.entity(controller.state.selectedId));counts();
   }
   scopeSelect.onchange=()=>changeGroup(scopeSelect.value);
   // DR-192: a blank query prompts instead of matching every label.
   q('form').onsubmit=e=>{e.preventDefault();if(!current)return;const input=q('input'),term=input.value.trim().toLocaleLowerCase();
-    if(!term){notice.textContent='请输入要查找的类别、关系或实例名称。';input.focus();return;}const found=[...current.nodes,...current.individuals,...current.properties].find(n=>label(n).toLocaleLowerCase().includes(term));
+    if(!term){notice.textContent='请输入要查找的类、属性或个体名称。';input.focus();return;}const found=[...current.nodes,...current.individuals,...current.properties].find(n=>label(n).toLocaleLowerCase().includes(term));
     if(found){if(scopeSelect.value!=='all')changeGroup('all');chooseObject(found.id,true);}else notice.textContent='未找到匹配对象。';};
   host.querySelectorAll('[data-op]').forEach(b=>{b.onclick=()=>{
     const op=b.dataset.op;
@@ -136,7 +143,7 @@ export function mountPanel(host,{canvasId=null,embedded=false}={}){
       host.dataset.stage=document.context.stage;host.dataset.kind=document.context.kind;host.dataset.revision=String(document.context.revision);
       current=document;last=fingerprint;setOptions();counts();
       notice.textContent=controller.overviewLimited && !controller.graph.data.nodes.length
-        ? '完整图谱超出同屏范围，请选择或搜索类别查看局部关联。' : document.warnings.join(' ');
+        ? '完整图谱超出同屏范围，请选择或搜索类名查看局部关联。' : document.warnings.join(' ');
       const caption=q('.interactive-ontology-graph-context');
       if(caption)caption.textContent=document.context.status==='historical'?`历史修订 ${document.context.revision} · 只读`:`${document.context.kind==='design'?'设计修订 '+document.context.revision:'固定版本 · '+({candidate:'候选',draft:'草案',published:'已发布'}[document.context.status]||document.context.status)} · 只读浏览 · 执行未验证`;
     }
