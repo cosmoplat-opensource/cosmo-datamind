@@ -418,19 +418,11 @@ def _resolved_ips(host):
 _STRICT_FETCH = (os.environ.get("DATAMIND_BLOCK_INTERNAL_FETCH", "") or "").lower() in ("1", "true", "yes")
 
 def _check_fetch_url(url):
-    """服务端外联(API 数据源)前的 SSRF 裁决:→ 错误串(拒绝)或 None(放行)。
+    """校验 API 数据源的请求地址，拒绝时返回原因，通过时返回 None。
 
-    分两档,因为「内网」对本系统而言不是攻击面而是**工作面**:
-    这是一套装在企业内网、专门去连内网库与内网 API 的数据治理工具,把私网一律封死
-    等于把 API 数据源这个功能废掉,使用者只会把开关打开 —— 那种默认值是安全表演。
-
-    **默认拦死的**(任何正当用法都不需要,拦了零成本):
-      · 非 http/https:file:// gopher:// dict:// 等协议走私,可读本地文件或打内网服务;
-      · 链路本地 169.254.0.0/16 与 fe80::/10:云元数据端点(169.254.169.254)在此,
-        一次请求就能取走实例的临时云凭据 —— SSRF 里危害最大的一类目标;
-      · 未指定/保留地址(0.0.0.0、::、保留段)。
-    **严格模式再加**(DATAMIND_BLOCK_INTERNAL_FETCH=1,给可暴露到不可信网络的部署):
-      · 回环与私网(127/8、10/8、172.16/12、192.168/16 等)。
+    默认仅允许 HTTP 和 HTTPS，拒绝链路本地、未指定及保留地址。
+    企业内网数据源可使用私网地址。启用 DATAMIND_BLOCK_INTERNAL_FETCH 后，
+    还会拒绝私网和回环地址。
     """
     from urllib.parse import urlparse
     try:
@@ -1134,13 +1126,10 @@ def _data_window():
     return win
 
 def _metric_baselines(mets):
-    """M4-b 指标统计基线:让 LLM 看到的不是一个列名,而是一个有取值范围与数据边界的业务量。
+    """按指标绑定的表和列统计最小值、最大值、均值、非空行数和负值行数。
 
-    对标 Trane M4(五法中唯一 100/100):在数据进入 AI 之前先做一次业务语义封装。此处封装
-    全部由确定性 SQL 得出——与数据裁决同源,零幻觉;单个指标算不出就跳过,绝不猜数。
-    说明:给出的是**观测区间**(实际数据的 min/max),不是工艺规范意义上的"正常范围"
-    ——后者需要工艺标准输入,系统无从推导,不可用观测极值冒充(极值可能本就是异常样本)。
-    负值/零值单独标注:它们通常是业务异常信号(如负毛利订单),LLM 若默认"毛利必为正"会写错过滤条件。
+    只处理前六项。取值区间描述当前数据，不能代替工艺标准或业务阈值。
+    无法取得统计值的指标不写入上下文。
     """
     out = []
     for m in mets[:6]:
@@ -1164,7 +1153,7 @@ def _metric_baselines(mets):
             u = (m.get("unit") or "").strip()
             seg = (f'{nm}({ck}): 观测区间[{row["mn"]}, {row["mx"]}] 均值{row["av"]} 非空{row["n"]}行'
                    + (f' 单位{u}' if u else ""))
-            if row.get("neg"): seg += f' 含{row["neg"]}行负值(业务异常,勿假设恒为正)'
+            if row.get("neg"): seg += f' 其中 {row["neg"]} 行为负值，是否异常取决于业务规则'
             if len(_REG_CACHE['base']) > 512: _REG_CACHE['base'].clear()
             _REG_CACHE['base'][key] = (time.time(), seg)
             out.append(seg)
@@ -1172,7 +1161,7 @@ def _metric_baselines(mets):
             continue
     return out
 
-_LAYER_SEMANTICS = {   # 数仓分层前缀的权威语义:LLM 若不知约定,会按通用语境猜表用途
+_LAYER_SEMANTICS = {   # 常用数仓分层约定，具体用途以源表定义为准
     "ods": "贴源层(原始系统镜像)", "stg": "暂存层(清洗中间态)", "dim": "维度表(主数据/档案)",
     "dwd": "明细层(单据粒度)", "dws": "汇总层(按日或按维度预聚合)",
     "fact": "事实表(业务过程流水)", "agg": "聚合层(跨维汇总)", "up": "用户上传表",
@@ -8852,19 +8841,17 @@ def _dg_bounds(causes, allow_set, verified=None):
     return out
 
 def _dg_rank(causes):
-    """诊断评估节点(确定性打分,不调 LLM)。
+    """按路径范围、验证状态和证据文本特征对诊断候选排序。
 
-    对标 Trane M3 的"评估 Agent",但刻意不用 LLM:排序依据是可枚举的客观特征
-    ——是否在本体边界内、置信度、证据是否具体到表/字段。规则打分可复现、可解释、零延迟,
-    比让模型自评"严重程度"更可信(模型自评正是该文警告的循环论证)。
+    文本中出现标识符或较长描述只能作为排序依据，不表示已核实字段或诊断结论。
     """
     def score(c):
         s = 0
         if c.get("in_bounds"): s += 4                     # 路径落在已验证的本体关系内
         if c.get("confidence") == "verified": s += 3      # 依据已验证关系
         ev = c.get("evidence") or ""
-        if re.search(r"[A-Za-z_]{3,}", ev): s += 2        # 证据点到了具体表/字段名
-        if len(ev) >= 12: s += 1                          # 证据具体而非空话
+        if re.search(r"[A-Za-z_]{3,}", ev): s += 2        # 含有形似标识符的文本
+        if len(ev) >= 12: s += 1                          # 证据文本长度
         return s
     ranked = sorted(causes or [], key=lambda c: -score(c))
     for i, c in enumerate(ranked, 1):
@@ -8872,15 +8859,11 @@ def _dg_rank(causes):
         c["rank_basis"] = "、".join(filter(None, [
             "路径在本体边界内" if c.get("in_bounds") else "路径越界",
             "依据已验证关系" if c.get("confidence") == "verified" else "依据待验证关系",
-            "证据指向具体字段" if re.search(r"[A-Za-z_]{3,}", c.get("evidence") or "") else "证据未指向字段"]))
+            "证据含疑似标识符" if re.search(r"[A-Za-z_]{3,}", c.get("evidence") or "") else "证据未检出英文标识符"]))
     return ranked
 
 def _dg_checklist_gate(items, allow_set, tables):
-    """诊断检查 G2(确定性):检查清单只能引用白名单对象或真实表名。
-
-    对标该文的"审核 Agent",但用规则而非 LLM——合规性检查本质是集合匹配；模型不能
-    同时承担生成与独立核验职责。越界项不静默丢弃，而是显式标记以供审计。
-    """
+    """检查前五项诊断建议所引用的英文标识符。核对指定对象和表名，单列未知引用。"""
     kept, flagged = [], []
     tl = {t.lower() for t in tables if t}
     for x in (items[:5] if isinstance(items, list) else []):
@@ -8946,12 +8929,7 @@ def _review_history(force=False):
 
 
 def _rejected_patterns(limit=8):
-    """读取人工否决过的关系模式，作为后续构建的已知误判模式。
-
-    对标 Trane M4 增强注册表里的"已知故障模式"——让 AI 看到的不只是当前输入,还有
-    这类判断以往出过错。人审已经把结论写在 IR 上了,此前只是没接回提议环节。
-    只回流**否决**(负样本):它是稀缺且高信息量的;通过的关系本就在图谱里当正样本。
-    """
+    """按来源、目标、业务角色和关系动词汇总已被人工否决的关系，供后续建模参考。"""
     pats, seen = [], set()
     for _k, ir in _iter_all_irs():
         # 端点键名与对象主键随 IR 形状不同(示例本体 source/target + id,构建产物 source_concept/target_concept + name)。
@@ -8966,41 +8944,36 @@ def _rejected_patterns(limit=8):
             so, to = objs.get(r.get(ks)), objs.get(r.get(kt))
             s = (so or {}).get("table") or r.get(ks) or ""
             t = (to or {}).get("table") or r.get(kt) or ""
-            key = (s.lower(), t.lower(), (r.get("verb") or "").strip())
+            role = ir_shape.rel_role(r)
+            key = (s.lower(), t.lower(), role, (r.get("verb") or "").strip())
             if not (s and t) or key in seen: continue
             seen.add(key)
             why = (r.get("review_reason") or "").strip()
-            pats.append(f'{s} →[{r.get("verb") or "?"}]→ {t}' + (f'(人审否决理由:{why[:40]})' if why else "(人审判为语义不成立)"))
+            label = " · ".join(filter(None, [role, key[-1]])) or "?"
+            pats.append(f'{s} →[{label}]→ {t}' + (f'（否决理由为“{why[:40]}”）' if why else "（已否决，未记录理由）"))
             if len(pats) >= limit: return pats
     return pats
 
-def _relset(extracted):
-    """关系集合指纹:规范化 (source, target, verb) 三元组,供两次独立生成做集合比较。
-    大小写与首尾空白归一,避免同一关系因书写差异被判为不同。"""
-    out = set()
-    for r in (extracted or {}).get("relations", []) or []:
-        s, t = str(r.get("source") or "").strip().lower(), str(r.get("target") or "").strip().lower()
-        v = str(r.get("verb") or "").strip()
-        if s and t: out.add((s, t, v))
-    return out
+def _proposal_identity(relation):
+    """规范化端点标识，区分同一对对象的业务角色和关系动词。"""
+    source, target, role = ir_shape.rel_id(relation)
+    return (str(source or "").strip().lower(), str(target or "").strip().lower(),
+            role, str(relation.get("verb") or "").strip())
+
 
 def _stability_annotate(first, second):
-    """M1 迭代相似度收敛:用两次独立生成的 Jaccard 量化提议一致性,并逐条标注。
+    """按两次提议的交集和并集计算 Jaccard 相似度，保留原有验证状态。"""
+    def identities(proposal):
+        keys = map(_proposal_identity, (proposal or {}).get("relations") or [])
+        return {key for key in keys if key[0] and key[1]}
 
-    对标 Trane M1(arXiv:2603.10047)。与该文的关键差别在于**一致性不作否决权**:
-    数据裁决(取值重叠 ∧ 父键唯一)提供可复核的验证结果；若数据验证了某关系，不应仅因
-    LLM 本次提议不稳定就降级。因此这里仅执行两项处理:
-      ① 给每条关系记 stable=True/False,供人审看到"该关系仅在 1/2 次生成中出现";
-      ② 聚合出 jaccard 一致性分,量化引擎方差(补足论文 §8「引擎方差未量化」)。
-    返回 (一致性统计, 被两次都提出的关系数)。
-    """
-    a, b = _relset(first), _relset(second)
+    a, b = identities(first), identities(second)
     inter, union = a & b, a | b
     jac = round(len(inter) / len(union), 4) if union else 0.0
-    for r in (first or {}).get("relations", []) or []:
-        s, t = str(r.get("source") or "").strip().lower(), str(r.get("target") or "").strip().lower()
-        r["stable"] = (s, t, str(r.get("verb") or "").strip()) in inter
+    for r in (first or {}).get("relations") or []:
+        r["stable"] = _proposal_identity(r) in inter
     return {"jaccard": jac, "run1": len(a), "run2": len(b), "both": len(inter), "union": len(union)}, len(inter)
+
 
 def _base_context_block(base_ir, max_objs=120, max_rels=80):
     """继续构建时给模型的已有本体上下文。
@@ -10781,15 +10754,15 @@ def build_inquire():
             yield push("llm_extract", True, f"LLM 抽取 · 对象 {len(extracted.get('objects', []))} 个 · 提议关系 {len(extracted.get('relations', []))} 条")
             _stab = None
             if stability:      # M1:再独立生成一次,用 Jaccard 量化提议一致性(不作否决,仅记录+提示人审)
-                yield sse({"type": "status", "text": "一致性门控:第二次独立生成中(用于量化引擎方差,约 2-4 分钟)…"})
+                yield sse({"type": "status", "text": "正在再次生成关系候选，以比较两次结果…"})
                 second = yield from _stream_extract()
                 if second and second.get("relations") is not None:
                     _stab, _both = _stability_annotate(extracted, second)
                     yield push("stability", True,
-                               f"一致性:Jaccard {_stab['jaccard']} · 两次均提出 {_stab['both']}/{_stab['union']} 条"
-                               f"(仅作标注；是否通过仍由数据验证规则决定)")
+                               f"关系候选的 Jaccard 相似度为 {_stab['jaccard']} · 两次均提出 {_stab['both']}/{_stab['union']} 条"
+                               f"。相似度只供复核，不改变数据验证状态。")
                 else:
-                    yield push("stability", False, "第二次生成失败/超时,本次不产出一致性指标(不臆造)")
+                    yield push("stability", False, "未取得第二次生成的关系候选，无法计算相似度。")
             # DR-072 本轮范围内模型没覆盖到的表补一个基础对象(名称取库表注释),否则这些表上的关系无从建立
             _nfill = _fill_uncovered_tables(extracted, scope_tables, base_ir, _table_comments(db))
             if _nfill:

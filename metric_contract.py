@@ -245,10 +245,9 @@ def _entity_table(entity, ir):
 
 
 def allowed_dimensions(contract, ir):
-    """指标可下钻的维度:绑定表自身的列,以及沿 verified/asserted 关系一跳可达的对象。
+    """返回本表字段及通过业务关系直接关联的维度，保留连接键与业务角色。
 
-    维度可达性由本体约束——这正是「本体作为契约」的含义:不在已验证关系上的表不能
-    作为该指标的维度,即便 SQL 语法上能 JOIN。
+    仅采用允许用于查询且两端都能确定物理表的关系。反向连接标明行数增加的风险。
     """
     table = (contract.get("table") or "").lower()
     own, joined = [], []
@@ -268,13 +267,18 @@ def allowed_dimensions(contract, ir):
             ck, pk = ev.get("child_key"), ev.get("parent_key")
             if not (ck and pk):
                 continue
-            s, t = r.get("source"), r.get("target")
-            if s == me and t:
-                joined.append({"object": t, "table": _table_of(t, ir), "child_key": ck, "parent_key": pk,
-                               "status": r.get("status")})
-            elif t == me and s:
-                joined.append({"object": s, "table": _table_of(s, ir), "child_key": pk, "parent_key": ck,
-                               "status": r.get("status"), "fan_out_risk": True})
+            s, t, role = ir_shape.rel_id(r)
+            if me not in (s, t):
+                continue
+            reverse = s != me
+            other = s if reverse else t
+            dim = {"object": other, "table": _table_of(other, ir), "status": r.get("status"),
+                   "child_key": pk if reverse else ck, "parent_key": ck if reverse else pk}
+            if reverse:
+                dim["fan_out_risk"] = True
+            if role:
+                dim["role"] = role
+            joined.append(dim)
     return {"columns": own, "objects": [j for j in joined if j["table"]]}
 
 

@@ -201,3 +201,24 @@ def test_review_and_graph_distinguish_missing_review_from_confirmation(monkeypat
         items = {o["id"]: o for o in objects}
         assert items["工单"]["tables"] == ["work_order"] and not items["工单"]["confirmed"]
         assert items["工序"]["confirmed"] and not items["工序"]["candidate"]
+
+
+def test_dimension_and_review_history_keep_same_verb_roles(monkeypatch):
+    import metric_contract
+
+    model = _ir(*(dict(row, verb="关联") for row in (FIRST, LAST)))
+    forward = metric_contract.allowed_dimensions({"table": "work_order"}, model)["objects"]
+    reverse = metric_contract.allowed_dimensions({"table": "operation"}, model)["objects"]
+    assert [(d["role"], d["child_key"]) for d in forward] == [("首道工序", "first_op_id"), ("末道工序", "last_op_id")]
+    assert [(d["role"], d["parent_key"]) for d in reverse] == [("首道工序", "first_op_id"), ("末道工序", "last_op_id")]
+    assert all(d["fan_out_risk"] for d in reverse)
+
+    stats, both = server._stability_annotate(model, {"relations": model["relations"][:1]})
+    assert both == 1 and stats["jaccard"] == 0.5
+    assert [r["stable"] for r in model["relations"]] == [True, False]
+    for rel in model["relations"]:
+        rel["human_review"] = "rejected"
+    monkeypatch.setattr(server, "_iter_all_irs", lambda: [("example", model)])
+    reasons = server._rejected_patterns()
+    assert len(reasons) == 2 and "首道工序" in reasons[0] and "末道工序" in reasons[1]
+    assert not metric_contract.allowed_dimensions({"table": "work_order"}, model)["objects"]

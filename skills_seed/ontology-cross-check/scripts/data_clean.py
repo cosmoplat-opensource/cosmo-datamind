@@ -68,7 +68,7 @@ def comment_books(con):
 
 
 def dict_books(db, meta=None):
-    """字典类表:有分组列、取值列、标签列三件套的表,每个分组是一套码表。
+    """字典表包含分组列、取值列和标签列，每个分组对应一套码表。
     meta(可选 dict)记录每套码表来自哪张表、哪几列,码表规则据此写明关联方式(DR-070)。"""
     books = {}
     for t in db.tables:

@@ -722,7 +722,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-assets.js?v=17"></script><script src="/assets/modules/ontology-lifecycle.js?v=2"></script>
 <script src="/assets/modules/ontology-detail.js?v=6"></script>
 <script src="/assets/modules/robotics-views.js?v=17"></script>
-<script src="/assets/modules/robotics-design.js?v=16"></script>
+<script src="/assets/modules/robotics-design.js?v=17"></script>
 <script src="/assets/modules/robotics-build.js?v=4"></script>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
@@ -741,12 +741,12 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/governance-register.js"></script>
 <script src="/assets/modules/governance.js?v=2"></script>
 <script src="/assets/modules/qa-evaluation.js"></script>
-<script src="/assets/modules/graph-render.js?v=5"></script>
+<script src="/assets/modules/graph-render.js?v=6"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=2"></script>
 <script src="/assets/modules/action-log.js?v=1"></script>
-<script src="/assets/modules/metrics.js?v=3"></script>
+<script src="/assets/modules/metrics.js?v=4"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
 let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){CLICKED=b;CLICKED_AT=Date.now();}},true);

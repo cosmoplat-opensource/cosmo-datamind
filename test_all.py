@@ -1041,7 +1041,7 @@ chk("Y6 问数复用已保存技能(skill_reuse 步)", r.status_code==200 and an
 # ③ 保存为技能
 r=po("/api/build/skill/from_graph",json={"graph":"demo","name":"reg-distill"})
 chk("Y7 产物保存为技能", r.status_code==200 and r.json().get("ok"))
-chk("Y8 保存内容三件套", all(k in g("/api/build/skill/reg-distill").json()["content"] for k in ("关系动词表","对象类型分布","规范")))
+chk("Y8 保存关系动词、对象类型分布和建模规范", all(k in g("/api/build/skill/reg-distill").json()["content"] for k in ("关系动词表","对象类型分布","规范")))
 po("/api/build/skill/delete",json={"name":"reg-distill"})
 # ① 对比端点
 r=po("/api/build/skill_compare",json={"skills_a":["no-such-skill"],"skills_b":[]})
@@ -1147,7 +1147,7 @@ chk("Z21 所有三方依赖均已声明", not _missing, f"未声明: {_missing}"
 _srv=open(_os.path.join(_root,"server.py"),encoding="utf-8").read()
 chk("Z22 导出路径 rdflib 缺失可降级", "pip3 install rdflib" in _srv and _srv.count("except ImportError")>=2)
 
-print("=== AA. 语义增强三件套(对标 Trane arXiv:2603.10047 的 M1/M4/M5)===")
+print("=== AA. 词表、指标统计和关系提议一致性===")
 import importlib as _il, sys as _sy
 _sy.path.insert(0,_root); _srvmod=_il.import_module("server")
 # M5 词汇表注入:表名带权威中文 + 分层约定 + 缩写锚定
@@ -1168,9 +1168,11 @@ chk("AA6 M1 Jaccard 计算正确(1/3)", _st["jaccard"]==round(1/3,4) and _bo==1)
 chk("AA7 M1 大小写空白归一", _st["both"]==1)
 chk("AA8 M1 逐条 stable 标注", [r["stable"] for r in _r1["relations"]]==[True,False])
 chk("AA9 M1 空输入不崩", _srvmod._stability_annotate({},{})[0]["jaccard"]==0.0)
-# 设计约束:一致性是软信号,不得覆盖 status(数据裁决才是可复核的数据证据)
-_sd=_srvmod._stability_annotate.__doc__ or ""
-chk("AA10 M1 明确不作否决权(设计留痕)", "不作否决权" in _sd or "不应因" in _sd)
+_first={"relations":[dict(_r1["relations"][0],role="售达方",status="verified")]}
+_second={"relations":[dict(_r1["relations"][0],role="送达方")]}
+_stats,_both=_srvmod._stability_annotate(_first,_second)
+chk("AA10 同名关系按角色比较，保留验证状态", _both==0 and _stats["union"]==2 and
+    _first["relations"][0]["stable"] is False and _first["relations"][0]["status"]=="verified")
 
 print("=== AB. 人工评审记录与分组通过率===")
 # 无数据时须如实降级,不给误导性百分比
@@ -1205,7 +1207,7 @@ for _ in range(12):     # 精确回退到测试前的栈深;绝不多撤(undo �
 _depth1=len(g("/api/ont/edits?graph=demo").json().get("ops",[]))
 chk("AB10 精确回退到测试前栈深(不误撤他人草案)", _depth1==_depth0, f"{_depth1} != {_depth0}")
 
-print("=== AC. 诊断流水线(④ M3 单任务 Agent,确定性组件)===")
+print("=== AC. 诊断候选排序和检查清单===")
 _allow={"生产工单","设备","产线"}
 _raw=[{"cause":"轴承温度异常","path":"设备→产线","evidence":"dws_equipment_daily.temp 超阈","confidence":"verified"},
       {"cause":"外部因素","path":"天气→设备","evidence":"无","confidence":"verified"},
@@ -1219,8 +1221,10 @@ chk("AC4 排序理由可解释", "路径在本体边界内" in _r[0]["rank_basis
 _k,_f=_srvmod._dg_checklist_gate(["检查 dws_equipment_daily 趋势","联系 external_vendor 核对","巡检设备润滑"],
                                  _allow,["dws_equipment_daily"])
 chk("AC5 G2 未知引用被标记而非丢弃", len(_f)==1 and "external_vendor" in str(_f) and len(_k)==2)
-chk("AC6 评估为确定性(不调 LLM,设计留痕)", "不用 LLM" in (_srvmod._dg_rank.__doc__ or ""))
-chk("AC7 审核为规则而非模型自审(设计留痕)", "而非 LLM" in (_srvmod._dg_checklist_gate.__doc__ or ""))
+_reranked=_srvmod._dg_rank([dict(c) for c in reversed(_b)])
+chk("AC6 调换输入顺序后不同得分的候选排序不变", [(c["cause"],c["rank_score"]) for c in _reranked]==[(c["cause"],c["rank_score"]) for c in _r])
+_again=_srvmod._dg_checklist_gate(["检查 DWS_EQUIPMENT_DAILY","检查 unlisted_table"],_allow,["dws_equipment_daily"])
+chk("AC7 按表名核对引用并保留未知项", _again==(["检查 DWS_EQUIPMENT_DAILY"],[{"item":"检查 unlisted_table","unknown_refs":["unlisted_table"]}]))
 chk("AC8 流水线 opt-in 不改默认行为", 'pipeline = bool((request.json or {}).get("pipeline"))' in _srv)
 chk("AC9 诊断空问句仍拒答", po("/api/diagnose/stream",json={"q":""},headers=H).status_code==200)
 # Z16:error 键在全站统一表示"失败"。/api/overview 的优雅降级(库不可用时返回零值 KPI)

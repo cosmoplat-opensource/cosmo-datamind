@@ -82,7 +82,7 @@ async function lineage(name){
    (ref.source?`<span class="muted"> 参照:${esc(ref.source)}${ref.note?' · '+esc(ref.note):''}</span>`:'')+(ev.error?`<div class="muted" style="color:var(--warn)">${esc(ev.error)}</div>`:'')+
    (ev.value!==undefined?`<div class="muted">标量值:${esc(String(ev.value))}${m.unit?' '+esc(m.unit):''}${ev.checked_at?' · 核验于 '+esc(ev.checked_at):''}</div>`:'')+`</div>`:'';
  const dims=(c&&c.allowed_dimensions)||null;
- const dimLine=dims?`<div class="step"><b>可下钻维度</b>: ${(dims.columns||[]).map(x=>`<code>${esc(x)}</code>`).join(' ')||'<span class=muted>无</span>'}${(dims.objects||[]).length?' · 关联对象: '+dims.objects.map(o=>`${esc(o.object)}<span class="muted">(${esc(o.table)}${o.fan_out_risk?' · 父侧，有扇出风险':''})</span>`).join('、'):''}</div>`:'';
+ const dimLine=dims?`<div class="step"><b>可下钻维度</b>: ${(dims.columns||[]).map(x=>`<code>${esc(x)}</code>`).join(' ')||'<span class=muted>无</span>'}${(dims.objects||[]).length?' · 关联对象: '+dims.objects.map(o=>`${esc(o.object)}${o.role?'（'+esc(o.role)+'）':''}<span class="muted">(${esc(o.table)}${o.fan_out_risk?' · 父侧，有扇出风险':''})</span>`).join('、'):''}</div>`:'';
  const prov=(m.provenance||[]).map(p=>`${esc(p.kind||'-')}:${esc(p.source||'')}`).join('; ');
  const who=localStorage.getItem('rv_reviewer')||'';
  const actions=isC?`<div class="step" style="border-top:1px dashed #E5E9F2;padding-top:8px">
