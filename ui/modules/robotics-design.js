@@ -131,7 +131,7 @@ function mount(host,sid,options={}){const esc=g.RoboticsAssets.escape;let c,cont
  host.setAttribute('aria-busy',String(waiting||s.busy));
  progress.hidden=!(waiting||s.busy);
  if(!progress.hidden){
-  const message=waiting?(row.stage==='abox'?'正在构建个体及其断言…':row.status==='queued'?'已提交，等待模型处理，请稍候…':'正在生成设计…'):'正在提交操作，请稍候…';
+  const message=waiting?(row.stage==='abox'?'正在构建个体及其断言…':row.status==='queued'?'已提交，等待模型处理，请稍候…':'模型正在生成本体设计，请稍候…'):'正在提交操作，请稍候…';
   const content=`<span class="rd-progress-spinner" aria-hidden="true"></span><span>${message}</span>`;
   if(progress.innerHTML!==content)progress.innerHTML=content;
  }

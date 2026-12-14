@@ -4,6 +4,15 @@
 from __future__ import annotations
 
 
+SEMANTIC_DISPUTES = ("fail", "rejected", "disputed")
+SEMANTIC_REVIEWED = (*SEMANTIC_DISPUTES, "pass", "approved", "model_supported")
+
+
+def semantic_status(relation):
+    """新版语义审核状态优先，旧记录沿用 semantic。"""
+    return relation.get("semantic_status") or relation.get("semantic") or ""
+
+
 def table_bindings(obj):
     """按原顺序保留所有物理表映射，单表字段与列表中的重复项只记一次。"""
     tables = obj.get("tables") or []

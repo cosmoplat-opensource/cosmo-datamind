@@ -177,7 +177,7 @@ class ApplicationService:
         role_map={'version':'1','tbox_sha256':json_digest(core['tbox']),'confirmed':True,'bindings':deepcopy(bindings)}
         result=resolve_roles(tbox=core['tbox'],role_map=role_map)
         if result['status']!='passed':
-            raise ApplicationError('role_conflict','角色对应与确认骨架不一致，请核对类别、方向及属性类型。',issues=result['issues'])
+            raise ApplicationError('role_conflict','角色映射与已确认的定义不一致，请核对类、对象属性方向及属性类型。',issues=result['issues'])
         matching={**state.get('matching',{}),'method':method,
             'rule_version':'canonical-role-id-v1' if method=='automatic' else 'explicit-roles-v1',
             'reason':'canonical_ids_validated' if method=='automatic' else 'user_confirmed','unresolved':[]}

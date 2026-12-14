@@ -246,8 +246,7 @@ def evaluate(ir, cqs=None, definition_threshold=0.6):
                              "desc": f"{len(candidates)} 条候选或待补关系尚无可复核证据",
                              "fix": "补数据窗口、文档依据或人审;不要直接升级为 verified"})
     semantic_disputes = [r for r in relations
-                         if (r.get("semantic_status") or r.get("semantic"))
-                         in ("fail", "rejected", "disputed")]
+                         if ir_shape.semantic_status(r) in ir_shape.SEMANTIC_DISPUTES]
     if semantic_disputes:
         review_queue.append({"type": "semantic_disputes", "count": len(semantic_disputes),
                              "desc": f"{len(semantic_disputes)} 条关系的数据证据与语义复审存在争议",

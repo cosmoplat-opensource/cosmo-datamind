@@ -42,7 +42,7 @@ def validate_hierarchy(classes):
     try:
         TopologicalSorter({key: row["parent_ids"] for key, row in classes.items()}).prepare()
     except CycleError as exc:
-        raise ValueError("TBox 类别层次存在循环。") from exc
+        raise ValueError("TBox 类层次存在循环。") from exc
 
 
 def load_tbox(data):
@@ -54,7 +54,7 @@ def load_tbox(data):
     except (ValueError, UnicodeDecodeError):
         raise ValueError('TBox 须为 UTF-8 编码的合法 JSON。') from None
     if not isinstance(document, dict) or not isinstance(document.get('result'), dict):
-        raise ValueError('TBox JSON 缺少 result 骨架对象。')
+        raise ValueError('TBox JSON 缺少 result 对象。')
     namespace = document.get('namespace')
     validate_namespace(namespace)
     tbox = {'namespace': namespace}
@@ -67,7 +67,7 @@ def load_tbox(data):
     for key, allowed in allowed_fields.items():
         rows = document['result'].get(key)
         if not isinstance(rows, list) or len(rows) > 1000 or key == 'classes' and not rows:
-            raise ValueError(f'TBox result.{key} 须为列表，类别至少一项，每组最多 1000 项。')
+            raise ValueError(f'TBox result.{key} 须为列表，类定义至少一项，每组最多 1000 项。')
         tbox[key] = deepcopy(rows)
         for row in rows:
             if not isinstance(row, dict) or not set(row) <= allowed:
@@ -76,7 +76,7 @@ def load_tbox(data):
             if not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,95}', identifier):
                 raise ValueError('TBox 标识须为 1 至 96 位英文字母、数字或下划线，且以字母开头。')
             if identifier in identifiers:
-                raise ValueError('TBox 的类别、关系或属性标识重复。')
+                raise ValueError('TBox 的类、对象属性或数据属性标识重复。')
             identifiers.add(identifier)
             _text(row.get('label'), f'{identifier} 名称')
             _text(row.get('definition'), f'{identifier} 定义')
@@ -86,7 +86,7 @@ def load_tbox(data):
         values = row.get(key)
         if (not isinstance(values, list) or any(not isinstance(value, str) for value in values)
                 or len(values) != len(set(values)) or not set(values) <= allowed):
-            raise ValueError(f'TBox {row["id"]}.{key} 含重复或未选入的类别。')
+            raise ValueError(f'TBox {row["id"]}.{key} 含重复或未选入的类。')
 
     for row in tbox['classes']:
         references(row, 'parent_ids', classes.keys())
@@ -97,7 +97,7 @@ def load_tbox(data):
             if key == 'object_properties':
                 references(row, 'range_ids', set(classes) | {'owl:Thing'})
                 if not row['range_ids']:
-                    raise ValueError(f'TBox {row["id"]} 缺少关系值域。')
+                    raise ValueError(f'TBox {row["id"]} 缺少对象属性的值域。')
             else:
                 if not isinstance(row.get('datatype'), str) or row['datatype'] not in DATATYPES:
                     raise ValueError(f'TBox {row["id"]} 数据类型仅支持 xsd:string、xsd:integer、xsd:boolean。')
@@ -160,13 +160,13 @@ def validate_result(result, tbox, evidence, message_refs, *, check_associations=
     for clarification in result['clarifications']:
         _text(clarification, '待明确项')
     if not result['individuals'] and not result['clarifications']:
-        raise ValueError('未抽取实例时必须说明缺失依据或待明确项。')
+        raise ValueError('未提取到个体时须说明缺少的依据或待确认项。')
     allowed_refs = {row['id'] for row in evidence} | set(message_refs)
     individuals = {row['id']: row for row in result['individuals']}
     if len(individuals) != len(result['individuals']):
-        raise ValueError('实例标识重复。')
+        raise ValueError('个体标识重复。')
     for row in result['individuals']:
-        _text(row['label'], '实例名称')
+        _text(row['label'], '个体名称')
 
     def matches(identifier, endpoints):
         return matches_domain(tbox, individuals[identifier]['class_ids'], endpoints)
@@ -174,25 +174,25 @@ def validate_result(result, tbox, evidence, message_refs, *, check_associations=
     for group in ('individuals', 'object_assertions', 'data_assertions'):
         for row in result[group]:
             if not set(row['source_refs']) <= allowed_refs:
-                raise ValueError('实例或断言引用了不存在的来源。')
+                raise ValueError('个体或断言引用了不存在的来源。')
             for field in ('id', 'subject', 'object'):
                 if field in row and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', row[field]):
-                    raise ValueError('实例标识含非法字符。')
+                    raise ValueError('个体标识含非法字符。')
     for key, property_key in [('object_assertions', 'object_properties'), ('data_assertions', 'data_properties')]:
         terms = {row['id']: row for row in tbox[property_key]}
         seen = set()
         for row in result[key]:
             if row['subject'] not in individuals or key == 'object_assertions' and row['object'] not in individuals:
-                raise ValueError('断言指向本轮不存在的实例。')
+                raise ValueError('断言指向本轮不存在的个体。')
             term = terms[row['property']]
             domains = term['domain_ids']
             if key == 'data_assertions' and check_associations and not domains:
                 domains = term.get('class_ids', [])
             if not matches(row['subject'], domains):
-                raise ValueError(f'{row["property"]} 主体类型不符合 TBox 定义域或关联类别。')
+                raise ValueError(f'{row["property"]} 主体类型不符合 TBox 定义域或关联类。')
             if key == 'object_assertions':
                 if not matches(row['object'], term['range_ids']):
-                    raise ValueError(f'{row["property"]} 客体类型不符合 TBox 值域或关系方向。')
+                    raise ValueError(f'{row["property"]} 客体类型不符合 TBox 值域或对象属性方向。')
                 identity = (row['subject'], row['property'], row['object'])
             else:
                 if type(row['value']) is not DATATYPES[term['datatype']]:
@@ -201,6 +201,6 @@ def validate_result(result, tbox, evidence, message_refs, *, check_associations=
                     raise ValueError('数据属性值含无法写入 XML 的字符。')
                 identity = (row['subject'], row['property'], type(row['value']), row['value'])
             if identity in seen:
-                raise ValueError('同一实例断言重复，请合并其来源。')
+                raise ValueError('断言重复，请合并其来源。')
             seen.add(identity)
     return result

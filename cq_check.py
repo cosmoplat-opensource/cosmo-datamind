@@ -24,6 +24,8 @@
 import re
 from collections import deque
 
+from ir_shape import obj_names as _obj_names, rels as _rels, semantic_status
+
 # 证据充分的边:人审断言与数据裁决均可采信(与 DR-013 的证据分层一致)
 STRONG = {"verified", "asserted"}
 
@@ -33,14 +35,14 @@ def relation_is_strong(relation):
 
     ``verified`` 只证明数据连接证据成立；若语义复核已经明确失败，就不能继续把它
     用作业务可回答性的证明。旧 IR 没有语义字段时保持兼容，待复核关系仍由质量报告
-    提醒；人工 ``asserted`` 表示已经完成业务裁定，优先于模型软标注。
+    提醒；人工 ``asserted`` 可覆盖旧版模型的 fail 标记，仍须排除明确标记为 disputed 或 rejected 的关系。
     """
     if relation.get("relation_kind", "business") not in ("business", "业务逻辑"):
         return False
     if relation.get("human_review") == "rejected":
         return False
     status = relation.get("status") or relation.get("evidence_status") or ""
-    semantic = relation.get("semantic_status") or relation.get("semantic") or ""
+    semantic = semantic_status(relation)
     if semantic in {"rejected", "disputed"}:
         return False
     if status == "asserted":
@@ -48,12 +50,6 @@ def relation_is_strong(relation):
     if ((relation.get("evidence") or {}).get("cross_check") or {}).get("verdict") == "refuted":
         return False
     return status == "verified" and semantic != "fail"
-
-
-from ir_shape import rels as _rels                     # IR 形状集中定义
-
-
-from ir_shape import obj_names as _obj_names           # 取名规则集中定义(超集)
 
 
 def _key_of(o, idx):

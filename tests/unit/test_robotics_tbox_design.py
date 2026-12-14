@@ -42,6 +42,13 @@ def test_format_repair_names_schema_location_and_preserves_saved_prompt_version(
     assert 'cq_refs' in str(caught.value)
     assert '"object_properties":[' not in route.calls[0]['prompt']
 
+    assert '点击“确认类定义”' in route.calls[0]['prompt']
+    state['prompt_version'] = 'datamind-tbox-v2'
+    scoped_route = ScriptedRoute(classes(bundle()['evidence'][0]['id']))
+    resumed = tbox.revise(state, '说明技能输入参数', scoped_route, session_id='design-v2', timeout=7)
+    assert resumed['prompt_version'] == state['prompt_version']
+    assert '"object_properties":[' not in scoped_route.calls[0]['prompt']
+
     state['prompt_version'] = 'datamind-tbox-v1'
     legacy_route = ScriptedRoute(classes(bundle()['evidence'][0]['id']))
     result = tbox.revise(state, '说明技能输入参数', legacy_route, session_id='design-old', timeout=7)

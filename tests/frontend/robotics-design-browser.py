@@ -804,7 +804,7 @@ def test_schema_gap_completion_requires_tab_then_explicit_send_and_preserves_sta
     expect(editor).to_have_attribute('placeholder', re.compile('hasBinding.*Tab'))
     expect(editor).to_have_value('')
     editor.focus(); editor.press('Tab')
-    assert 'hasBinding' in editor.input_value() and '关系' in editor.input_value()
+    assert 'hasBinding' in editor.input_value() and '对象属性' in editor.input_value()
     assert len(calls) == initial_calls + 1
     assert session(site, original['session_id'])['stage'] == 'properties'
     assert site.get('/api/ontology-assets/' + ref['ontology_id'] + '/versions/' + ref['version_id'])
@@ -1073,7 +1073,8 @@ def test_design_steps_put_compact_controls_before_canvas_and_keep_definitions(li
     panel = wait_design(page, sid, 'properties', 'awaiting_confirmation')
     assert_compact_design_controls(page)
     panel.get_by_text('查看完整定义与说明', exact=True).click()
-    expect(panel.get_by_text('查看关系设计详情', exact=False)).to_be_visible()
+    for label in ('查看对象属性设计详情', '查看数据属性设计详情'):
+        expect(panel.get_by_text(label, exact=False)).to_be_visible()
     assert len(calls) == 2
     done(site)
 
@@ -1290,7 +1291,7 @@ def test_application_guidance_explains_business_gap_and_has_one_primary_action(l
     assert not re.search(r'cppType|C\+\+|xsd:|PortContract', visible)
     primary = panel.get_by_role('button', name='完善本体', exact=True)
     expect(primary).to_have_count(1); expect(primary).to_be_enabled()
-    expect(panel.get_by_role('button', name='修订本体骨架', exact=True)).to_have_count(0)
+    expect(panel.get_by_role('button', name=re.compile('^修订(?:类和属性定义|本体骨架)$'))).to_have_count(0)
     expect(panel.get_by_role('button', name='核对角色对应', exact=True)).to_have_count(0)
     primary_box = primary.bounding_box()
     recheck_box = panel.get_by_role('button', name='重新检查', exact=True).bounding_box()

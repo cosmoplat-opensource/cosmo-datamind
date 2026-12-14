@@ -46,15 +46,15 @@ def role_requirement(kind, role, standard):
 def resolve_roles(*, tbox, role_map, required_for='execution'):
     issues=[]; roles={k:{} for k in ('classes','object_properties','data_properties')}
     standard = vocabulary()
-    kind_names = {'classes': '类别', 'object_properties': '关系', 'data_properties': '数据属性'}
+    kind_names = {'classes': '类', 'object_properties': '对象属性', 'data_properties': '数据属性'}
     def conflict(**extra):
         kind, role = extra.get('kind'), extra.get('role')
         if kind in kind_names and isinstance(role, str):
             expected = role_requirement(kind, role, standard)
-            message = f"{kind_names[kind]}角色 {role}（{expected['label']}）的对应或语义与确认骨架不一致，请核对类别层次、关系方向及属性类型。"
+            message = f"{kind_names[kind]}角色 {role}（{expected['label']}）的映射或语义与已确认的定义不一致，请核对类层次、对象属性方向及属性类型。"
             issues.append(issue('schema.role_conflict', message, expected=expected, **extra))
         else:
-            issues.append(issue('schema.role_conflict','角色映射或语义与确认骨架不一致。',**extra))
+            issues.append(issue('schema.role_conflict','角色映射或语义与已确认的定义不一致。',**extra))
     try:
         tbox=checked_tbox(tbox)
         if (required_for not in ('execution','task') or not isinstance(role_map,dict)
@@ -101,7 +101,7 @@ def resolve_roles(*, tbox, role_map, required_for='execution'):
             for role in sorted(values-set(roles[kind])):
                 expected = role_requirement(kind, role, standard)
                 issues.append(issue('schema.missing_role',
-                    f"缺少{kind_names[kind]}角色对应：{role}（{expected['label']}）。请核对已有术语；没有对应项时修订本体骨架。",
+                    f"缺少{kind_names[kind]}角色映射，涉及{role}（{expected['label']}）。请核对已有术语。若无对应项，请修订类和属性定义。",
                     expected=expected, kind=kind, role=role))
     except (ValueError,KeyError,TypeError): conflict()
     return {'status':'blocked' if issues else 'passed','issues':issues,'roles':deepcopy(roles)}

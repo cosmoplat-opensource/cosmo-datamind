@@ -193,6 +193,9 @@ def test_review_and_graph_distinguish_missing_review_from_confirmation(monkeypat
     review = server.app.test_client().get("/api/ont/review?graph=sample").get_json()
     row = review["rows"][0]
     assert row["semantic"] == "disputed" and row["pending"]
+    assert review["counts"]["disputed"] == 1
+    summary = server.app.test_client().get("/api/ont/completeness/sample").get_json()["relations"]
+    assert summary["semanticReviewed"] == summary["semanticDisputed"] == 1
     assert row["child_table"] == "work_order" and not row["parent_table"]
     for objects in (review["objects"], server.ir_to_graph("sample", model)["nodes"]):
         items = {o["id"]: o for o in objects}

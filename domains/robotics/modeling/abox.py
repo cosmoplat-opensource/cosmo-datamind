@@ -14,7 +14,7 @@ def extract(confirmation, evidence_bundle):
             or confirmation.get('sha256') != digest(confirmation['tbox'])
             or confirmation.get('source_sha256') != sources
             or not confirmation.get('vocabulary_sha256')):
-        raise ModelingError('confirmation_required', '骨架尚未确认，或骨架／来源已发生变化。')
+        raise ModelingError('confirmation_required', '类和属性定义尚未确认，或确认后定义或来源已变更。')
     schema = checked_tbox(confirmation['tbox'])
     evidence = evidence_bundle['evidence']
     try:

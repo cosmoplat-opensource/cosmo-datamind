@@ -31,7 +31,7 @@ function _g6build(g,hl){
   return text.join('')+'…';
  };
  const edges=g.edges.map(e=>{const tint=({annotation:'#4169ab',lineage:'#007f79',constraint:'#a75b14'})[e.relation_kind];
-  let st=tint?{c:tint,w:2,d:e.relation_kind==='constraint'?[6,3]:undefined}:GEST[e.status]||GEST.gap;if(e.semantic==='fail'||['rejected','disputed','fail'].includes(e.semantic_status))st={c:'#dc2626',w:st.w,d:[2,4]};
+  let st=tint?{c:tint,w:2,d:e.relation_kind==='constraint'?[6,3]:undefined}:GEST[e.status]||GEST.gap;if(['rejected','disputed','fail'].includes(e.semantic_status||e.semantic))st={c:'#dc2626',w:st.w,d:[2,4]};
   if(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))st={c:'#E3E6ED',w:1,d:st.d};
   const role=String(e.role||'').trim(), name=role||e.verb||'';
   const label=edgeLabel(Array.from(name));

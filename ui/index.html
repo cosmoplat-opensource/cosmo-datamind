@@ -414,7 +414,7 @@ a{color:var(--acc)}
   <div class="row" style="gap:16px;align-items:flex-start;margin-top:12px">
    <div class="card" style="flex:1"><h3>BFO/IOF 上层类别分布</h3><div id="oq_bfo"></div></div>
    <div class="card" style="flex:1"><h3>成熟度分布</h3><div id="oq_mat"></div></div>
-   <div class="card" style="flex:1"><h3>待补定义(前20)</h3><div id="oq_gaps"></div></div>
+   <div class="card" style="flex:1"><h3>待补定义（前 20 项）</h3><div id="oq_gaps"></div></div>
   </div></div>
  <div class="page" id="p_chat">
   <div class="dq-tabbar">
@@ -827,10 +827,10 @@ async function ontQualityRender(){
  const bar=(obj)=>{const ent=Object.entries(obj||{});const tot=ent.reduce((a,b)=>a+b[1],0)||1;return ent.sort((a,b)=>b[1]-a[1]).map(([kk,v])=>`<div class="step"><b>${esc(kk)}</b> ${v} <span class="muted">(${Math.round(100*v/tot)}%)</span><div style="height:6px;background:#eef2ff;border-radius:3px;margin-top:3px"><div style="height:6px;width:${Math.round(100*v/tot)}%;background:#4A5FF3;border-radius:3px"></div></div></div>`).join('')||'<div class="muted">—</div>';};
  $('#oq_bfo').innerHTML=bar(o.byBFO);$('#oq_mat').innerHTML=bar(o.byMaturity);
  if(r.semanticReviewed>0){const el=document.createElement('div');el.id='oq_sem';el.className='muted';el.style.cssText='margin-top:6px;font-size:12px';el.textContent=`语义评审:${r.semanticReviewed} 条已审 · ${r.semanticDisputed||0} 条存疑`;kpis.after(el);}
- $('#oq_gaps').innerHTML=(d.gaps&&d.gaps.length)?d.gaps.map(g=>`<div class="step">${esc(g)}</div>`).join(''):'<div class="muted">没有待补定义，全部对象已有定义 ✓</div>';}
+ $('#oq_gaps').innerHTML=(d.gaps&&d.gaps.length)?d.gaps.map(g=>`<div class="step">${esc(g)}</div>`).join(''):(o.total?'<div class="muted">所有对象类型均已填写定义。</div>':'<div class="muted">当前模型没有可检查的对象类型。</div>');}
 async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=btn.textContent;btn.disabled=true;btn.textContent='补定义中…';
  const P=(p)=>appFetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:k})}).then(x=>x.json());
- try{const a=await P('/api/ont/enrich');btn.textContent='接地关系…';const b=await P('/api/ont/reground');
+ try{const a=await P('/api/ont/enrich');btn.textContent='正在核对关系映射…';const b=await P('/api/ont/reground');
   (window.toast||alert)('处理完成:'+[a.note,b.note].filter(Boolean).join(' · '));ontQualityRender();
  }catch(e){(window.toast||alert)('升级失败:'+e);}finally{btn.disabled=false;btn.textContent=t0;}}
 // SQL 工作台(C7：可选外部库实连数据源)
@@ -887,7 +887,7 @@ async function enrichOnt(btn){const k=$('#g_sel').value;if(!k)return;
  try{
   const r=await P('/api/ont/enrich');
   if(r.error)(window.toast||alert)('补定义:'+r.error);
-  if(btn)btn.textContent='接地关系…';
+  if(btn)btn.textContent='正在核对关系映射…';
   const g=await P('/api/ont/reground');                 // 顺带把通用「关联」标注具体动词、接地到 BFO
   const parts=[r.note,g.note].filter(Boolean);
   (window.toast||alert)('IOF 升级:'+(parts.join(' · ')||'完成'));

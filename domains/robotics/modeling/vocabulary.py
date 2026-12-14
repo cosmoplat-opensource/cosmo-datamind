@@ -53,17 +53,17 @@ def load_vocabulary():
             continue
         identifier = term.get('id')
         if not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,95}', identifier):
-            raise ValueError('术语词表的类别标识必须是长度不超过 96 的英文标识。')
+            raise ValueError('词表中的类标识必须是长度不超过 96 的英文标识。')
         row = {'id': identifier}
         for key, (source, limit) in fields.items():
             value = term.get(source)
             if (not isinstance(value, str) or len(value) > limit or INVALID_TEXT.search(value)
                     or key != 'note' and not value.strip()):
-                raise ValueError(f'术语词表类别 {identifier} 的 {source} 缺失或无效。')
+                raise ValueError(f'词表中类 {identifier} 的 {source} 缺失或无效。')
             row[key] = value
         row['scope'] = term.get('alignment_role')
         if row['scope'] not in ('schema', 'metadata', 'scope_review', 'conditional'):
-            raise ValueError(f'术语词表类别 {identifier} 的 alignment_role 无效。')
+            raise ValueError(f'词表中类 {identifier} 的 alignment_role 无效。')
         iri = term.get('iri')
         valid_iri = False
         if isinstance(iri, str) and iri and not any(c.isspace() for c in iri) and not INVALID_TEXT.search(iri):
@@ -75,9 +75,9 @@ def load_vocabulary():
             except ValueError:
                 pass
         if not valid_iri:
-            raise ValueError(f'术语词表类别 {identifier} 的完整 IRI 无效。')
+            raise ValueError(f'词表中类 {identifier} 的完整 IRI 无效。')
         if identifier in identifiers or row['label'] in labels[kind] or iri in iris:
-            raise ValueError('术语词表类别的标识、中文名称或完整 IRI 重复。')
+            raise ValueError('词表中类的标识、中文名称或完整 IRI 重复。')
         identifiers.add(identifier)
         labels[kind].add(row['label'])
         iris.add(iri)
@@ -85,7 +85,7 @@ def load_vocabulary():
         groups[kind].append(row)
     classes = groups['class']
     if not classes:
-        raise ValueError('术语词表未包含可用的类别术语。')
+        raise ValueError('词表中没有可用的类。')
     vocabulary = {'source': 'robotics/modeling/data/ur_skill_terminology.json',
                   'sha256': hashlib.sha256(raw).hexdigest(), 'classes': classes}
     for key in ('version', 'term_changes'):
@@ -103,7 +103,7 @@ def load_vocabulary():
             if kind == 'object_property':
                 row['range_ids'] = _class_expression(term.get('ranges'), class_iris, row['id'])
                 if not row['range_ids']:
-                    raise ValueError(f'术语词表关系 {row["id"]} 缺少类别值域。')
+                    raise ValueError(f'词表中对象属性 {row["id"]} 缺少值域。')
             else:
                 ranges = term.get('ranges')
                 xsd = 'http://www.w3.org/2001/XMLSchema#'
@@ -123,7 +123,7 @@ def _class_expression(expressions, class_iris, identifier):
     members = expression.get('unionOf') if isinstance(expression, dict) and set(expression) == {'unionOf'} else [expression]
     if (not isinstance(members, list) or not members or any(not isinstance(member, str) or member not in class_iris for member in members)
             or len(set(members)) != len(members)):
-        raise ValueError(f'术语词表 {identifier} 的类别定义域或值域无效。')
+        raise ValueError(f'术语词表 {identifier} 的定义域或值域无效。')
     return [class_iris[member] for member in members]
 
 

@@ -40,7 +40,7 @@ def check_state(state):
     if state['stage'] == 'abox':
         checked = tbox.confirm_schema({**state, 'stage': 'properties'}, snapshot_sha256=state['snapshot_sha256'])
         if checked['schema_confirmation'] != state['schema_confirmation']:
-            raise ValueError('确认骨架不匹配。')
+            raise ValueError('类和属性定义与确认记录不一致。')
 
 
 def artifact(name, kind, content, media_type='application/json'):

@@ -1036,7 +1036,7 @@
     },
     {
       "id": "DECISION-01",
-      "criterion": "图谱可声明工艺路线、约束和点亮矩阵,都只引用已建模的对象;约束带硬软、单位、目的、例外,状态由依据决定且 certified 须署名;声明的路线每次验收都按方向核验,倒置或缺段不通过;没有依据的约束和路线进入待评审清单",
+      "criterion": "工艺路线、约束和数据接入矩阵仅引用已建模的对象。约束记录强度、单位、目的和例外。状态取决于依据，certified 须有确认人署名。每次验收按方向逐段核验路线，方向相反或缺段时不通过。缺少依据的约束和路线列入待评审清单",
       "tests": [
         "tests/unit/test_ontology_decision.py::test_a_constraint_is_hard_by_default_and_keeps_its_business_meaning",
         "tests/unit/test_ontology_decision.py::test_replayable_evidence_makes_a_constraint_evidenced_and_only_a_named_person_certifies",

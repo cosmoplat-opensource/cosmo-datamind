@@ -47,13 +47,13 @@ def project_design(session):
     if stage != 'classes':
         frozen = state.get('class_confirmation')
         if not frozen or not result or frozen['classes'] != result['classes']:
-            raise ValueError('类别确认与当前结果不一致。')
+            raise ValueError('已确认的类定义与当前结果不一致。')
     if stage == 'abox':
         frozen = state.get('schema_confirmation')
         if not frozen or digest(frozen['tbox']) != frozen['sha256']:
-            raise ValueError('骨架确认摘要不一致。')
+            raise ValueError('类和属性定义的摘要与确认记录不一致。')
         if any(frozen['tbox'][k] != result[k] for k in ('classes', 'object_properties', 'data_properties')):
-            raise ValueError('骨架与当前结果不一致。')
+            raise ValueError('已确认的类和属性定义与当前结果不一致。')
     context = {'kind': 'design', 'key': state['session_id'], 'revision': state['revision'],
                'stage': stage, 'status': state['status'], 'snapshot_sha256': state.get('snapshot_sha256')}
     graph = Graph()
