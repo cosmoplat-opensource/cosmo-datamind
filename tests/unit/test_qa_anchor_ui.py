@@ -49,9 +49,9 @@ def test_backend_explanation_counts_real_join_keywords_and_deduplicates_tables()
 
 
 def test_ui_module_load_order_and_plain_language_information_architecture():
-    assert '/assets/styles/qa-anchor.css?v=3' in UI
-    assert '/assets/modules/qa-anchor.js?v=6' in UI
-    assert UI.index('/assets/modules/qa-anchor.js?v=6') < UI.index('<script>const $=')
+    assert '/assets/styles/qa-anchor.css?v=4' in UI
+    assert '/assets/modules/qa-anchor.js?v=7' in UI
+    assert UI.index('/assets/modules/qa-anchor.js?v=7') < UI.index('<script>const $=')
     for text in ("查询使用的数据表", "候选表的选择依据", "按匹配方式分组",
                  "查询未使用 JOIN 子句", "查看关系图（技术证据）"):
         assert text in MODULE
@@ -101,3 +101,33 @@ def test_missing_or_partial_sql_evidence_does_not_prove_nonuse():
         assert not explanation["usage_complete"]
     assert explanation["used_tables"] == ["fact_sales"]
     assert explanation["result_sql_count"] == 2
+
+
+def test_main_and_attached_tables_keep_distinct_bindings():
+    anchor = {"objects": [{"table": "orders"}, {"table": "up.orders"}]}
+    single = server._qa_anchor_explanation(anchor, [{"sql": 'SELECT * FROM "UP"."Orders"'}])
+    assert single["used_tables"] == ["up.orders"]
+    assert single["context_only_tables"] == ["orders"]
+    both = server._qa_anchor_explanation(anchor, [
+        {"sql": "SELECT a.id FROM main.orders a JOIN up.orders u ON u.id=a.id"}])
+    assert both["used_tables"] == ["orders", "up.orders"]
+    assert both["context_only_tables"] == []
+    assert both["sql_join_count"] == 1
+
+
+def test_unused_cte_does_not_supply_tables_or_join_evidence():
+    sql = """WITH ignored AS (SELECT * FROM dim_region r JOIN dim_product p ON r.id=p.id),
+                  src AS (SELECT * FROM fact_sales)
+             SELECT * FROM src"""
+    x = server._qa_anchor_explanation(_anchor(), [{"sql": sql}])
+    assert x["usage_complete"] and x["used_tables"] == ["fact_sales"]
+    assert x["context_only_tables"] == ["dim_region", "dim_product"]
+    assert x["sql_join_count"] == 0
+
+
+def test_term_expansion_explains_which_input_matched(monkeypatch):
+    monkeypatch.setattr(server, "_gloss_pairs", lambda: [
+        ("sales", "销售"), ("sale", "销售"), ("order", "订单"), ("sales", "销售额")])
+    assert server._term_expansions("按订单月份统计销售毛利率") == {
+        "sales": "销售", "sale": "销售", "order": "订单"}
+    assert server._term_expansions("ORDER 统计") == {"订单": "ORDER"}

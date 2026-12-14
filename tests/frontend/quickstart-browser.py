@@ -49,6 +49,18 @@ def test_quickstart():
                 const nodes = gChart.getNodes();
                 if (names.some((box,i) => names.slice(i+1).some(other=>overlaps(box,other)) ||
                     nodes.some(node=>overlaps(box,node.getBBox())))) throw Error('关系标签重叠');
+                // 检查每条连线与其他关系标签、非端点节点的相对位置。
+                gChart.getEdges().forEach((edge,i) => {
+                    const avoid = names.filter((_,j) => i!==j).concat(nodes
+                        .filter(n=>n!==edge.getSource() && n!==edge.getTarget()).map(n=>n.getBBox()));
+                    const path = edge.getKeyShape();
+                    for (let step=0; step<=400; step++) {
+                        const p = path.getPoint(step/400);
+                        if (!p || !Number.isFinite(p.x+p.y)) throw Error('无法读取连线位置');
+                        if (avoid.some(b=>p.x>=b.minX && p.x<=b.maxX && p.y>=b.minY && p.y<=b.maxY))
+                            throw Error('连线穿过其他关系标签或对象框 ' + i);
+                    }
+                });
                 const boxes = nodes.map(node => {
                     const box = node.getBBox();
                     const label = node.getContainer().get('children').find(s=>s.get('type')==='text').getBBox();
@@ -108,6 +120,26 @@ def test_quickstart():
         expect(bar.locator(".qa-object")).to_contain_text("fact_sales_order")
         expect(bar.locator(".qa-proof-flow")).to_contain_text("6 张候选表")
         expect(bar.locator(".qa-proof-flow")).to_contain_text("0 个 JOIN")
+        expect(bar.locator(".qa-object")).to_contain_text("销售 → sales")
+        expect(bar.locator(".qa-object")).to_contain_text("订单 → order")
+        bar.locator(".qa-proof-flow").evaluate("""flow => {
+          const steps = [...flow.children];
+          for (const [i,step] of steps.entries()) {
+            const box = step.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(step);
+            for (const r of range.getClientRects()) {
+              if (r.left<box.left || r.right>box.right || r.top<box.top || r.bottom>box.bottom)
+                throw Error('步骤文字超出边框 ' + i);
+            }
+            const arrow = getComputedStyle(step, '::after');
+            if (arrow.display==='none' || arrow.content==='none') continue;
+            const next = steps[i+1].getBoundingClientRect();
+            const right = box.right - parseFloat(arrow.right);
+            if (right>next.left || right-parseFloat(arrow.width)<box.right)
+              throw Error('步骤箭头与边框相交');
+          }
+        }""")
         proof("04-anchor-chain", "#dq_ancbar .qa-proof")
         bar.get_by_text("查看关系图（技术证据）", exact=True).click()
         diagram = bar.locator(".qa-graph-wrap svg")
@@ -136,8 +168,25 @@ def test_quickstart():
           if (!html.includes('未核实') || html.includes('0 个 JOIN') || html.includes('未用于查询的候选表'))
             throw Error('历史记录凭空补出了连接次数或用表结论');
           if (dqAnchorModel(legacy).all.length !== 2) throw Error('候选表没有按物理名称去重');
+          const result = {objects:[{key:'upload',table:'up.orders'}],used:['stale'],
+            explanation:{phase:'complete',usage_complete:true,result_sql_count:1,
+                         used_tables:['orders','b','B'],sql_join_count:1}};
+          const proof = document.createElement('div');
+          proof.innerHTML = dqAnchorHTML(result);
+          const tables = [...proof.querySelectorAll('.qa-object .cn')].map(el=>el.textContent);
+          if (tables.join(',')!=='orders,b' || !proof.querySelector('.qa-object').textContent.includes('不在候选清单'))
+            throw Error('遗漏了候选清单以外的用表');
+          const hl = dqGraphHighlight(result);
+          const uploaded={id:'upload',tables:['orders']},main={id:'main',tables:['orders']};
+          if (gNodeUsed(uploaded,hl) || !gNodeUsed(main,hl) || !hl.set.has('upload') || hl.used.has('stale'))
+            throw Error('图谱未区分主库与上传库');
+          result.explanation.used_tables=['up.orders'];
+          const uploadOnly = dqGraphHighlight(result);
+          if (!gNodeUsed(uploaded,uploadOnly) || gNodeUsed(main,uploadOnly))
+            throw Error('上传表与主库同名表串用');
+          if (dqGraphHighlight(legacy).known) throw Error('历史记录被视为完整依据');
         }""")
-        page.set_viewport_size({"width": 1440, "height": 648})
+        page.set_viewport_size({"width": 1440, "height": 532})
         bar.locator(".qa-link").last.click()
         expect(page.locator("#g_hlbar")).to_contain_text("1 个对应 SQL 使用的表")
         graph("05-graph-highlight", highlight=True)

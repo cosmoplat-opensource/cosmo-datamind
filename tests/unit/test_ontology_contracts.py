@@ -16,13 +16,7 @@ from tests.unit import test_governance as fixtures
 from tests.unit.test_governance_cycle import save
 
 shop = fixtures.shop
-
-
-@pytest.fixture(autouse=True)
-def isolated_model_caches(monkeypatch):
-    # 合成模型和示例模型可能共用同一路径，避免将临时解析结果带到下一个测试。
-    for attr in ("_DEMO_FITS", "_SOURCE_KEYS_CACHE"):
-        monkeypatch.setattr(server, attr, {})
+pytestmark = pytest.mark.usefixtures("isolated_model_caches")
 
 
 def amount(**kw):

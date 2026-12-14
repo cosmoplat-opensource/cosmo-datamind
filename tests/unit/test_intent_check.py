@@ -60,7 +60,7 @@ def test_query_comments_and_projected_labels_cannot_substitute_for_an_object(ir_
 
 def test_intent_uses_physical_sources_for_ctes_commas_and_quoted_identifiers(ir_healthy):
     sql = "WITH src(x) AS (SELECT 1 FROM up.employees) SELECT x FROM src, departments"
-    assert intent_check.actual_intent(sql, ir_healthy)["tables"] == ["departments", "employees"]
+    assert intent_check.actual_intent(sql, ir_healthy)["tables"] == ["departments", "up.employees"]
     assert intent_check.actual_intent('SELECT * FROM "工单 明细"', ir_healthy)["tables"] == ["工单 明细"]
     assert intent_check.actual_intent("SELECT * FROM", ir_healthy)["tables"] == []
 
@@ -114,3 +114,25 @@ def test_table_linked_by_verified_relation_is_not_off_topic():
     assert res["verdict"] == "aligned" or res["verdict"] == "partial"
     res2 = intent_check.cross_check("活动有哪些", "SELECT * FROM budget", ir)
     assert res2["verdict"] == "mismatch"
+
+
+def test_business_link_cannot_be_inferred_from_a_disputed_or_nonbusiness_relation():
+    relation = {"source": "line", "target": "order", "status": "verified"}
+    ir = {"objects": [{"id": "line", "cn": "明细", "table": "items"},
+                      {"id": "order", "cn": "订单", "table": "orders"}]}
+    for review in ({"semantic": "fail"}, {"semantic_status": "disputed"},
+                   {"human_review": "rejected"}, {"relation_kind": "lineage"}):
+        ir["links"] = [dict(relation, **review)]
+        assert intent_check.cross_check("订单数量", "SELECT COUNT(*) FROM items", ir)["verdict"] == "mismatch"
+
+
+def test_nested_terms_and_physical_identifiers_match_the_same_object_as_acceptance_checks():
+    ir = {"objects": [{"id": "supplier", "cn": "供应商", "table": "fact_ap"},
+                      {"id": "category", "cn": "供应商分类", "tables": ["fact_ap_archive", "classes"]}]}
+    for q in ("供应商分类有哪些", "查fact_ap_archive"):
+        result = intent_check.cross_check(q, "SELECT * FROM classes", ir)
+        assert result["verdict"] == "aligned"
+        assert [row["key"] for row in result["declared"]["objects"]] == ["category"]
+    both = intent_check.actual_intent("SELECT * FROM classes, fact_ap_archive", ir)
+    assert len(both["objects"]) == 1 and both["unmapped"] == []
+    assert intent_check.cross_check("供应商数量", "SELECT COUNT(*) FROM up.fact_ap", ir)["verdict"] == "mismatch"

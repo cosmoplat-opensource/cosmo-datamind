@@ -45,3 +45,12 @@ def connection_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "WORK", str(work))
     monkeypatch.setattr(server, "_BUILD_CONN_F", str(work / "build_connections.json"))
     return work
+
+
+@pytest.fixture
+def isolated_model_caches(monkeypatch):
+    """按用例隔离本体适用性缓存。临时模型可能沿用示例库路径和文件指纹。"""
+    import server
+
+    for attr in ("_DEMO_FITS", "_SOURCE_KEYS_CACHE"):
+        monkeypatch.setattr(server, attr, {})

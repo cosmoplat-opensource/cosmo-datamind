@@ -146,21 +146,9 @@ def name_variants(o):
 
 
 def obj_names(o):
-    """一个对象的全部可指代名称——把自然语言词锚定到对象时用。
-
-    app 形状的对象没有 id、可绑多张表(``tables``);demo 形状则 id/name/cn/table
-    都可能被业务人员用来指代;DR-027 的业务别名(``aliases``)两种形状都有。
-    统一取超集:少收一个键的后果是「明明存在的对象说找不到」,比多收严重得多。
-    """
-    out = []
-    for k in ("id", "name", "cn", "table"):
-        v = o.get(k)
-        if isinstance(v, str) and v.strip():
-            out.append(v.strip())
-    for a in (o.get("aliases") or []):
-        if isinstance(a, str) and a.strip():
-            out.append(a.strip())
-    for t in (o.get("tables") or []):
-        if isinstance(t, str) and t.strip():
-            out.append(t.strip())
-    return out
+    """返回去重后的对象标识、名称、业务别名和绑定表名。"""
+    aliases = o.get("aliases") or []
+    if isinstance(aliases, str):
+        aliases = [aliases]
+    values = [o.get("id"), o.get("name"), o.get("cn"), *table_bindings(o), *aliases]
+    return list(dict.fromkeys(v.strip() for v in values if isinstance(v, str) and v.strip()))

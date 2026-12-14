@@ -13,6 +13,8 @@ import relation_triage
 import server
 from tests.scenarios import bench
 
+pytestmark = pytest.mark.usefixtures("isolated_model_caches")
+
 FIRST = {"source_concept": "工单", "target_concept": "工序", "role": "首道工序", "verb": "始于", "status": "verified",
          "evidence": {"child_key": "first_op_id", "parent_key": "op_id", "overlap": 100.0, "parent_unique": True, "name_ok": True}}
 LAST = {"source_concept": "工单", "target_concept": "工序", "role": "末道工序", "verb": "止于", "status": "verified",

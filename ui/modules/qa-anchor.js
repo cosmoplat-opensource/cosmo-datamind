@@ -6,12 +6,12 @@ const DQ_ANC_C={'关键词命中':['#4A5FF3','#EEF2FF'],'数据源限定':['#4A5
 
 function dqReasonInfo(reason){
  const m={
-  '关键词命中':['问题直接命中','按业务术语、别名或字段名匹配'],
+  '关键词命中':['关键词匹配','按问题用词、术语扩展词或字段名匹配'],
   '数据源限定':['用户限定的数据表','由本次选择的数据源或数据表明确限定'],
-  '核心事实表':['常用事实表','用于分析指标的候选明细表或汇总表'],
-  '沿本体关系召回':['关联表','与已选对象存在关联，可按需补充维度'],
-  '无命中·默认候选':['默认候选','问题没有明确命中时提供的保守备选']};
- return m[reason]||[reason||'其他依据','由本体规则选入 SQL 规划上下文'];
+  '核心事实表':['预设事实表','系统预先指定的明细表或汇总表'],
+  '沿本体关系召回':['关联表','与已选对象有直接关系的表'],
+  '无命中·默认候选':['默认候选','未匹配到关键词时选取的表']};
+ return m[reason]||[reason||'其他依据','按本体规则选入的表'];
 }
 
 function dqAnchorWithResults(a,results){
@@ -23,20 +23,18 @@ function dqAnchorWithResults(a,results){
 
 function dqAnchorModel(a){
  a=a||{};const objects=a.objects||[],rels=(a.relations||[]).filter(r=>r&&r.s&&r.t),x=a.explanation||{};
- const distinct=rows=>{
-  const seen=new Set();
-  return rows.filter(o=>{
-   const key=String(o?.table||'').toLowerCase();
-   if(!key||seen.has(key))return false;
-   seen.add(key);return true;
-  });
- };
- const all=distinct(objects);
- const used=new Set((x.used_tables||a.used||[]).filter(Boolean).map(t=>String(t).toLowerCase()));
- const usedTables=Array.from(used);
+ const byTable=new Map();
+ for(const o of objects){
+  const key=String(o?.table||'').toLowerCase();
+  if(key&&!byTable.has(key))byTable.set(key,o);
+ }
+ const all=[...byTable.values()];
+ const recorded=Array.isArray(x.used_tables)?x.used_tables:(Array.isArray(a.used)?a.used:[]);
+ const used=new Set(recorded.filter(Boolean).map(t=>String(t).toLowerCase()));
+ const usedTables=[...used];
  const complete=x.phase==='complete'||usedTables.length>0;
- const known=complete&&x.usage_complete!==false&&x.result_sql_count!==0;
- const usedObjects=all.filter(o=>used.has(String(o.table||'').toLowerCase()));
+ const known=x.phase==='complete'&&Array.isArray(x.used_tables)&&x.usage_complete===true&&x.result_sql_count!==0;
+ const usedObjects=usedTables.map(table=>byTable.get(table)||{table,outside:true});
  const contextOnly=known?all.filter(o=>!used.has(String(o.table).toLowerCase())):[];
  const grouped=Object.create(null);all.forEach(o=>(grouped[o.reason||'其他依据']=grouped[o.reason||'其他依据']||[]).push(o));
  const joinCount=known&&Number.isInteger(x.sql_join_count)&&x.sql_join_count>=0?x.sql_join_count:null;
@@ -50,10 +48,24 @@ function dqObjectName(o){
 function dqObjectCode(o){
  return o.table&&dqObjectName(o)!==o.table?`<code>${esc(o.table)}</code>`:'';
 }
-function dqObjectRow(o){
- const hits=(o.hits||[]).filter(Boolean);
+function dqMatches(o,expansions){
+ const terms=new Map(),other=[];
+ for(const hit of o.hits||[]){
+  if(!hit)continue;
+  const source=Object.prototype.hasOwnProperty.call(expansions||{},hit)&&expansions[hit];
+  if(source){
+   if(!terms.has(source))terms.set(source,new Set());
+   terms.get(source).add(hit);
+  }else other.push(hit);
+ }
+ const rows=[...terms].map(([key,items])=>`术语扩展：${esc(key)} → ${[...items].map(esc).join('、')}`);
+ if(other.length)rows.push(`匹配词：${other.map(esc).join('、')}`);
+ return rows.join('<br>');
+}
+function dqObjectRow(o,expansions){
+ const detail=o.outside?'该表不在候选清单中':dqMatches(o,expansions);
  return `<div class="qa-object"><span class="mark">✓</span><div class="main"><div class="cn">${esc(dqObjectName(o))}</div>`+
-  `${dqObjectCode(o)}${hits.length?`<div class="why">匹配词：${hits.map(esc).join('、')}</div>`:''}</div></div>`;
+  `${dqObjectCode(o)}${detail?`<div class="why">${detail}</div>`:''}</div></div>`;
 }
 function dqTableChips(objects,limit){
  const xs=(objects||[]).slice(0,limit||50).map(o=>`<span title="${esc(o.reason||'')}">${esc(dqObjectName(o))}${dqObjectCode(o)}</span>`);
@@ -128,33 +140,33 @@ function dqAnchorGraph(a,m){
 }
 
 function dqAnchorHTML(a,bare){
- const m=dqAnchorModel(a);if(!m.all.length)return '';
+ const m=dqAnchorModel(a);if(!m.all.length&&!m.usedTables.length)return '';
  const total=m.x.ontology_object_count??m.ont.objects,nm=(m.ont.names||[]).join('、')||'本体名称未记录';
  const joinText=m.joinCount===null?(m.complete?'JOIN 次数未记录':'待 SQL 生成'):`${m.joinCount} 个 JOIN`;
- const lead=m.complete&&!m.known?'取数依据不完整，实际用表和连接次数未核实。请查看已保存的 SQL。':m.complete
+ const lead=m.complete&&!m.known?'取数记录不完整，表数和连接次数未核实。下方仅列出记录中可识别的表。':m.complete
   ?`候选表共 <b>${m.all.length}</b> 张。查询使用 <b>${m.usedTables.length}</b> 张表，<b>${joinText}</b>。${m.contextOnly.length?`另有 ${m.contextOnly.length} 张候选表未用于本次查询。`:''}`
   :`已选择 <b>${m.all.length}</b> 张候选表和 <b>${m.rels.length}</b> 条候选连接关系。SQL 生成后可查看实际用表。`;
- const used=m.usedObjects.length?m.usedObjects.map(dqObjectRow).join(''):`<div class="qa-proof-empty">${m.complete?(m.known?'未识别到本体中的绑定表。':'未保存可核实的用表清单。'):'SQL 生成后可查看 FROM 和 JOIN 引用的表。'}</div>`;
+ const used=m.usedObjects.length?m.usedObjects.map(o=>dqObjectRow(o,a.term_expansions)).join(''):`<div class="qa-proof-empty">${m.complete?(m.known?'结果 SQL 未引用数据表。':'未保存可核实的用表清单。'):'SQL 生成后可查看 FROM 和 JOIN 引用的表。'}</div>`;
  const reasons=Object.entries(m.grouped).map(([reason,objs])=>{const info=dqReasonInfo(reason);return `<div class="qa-reason"><div class="qa-reason-hd"><b>${esc(info[0])}</b><span class="count">${objs.length} 张</span></div><div class="desc">${esc(info[1])}</div>${dqTableChips(objs,4)}</div>`;}).join('');
  let relationNote='';
  if(!m.complete)relationNote=`已列出 ${m.rels.length} 条候选连接关系，实际连接以执行的 SQL 为准。`;
  else if(m.joinCount===0)relationNote=`查询未使用 JOIN 子句。`;
  else if(m.joinCount===null)relationNote=`显式 JOIN 次数未核实，请查看结果中的 SQL。`;
  else relationNote=`本次结果的 SQL 共包含 ${m.joinCount} 个 JOIN。本体提供了 ${m.rels.length} 条候选连接依据。具体采用哪条连接，请以结果区的“查看 SQL”为准。`;
- const ev=m.all.filter(o=>(o.hits||[]).length).slice(0,16),LIM=20;
- const evidence=ev.length?`<details><summary>查看问题命中证据（${ev.length}）</summary><div class="qa-evidence">${ev.map(o=>`<div><code>${esc(o.table||'')}</code> ${esc(dqObjectName(o))} ← ${(o.hits||[]).map(h=>`<span class="qa-hit">${esc(h)}</span>`).join('')}</div>`).join('')}</div></details>`:'';
- const relEvidence=m.rels.length?`<details><summary>查看候选连接依据（${m.rels.length}）</summary><div class="qa-evidence">${m.rels.slice(0,LIM).map(r=>{const st=EST[r.status]||EST.gap;const key=r.key_src==='name_mismatch'?`<span style="color:#9a5b0a">键存疑·已降级 ${esc(r.dropped_key||'')}</span>`:(r.key_src==='note'?'<span class="muted">键·备注回填</span>':(r.has_key===false?'<span style="color:#9a5b0a">未记录连接键</span>':''));return `<div class="qa-rel-row"><span style="color:${st.c}">${r.hop===2?'⋈⋈':'⋈'}</span> <code>${esc(r.key||'')}</code> <span class="muted">${esc(r.verb||'关联')} · ${esc(st.n)}</span> ${key}</div>`;}).join('')}${m.rels.length>LIM?`<div class="qa-proof-meta">另有 ${m.rels.length-LIM} 条候选依据。</div>`:''}</div></details>`:'';
+ const ev=m.all.filter(o=>(o.hits||[]).length),LIM=20;
+ const evidence=ev.length?`<details><summary>查看关键词匹配结果（${ev.length} 张表）</summary><div class="qa-evidence">${ev.map(o=>`<div><code>${esc(o.table)}</code>　${dqMatches(o,a.term_expansions)}</div>`).join('')}</div></details>`:'';
+ const relEvidence=m.rels.length?`<details><summary>查看候选连接依据（${m.rels.length}）</summary><div class="qa-evidence">${m.rels.slice(0,LIM).map(r=>{const st=EST[r.status]||EST.gap;const key=r.key_src==='name_mismatch'?`<span style="color:#9a5b0a">键名不匹配，未采用 ${esc(r.dropped_key||'')}</span>`:(r.key_src==='note'?'<span class="muted">连接键取自备注</span>':(r.has_key===false?'<span style="color:#9a5b0a">未记录连接键</span>':''));return `<div class="qa-rel-row"><span style="color:${st.c}">${r.hop===2?'⋈⋈':'⋈'}</span> <code>${esc(r.key||'')}</code> <span class="muted">${esc(r.verb||'关联')} · ${esc(st.n)}</span> ${key}</div>`;}).join('')}${m.rels.length>LIM?`<div class="qa-proof-meta">另有 ${m.rels.length-LIM} 条候选依据。</div>`:''}</div></details>`:'';
  const inner=`<div class="qa-proof">
-  ${a.fallback?`<div class="qa-proof-alert">${esc(a.fallback)}</div>`:''}${a.focus_miss?`<div class="qa-proof-alert">显式选择的 ${a.focus_miss} 张表不在该本体中，已改为按问题召回。</div>`:''}${a.scope_warning?`<div class="qa-proof-alert">${esc(a.scope_warning)}</div>`:''}
+  ${a.fallback?`<div class="qa-proof-alert">${esc(a.fallback)}</div>`:''}${a.focus_miss?`<div class="qa-proof-alert">显式选择的 ${esc(a.focus_miss)} 张表不在该本体中，已改为按问题匹配。</div>`:''}${a.scope_warning?`<div class="qa-proof-alert">${esc(a.scope_warning)}</div>`:''}
   <div class="qa-proof-lead">${lead}</div>
   <div class="qa-proof-flow">
-   <div class="qa-proof-step"><div class="k">1 · 分析问题</div><div class="v">${esc(a.question||'未记录问题')}</div><div class="s">识别问题中的业务对象与指标</div></div>
+   <div class="qa-proof-step"><div class="k">1 · 查询问题</div><div class="v">${esc(a.question||'未记录问题')}</div><div class="s">识别问题中的业务对象与指标</div></div>
    <div class="qa-proof-step"><div class="k">2 · 本体范围</div><div class="v">${esc(nm)}</div><div class="s">${total==null?'对象类型数未记录':esc(total)+' 个对象类型'}${m.ont.relations!=null?` / ${esc(m.ont.relations)} 条关系`:''}</div></div>
-   <div class="qa-proof-step"><div class="k">3 · 选择候选表</div><div class="v">${m.all.length} 张候选表</div><div class="s">可选连接关系 ${m.rels.length} 条</div></div>
-   <div class="qa-proof-step actual"><div class="k">4 · SQL 实际执行</div><div class="v">${m.complete?(m.known?`${m.usedTables.length} 张表`:'未核实'):'生成中'}</div><div class="s">${m.complete?joinText:'等待执行结果'}</div></div>
+   <div class="qa-proof-step"><div class="k">3 · 候选范围</div><div class="v">${m.all.length} 张候选表</div><div class="s">可用连接关系 ${m.rels.length} 条</div></div>
+   <div class="qa-proof-step actual"><div class="k">4 · 结果 SQL</div><div class="v">${m.complete?(m.known?`${m.usedTables.length} 张表`:'未核实'):'生成中'}</div><div class="s">${m.complete?joinText:'等待执行结果'}</div></div>
   </div>
   <div class="qa-proof-grid">
-   <section class="qa-proof-panel actual"><h5>查询使用的数据表 <span class="n">同一张表只计一次</span></h5><div class="qa-object-list">${used}</div></section>
+   <section class="qa-proof-panel actual"><h5>${m.complete&&!m.known?'记录中的数据表':'查询使用的数据表'} <span class="n">同一张表只计一次</span></h5><div class="qa-object-list">${used}</div></section>
    <section class="qa-proof-panel"><h5>候选表的选择依据 <span class="n">按匹配方式分组</span></h5><div class="qa-reason-list">${reasons}</div></section>
   </div>
   <section class="qa-proof-panel"><h5>表间连接</h5><div class="qa-relation-note ${m.joinCount===0?'zero':''}">${esc(relationNote)}</div>${m.contextOnly.length?`<div class="qa-proof-meta">未用于查询的候选表（${m.contextOnly.length}）：</div>${dqTableChips(m.contextOnly,12)}`:''}${evidence}${relEvidence}<details><summary>查看关系图（技术证据）</summary>${dqAnchorGraph(a,m)}</details></section>
@@ -166,13 +178,25 @@ function dqAnchorHTML(a,bare){
 
 function dqAncBar(a){
  const bar=$('#dq_ancbar');if(!bar)return;DQ_ANC_LAST=a;
- if(!a||!(a.objects||[]).length){bar.style.display='none';return;}
- const m=dqAnchorModel(a),nm=(m.ont.names||[]).join('、')||'本体名称未记录',joinLabel=m.complete?(m.joinCount===null?'JOIN 待确认':'个 JOIN'):'SQL 生成中';
- bar.style.display='block';bar.innerHTML=`<div class="hd"><span>本体约束</span><span class="ont">${esc(nm)}</span><span class="fun"><span class="qa-bar-chip"><b>${m.all.length}</b> 张候选表</span><span class="qa-bar-chip actual"><b>${m.known?m.usedTables.length:'—'}</b> 张实际用表</span><span class="qa-bar-chip actual"><b>${m.complete?(m.joinCount===null?'—':m.joinCount):'—'}</b> ${joinLabel}</span></span>${m.complete&&m.contextOnly.length?`<span class="qa-bar-note">另有 ${m.contextOnly.length} 张候选表未使用</span>`:''}${a.fallback?`<span class="qa-proof-alert" style="margin:0;padding:3px 7px">${esc(a.fallback)}</span>`:''}<span class="act"><button type="button" class="qa-link" onclick="dqAncToggle()">${DQ_ANC_OPEN?'收起说明 ▴':'查看约束说明 ▾'}</button><button type="button" class="qa-link" onclick="dqAncHighlight()" title="切到本体图谱页并定位本次召回对象">在图谱中定位 ↗</button></span></div>${DQ_ANC_OPEN?`<div class="body">${dqAnchorHTML(a,true)}</div>`:''}`;
+ const m=dqAnchorModel(a);
+ if(!m.all.length&&!m.usedTables.length){bar.style.display='none';return;}
+ const nm=(m.ont.names||[]).join('、')||'本体名称未记录',joinLabel=m.complete?(m.joinCount===null?'JOIN 待确认':'个 JOIN'):'SQL 生成中';
+ bar.style.display='block';bar.innerHTML=`<div class="hd"><span>本体约束</span><span class="ont">${esc(nm)}</span><span class="fun"><span class="qa-bar-chip"><b>${m.all.length}</b> 张候选表</span><span class="qa-bar-chip actual"><b>${m.known?m.usedTables.length:'—'}</b> 张实际用表</span><span class="qa-bar-chip actual"><b>${m.complete?(m.joinCount===null?'—':m.joinCount):'—'}</b> ${joinLabel}</span></span>${m.complete&&m.contextOnly.length?`<span class="qa-bar-note">另有 ${m.contextOnly.length} 张候选表未使用</span>`:''}${a.fallback?`<span class="qa-proof-alert" style="margin:0;padding:3px 7px">${esc(a.fallback)}</span>`:''}<span class="act"><button type="button" class="qa-link" onclick="dqAncToggle()">${DQ_ANC_OPEN?'收起说明 ▴':'查看约束说明 ▾'}</button><button type="button" class="qa-link" onclick="dqAncHighlight()" title="在本体图谱中查看候选对象和查询用表">在图谱中定位 ↗</button></span></div>${DQ_ANC_OPEN?`<div class="body">${dqAnchorHTML(a,true)}</div>`:''}`;
 }
 function dqAncToggle(){DQ_ANC_OPEN=!DQ_ANC_OPEN;dqAncBar(DQ_ANC_LAST);}
+function dqGraphHighlight(a){
+ const m=dqAnchorModel(a),set=new Set(),uploads=new Map();
+ for(const o of a.objects||[]){
+  if(!o?.key||!o.table)continue;
+  set.add(o.key);
+  const table=String(o.table).toLowerCase();
+  if(table.startsWith('up.'))uploads.set(o.key,table);
+ }
+ return {key:m.ont.keys?.[0]||'demo',set,uploads,used:m.used,complete:m.complete,known:m.known};
+}
 function dqAncHighlight(){
- const a=DQ_ANC_LAST;if(!a)return;const gk=((a.ontology||{}).keys||['demo'])[0];
- GRAPH_HL={key:gk,set:new Set((a.objects||[]).map(o=>o.key)),used:new Set((a.used||[]).map(t=>String(t).toLowerCase()))};
+ if(!DQ_ANC_LAST)return;
+ GRAPH_HL=dqGraphHighlight(DQ_ANC_LAST);
+ const gk=GRAPH_HL.key;
  document.querySelector('[data-p=graph]').click();setTimeout(()=>{const sel=$('#g_sel');if(!sel)return;if(![...sel.options].some(o=>o.value===gk)){toast('该图谱不在图谱列表中，无法定位',false);return;}if(sel.value===gk){drawGraph(gk);return;}sel.value=gk;drawGraph(gk);},350);
 }

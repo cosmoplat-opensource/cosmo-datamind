@@ -524,7 +524,7 @@
     },
     {
       "id": "LEGIBLE-01",
-      "criterion": "问数关系图按原尺寸显示、字号不小于 11 px,连线不穿过无关对象框;问数输入栏标签单行显示;后端对象种类在界面有中文名",
+      "criterion": "问数关系图按原尺寸显示，字号不小于 14 px，连线避开无关对象框。问数输入栏的标签单行显示，界面以中文标明对象种类。",
       "tests": [
         "tests/unit/test_qa_anchor_ui.py::test_relation_diagram_stays_readable_and_routes_around_boxes",
         "tests/unit/test_ui_nav.py::test_qa_input_chips_stay_on_one_line",
@@ -1022,8 +1022,10 @@
     },
     {
       "id": "CQ-ROUTE-01",
-      "criterion": "带路线的验收问题按方向核验:顺着工序顺序为可回答,倒过来为不可回答并指出方向不符;候选段为部分可回答,缺直接关系为断开;可逐段指定角色区分流转与返工;结构类问题的无向判定不变",
+      "criterion": "工艺路线按相邻工序核对关系方向和角色。方向相反、角色不符、证据不足和缺少直接关系分别提示。结构连通性按无向路径核验。共用别名无法唯一定位对象时，提示填写对象标识。",
       "tests": [
+        "tests/unit/test_cq_check.py::test_shared_term_requires_an_identifier_even_when_a_path_exists",
+        "tests/unit/test_directed_cq.py::test_routes_and_chains_require_an_unambiguous_business_object",
         "tests/unit/test_directed_cq.py::test_a_route_in_process_order_is_intact",
         "tests/unit/test_directed_cq.py::test_the_same_route_backwards_is_reported_as_reversed_not_answerable",
         "tests/unit/test_directed_cq.py::test_a_candidate_step_is_weak_and_a_missing_step_is_broken",
@@ -1062,7 +1064,7 @@
     },
     {
       "id": "QA-DECISION-01",
-      "criterion": "问数带入锚定对象上的约束与规则;问到未接入的数据时说明缺什么而不用别的字段代替;判定结果与数据库一致并给出 SQL;解释须引用约束或规则及其依据;追踪只沿已验证的关系;没有决策层内容的图谱照常查数;求解失败退回查数;答案附依据卡且内容转义",
+      "criterion": "问数按对象选取约束与规则，说明尚未接入的数据。核对判定结果、SQL 和依据卡，显示前对内容转义。追踪逐段核对关系角色、连接字段和审核结果，标明进度推算条件及取数上限。未配置决策规则或求解失败时按原查询流程处理。",
       "tests": [
         "tests/unit/test_qa_decision.py::test_only_constraints_and_rules_on_anchored_objects_are_carried",
         "tests/unit/test_qa_decision.py::test_a_question_about_data_that_is_not_connected_is_not_answered_from_other_fields",
@@ -1074,6 +1076,10 @@
         "tests/unit/test_qa_decision.py::test_an_explanation_without_a_matching_constraint_or_rule_is_left_to_lookup",
         "tests/unit/test_qa_decision.py::test_tracing_follows_verified_relations_and_reports_progress_against_the_clock",
         "tests/unit/test_qa_decision.py::test_tracing_stops_at_a_hop_the_ontology_has_not_verified",
+        "tests/unit/test_qa_decision.py::test_trace_keeps_invalid_or_missing_schedule_unknown",
+        "tests/unit/test_qa_decision.py::test_trace_requires_the_role_keys_and_review_to_agree",
+        "tests/unit/test_qa_decision.py::test_trace_validates_and_returns_the_statement_used_for_each_step",
+        "tests/unit/test_qa_decision.py::test_trace_never_picks_a_duplicate_lookup_or_a_partial_dictionary",
         "tests/unit/test_qa_decision.py::test_monitor_lists_every_rule_with_its_hit_count",
         "tests/unit/test_qa_decision.py::test_lookup_card_names_constraints_used_and_flags_weak_spots",
         "tests/unit/test_qa_decision.py::test_server_falls_back_to_lookup_when_the_solver_fails",
@@ -3371,8 +3377,12 @@
         "tests/unit/test_qa_literal_table_recall.py::test_literal_table_survives_chinese_adjacency_and_generic_hits",
         "tests/unit/test_qa_literal_table_recall.py::test_literal_table_does_not_match_a_different_identifier",
         "tests/unit/test_qa_literal_table_recall.py::test_literal_count_offline_returns_actual_rows_in_both_flows",
-        "tests/unit/test_qa_literal_table_recall.py::test_successful_quoted_sql_is_counted_as_actual_table_use",
-        "tests/unit/test_qa_literal_table_recall.py::test_quoted_table_does_not_trigger_false_intent_mismatch"
+        "tests/unit/test_qa_literal_table_recall.py::test_quoted_sql_has_the_same_source_in_the_explanation_and_intent",
+        "tests/unit/test_qa_anchor_ui.py::test_main_and_attached_tables_keep_distinct_bindings",
+        "tests/unit/test_qa_anchor_ui.py::test_unused_cte_does_not_supply_tables_or_join_evidence",
+        "tests/unit/test_qa_anchor_ui.py::test_term_expansion_explains_which_input_matched",
+        "tests/unit/test_intent_check.py::test_business_link_cannot_be_inferred_from_a_disputed_or_nonbusiness_relation",
+        "tests/unit/test_intent_check.py::test_nested_terms_and_physical_identifiers_match_the_same_object_as_acceptance_checks"
       ]
     },
     {

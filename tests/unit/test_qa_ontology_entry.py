@@ -40,13 +40,14 @@ def test_graph_profile_distinguishes_main_upload_and_unavailable(order_sources):
 def test_qa_anchor_qualifies_upload_and_removes_unavailable_binding(order_sources, monkeypatch):
     ir = {"objects": [
         {"id": "a", "table": "fact_order"},
-        {"id": "b", "table": "upload_order"},
+        {"id": "b", "tables": ["upload_order"]},
         {"id": "c", "table": "external_order"},
     ], "links": []}
     monkeypatch.setattr(server, "_anchor_ir", lambda keys: (json.loads(json.dumps(ir)), ["custom"], ""))
     actual, keys, fallback, profile = server._qa_anchor_ir(["custom"])
     assert (keys, fallback, profile["queryable"]) == (["custom"], "", True)
     assert [o.get("table") for o in actual["objects"]] == ["fact_order", "up.upload_order", None]
+    assert actual["objects"][1]["tables"] == ["up.upload_order"]
     assert actual["objects"][2]["qa_unavailable_table"] == "external_order"
 
 

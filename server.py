@@ -2091,7 +2091,10 @@ def _qa_anchor_ir(graph_keys=None):
         if low in main:
             obj["table"] = table
         elif low in uploads:
-            obj["table"] = "up." + table
+            qualified = "up." + table
+            if obj.get("tables"):
+                obj["tables"] = [qualified if t.lower() == low else t for t in ir_shape.table_bindings(obj)]
+            obj["table"] = qualified
         else:
             obj["qa_unavailable_table"] = table
             obj.pop("table", None)
@@ -2117,9 +2120,7 @@ def _qa_scope_error(requested_keys, actual_keys, fallback, profile):
 
 
 def _trace_objs(trace, objs, reason, hits=None):
-    """把一批入选对象按入选理由记进锚定轨迹(DR-032);同一对象只记首次理由。
-    hits: {表名: [命中的问句词]} —— 锚定「凭什么选中它」的证据(DR-033)。
-    按表名关联而非对象主键:主键在缺 id/name 时以序号代替,两处序号未必一致。"""
+    """按表名记录首次入选原因。匹配词包括问句原词、术语扩展词和字段名。"""
     if trace is None: return
     seen = {o["table"] for o in trace.setdefault("objects", []) if o.get("table")}
     for i, o in enumerate(objs):
@@ -2142,11 +2143,9 @@ def _qa_literal_tables(question, objects):
 
 
 def build_context(question, focus_tables=None, trace=None, graph_keys=None):
-    """从本体挑相关表/列/指标,组紧凑 schema 上下文。
-
-    graph_keys:用户选中的本体图谱 → 作为锚定本体源(DR-033)。
-    focus_tables:用户显式点选的表 → 直接限定(点了就用这几张,不再打分)。
-    trace 传入 dict 时,同步记录**这次召回锚定到了本体的哪些对象与关系、凭什么命中**(DR-032)。"""
+    """按所选本体和问题匹配数据表、字段及指标。指定表名时仅使用指定范围。
+    trace 记录候选表的入选依据、术语匹配和可选连接关系。
+    """
     ir, akeys, _miss, _profile = _qa_anchor_ir(graph_keys)
     import workload_concepts
     semantic = workload_concepts.scoped(ir, [o['table'] for o in ir.get('objects', []) if o.get('table')])
@@ -2218,7 +2217,10 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
                              "unit": m.get("unit") or "", "status": m.get("status") or "",
                              "caliber": metric_contract.describe(m) if metric_contract.is_contract(m) else ""})
     kws = [w for w in re.split(r"[,，。？?\s]+", question) if w]
-    kws += expand_terms(question)          # A1 术语扩展:词典同义/中英互补词并入匹配
+    expansions = _term_expansions(question)
+    kws.extend(expansions)
+    if trace is not None:
+        trace["term_expansions"] = expansions
     try:
         _standards = _governance().terms(question,governance_model.bindings(ir),focus_tables)
     except (ValueError, sqlite3.Error, OSError):
@@ -2226,10 +2228,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     for item in _standards:
         kws.extend([item["table"],item["column"]])
     def hits_of(txt):
-        """问句词/扩展词在该对象语料里的命中。
-
-        ≤2 字符的英文缩写只认整词:术语词典把「销售订单」扩展出 so,而 so 作子串会命中
-        reason_code、sensor_id,把停机、报警这类无关表拉进上下文(命中证据视图暴露的真实污染)。"""
+        """匹配问句用词和扩展词。两字符以内的英文缩写按整词匹配，避免 so 命中 sensor。"""
         out, toks = [], None
         for w in kws:
             if not w: continue
@@ -2240,13 +2239,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         return out
     def score(txt): return len(hits_of(txt))
     def cn_hits(*groups):
-        """反向匹配:拿本体自己的中文词去问句里找。
-
-        中文问句不做分词,按标点/空格切出来常常整句就是一个词元 ——「车间近期产能怎么样」
-        切不出「产能」,所以正向匹配(问句词 ∈ 对象语料)对中文几乎必然落空,中文召回一直
-        只能靠术语词典折成英文。反过来把本体自带的中文词当词典去问句里查,不需要分词器,
-        结果确定,且给对象补的业务别名从此真正生效。
-        ≤1 字的词不参与:单字满篇皆是,会把无关表拉进上下文。"""
+        """在连续的中文问句中查找本体名称、别名和字段名，排除单字匹配。"""
         out = []
         for g in groups:
             for t in (g or []):
@@ -2282,7 +2275,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     _owners = _value_owners(question, [x for x in ir.get("objects", []) if x.get("table")], found=_found)
     _deg = {}
     for _r in _rels(ir)[0]:
-        if _r.get("status") == "verified":
+        if cq_check.relation_is_strong(_r):
             for _k in (_r.get("source_concept") or _r.get("source"), _r.get("target_concept") or _r.get("target")):
                 _deg[_k] = _deg.get(_k, 0) + 1
     # 只有绑表对象能进 schema 上下文;混合本体(部分对象是纯概念)里若不滤,
@@ -2468,19 +2461,26 @@ def _gloss_pairs():
     _GLOSS_CACHE.update(ts=time.time(), pairs=pairs)
     return pairs
 
-def expand_terms(question):
-    """A1 术语扩展检索:问句命中词典中文 → 补英文同义词(反之亦然),提升表/列匹配召回。
-    只扩展长度≥2 的中文 / ≥3 的英文,防单字噪声;上限 12,防上下文爆炸。"""
-    ql = (question or "").lower()
-    out, seen = [], set()
+def _term_expansions(question):
+    """从术语词典选取至多 12 个扩展词，保留各词对应的问句原词。"""
+    question = question or ""
+    ql = question.lower()
+    out = {}
     for en, cn in _gloss_pairs():
-        if len(out) >= 12: break
-        w = None
-        if len(cn) >= 2 and cn in question and en.lower() not in ql: w = en
-        elif len(en) >= 3 and en.lower() in ql and cn not in question: w = cn
-        if w and w not in seen:
-            seen.add(w); out.append(w)
+        if len(out) >= 12:
+            break
+        if len(cn) >= 2 and cn in question and en.lower() not in ql:
+            out.setdefault(en, cn)
+        elif len(en) >= 3 and cn not in question:
+            start = ql.find(en.lower())
+            if start >= 0:
+                out.setdefault(cn, question[start:start + len(en)])
     return out
+
+
+def expand_terms(question):
+    return list(_term_expansions(question))
+
 
 _SQL_KW = {"on", "where", "group", "order", "left", "right", "inner", "outer", "cross",
            "join", "select", "limit", "using", "as", "union", "having", "with"}
@@ -5760,13 +5760,13 @@ def _qa_anchor_explanation(anchor, results=None):
             continue
         sql_count += 1
         try:
-            parsed = sql_structure.analyze(sql)
+            parsed = sql_structure.analyze(sql, referenced_only=True)
         except (sql_structure.ParseError, RecursionError):
             complete = False
             continue
         join_count += parsed["join_count"]
         for table in parsed["tables"]:
-            tables[table.removeprefix("up.")] = None
+            tables[table] = None  # up.orders 和主库的 orders 是两张表。
 
     # 规划期间尚未执行查询。执行后如有结果无法解析，不推断其余候选表是否参与查询。
     context_only = [str(o["table"]) for o in objects

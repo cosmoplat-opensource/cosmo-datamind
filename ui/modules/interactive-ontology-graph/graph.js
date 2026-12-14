@@ -177,12 +177,20 @@ export class GraphView {
     const circleMaximum = Math.max(88, Math.min(104, this.options.labelWidth * .45));
     let width = isBox ? wanted : this.options.dynamicLabelWidth ? Math.max(80, Math.min(circleMaximum, Math.ceil(widthOf(text)) + 24)) : circleMaximum;
     const lines = linesOf(text, isBox ? wanted - 20 : width - 16, isBox ? 4 : 3);
-    // 圆形节点要容纳文本框的四角，下方另留实例计数的位置。
-    if (!isBox) width = Math.max(width, Math.ceil(Math.hypot(
-      Math.max(...lines.map(widthOf)) + 10, lines.length * lineHeight + (individualCount ? 28 : 8))));
-    let height = isBox ? Math.max(44, lines.length * lineHeight + 22 + (individualCount ? 18 : 0)) : width;
+    const labelHeight = lines.length * lineHeight;
+    const badgeHeight = 24, inset = 8;
+    const badgeWidth = individualCount ? Math.max(28, widthOf(String(individualCount)) + 12) : 0;
+    const minHeight = labelHeight + (individualCount ? badgeHeight + 26 : 22);
+    if (!isBox) {
+      // 名称四角和计数框下沿均需落在圆内。按下沿到圆底的距离计算可容纳该弦长的直径。
+      const labelDiameter = Math.hypot(Math.max(...lines.map(widthOf)) + 10,
+        labelHeight + (individualCount ? 28 : 8));
+      const badgeDiameter = badgeWidth ** 2 / (4 * inset) + inset;
+      width = Math.ceil(Math.max(width, labelDiameter, minHeight, badgeDiameter));
+    }
+    let height = isBox ? Math.max(44, minHeight) : width;
     if (this.options.scaleByIndividuals && node.type === 'class') {
-      const factor = 1 + Math.min(0.45, Math.sqrt(node.individuals?.length || 0) * 0.035);
+      const factor = 1 + Math.min(0.45, Math.sqrt(individualCount) * 0.035);
       width *= factor; height *= factor;
     }
     const pos = this.positions.get(node.id); pos.width = width; pos.height = height; pos.box = isBox;
@@ -203,9 +211,9 @@ export class GraphView {
     lines.forEach((line, index) => textElement.append(element('tspan', { x: 0, y: (index - (lines.length - 1) / 2) * lineHeight + 5 - (individualCount ? 10 : 0) }, line)));
     dom.append(textElement);
     if (individualCount) {
-      const badgeWidth = Math.max(28, widthOf(String(individualCount)) + 12);
-      const badgeY = height / 2 - 17;
-      dom.append(element('rect', { x: -badgeWidth / 2, y: badgeY - 9, width: badgeWidth, height: 18, rx: 9,
+      const badgeY = height / 2 - inset - badgeHeight / 2;
+      dom.append(element('rect', { x: -badgeWidth / 2, y: badgeY - badgeHeight / 2,
+        width: badgeWidth, height: badgeHeight, rx: badgeHeight / 2,
         fill: selected ? '#f6c66f' : '#c7ddf8', 'pointer-events': 'none' }));
       dom.append(element('text', { x: 0, y: badgeY + 5, 'text-anchor': 'middle', 'font-size': 14,
         'font-family': 'system-ui, sans-serif', 'font-weight': 650, fill: '#315176',

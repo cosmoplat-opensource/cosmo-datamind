@@ -1,5 +1,13 @@
 /* 本体图谱渲染(G6):节点/连线样式、布局参数、初始视图与孤立对象排布。
  * 由 index.html 主脚本中的 drawGraph 等调用;依赖主脚本里的 $、GKIND、GEST(调用时已定义)。 */
+function gNodeUsed(n,hl){
+ // 图谱保留原始表名。只有本次查询明确绑定到上传库的节点才可匹配相应的 up. 表。
+ const upload=hl.uploads?.get(n.id);
+ return (n.tables||[]).some(t=>{
+  const name=String(t).toLowerCase();
+  return hl.used.has(upload==='up.'+name?upload:name);
+ });
+}
 function _g6build(g,hl){
  // 节点多时连线标签默认隐藏、悬停显示:几十条边汇到同一主表时,标签互相叠压、被连线穿过
  const quietLabels=g.nodes.length>40;
@@ -10,7 +18,7 @@ function _g6build(g,hl){
   Array.from(text).reduce((w,ch)=>w+(/[a-z0-9_]/.test(ch)?9:15),0);
  const nodes=g.nodes.map(n=>{const kk=GKIND[n.kind]||GKIND.object;
   const on=!hl||hl.set.has(n.id);
-  const hit=hl&&(n.tables||[]).some(t=>hl.used.has(String(t).toLowerCase()));
+  const hit=hl&&gNodeUsed(n,hl);
   const _lb=(n.quality_alerts?'⚠ ':'')+String(n.name||n.id), _cjk=/[\u4e00-\u9fa5]/.test(_lb), _cap=_cjk?14:24;
   const lines=n.governance&&_lb.includes('.')?[_lb.slice(0,_lb.lastIndexOf('.')),_lb.slice(_lb.lastIndexOf('.')+1)]:[_lb];
   const label=lines.map(part=>{
@@ -23,7 +31,7 @@ function _g6build(g,hl){
   const tw=Math.max(...label.split('\n').map(width));
   return {id:n.id,label,kind:n.kind,_n:n,size:[Math.max(n.governance?100:132,Math.ceil(tw)+28),lines.length>1?58:42],
   style:{fill:hit?'#fff1d2':on?kk.fill:'#F6F7FA',stroke:n.quality_alerts&&on?'#c65123':hit?'#97520a':on?kk.stroke:'#DDE1EA',lineWidth:hit?4:(on?2:1),radius:8},
-  labelCfg:{style:{fill:hit?'#723700':on?kk.text:'#A9B0BF',fontSize:16,fontWeight:600}}};});
+  labelCfg:{style:{fill:hit?'#723700':on?kk.text:'#626c80',fontSize:16,fontWeight:600}}};});
  const edgeLabel=chars=>{
   if(width(chars.join(''))<=112)return chars.join('');
   const text=chars.slice(0,14);
@@ -37,7 +45,7 @@ function _g6build(g,hl){
   const label=edgeLabel(Array.from(name));
   return {source:e.s,target:e.t,label,_e:e,
   style:{stroke:st.c,lineWidth:st.w,lineDash:st.d,endArrow:{path:G6.Arrow.triangle(7,8,0),fill:st.c}},
-  labelCfg:{autoRotate:false,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#C7CBD6':tint||(st.c==='#dc2626'?'#a71e1e':e.status==='verified'?'#4b607c':e.status==='asserted'?'#3546ab':'#a34b00'),fontSize:15,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
+  labelCfg:{autoRotate:false,style:{fill:(hl&&!(hl.set.has(e.s)&&hl.set.has(e.t)))?'#657084':tint||(st.c==='#dc2626'?'#a71e1e':e.status==='verified'?'#4b607c':e.status==='asserted'?'#3546ab':'#a34b00'),fontSize:15,opacity:quietLabels?0:1,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:quietLabels?0:1}}}};});
  // 同一对对象的不同角色和反向关系各用一条弧线，避免覆盖彼此的标签和点击区域。
  const pairs=new Map();
  for(const edge of edges){
@@ -55,8 +63,8 @@ function _g6build(g,hl){
  }
  return {nodes,edges};
 }
-function _g6layout(lay,n,governed=false){const big=n>40;
- return lay==='dagre'?{type:'dagre',rankdir:'LR',align:'UL',nodesep:big?14:26,ranksep:governed?82:big?70:72,controlPoints:true}
+function _g6layout(lay,n,governed=false,compact=false){const big=n>40;
+ return lay==='dagre'?{type:'dagre',rankdir:'LR',align:'UL',nodesep:big?14:26,ranksep:governed?82:big?70:compact?52:72,controlPoints:true}
   :lay==='force'?{type:'force',preventOverlap:true,linkDistance:130,nodeStrength:-70,edgeStrength:.6}
   :lay==='circular'?{type:'circular'}:{type:'radial',unitRadius:130,preventOverlap:true,nodeSize:120};}
 function g6render(containerId,g,lay,opts){opts=opts||{};
@@ -66,7 +74,7 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
  // 孤立对象不参与分层布局,布局完成后按网格排在连通部分下方;此时关闭初始动画,免得动画把网格位置覆盖掉
  const iso=nodes.filter(n=>!degrees[n.id]);
  const gridIso=lay==='dagre'&&iso.length>=8&&iso.length<nodes.length;
- const graph=new G6.Graph({container:containerId,width:c.offsetWidth,height:c.offsetHeight||480,layout:_g6layout(lay,nodes.length,edges.some(e=>e._e.relation_kind)),
+ const graph=new G6.Graph({container:containerId,width:c.offsetWidth,height:c.offsetHeight||480,layout:_g6layout(lay,nodes.length,edges.some(e=>e._e.relation_kind),edges.every(e=>Array.from(e.label).length<=3)),
   defaultNode:{type:'rect',size:[132,42],style:{radius:8},anchorPoints:[[0,0.5],[1,0.5]]},
  defaultEdge:{type:lay==='dagre'?'polyline':'quadratic',style:{radius:12,offset:18}},
   modes:{default:['drag-canvas','zoom-canvas','drag-node']},fitView:false,animate:!gridIso});

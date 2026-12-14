@@ -177,8 +177,10 @@ def main() -> int:
         counts = q["cq"]["counts"]
         require(counts == {"answerable": 0, "partial": 1, "unanswerable": 0},
                 f"单一别名不应把多概念问题误判为可答: {counts}")
-        require("仅锚定到一个对象" in q["cq"]["items"][0]["reason"], "部分支撑原因不清晰")
-        return {"counts": counts, "verdict": q["cq"]["items"][0]["verdict"]}
+        item = q["cq"]["items"][0]
+        require(len(item["anchors"]) == 1 and "只识别出一个对象" in item["reason"]
+                and "期望对象" in item["fix"], "未说明只识别出一个对象及补充对象范围的方法")
+        return {"counts": counts, "verdict": item["verdict"]}
 
     def round7():
         cq = {"q": "供应商与采购订单能否关联？", "expect": ["dim_supplier", "fact_purchase_order"]}

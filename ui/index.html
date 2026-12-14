@@ -195,7 +195,7 @@ a{color:var(--acc)}
 .sk-card.sel{border-color:var(--acc);background:#F7F9FF}
 .sk-card .nm{font-size:14px;font-weight:600;color:var(--txt)} .sk-card .badge{font-size:12px;background:#EEF2FF;color:var(--acc);border-radius:4px;padding:1px 6px;margin-left:6px}
 .sk-card .ds{font-size:12px;color:var(--sub);margin-top:4px}
-</style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=2"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=2"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=3"><link rel="stylesheet" href="/assets/styles/robotics.css?v=17"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"></head><body>
+</style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=2"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=2"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=17"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small>数据智脑 · 治理 × 本体 × 问数</small></div>
  <div class="tools">
@@ -735,13 +735,13 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=8"></script>
 <script src="/assets/modules/qa-history.js?v=2"></script>
-<script src="/assets/modules/qa-anchor.js?v=6"></script>
+<script src="/assets/modules/qa-anchor.js?v=7"></script>
 <script src="/assets/modules/evidence-card.js?v=3"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
 <script src="/assets/modules/governance.js?v=2"></script>
 <script src="/assets/modules/qa-evaluation.js"></script>
-<script src="/assets/modules/graph-render.js?v=6"></script>
+<script src="/assets/modules/graph-render.js?v=7"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=2"></script>
@@ -956,7 +956,7 @@ const estDash=st=>(st&&st.d?st.d.join(' '):'');
 const GEST=EST;   // 兼容既有引用名
 let GRAPH_CUR={key:'demo',nodes:[],edges:[]};
 // 共享 G6 渲染(本体图谱 + 建模工作台复用，统一布局/配色/自适应)
-let GRAPH_HL=null;      // 从深度问数跳来的锚定高亮:{key, set：锚定对象, used:SQL 实际用到的表}
+let GRAPH_HL=null;      // 本次问数的候选对象和结果 SQL 引用的表
 let graphDrawSequence=0, graphDetailSequence=0;
 async function drawGraph(k){const seq=++graphDrawSequence;++graphDetailSequence;$('#g_detail').style.display='none';const g=await J('/api/graph/'+k);if(G_DELETED_SELECTION||seq!==graphDrawSequence)return;
  if(g.error||!Array.isArray(g.nodes)){$('#g_info').textContent=g.error||'图谱加载失败';return;}
@@ -977,10 +977,12 @@ async function drawGraph(k){const seq=++graphDrawSequence;++graphDetailSequence;
  const hl=(business&&GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
  const hb=$('#g_hlbar');
  if(hl&&hb){const inG=g.nodes.filter(x=>hl.set.has(x.id)).length;
-  const matched=g.nodes.filter(x=>(x.tables||[]).some(t=>hl.used.has(String(t).toLowerCase()))).length;
+  const matched=g.nodes.filter(x=>gNodeUsed(x,hl)).length;
+  const evidence=hl.known?`。图中 <b>${matched}</b> 个对应 SQL 使用的表`
+   :hl.complete?`。取数记录不完整，已识别出 <b>${matched}</b> 个关联对象`:'。等待查询结果';
   hb.style.display='block';
   hb.innerHTML=`<b style="color:#3046cf">本次查询</b>　图中共 ${g.nodes.length} 个对象类型，候选对象类型 <b>${inG}</b> 个`
-   +(matched?`，其中 <b>${matched}</b> 个对应 SQL 使用的表（浅黄色、粗边框）`:'')
+   +evidence+(matched?'（浅黄色、粗边框）':'')
    +`　<a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮</a>`;
   if(inG===0)toast('当前图谱不含本次查询的候选对象',false);}
  else if(hb)hb.style.display='none';

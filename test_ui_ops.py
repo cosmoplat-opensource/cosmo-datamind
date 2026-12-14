@@ -263,10 +263,10 @@ async def main():
                 "锚定本体名 = 选中的图谱", f"{picked[1][:12]} | 卡片: {t2[:120]}")
             (ok if "示例企业数据本体" not in t2 else bad)("未回落到示例本体")
             (ok if "锚定本体" in t2 else bad)("执行记录含『锚定本体』步骤")
-            steps = ("分析问题", "本体范围", "选择候选表", "SQL 实际执行")
+            steps = ("1 · 查询问题", "2 · 本体范围", "3 · 候选范围", "4 · 结果 SQL")
             positions = [t2.find(step) for step in steps]
             (ok if min(positions) >= 0 and positions == sorted(positions) else bad)(
-                "依次显示分析问题、本体范围、选择候选表和 SQL 实际执行", str(positions))
+                "依次显示查询问题、本体范围、候选范围和结果 SQL", str(positions))
             nrect = await pg.evaluate(
                 "document.querySelectorAll('#p_chat .dq-card:last-of-type svg rect').length")
             (ok if nrect > 0 else bad)("选中本体后仍画出锚定子图", f"{nrect} 框")

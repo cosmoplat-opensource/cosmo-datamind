@@ -1370,7 +1370,8 @@ chk("AO17 构建器落结构化 JOIN 键(不再只写进 note 文本)",
 chk("AO18 旧构建产物的键可从 note 回填并标来源",
     _srvmod._rel_keys({"note": "order_id→fact_delivery.order_id 重叠90%·父键唯一"})[:3]
     == ("order_id", "order_id", "note"))
-chk("AO19 UI 标出键降级与键来源", "键存疑·已降级" in _qa_anchor and "键·备注回填" in _qa_anchor)
+chk("AO19 区分键名不匹配与从备注读取的连接键",
+    "键名不匹配，未采用" in _qa_anchor and "连接键取自备注" in _qa_anchor and "dropped_key" in _qa_anchor)
 chk("AO20 问数流推送『锚定本体』步骤", "anchor_ontology" in open("server.py", encoding="utf-8").read())
 # 短缩写污染:词典把「销售订单」扩展出 so,子串匹配会命中 reason_code / sensor_id
 _t5 = {}; _srvmod.build_context("各客户的销售订单金额排名", trace=_t5, graph_keys=["built_9c3fd1"])

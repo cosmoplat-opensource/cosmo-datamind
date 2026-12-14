@@ -104,6 +104,9 @@ def test_upload_focus_narrows_multitable_graph(qa_http,route,monkeypatch):
     monkeypatch.setattr(server,'_match_qa_skill',lambda q:{'analyses':[{'sql':'SELECT COUNT(*) AS n FROM up.uploaded'}]})
     answer,_,_=ask(qa_http,route,tables=['up.uploaded'],nocache=True)
     assert answer['results'][0]['data']['rows']==[{'n':0}]
+    explanation = answer['anchor']['explanation']
+    assert explanation['used_tables'] == ['up.uploaded']
+    assert explanation['context_only_tables'] == []
 
 
 @pytest.mark.parametrize('route',ROUTES)

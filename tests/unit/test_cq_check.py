@@ -204,3 +204,13 @@ def test_chain_verdicts_and_gap_conversion():
     missing = cq_check.check_chain(["甲方", "戊方"], ir)
     assert missing["verdict"] == "unanswerable"
     assert cq_check.chain_gaps(missing)[0]["type"] == "chain_missing_node"
+
+
+def test_shared_term_requires_an_identifier_even_when_a_path_exists():
+    ir = {"objects": [{"id": "a", "aliases": ["供方"]}, {"id": "b", "aliases": ["供方"]}],
+          "links": [{"source": "a", "target": "b", "status": "verified"}]}
+    unresolved = cq_check.check_one("供方有哪些", ir)
+    assert unresolved["verdict"] == "unanswerable" and "指代不唯一" in unresolved["reason"]
+    resolved = cq_check.check_one("供方有哪些", ir, ["b"])
+    assert resolved["verdict"] == "answerable"
+    assert [a["key"] for a in resolved["anchors"]] == ["b"]

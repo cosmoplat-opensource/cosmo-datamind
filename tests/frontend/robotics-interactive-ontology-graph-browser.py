@@ -109,8 +109,11 @@ def test_device_class_layout(live):
       for (const badge of svg.querySelectorAll('.individual-count')) {
         const b = badge.previousElementSibling.getBoundingClientRect(), t = badge.getBoundingClientRect();
         if (t.left < b.left || t.right > b.right || t.top < b.top || t.bottom > b.bottom ||
-            t.top <= badge.parentNode.querySelector('text').getBoundingClientRect().bottom)
-          throw Error('实例数与节点名或计数框重叠');
+            b.top <= badge.parentNode.querySelector('text').getBoundingClientRect().bottom)
+          throw Error('实例数与节点名或计数框重叠 ' + JSON.stringify({b,t}));
+        const circle = badge.parentNode.querySelector('circle').getBoundingClientRect();
+        const dx = b.width/2, dy = b.bottom - (circle.top+circle.bottom)/2;
+        if (Math.hypot(dx,dy) > circle.width/2) throw Error('实例计数框超出节点');
       }
       const boxes = [...nodes.map(n => n.querySelector('circle')), ...labels].map(e => {
         const b = e.getBoundingClientRect();

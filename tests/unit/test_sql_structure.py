@@ -116,3 +116,23 @@ def test_index_hints_and_materialization_do_not_create_data_sources():
     assert _tables("((SELECT * FROM x))") == ["x"]
     assert S.analyze("SELECT * FROM t WHERE absent.id=t.id")["pairs"] == []
     assert _tables("SELECT * FROM t JOIN (a JOIN b USING(x)) USING(y)") == ["a", "b", "t"]
+
+
+def test_cte_projection_keeps_validation_and_result_scopes_separate():
+    sql = """WITH hidden AS (SELECT * FROM archive JOIN history USING(id)),
+                  live AS (SELECT * FROM orders JOIN customers USING(id))
+             SELECT * FROM live a JOIN live b USING(id)"""
+    validation = S.analyze(sql)
+    assert set(validation["tables"]) == {"orders", "customers", "archive", "history"}
+    assert validation["join_count"] == 3
+    result = S.analyze(sql, referenced_only=True)
+    assert result["tables"] == ["orders", "customers"]
+    assert result["join_count"] == 2
+
+
+def test_cte_projection_uses_declaration_scope_with_recursion_and_shadowing():
+    sql = """WITH RECURSIVE a AS (SELECT * FROM b),
+                  b AS (SELECT id FROM source UNION ALL SELECT id+1 FROM b WHERE id < 3)
+             SELECT * FROM (WITH b AS (SELECT id FROM ignored) SELECT id FROM a)
+             UNION ALL SELECT id FROM main.b"""
+    assert S.analyze(sql, referenced_only=True)["tables"] == ["source", "b"]
