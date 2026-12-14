@@ -1473,10 +1473,11 @@ async function chatInit(){
  dqRenderHist();dqRenderAtts();
  const m=await J('/api/metrics');
  if(m.error){$('#iq_info').textContent=m.error;return;}
- $('#iq_sel').innerHTML=Object.entries(m).map(([k,arr])=>`<optgroup label="${esc(k)}">`+arr.filter(x=>x.table&&x.value_col).map(x=>`<option>${esc(x.name)}</option>`).join('')+'</optgroup>').join('');}
+ $('#iq_sel').innerHTML=Object.entries(m).map(([k,arr])=>`<optgroup label="${esc(k)}">`+arr.filter(x=>x.table&&(x.value_col||x.measure?.agg)&&!x.suspension).map(x=>`<option value="${esc(x.id||x.name)}" data-version="${esc(x.model_version)}">${esc(x.name)} · ${esc(x.id||x.table)}</option>`).join('')+'</optgroup>').join('');}
 async function instantQ(){const n=$('#iq_sel').value;if(!n)return;
- const d=await J('/api/metric/quick?name='+encodeURIComponent(n));
- if(d.error){$('#iq_info').textContent=d.error;return}
+ const version=$('#iq_sel').selectedOptions[0].dataset.version;
+ const d=await J('/api/metric/quick?name='+encodeURIComponent(n)+'&version='+encodeURIComponent(version));
+ if(d.error){$('#iq_chart').style.display='none';$('#iq_info').textContent=d.error;return}
  $('#iq_info').textContent=`${d.source} · ${d.agg}${d.unit?' · '+d.unit:''}${d.agg_note?' · '+d.agg_note:''}${d.status?' · '+((MST[d.status]||[0,d.status])[1]):''}`;  // 一并展示聚合方式说明(如比率取月均为近似)，透明不误导
  const el=$('#iq_chart');el.style.display='block';
  appMetricChart(el,d);}

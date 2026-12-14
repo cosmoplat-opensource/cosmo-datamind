@@ -59,6 +59,11 @@ def normalize_kind(kind, *, name="", cn="", table="", definition=""):
     if head:
         return head, None if raw == head else {"ice": "information_artifact_term", "event": "event_or_process_term",
                                                "object": "located_or_material_term"}[head]
+    technical = (table or name or "").casefold()
+    if re.search(r"(?:^|_)production_line$", technical):
+        return "object", None if raw == "object" else "located_or_material_term"
+    if re.search(r"(?:^|_)(?:reason|daily|monthly|summary)$", technical):
+        return "ice", None if raw == "ice" else "information_artifact_term"
     value = _text(name, cn, table)
     if _INFORMATION_TERMS.search(value):
         return "ice", None if raw == "ice" else "information_artifact_term"

@@ -5007,6 +5007,57 @@
         "tests/unit/test_governance_entrypoints.py::test_role_keys_with_a_shared_component_offer_complete_alternatives",
         "tests/unit/test_governance_entrypoints.py::test_skipped_standard_from_an_unselected_table"
       ]
+    },
+    {
+      "id": "ONT-SCOPE-057",
+      "decision": "DR-196",
+      "iteration": "IR-057",
+      "status": "delivered",
+      "criterion": "多模型与单模型采用相同的指标条件，缓存不改变结果。审核操作绑定指标标识及版本。",
+      "tests": [
+        "tests/unit/test_deepqa_application_http.py::test_combined_models_use_the_same_conditions_with_and_without_cache",
+        "tests/unit/test_deepqa_application_http.py::test_role_queries_cannot_reuse_rejected_connections",
+        "tests/unit/test_bp_metrics.py::test_metric_review_binds_the_displayed_definition",
+        "tests/unit/test_ontology_contracts.py::test_terms_require_the_requested_measure_and_scale"
+      ]
+    },
+    {
+      "id": "ONT-CALC-057",
+      "decision": "DR-196",
+      "iteration": "IR-057",
+      "status": "delivered",
+      "criterion": "按计数汇总比率，逐对象核对月末快照，复算差异和数据元变更可追溯。",
+      "tests": [
+        "tests/unit/test_ontology_contracts.py::test_ratio_uses_observation_counts",
+        "tests/unit/test_ontology_contracts.py::test_month_end_per_warehouse",
+        "tests/unit/test_ontology_contracts.py::test_reconciliation_blocks_and_recovers_from_real_reference",
+        "tests/unit/test_ontology_contracts.py::test_snapshot_and_current_units"
+      ]
+    },
+    {
+      "id": "ONT-EXPORT-057",
+      "decision": "DR-196",
+      "iteration": "IR-057",
+      "status": "delivered",
+      "criterion": "归档和交换保留模型身份、字段及关系的业务审核结论，报告无校验对象的情况。",
+      "tests": [
+        "tests/unit/test_turtle_iris.py::test_export_scopes_equivalent_names_and_separates_candidate_evidence",
+        "tests/unit/test_graph_management.py::test_forge_uses_the_same_named_snapshot_for_rdf_and_json",
+        "tests/unit/test_turtle_iris.py::test_quick_build_freezes_physical_fields_and_unreviewed_definitions",
+        "tests/unit/test_turtle_iris.py::test_local_definition_and_structured_diagnostics",
+        "tests/unit/test_ontology_contracts.py::test_semantic_review_in_projections"
+      ]
+    },
+    {
+      "id": "ONT-REVIEW-057",
+      "decision": "DR-196",
+      "iteration": "IR-057",
+      "status": "delivered",
+      "criterion": "技术复核记录与发布内容一致，动作审批使用发起申请时的定义。",
+      "tests": [
+        "tests/unit/test_ontology_contracts.py::test_technical_review_cannot_be_reused",
+        "tests/unit/test_action_boundary_regressions.py::test_pending_approval_uses_requested_definition"
+      ]
     }
   ],
   "planned_requirements": []

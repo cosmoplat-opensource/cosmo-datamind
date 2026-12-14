@@ -638,6 +638,8 @@ def ir_to_graph(key, ir):
             **({"role": link["role"]} if link.get("role") else {}),
             "overlap": link.get("overlap_pct", link.get("overlap")),
             "human_review": link.get("human_review", ""),
+            "usable": cq_check.relation_is_strong(link),
+            "relation_id": link.get("relation_id") or link.get("id") or "",
             **_iof_edge_ann(link, verb, categories.get(left), categories.get(right), bfo_enabled),
         })
     return {"nodes": nodes, "edges": edges}
@@ -1041,7 +1043,7 @@ def _join_hints(ir, tables, pairs=None):
     o2t = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
     out = []
     for l in rels:
-        if l.get("status") not in ("verified", "asserted"): continue
+        if not cq_check.relation_is_strong(l): continue
         st, tt = o2t.get(l.get(sk)), o2t.get(l.get(tk))
         if not st or not tt or st.lower() not in tl or tt.lower() not in tl: continue
         ck, pk, ksrc = _rel_keys(l)
@@ -1072,7 +1074,7 @@ def _join_hints(ir, tables, pairs=None):
     if len(out) < 12:
         adj = {}                                     # table → [(邻表, 本端键, 邻端键)]
         for l in rels:
-            if l.get("status") not in ("verified", "asserted"): continue
+            if not cq_check.relation_is_strong(l): continue
             ck, pk, _ = _rel_keys(l)
             st, tt2 = o2t.get(l.get(sk)), o2t.get(l.get(tk))
             if not (ck and pk and st and tt2) or not dao_core.name_ok(ck, tt2, pk, child_table=st): continue
@@ -1781,27 +1783,13 @@ def _anchor_ir(graph_keys=None):
         if not _ir:                          # 图谱不存在:如实回落示例本体并标注,不静默替换
             return (load_ir_edited("demo") or {}), ["demo"], "图谱 %s 不存在或为空,已回落示例本体" % keys[0]
         return _normalize_tables(_cp.deepcopy(_ir)), keys, ""
-    objs, links, seen, sl = [], [], set(), set()
     import workload_concepts
-    layers = {}
-    for k in keys:                                   # 多选:按对象主键及关系端点+角色去重
-        ir = load_ir_edited(k) or load_ir(k) or {}
-        layers = workload_concepts.merge_layers(layers, ir)
-        rels, sk, tk = _rels(ir)
-        for idx, o in enumerate(ir.get("objects", [])):
-            kk = _obj_key(o, idx)
-            if kk in seen: continue
-            seen.add(kk); o = dict(o); o["id"] = kk
-            if not o.get("table"):
-                _t = _obj_table(o)
-                if _t: o["table"] = _t
-            objs.append(o)
-        for r in rels:
-            pair = (r.get(sk), r.get(tk))
-            identity = ir_shape.rel_id(r)
-            if not all(pair) or identity in sl: continue
-            sl.add(identity); r = dict(r); r["source"], r["target"] = pair; links.append(r)
-    return {"objects": objs, "links": links, **layers}, keys, ""
+    documents = []
+    for k in keys:
+        doc = load_ir_edited(k) or load_ir(k) or {}
+        version = hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        documents.append((k, version, doc))
+    return _normalize_tables(workload_concepts.merge_models(documents)), keys, ""
 
 
 def _stat_sig(*paths):
@@ -2380,7 +2368,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     rel_score = {(o.get("table") or "").lower(): s0 for s0, o in tabs}
     cand: dict = {}
     for l in rels:
-        if l.get("status") not in ("verified", "asserted"): continue
+        if not cq_check.relation_is_strong(l): continue
         so, to = o_by_id.get(l.get(sk)), o_by_id.get(l.get(tk))
         if not so or not to: continue
         st, tt = (so.get("table") or "").lower(), (to.get("table") or "").lower()
@@ -2907,15 +2895,28 @@ def _domain_terms(question,ir,focus_tables=None):
         return {"issue":"业务术语记录暂时无法核实，请检查治理数据。","choices":[],"required":[]}
 
 
+def _standard_problem(ir, metrics, db=None):
+    if not metrics or not any((o.get("evidence") or {}).get("field_standards") for o in ir.get("objects") or []):
+        return ""
+    cards = _governance(db or _qa_db()).items(True)
+    for m in metrics:
+        fields = governance_model.metric_upstream(ir, m, cards)["upstream_fields"]
+        changes = governance_model.standard_history(ir, fields, cards)["standard_changes"]
+        if changes:
+            return "指标引用的数据元已变更，请核对建模依据与现行标准后再计算。"
+    return ""
+
+
 def _checked_plan_sql(question,sql,ir,strict=False,focus_tables=None,audit=None):
     ok, why = _qa_validate_sql(sql,ir,strict=strict,focus_tables=focus_tables)
     if not ok:
         return ok,why
     checks = []
     domains = _domain_terms(question,ir,focus_tables)
+    matched = query_evidence.contracts(question, ir)
     for label,issue in (
         ("domain",lambda:domains["issue"]),
-        ("contract",lambda:query_evidence.contract_problem(sql,query_evidence.contracts(question,ir))),
+        ("contract",lambda:query_evidence.contract_problem(sql,matched) or _standard_problem(ir,matched)),
         ("trace",lambda:query_evidence.trace_problem(question,sql,ir)),
         ("quality",lambda:_governance().blocking(sql=sql,checks=checks,upload=UPLOAD_DB,required=domains["required"])),
     ):
@@ -2959,11 +2960,11 @@ def _metric_cards(question, ir):
     _ml = ir.get("metric_layers")
     for k, arr in (_ml if isinstance(_ml, dict) else {}).items():
         for m in (arr if isinstance(arr, list) else []):
-            if not isinstance(m, dict): continue
+            if not isinstance(m, dict) or metric_contract.suspension(m): continue
             n = (m.get("name") or "").strip()
-            names = [n] + [x for x in (m.get("synonyms") or []) if isinstance(x, str)]
+            names = [n, str(m.get("id") or "")] + [x for x in (m.get("synonyms") or []) if isinstance(x, str)]
             if not any(len(x) >= 2 and x in question for x in names): continue
-            card = {"name": n, "layer": _METRIC_LAYER_CN.get(k, k),
+            card = {"id": m.get("id") or n, "name": n, "layer": _METRIC_LAYER_CN.get(k, k),
                     "table": m.get("table") or "", "col": m.get("value_col") or "",
                     "unit": m.get("unit") or "", "desc": m.get("desc") or "",
                     "status": m.get("status") or ("candidate" if m.get("candidate", True) else "")}
@@ -2982,7 +2983,18 @@ def _answer_metric_cards(question, ir, results, anchor, graph):
     cards = sales_by_line.rule_cards(question, results)
     if cards is None:
         used = {t.lower() for t in (anchor.get("explanation") or {}).get("used_tables", [])}
-        cards = [c for c in _metric_cards(question, ir) if c["table"].lower() in used] if used else []
+        cards = []
+        for card in _metric_cards(question, ir) if used else []:
+            if card["table"].lower() not in used:
+                continue
+            try:
+                _, _, m = metric_contract.find_metric(ir, card["id"])
+            except ValueError:
+                continue
+            if metric_contract.is_contract(m) and any(
+                not query_evidence.contract_problem(row.get("sql"), [m]) for row in results if row.get("sql")
+            ):
+                cards.append(card)
         _record_metric_usage(cards, graph)
     anchor["metrics"] = [{k: c.get(k, "") for k in ("name", "table", "col")} for c in cards]
     return cards
@@ -2992,7 +3004,7 @@ def _record_metric_usage(cards, graph):
     """指标使用度埋点(DR-054):计算规则卡命中即计一次;只读旁路,失败静默。返回 cards 原样。"""
     try:
         import usage_stat
-        usage_stat.record(WORK, graph, ["metric:" + c["name"] for c in cards if c.get("name")], "query")
+        usage_stat.record(WORK, graph, ["metric:" + (c.get("id") or c["name"]) for c in cards if c.get("name")], "query")
     except Exception:
         pass
     return cards
@@ -3186,7 +3198,10 @@ def _direct_plan(question,ir,focus_tables=None):
         return {"analyses":[],"unavailable":resolution["issue"],"choices":resolution["choices"]}
     matched = query_evidence.contracts(question,ir or {})
     if matched:
-        words = [word for m in matched for word in [m["name"], *(m.get("synonyms") or [])] if word]
+        problem = query_evidence.metric_problem(matched) or _standard_problem(ir, matched)
+        if problem:
+            return {"analyses": [], "unavailable": problem}
+        words = [word for m in matched for word in [m["name"], m.get("id"), *(m.get("synonyms") or [])] if word]
         if not any(re.fullmatch(r"(?:请问|查询|查看|统计)?"+re.escape(w)+r"(?:合计|总计)?(?:是多少|多少|是几|是多少元)?[?？。]?",
                                 question.strip(),re.I) for w in words):
             return None
@@ -3678,18 +3693,22 @@ def _metric_graph_ir():
 def metrics():
     ir = _metric_graph_ir()
     if ir is None: return jsonify({"error": "非法图谱键"}), 400
-    return jsonify(ir.get("metric_layers") or {})
+    version = metric_contract.model_version(ir)
+    return jsonify({layer:[{**m, "model_version":version, "suspension":metric_contract.suspension(m)}
+                           for m in entries or [] if isinstance(m,dict)]
+                    for layer,entries in (ir.get("metric_layers") or {}).items()})
+
 
 def _resolve_metric(ir, name):
-    """指标主键优先。同名指标必须显式指定主键。"""
-    entries = [(k, m) for k, arr in (ir.get("metric_layers") or {}).items() for m in (arr or []) if isinstance(m, dict)]
-    found = [e for e in entries if e[1].get("id") == name] or [e for e in entries if e[1].get("name") == name]
-    if len(found) > 1:
-        return None, (jsonify({"error": f"名称「{name}」对应多个指标,请用指标主键指明:"
-                                 + "、".join(str(m.get("id") or "?") for _, m in found)}), 409)
-    if not found: return None, (jsonify({"error": "指标不存在"}), 404)
-    hit = {**found[0][1], "layer": found[0][0]}
-    return hit, None
+    version = metric_contract.model_version(ir)
+    if request.args.get("version", version) != version:
+        return None, (jsonify(error="指标版本已变化，请刷新后重试。"), 409)
+    try:
+        layer, _, m = metric_contract.find_metric(ir, name)
+    except ValueError:
+        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。"), 409)
+    if not m: return None, (jsonify({"error": "指标不存在"}), 404)
+    return {**m, "layer": layer, "model_version":version}, None
 
 
 @app.get("/api/metric/lineage")
@@ -3712,10 +3731,12 @@ def metric_lineage():
     source=_source_graph_path(ir)
     cards=_governance(source).items(True) if source else []
     lineage=governance_model.metric_upstream(ir,hit,cards)
+    history = governance_model.standard_history(ir, lineage["upstream_fields"], cards)
+    codes = {r["cde_code"] for r in history["build_standards"] if r.get("cde_code")}
     standards=[{k:r.get(k) for k in ("name","table","column","version","unit","owner","source","effective","expression",
                    "inputs","check","domain","cde_code","technical","conditions_sql","reviewer","actions")}
-               for r in cards if data_governance.field(r) in lineage["upstream_fields"]]
-    return jsonify({**lineage,"source_fields":sorted(fields),"standards":standards,"metric": hit,
+               for r in cards if data_governance.field(r) in lineage["upstream_fields"] or r.get("cde_code") in codes]
+    return jsonify({**lineage, **history, "version":hit["model_version"], "suspension": metric_contract.suspension(hit), "source_fields":sorted(fields),"standards":standards,"metric": hit,
                     "source_table": hit.get("table"), "source_col": hit.get("value_col") or (hit.get("measure") or {}).get("col"),
                     "referenced_by": refs, "inputs": inputs, "formula": hit.get("formula", "")})
 
@@ -3731,6 +3752,8 @@ def metric_quick():
     metric_db = _source_graph_path(ir) or _active_db()
     hit, err = _resolve_metric(ir, name)
     if err: return err
+    problem = metric_contract.suspension(hit) or _standard_problem(ir, [hit], metric_db)
+    if problem: return jsonify({"error":problem}), 409
     if not hit.get("table"): return jsonify({"error": "指标未绑定表"}), 404
     name = hit.get("name") or name
     if metric_contract.is_contract(hit):
@@ -3753,13 +3776,18 @@ def metric_quick():
             dcol = _safe_ident((dates or named or [None])[0])
     if not (vcol and dcol):
         return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})"}), 400
-    # 聚合方式:比率/百分比 → 平均(不可求和);存量/快照(余额/库存/在册/期末/人数)→ 月均(按日求和会 ~30x 高估);流量 → 求和
+    # 未登记比率和存量规则时，只有明确请求观测均值才计算。
     mtype, unit = (hit.get("type") or ""), (hit.get("unit") or "")
     is_ratio = ("比率" in mtype) or ("占比" in mtype) or unit.strip() == "%" or bool(re.search(r"率|占比|比率|均", name))
     is_stock = bool(re.search(r"余额|库存|在册|期末|存量|头寸|人数|结存|在制", name))
-    if is_ratio: agg, agg_note = "avg", "比率→月均(该列为逐行率值,取月度均值近似)"
-    elif is_stock: agg, agg_note = "avg", "存量/快照→月均(按日求和会高估,故取均值)"
-    else: agg, agg_note = "sum", "流量→月度求和"
+    if (is_ratio or is_stock) and request.args.get("preview") != "mean":
+        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。"), 409
+    if is_ratio or is_stock:
+        name += "（观测均值）"
+        hit = {**hit, "name": name}
+        agg, agg_note = "avg", "月内各次观测值的算术平均值"
+    else:
+        agg, agg_note = "sum", "按月求和"
     # 结果列别名直接来自 query string,可含任意字符(中文指标名合法,故不能套 _safe_ident);
     # 用 _quote_ident 把内嵌的 " 成对转义,别名便无法越出引号边界闭合出新的 SQL 片段。
     sql = (f'SELECT substr("{dcol}",1,7) 月, round({agg}("{vcol}"),2) {_quote_ident(name)} '
@@ -3778,7 +3806,8 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
         problem = _governance(db).blocking(sql=sql)
         if problem:
             return jsonify({"error": problem}), 409
-        return jsonify({"metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
+        return jsonify({"version":metric.get("model_version"), "metric_id":metric.get("id"),
+                        "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
     except Exception:
@@ -4442,8 +4471,8 @@ def ont_object(key, oid):
                 for relation in ir.get("relations", [])
                 if object_key in (relation.get("source_concept"), relation.get("target_concept")))
     # 对象描述/说明(对齐平台『对象描述』):由 kind/表/中文/证据来源构造
-    KMAP = {"object": "对象", "event": "事件", "action": "动作", "asset": "资产", "role": "角色"}
-    tb = o.get("table") or ""
+    KMAP = {"object": "对象", "event": "事件", "action": "动作", "asset": "资产", "role": "角色", "ice": "信息内容实体"}
+    tb = "、".join(ir_shape.table_bindings(o))
     ev = o.get("evidence", {}) or {}
     src = "、".join(ev.get("sources", []) or []) or "IR"
     bfo_enabled = _bfo_enabled_for_ir(ir)
@@ -4523,18 +4552,20 @@ _IOF_SHACL = """@prefix sh:     <http://www.w3.org/ns/shacl#> .
 @prefix owl:    <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix iof-av: <https://spec.industrialontologies.org/ontology/annotation/> .
-[] a sh:NodeShape ; sh:targetClass owl:Class ;
-   sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:message "IOF: 类必须有 rdfs:label" ] ;
-   sh:or ( [ sh:path iof-av:isPrimitive ; sh:hasValue true ]
-           [ sh:path iof-av:naturalLanguageDefinition ; sh:minCount 1 ] ) ;
-   sh:message "IOF: 非原始类必须有 naturalLanguageDefinition 定义" .
+@prefix dm: <http://datamind.local/ont#> .
+dm:ClassShape a sh:NodeShape ;
+   sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:minLength 1 ; sh:message "类缺少名称" ] ;
+   sh:or ( [ sh:path [ sh:alternativePath (iof-av:isPrimitive dm:isPrimitive) ] ; sh:hasValue true ]
+           [ sh:path [ sh:alternativePath (iof-av:naturalLanguageDefinition dm:naturalLanguageDefinition) ] ;
+             sh:minCount 1 ; sh:minLength 1 ] ) ;
+   sh:message "未声明为原始概念的类须有自然语言定义" .
 """
 
 # BFO 2020 / IOF Core 上层类 IRI(供 rdfs:subClassOf 归类;借鉴 Industrial Ontology Foundry)
 _BFO_UP = ontology_grounding.UPPER_CLASS_IRIS
 _TTL_XSD = {"int": "integer", "integer": "integer", "bigint": "integer", "smallint": "integer", "tinyint": "integer",
             "decimal": "decimal", "numeric": "decimal", "double": "decimal", "float": "decimal", "real": "decimal",
-            "date": "date", "datetime": "dateTime", "timestamp": "dateTime", "bool": "boolean", "boolean": "boolean"}
+            "datetime": "dateTime", "timestamp": "dateTime", "bool": "boolean", "boolean": "boolean"}
 
 _PN_RANGES = ((0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x2FF), (0x370, 0x37D), (0x37F, 0x1FFF), (0x2070, 0x218F),
               (0x2C00, 0x2FEF), (0x3001, 0xD7FF), (0xF900, 0xFDCF), (0xFDF0, 0xFFFD), (0x10000, 0xEFFFF))
@@ -4577,9 +4608,20 @@ def _ir_to_turtle(key, ir):
     def esc(x):                                           # 转义 + C0 控制字符→\uXXXX,兼容严格 TTL 解析器(Jena 等)
         s = str(x).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", lambda m: "\\u%04X" % ord(m.group(0)), s)
-    xsd = lambda t: "xsd:" + _TTL_XSD.get(str(t or "").split("(")[0].strip().lower(), "string")
+    def xsd(t):
+        kind = str(t or "").split("(")[0].strip().lower()
+        # DATE 无时分秒，保留源类型，避免补造午夜时间。
+        return "rdfs:Literal" if kind == "date" else "xsd:" + _TTL_XSD.get(kind, "string")
     scen = ir_shape.scenario(ir).get("name") or key
-    L = ["@prefix :       <http://datamind.local/ont#> .",
+    # 示例模型保留已有的资源标识。副本继承原模型标识，版本标识取决于保存内容。
+    identity = str(ir.get("ontology_key") or key)
+    base = "http://datamind.local/ont"
+    if identity != "demo":
+        base += "/" + urllib.parse.quote(identity, safe="")
+    version = hashlib.sha256(json.dumps(ir, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    L = [f"@prefix :       <{base}#> .",
+         "@prefix dm:     <http://datamind.local/ont#> .",
+         "@prefix skos:   <http://www.w3.org/2004/02/skos/core#> .",
          "@prefix owl:    <http://www.w3.org/2002/07/owl#> .",
          "@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .",
          "@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> ."]
@@ -4601,7 +4643,17 @@ def _ir_to_turtle(key, ir):
               ":standardCandidate a owl:AnnotationProperty ; rdfs:label \"本体标准候选对齐\"@zh ."])
     L.append((f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh ; iof-av:maturity iof-ind:Provisional .'
               if bfo_enabled else f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh .'))
-    L.append("")
+    L.append(f': owl:versionIRI <{base}/versions/{version}> .')
+    for prop in ("sourceTable", "sourceColumn", "sourceDatatype", "expectedFieldCount", "relationEvidence",
+                 "naturalLanguageDefinition", "isPrimitive"):
+        L.append(f"dm:{prop} a owl:AnnotationProperty .")
+    if bfo_enabled:
+        for prop in ("maturity", "naturalLanguageDefinition", "directSource", "adaptedFrom", "isPrimitive",
+                     "counterExample", "usageNote"):
+            L.append(f"iof-av:{prop} a owl:AnnotationProperty .")
+        L.append("skos:example a owl:AnnotationProperty .")
+        for iri in sorted({_BFO_UP[n["bfo"]] for n in g["nodes"] if n.get("bfo") in _BFO_UP}):
+            L.append(f"{iri} a owl:Class .")
     used_iris = set()
     _field_names = collections.Counter(
         loc(n["id"]) + "_" + str(a.get("col")) for n in g["nodes"]
@@ -4612,12 +4664,18 @@ def _ir_to_turtle(key, ir):
         if up: parts.append(f'rdfs:subClassOf {up}')     # BFO/IOF 上层归类
         parts.append(f'rdfs:label "{esc(n["name"])}"@zh')
         defn = (n.get("definition") or "").strip()
-        ann = "iof-av:" if bfo_enabled else ":"
+        original = raw.get(str(n["id"])) or {}
+        for table in ir_shape.table_bindings(original):
+            parts.append(f'dm:sourceTable "{esc(table)}"')
+        count = original.get("field_count", original.get("attr_count", len(original.get("attrs") or [])))
+        if isinstance(count, int) and count >= 0:
+            parts.append(f'dm:expectedFieldCount {count}')
+        ann = "iof-av:" if bfo_enabled else "dm:"
         if defn: parts.append(f'{ann}naturalLanguageDefinition "{esc(defn)}"@zh')
         if n.get("isPrimitive") is not None:
             parts.append(f'{ann}isPrimitive "{str(bool(n["isPrimitive"])).lower()}"^^xsd:boolean')
-        if (n.get("example") or "").strip(): parts.append(f'{ann}example "{esc(n["example"])}"@zh')
-        if (n.get("counterExample") or "").strip(): parts.append(f'{ann}counterExample "{esc(n["counterExample"])}"@zh')
+        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example "{esc(n["example"])}"@zh')
+        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample "{esc(n["counterExample"])}"@zh')
         mat = (n.get("maturity") or "").strip() or "Provisional"
         if bfo_enabled and mat in ("Provisional", "Released"):
             parts.append(f'iof-av:maturity iof-ind:{mat}')
@@ -4642,12 +4700,30 @@ def _ir_to_turtle(key, ir):
             joined = cid + "_" + col
             field = joined if _field_names[joined] <= 1 else cid + "__" + col
             L.append(f':{loc(field)} a owl:DatatypeProperty ; rdfs:domain :{cid} ; '
-                     f'rdfs:range {xsd(a.get("type"))} ; rdfs:label "{esc(a.get("cn") or col)}"@zh .')
+                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label "{esc(a.get("cn") or col)}"@zh .')
+    concepts = {}
+    for layer in (ir.get("metric_layers") or {}).values():
+        for m in layer or []:
+            if (isinstance(m, dict) and m.get("status") == "certified" and m.get("name")
+                    and not metric_contract.suspension(m)):
+                concepts["metric_" + str(m.get("id") or m["name"])] = m["name"]
+    if concepts:
+        L.extend(["skos:Concept a owl:Class .", "skos:prefLabel a owl:AnnotationProperty ."])
+        for mid, title in sorted(concepts.items()):
+            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel "{esc(title)}"@zh .')
     _rel_seen: dict = {}
     for e2 in g["edges"]:
+        if not e2["usable"] or e2["s"] not in raw or e2["t"] not in raw:
+            note = {k:e2.get(k) for k in ("s", "t", "verb", "role", "relation_id", "status", "grounding_status")}
+            L.append(f': dm:relationEvidence "{esc(json.dumps(note, ensure_ascii=False, sort_keys=True))}" ; '
+                     f':groundingStatus "{esc(e2.get("grounding_status") or "unmapped")}" .')
+            continue
         # 关系 IRI 由 源+动词+目标 决定,只在完全相同的三元组之间编号;不用列表下标,关系调换顺序后 IRI 不变。
         # 仍保证同一对节点的多条关系不塌缩成一个属性(丢边)
         base = f'rel_{loc(e2["s"])}_{loc(e2.get("verb",""))}_{loc(e2["t"])}'
+        role = e2.get("relation_id") or e2.get("role")
+        if role:
+            base += "_" + loc(role)
         i2 = _rel_seen.get(base, 0); _rel_seen[base] = i2 + 1
         rid = f'{base}_{i2}'
         seg = [f':{rid} a owl:ObjectProperty', f'rdfs:domain :{loc(e2["s"])}',
@@ -4743,7 +4819,7 @@ def ont_save():
     if not name or len(name) > 40: return jsonify({"error": "需要 name(≤40字)"}), 400
     ir = load_ir_edited(key)
     if not ir: return jsonify({"error": "图谱不存在"}), 404
-    fid = _write_graph_copy(ir, name)
+    fid = _write_graph_copy({**ir, "ontology_key": ir.get("ontology_key") or key}, name)
     return jsonify({"ok": True, "id": fid, "name": name})
 
 @app.post("/api/ont/forged/delete")
@@ -4777,8 +4853,10 @@ def ont_forge():
     if not name: return jsonify({"error": "需要 name"}), 400
     ir = load_ir_edited(key)
     if not ir: return jsonify({"error": "图谱不存在"}), 404
+    ir = {**ir, "ontology_key": ir.get("ontology_key") or key,
+          "scenario": {**ir_shape.scenario(ir), "name": name}}
     try:
-        ttl = _ir_to_turtle(key, ir)                     # 统一走 IOF 注释化 Turtle(与导出/SPARQL 同底)
+        ttl = _ir_to_turtle(key, ir)
         import rdflib
         g = rdflib.Graph(); g.parse(data=ttl, format="turtle")
     except ImportError:
@@ -4794,7 +4872,7 @@ def ont_forge():
     elif shacl == "violations":
         shacl = f"{report['violations']} violations"
     fid = _write_graph_copy(ir, name, ttl)
-    return jsonify({"ok": True, "id": fid, "triples": len(g), "shacl": shacl})
+    return jsonify({"ok": True, "id": fid, "triples": len(g), "shacl": shacl, "validation": report})
 
 def _explicit_graph_request():
     body = request.get_json(silent=True) or {}
@@ -5276,14 +5354,27 @@ def _validate_shacl(g):
         import rdflib
         import pyshacl
         sg = rdflib.Graph(); sg.parse(data=_IOF_SHACL, format="turtle")
+        from rdflib.namespace import OWL, RDF, SH
+        # 只校验本体自身声明的业务类，上层词表声明不计入分母。
+        targets = {c for c in g.subjects(RDF.type, OWL.Class)
+                   if str(c).startswith("http://datamind.local/ont")}
+        if not targets:
+            return {"status":"uncovered", "targets":0, "triples":len(g), "detail":"没有可检查的本地类"}
+        for target in targets:
+            sg.add((rdflib.URIRef("http://datamind.local/ont#ClassShape"), SH.targetNode, target))
         with _RDF_LOCK:   # pyshacl 内部跑 SPARQL,与 SPARQL 接口共用同一把锁(pyparsing 非线程安全)
-            conforms, _, txt = pyshacl.validate(g, shacl_graph=sg, inference="none")
+            conforms, report, _ = pyshacl.validate(g, shacl_graph=sg, inference="none")
     except ImportError:
         return {"status": "unavailable", "detail": "未安装 pyshacl", "triples": len(g)}
     except Exception:
         return {"status": "error", "detail": "SHACL 校验失败，请检查约束定义。", "triples": len(g)}
-    violations = (txt or "").count("Constraint Violation")
-    return {"status": "conforms" if conforms else "violations", "violations": 0 if conforms else violations, "triples": len(g)}
+    fields = {"focus": SH.focusNode, "path": SH.resultPath, "severity": SH.resultSeverity,
+              "component": SH.sourceConstraintComponent, "message": SH.resultMessage}
+    results = [{k: str(report.value(node, prop) or "") for k, prop in fields.items()}
+               for node in report.subjects(RDF.type, SH.ValidationResult)]
+    results.sort(key=lambda row: (row["focus"], row["path"], row["component"]))
+    return {"status": "conforms" if conforms else "violations", "violations": len(results),
+            "targets": len(targets), "results": results, "triples": len(g)}
 
 def _ir_write_path(key):
     """图谱键 → 可回写的 IR JSON 路径;只读平台源(cq 的 .js)或非法键返 None,绝不逃逸。"""

@@ -265,3 +265,16 @@ def test_graph_checks_cannot_operate_on_an_implicit_graph(route):
     for value in (None, " ", "../missing", {"key": "demo"}):
         result = client.post("/api/ont/" + route, json={"graph": value})
         assert result.status_code == 400 and result.json["error"]
+
+
+def test_forge_uses_the_same_named_snapshot_for_rdf_and_json(graph, tmp_path):
+    import rdflib
+    result = post("forge", name="人员关系归档").json
+    base = tmp_path / "forged" / result["id"]
+    doc = json.loads(base.with_suffix(".json").read_text())
+    rdf = rdflib.Graph().parse(base.with_suffix(".ttl"), format="turtle")
+    subject = rdf.value(predicate=rdflib.RDF.type, object=rdflib.OWL.Ontology)
+    assert str(rdf.value(subject, rdflib.RDFS.label)) == doc["scenario"]["name"] == "人员关系归档"
+    assert result["validation"]["status"] == "violations"
+    assert result["validation"]["violations"] == 2
+    assert server._ir_to_turtle("forged_" + result["id"], doc) == base.with_suffix(".ttl").read_text()

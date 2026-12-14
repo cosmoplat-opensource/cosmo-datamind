@@ -281,3 +281,63 @@ def test_shadow_matches_legacy_for_binding_and_partial_subset(qa_http,route,scen
     (work/'built_scope.json').write_text(json.dumps(ir))
     answer,_,_=ask(qa_http,route)
     assert report(answer)['comparison']=={'legacy_blocked':scenario=='unbound','contract_blocked':scenario=='unbound'}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_combined_models_use_the_same_conditions_with_and_without_cache(qa_http, route, monkeypatch):
+    _, work, db, ir, _ = qa_http
+    with sqlite3.connect(db) as con:
+        con.executescript("""CREATE TABLE deliveries(id INT, state TEXT, amount REAL);
+                             INSERT INTO deliveries VALUES(1,'done',100),(2,'pending',60);""")
+    metric = {"name": "已交付金额", "id": "delivered", "table": "deliveries", "status": "certified",
+              "measure": {"col":"amount","agg":"sum"}, "filters":[{"col":"state","value":"done"}]}
+    path = work / "built_second.json"
+    data = {"objects":[{"id":"deliveries","name":"deliveries","table":"deliveries"}],
+            "metric_layers":{"atomic":[metric]}}
+    path.write_text(json.dumps(data))
+    graphs = ["built_scope","built_second"]
+    for order in (graphs, graphs[::-1]):
+        for nocache in [True, False]:
+            result, _, _ = ask(qa_http, route, q="已交付金额", graphs=order, nocache=nocache)
+            assert result["results"][0]["data"]["rows"] == [{"已交付金额":100}]
+            assert result["metric_cards"][0]["id"] == "delivered"
+    monkeypatch.setattr(server, "agent_sql_plan", lambda *a,**kw: {
+        "analyses":[{"sql":"SELECT SUM(amount) AS wrong FROM deliveries"}]})
+    monkeypatch.setattr(server, "_repair_sql", lambda *a, **kw: None)
+    bad, _, _ = ask(qa_http, route, q="核对已交付金额", graphs=graphs, nocache=True)
+    assert not bad["results"] and "口径" in bad["narrative"]
+    metric["status"]="deprecated"
+    path.write_text(json.dumps(data))
+    retired, _, _ = ask(qa_http, route, q="已交付金额", graphs=graphs)
+    assert not retired["results"] and not retired["metric_cards"] and "停用" in retired["narrative"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_role_queries_cannot_reuse_rejected_connections(qa_http, route, monkeypatch):
+    _, work, db, _, _ = qa_http
+    with sqlite3.connect(db) as con:
+        con.executescript("""CREATE TABLE docs(sold_id INTEGER, ship_id INTEGER);
+                            CREATE TABLE companies(id INT PRIMARY KEY, name TEXT);
+                            INSERT INTO docs VALUES(1,2);
+                            INSERT INTO companies VALUES(1,'甲'),(2,'乙');""")
+    graphs = ["built_scope", "built_second"]
+    for key, verb, col in zip(graphs, ["售达方","送达方"], ["sold_id","ship_id"]):
+        doc = {"objects":[dict(id=t,table=t,name=t) for t in ("docs","companies")],
+               "links":[dict(source="docs",target="companies",status="asserted",relation_id=col,verb=verb,
+                             evidence=dict(child_key=col,parent_key="id"))]}
+        (work/(key+".json")).write_text(json.dumps(doc))
+    def skill(question):
+        col = "sold_id" if "售达方" in question else "ship_id"
+        return {"analyses":[{"sql":f"SELECT c.name FROM docs d JOIN companies c ON d.{col}=c.id"}]}
+    monkeypatch.setattr(server,"_match_qa_skill",skill)
+    monkeypatch.setattr(server,"_repair_sql",lambda *a,**kw:None)
+    for role, name in [("售达方","甲"),("送达方","乙")]:
+        for keys in (graphs, graphs[::-1]):
+            for skip in (True,False,False):
+                res, _, _=ask(qa_http,route,graphs=keys,q="查询订单的"+role+"名称",nocache=skip,answer_style="report")
+                assert res["results"][0]["data"]["rows"] == [{"name":name}]
+            assert res.get("cached")
+    doc["links"][0]["human_review"]="rejected"
+    (work/"built_second.json").write_text(json.dumps(doc))
+    denied,_,_=ask(qa_http,route,graphs=graphs,q="查询订单的送达方名称",answer_style="report")
+    assert not denied.get("cached") and not denied.get("results")

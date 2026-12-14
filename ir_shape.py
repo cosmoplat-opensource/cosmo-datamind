@@ -14,6 +14,17 @@ intent_check 少收了 app 形状的 ``tables``,多表概念在意图核验里�
 from __future__ import annotations
 
 
+def table_bindings(obj):
+    """按原顺序保留所有物理表映射，单表字段与列表中的重复项只记一次。"""
+    return list(dict.fromkeys(t.strip() for t in [obj.get("table"), *(obj.get("tables") or [])]
+                              if isinstance(t, str) and t.strip()))
+
+
+def single_table(obj):
+    tables = table_bindings(obj)
+    return tables[0] if len(tables) == 1 else ""
+
+
 def scenario(ir):
     """历史图谱仅保存场景名称，现行格式同时保存说明和构建依据。"""
     value = ir.get("scenario") or {}
@@ -58,6 +69,34 @@ def rel_ref(r):
     """评审与编辑里指代一条关系的写法:rel:<源>-><目标>,有角色时追加 #<角色>。"""
     s, t, role = rel_id(r)
     return f"rel:{s}->{t}" + (f"#{role}" if role else "")
+
+
+def object_aliases(objects):
+    """同名对象不能通过名称绑定，明确给出的对象主键优先。"""
+    by_name, ids = {}, {}
+    for obj in objects:
+        key = obj.get("id") or obj.get("name")
+        name = obj.get("name")
+        if name:
+            by_name[name] = key if name not in by_name else None
+        if key:
+            ids[key] = key
+    return {**by_name, **ids}
+
+
+def bound_relations(ir):
+    """把旧记录的名称端点解析为对象主键，不改写原始记录。"""
+    aliases = object_aliases(ir.get("objects") or [])
+    rows, sk, tk = rels(ir)
+    for row in rows:
+        source, target = row.get(sk), row.get(tk)
+        yield {**row, "source": aliases.get(source, source), "target": aliases.get(target, target)}
+
+
+def relation_key(r):
+    """保留已有关系标识，兼容只有端点、角色或业务动词的历史记录。"""
+    return str(r.get("relation_id") or r.get("id") or
+               (rel_ref(r) if rel_role(r) or not r.get("verb") else rel_ref(r) + "#" + str(r["verb"])))
 
 
 def parse_rel_ref(ref):

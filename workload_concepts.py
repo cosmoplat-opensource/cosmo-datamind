@@ -398,6 +398,49 @@ def context(question, ir, k=8):
     return '\n'.join(lines)[:16000], count
 
 
+def merge_models(documents):
+    """合并指定版本。不同绑定保留各自端点，冲突的关系不能用于自动连接。"""
+    import ir_shape
+    import cq_check
+    objects, links, layers, metrics = {}, {}, {}, {}
+    for graph, version, doc in sorted(documents, key=lambda entry: entry[:2]):
+        layers = merge_layers(layers, doc)
+        local = {}
+        for i, obj in enumerate(doc.get("objects") or []):
+            key = obj.get("id") or obj.get("name") or f"_obj{i}"
+            oid = key
+            if key in objects and ir_shape.table_bindings(objects[key]) != ir_shape.table_bindings(obj):
+                oid = f"{graph}@{version}:{key}"
+            local[key] = oid
+            row = objects.setdefault(oid, {**obj, "id": oid})
+            refs = (obj.get("evidence") or {}).get("field_standards") or []
+            if refs:
+                evidence = dict(row.get("evidence") or {})
+                existing = list(evidence.get("field_standards") or [])
+                evidence["field_standards"] = existing + [r for r in refs if r not in existing]
+                row["evidence"] = evidence
+        for edge in ir_shape.bound_relations(doc):
+            source, target = edge["source"], edge["target"]
+            if not source or not target:
+                continue
+            rel = {**edge, "source": local.get(source,source), "target": local.get(target,target)}
+            identity = (rel["source"], rel["target"], ir_shape.relation_key(rel))
+            prev = links.setdefault(identity, rel)
+            if (prev.get("evidence") != rel.get("evidence") or
+                    cq_check.relation_is_strong(prev) != cq_check.relation_is_strong(rel)):
+                prev.update(status="candidate", semantic_status="disputed")
+        for layer, entries in (doc.get("metric_layers") or {}).items():
+            for m in entries or []:
+                if not isinstance(m, dict):
+                    continue
+                fingerprint = (layer, json.dumps(m, sort_keys=True, ensure_ascii=False))
+                row = metrics.setdefault(fingerprint, {**m, "model_refs":[]})
+                row["model_refs"].append({"graph": graph, "version": version})
+    for (layer, _), m in metrics.items():
+        layers.setdefault("metric_layers", {}).setdefault(layer, []).append(m)
+    return {"objects": list(objects.values()), "links": list(links.values()), **layers}
+
+
 def merge_layers(base, new):
     out = {}
     for key in ('concepts', 'themes', 'derived', 'caveats'):

@@ -163,3 +163,27 @@ def test_recheck_saves_only_if_graph_remains_writable(monkeypatch, tmp_path):
     bp_metrics._deps["open_writable"] = opener
     assert check("g").json["checked"] == 1
     assert writes[-1][1]["metric_layers"]["atomic"][0]["status"] == "verified"
+
+
+def test_metric_review_binds_the_displayed_definition(monkeypatch, tmp_path):
+    ir = _ir()
+    writes = _wire(monkeypatch, tmp_path, ir)
+    client = server.app.test_client()
+    detail = client.get("/api/metric/contract?graph=g&name=m1").json
+    params = dict(graph="g",metric="m1",status="certified",reviewer="业务",version=detail["version"])
+    ir["metric_layers"]["atomic"][0]["measure"] = {"agg":"avg","col":"amount"}
+    assert client.post("/api/metric/status",json=params).status_code == 409
+    params["version"] = client.get("/api/metric/contract?graph=g&name=m1").json["version"]
+    assert not writes
+    assert client.post("/api/metric/status",json=params).status_code == 200
+    assert writes[-1][1]["metric_layers"]["atomic"][0]["certified_by"] == "业务"
+
+
+def test_duplicate_metric_id_is_not_a_unique_reference(monkeypatch, tmp_path):
+    ir = _ir()
+    ir["metric_layers"]["atomic"].append(dict(CONTRACT,name="另一项收入"))
+    writes = _wire(monkeypatch,tmp_path,ir)
+    client = server.app.test_client()
+    assert client.get("/api/metric/contract?graph=g&name=m1").status_code == 409
+    assert client.post("/api/metric/status",json=dict(graph="g",metric="m1",status="deprecated")).status_code == 409
+    assert not writes

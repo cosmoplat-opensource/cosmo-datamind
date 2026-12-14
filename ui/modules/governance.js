@@ -181,7 +181,7 @@ async function govLoad(){
  ${gvControl('value','阈值或允许值','枚举值用逗号隔开')}${gvControl('unit','单位','如 元')}
  ${gvControl('scope_column','限定范围列','','select')}${gvControl('scope_value','适用取值','如 delivered')}
  ${gvControl('aliases','业务别名','逗号分隔')}${gvControl('source','依据','制度名称、章节或来源编号')}
- ${gvControl('version','版本','如 v1')}${gvControl('effective','适用期间说明','记录用途，不自动定时发布')}
+ ${gvControl('version','版本','如 v1')}${gvControl('effective','生效日期','关键数据元填 YYYY-MM-DD，需到期后发布')}
  ${gvControl('definition','业务定义','说明统计对象与业务边界','textarea')}
  ${gvControl('technical','技术口径','记录计算方法与筛选条件','textarea')}
  ${gvControl('technical_reviewer','普通标准技术联系人','关键数据元在草稿中单独复核')}
@@ -222,7 +222,10 @@ function govMetric(d){
  return `<div class="step"><b>依赖字段</b>　${(d.source_fields||[]).map(esc).join('、')||'由其他指标计算'}</div>`+
  (d.metric_paths||d.paths||[]).filter(p=>p.length>(d.metric_paths?2:1)).map(p=>'<div class="step">上游　'+p.map(esc).join(' ← ')+'</div>').join('')+
  (d.unresolved_inputs?.length?'<div class="step">待核对来源　'+d.unresolved_inputs.map(esc).join('、')+'</div>':'')+
- (d.standards||[]).map(s=>`<div class="step"><b>${esc(s.name)}</b>　${[s.domain,s.cde_code,s.owner,s.reviewer,s.version,s.unit,s.source,s.effective,s.technical,s.check?.state!=='unchecked'?gvStates[s.check?.state]:''].filter(Boolean).map(esc).join(' · ')}
+ (d.suspension?'<div class="step" role="alert">'+esc(d.suspension)+'</div>':'')+
+ (d.build_standards||[]).map(s=>'<div class="step"><b>建模依据</b>　'+[s.name,s.cde_code,s.version,s.unit,s.technical,s.source].filter(Boolean).map(esc).join(' · ')+'</div>').join('')+
+ (d.standard_changes||[]).map(c=>'<div class="step" role="alert">暂停计算。数据元 '+esc(c.cde_code)+' 从版本 '+esc(c.before)+' 变更为 '+esc(c.after||'已停用')+'，请核对字段绑定、单位和适用范围。</div>').join('')+
+ (d.standards||[]).map(s=>`<div class="step"><b>现行依据　${esc(s.name)}</b>　${[s.domain,s.cde_code,s.owner,s.reviewer,s.version,s.unit,s.source,s.effective,s.technical,s.check?.state!=='unchecked'?gvStates[s.check?.state]:''].filter(Boolean).map(esc).join(' · ')}
  ${s.expression?'<br>计算方式　'+esc(s.expression):''}${s.conditions_sql?.length?'<br>计算条件　'+s.conditions_sql.map(esc).join(' · '):''}${s.inputs?.length?'<br>加工来源　'+s.inputs.map(esc).join('、'):''}</div>`).join('');
 }
 function govCheckSummary(result){

@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import time
+from datetime import date
 import uuid
 from contextlib import closing, contextmanager
 
@@ -363,6 +364,27 @@ def check(db, item, sql=None):
     return result
 
 
+def _review_digest(item):
+    """复核对象仅包括标准正文和数据绑定。运行检查结果随数据变化。"""
+    keys = ("id", "cde_code", "version", "replaces", "domain", "name", "definition", "technical",
+            "source", "effective", "owner", "table", "column", "data_type", "unit", "aliases", "actions",
+            "kind", "value", "scope_column", "scope_value", "expression", "inputs", "conditions_sql")
+    payload = json.dumps({k: item.get(k) for k in keys}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _effective_today(item):
+    start = item.get("effective")
+    if not start:
+        return
+    try:
+        day = date.fromisoformat(start)
+    except ValueError as exc:
+        raise GovernanceInputError("生效日期请填写为年-月-日，如 2026-01-01") from exc
+    if day > date.today():
+        raise GovernanceInputError("尚未到生效日期，请在生效日确认发布。原版本继续有效。")
+
+
 class Registry:
     def __init__(self, work, db):
         self.db = db
@@ -526,12 +548,6 @@ class Registry:
             return item
         if item["state"] != "draft":
             raise GovernanceInputError("只可复核和发布草稿")
-        if op == "technical":
-            text = _text(body.get("technical", item["technical"]), 500)
-            if not text:
-                raise GovernanceInputError("请核实并填写技术口径")
-            item.update(technical=text, technical_reviewer=reviewer, technical_at=_time())
-            return item
         suggested = item.get("suggested_aliases", [])
         approved = (
             suggested if body.get("accept_aliases") is True else _words(body.get("accepted_aliases", []))
@@ -541,10 +557,20 @@ class Registry:
         item["aliases"] = _words(item["aliases"] + approved)
         if body.get("definition") is not None:
             item["definition"] = _text(body["definition"], 500)
+        if op == "technical":
+            text = _text(body.get("technical", item["technical"]), 500)
+            if not text:
+                raise GovernanceInputError("请核实并填写技术口径")
+            item.update(technical=text, technical_reviewer=reviewer, technical_at=_time())
+            item["technical_digest"] = _review_digest(item)
+            return item
         code = item.get("cde_code")
         if code:
             if not item.get("technical_at") or not item["definition"]:
                 raise GovernanceInputError("关键数据元需先完成技术复核及业务定义")
+            if item.get("technical_digest") != _review_digest(item):
+                raise GovernanceInputError("数据元内容与技术复核记录不一致，请重新复核。")
+            _effective_today(item)
             if item["technical_reviewer"].casefold() == reviewer.casefold():
                 raise GovernanceInputError("请由业务复核人单独确认关键数据元")
             for row in con.execute("SELECT payload FROM cards"):
@@ -674,6 +700,9 @@ class Registry:
             bound = None
             if sql:
                 fields = self.read_fields(sql, upload)
+                problem = query_evidence.projection_problem(sql, required or [])
+                if problem:
+                    return problem
                 for entry in required or []:
                     if field(entry) not in fields:
                         return f"业务域“{entry.get('domain') or entry['table']}”对应 {field(entry)}，请核实查询来源"
