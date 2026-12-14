@@ -21,7 +21,7 @@ from domain_runs import RunStore
 from ontology_assets import AssetStore
 from tests.build_pipeline_support import bad_xml, failure_result
 from tests.robotics_browser_support import (LiveSite, choose_robotics, done, download_from_ui, fill_robotics,
-                                            submit_from_ui, wait_run_ui, wait_version_ui)
+                                            expect_version_without_task, submit_from_ui, wait_run_ui, wait_version_ui)
 from tests.robotics_support import SOURCE, MODELS
 from tests.build_runtime_support import upload_args
 
@@ -69,9 +69,8 @@ def test_upload_candidate_download_refresh_and_service_restart(live):
     assert not re.search(r'\d+\s*%', panel.inner_text()), 'No invented progress percentage'
     page.get_by_role('link', name='查看本体候选', exact=True).click()
     version = wait_version_ui(page, row['output_asset_ref'])
-    text = version.inner_text()
-    for words in [r'待评审', r'任务适配.{0,5}未评估', r'执行.{0,5}未验证', r'结构.{0,5}通过']:
-        assert re.search(words, text), text
+    expect(version).to_contain_text('待评审')
+    expect_version_without_task(version)
     version.locator('.rb-sources summary').click()
     source_text = version.locator('.rb-sources').inner_text()
     assert '构建来源' in source_text and '主行为树 XML' in source_text and '节点模型 XML' in source_text

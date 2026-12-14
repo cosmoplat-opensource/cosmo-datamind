@@ -614,7 +614,7 @@ a{color:var(--acc)}
    <div class="bc-main card">
     <div id="bc_iter_bar" style="display:none;margin:0 0 8px;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e">
      <div style="display:flex;align-items:center;gap:8px">
-      <span style="flex:1;min-width:0"><b style="color:var(--acc)">继续构建模式</b> · 基础本体「<b id="bc_iter_nm"></b>」 —— 本轮只增补与升级，不删除既有结论</span>
+      <span style="flex:1;min-width:0"><b style="color:var(--acc)">继续构建模式</b> · 基础本体「<b id="bc_iter_nm"></b>」 —— 保留已有对象和关系，按新证据更新状态</span>
       <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterHist()">构建历程 <span id="bc_iter_ar">▾</span></a>
       <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterClear()">改为新建本体</a></div>
      <div id="bc_iter_hist" style="display:none;margin-top:7px;padding-top:7px;border-top:1px dashed #cfe0ff;font-size:12px;line-height:1.6"></div></div>
@@ -720,7 +720,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-task.js?v=15"></script>
 <script src="/assets/modules/robotics-task-app.js?v=3"></script>
 <script src="/assets/modules/robotics-assets.js?v=17"></script><script src="/assets/modules/ontology-lifecycle.js?v=2"></script>
-<script src="/assets/modules/ontology-detail.js?v=6"></script>
+<script src="/assets/modules/ontology-detail.js?v=7"></script>
 <script src="/assets/modules/robotics-views.js?v=17"></script>
 <script src="/assets/modules/robotics-design.js?v=17"></script>
 <script src="/assets/modules/robotics-build.js?v=4"></script>
@@ -1767,7 +1767,7 @@ async function bcBuilt(){const bs=await J('/api/build/built').catch(()=>[]);
    <div class="nm" style="cursor:pointer;color:var(--acc)" onclick="bcView(${jsAttr(b.key)})" title="在图谱中查看">${esc(b.name)}</div>
    <div class="mt">${esc(b.objects)} 对象 · ${esc(b.events)} 事件 · ${esc(b.links)} 关系 · 数据已验证 ${esc(b.verified)} · 验收结果 ${esc(qrText(b.quality_result||b.quality_gate||'legacy'))}${b.rounds>1?' · 已构建 '+esc(b.rounds)+' 轮':''} · ${esc(b.ts)}</div></div>
    <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="以这张本体为边界新建深度问数" onclick="event.preventDefault();dqStartFromOntology(${jsAttr(b.key)})">问数</a>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="在这张本体上继续构建：本轮结果并入该图，已确立的结论不被覆盖，也不删除既有内容" onclick="event.preventDefault();bcIterate(${jsAttr(b.key)},${jsAttr(b.name)})">继续构建</a>
+   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="继续构建时保留已有对象和关系。仅在证据等级提高时更新关系状态。" onclick="event.preventDefault();bcIterate(${jsAttr(b.key)},${jsAttr(b.name)})">继续构建</a>
    <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:6px" title="把动词表/类型分布/定义风格保存为自定义技能" onclick="event.preventDefault();bcDistill(${jsAttr(b.key)},this)">保存为技能</a>
    <span class="x" title="删除(再点确认)" onclick="bcDelBuilt(${jsAttr(b.key)},this)">✕</span></div>`).join(''):'<div class="muted">暂无，构建后在此列出</div>';bcSyncHeight();}
 async function bcIterate(key,name){   // 在已构建本体上继续构建：换上下文、示例与提示，不只是加一条细线
@@ -1806,11 +1806,11 @@ async function bcIterWelcome(key,name,epoch=BC.contextEpoch){   // 基础本体�
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.4" style="margin:0 auto;display:block"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
   <div style="font-size:15px;color:var(--txt);font-weight:600;margin-top:6px">在「${esc(name||key)}」上继续构建</div>
   <div style="margin-top:6px;font-size:12.5px">当前 <b>${d&&d.objects!=null?d.objects:'—'}</b> 个对象 · <b>${d&&d.relations!=null?d.relations:'—'}</b> 条关系${rounds.length?` · 已构建 <b>${rounds.length}</b> 轮`:''}。<br>
-   继承构建参照:<b>${esc(window.bcRefsText?bcRefsText(d.references):'—')}</b>（可在左侧覆盖）。<br>
-   本轮结果<b>并入这张本体</b>:新增对象与关系、按更强证据升级状态；保留已有的数据验证和人工评审记录。</div>
+   沿用的建模依据为<b>${esc(window.bcRefsText?bcRefsText(d.references):'—')}</b>（可在左侧更改）。<br>
+   本轮结果<b>并入当前本体</b>。已有对象和关系不会因本轮未提及而删除。仅在证据等级提高时更新关系状态，保留人工复核记录。</div>
   ${rounds.length?'<div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">历次建模诉求</div>':''}
   <div class="bc-egs">${hist}</div>
-  <div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">本轮可以这样提</div>
+  <div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">增量建模示例</div>
   <div class="bc-egs">`+egs.map(q=>`<div class="bc-eg" onclick="bcPick(${jsAttr(q)},'')"><b>示例 ›</b> ${esc(q)}</div>`).join('')+`</div></div>`;
  a11yScan();}
 async function bcIterHist(){   // 展开/收起该本体的构建历程(存在产物里，换浏览器也还在)

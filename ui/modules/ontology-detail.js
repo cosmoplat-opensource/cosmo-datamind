@@ -59,7 +59,7 @@
     function states() {
       const conforms = detail.validation?.shacl_conforms ?? detail.result?.validation?.shacl_conforms;
       const structure = conforms === true ? '结构检查通过' : conforms === false ? '结构检查未通过' : '未记录结构检查结果';
-      return `<div class="od-states"><div><span>设计与结构</span><strong>${esc(structure)}</strong></div><div><span>应用检查</span><strong>${esc(applicationState(detail.application_compatibility))}</strong></div><div><span>任务就绪</span><strong>尚未提供任务</strong><small>任务适配：未评估</small></div><div><span>执行验证</span><strong>执行未验证</strong><small>执行：未验证</small></div></div>`;
+      return `<div class="od-states"><div><span>设计与结构</span><strong>${esc(structure)}</strong></div><div><span>应用检查</span><strong>${esc(applicationState(detail.application_compatibility))}</strong></div><div><span>任务适配</span><strong>未评估</strong><small>尚未提供任务</small></div><div><span>执行验证</span><strong>执行未验证</strong></div></div>`;
     }
     function advanced(label) {
       return `<details class="od-advanced"><summary>${esc(label)}</summary><div data-raw="${label === '查看完整覆盖与遗漏报告' ? 'report' : 'view'}"></div></details>`;
