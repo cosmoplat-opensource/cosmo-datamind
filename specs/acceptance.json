@@ -2863,7 +2863,7 @@
       "decision": "DR-152",
       "iteration": "IR-024",
       "status": "delivered",
-      "criterion": "OWL 导出保留类别、并集域值域、数据类型和实例断言，属性关联建议不自动变为公理。",
+      "criterion": "OWL 导出保留类、以并集表示的定义域和值域、数据类型、类断言和属性断言。仅供参考的属性关联不自动写入公理。",
       "tests": [
         "tests/unit/test_robotics_design_export.py::test_union_domains_survive_rdf_roundtrip",
         "tests/unit/test_robotics_design_export.py::test_class_association_is_not_domain_or_instance_value",
@@ -4180,7 +4180,7 @@
       "decision": "DR-152",
       "iteration": "IR-024",
       "status": "delivered",
-      "criterion": "机器人类别及关系与属性设计独立配置思考策略，已验证 DeepSeek 模型默认关闭思考，可选低强度或沿用原参数；其它应用及未验证模型保持原行为，非法配置联网前报错。",
+      "criterion": "机器人本体的类设计和属性设计使用专门的模型推理配置。已适配的 DeepSeek 型号默认关闭思考模式，可选低强度推理或沿用原参数。其他应用和未适配的型号保留原配置。配置无效时在发出请求前报错。",
       "tests": [
         "tests/unit/test_robotics_design_thinking.py::test_tbox_policy_overrides_only_thinking_fields",
         "tests/unit/test_robotics_design_thinking.py::test_supported_deepseek_models_disable_thinking_for_tbox",
@@ -4219,7 +4219,7 @@
       "decision": "DR-154",
       "iteration": "IR-026",
       "status": "delivered",
-      "criterion": "修订按全部骨架缺项定位阶段；只有关系或数据属性问题时保留已确认类别直接进入属性阶段，混合缺项先类别；普通读取和刷新不创建修订，发送前不调用模型，未确认类别不能被快捷跳过。",
+      "criterion": "根据本体结构的全部缺项确定修订阶段。仅对象属性或数据属性有缺项时保留已确认的类，直接修订属性。类也有缺项时先修订类。查看和刷新不创建修订，提交前不调用模型。未确认类时不能直接进入属性设计。",
       "tests": [
         "tests/unit/test_robotics_repair_stages.py::test_edit_properties_retains_class_confirmation_and_full_property_snapshot",
         "tests/unit/test_robotics_repair_stages.py::test_repair_stage_uses_all_gaps_and_prioritizes_classes",
