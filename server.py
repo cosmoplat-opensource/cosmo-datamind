@@ -3630,7 +3630,7 @@ def graphs():
         except (_ReadProblem, asset_lifecycle.LifecycleError):
             # 全局目录仍需登记坏文件，供旧本体迁移与清理使用。无法确认来源时不进入分库列表。
             if cat == "built" and not _active_source():
-                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": "本体暂时无法读取，请检查文件格式及访问权限。",
+                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": "本体暂时无法读取，请检查文件结构、格式及访问权限。",
                             "nodes": None, "edges": None})
             return
         if row: seen.add(k); out.append(row)
@@ -6217,7 +6217,7 @@ class _PlanReview:
         task = f"{self.question}\n本项分析：{title}。保留该项的分组维度和时间范围。缺少可核实的名称关联时，直接按原表中的维度编号分组。" if title else self.question
         ok, reason = self.check_analysis(sql, title, results)
         if not ok and self.engine_plan:
-            steps.append({"step": "sql_repair", "ok": False, "info": "首次校验未通过，正在修正查询。" + reason})
+            steps.append({"step": "sql_repair", "ok": False, "info": "首次校验未通过，将根据校验结果修正一次。" + reason})
             fixed = _repair_sql(task, context, sql, reason)
             if fixed:
                 sql = fixed
