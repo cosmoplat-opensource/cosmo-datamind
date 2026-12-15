@@ -227,3 +227,16 @@ def test_named_result_row_count_takes_precedence_over_a_matching_cell():
     wrong = ar.check_narrative("“产量占比”共返回 216 行数据。", results)
     assert wrong["unverified"] == ["216"] and "12" in wrong["issues"][0]["detail"]
     assert not ar.check_narrative("本页列出前 216 行。", results)["issues"]
+
+
+def test_production_share_must_belong_to_the_named_line_id():
+    data = [{"title": "产线产量占比", "data": {"rows": [
+        {"产线ID": 1, "实际产量": 15740.55, "产量占比": 13.53},
+        {"产线ID": 7, "实际产量": 15552.83, "产量占比": 13.37},
+    ]}}]
+    assert not ar.check_narrative("产线ID 1 为 13.53%、产线ID 7 为 13.37%。", data)["issues"]
+    wrong = ar.check_narrative("产线ID 1 为 13.37%、产线ID 7 为 13.53%。", data)
+    assert wrong["unverified"] == ["13.37%", "13.53%"]
+    assert all(i["kind"] == "other_row" for i in wrong["issues"])
+    assert ar.check_narrative("产线ID 13.53%。", data)["issues"]
+    assert ar.check_narrative("产线ID 9 为 13.53%。", data)["issues"]

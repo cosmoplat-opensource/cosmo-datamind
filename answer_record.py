@@ -273,6 +273,28 @@ def _other_column(n, pool, derived, names):
     return near, hit_cols[0]
 
 
+def _share_by_id(n, prefix, names, results):
+    """“产线ID 1 为 13.53%”中，编号定位记录，百分数须与该记录的占比列一致。"""
+    if not n["percent"]:
+        return None
+    column = _near_col(n, names)
+    if not column or not column.lower().endswith(("id", "编号")):
+        return None
+    key = re.fullmatch(r"\s*(\d+)\s*(?:为|占|是)", prefix.rpartition(column)[2])
+    if not key:
+        return None
+    candidates = []
+    for result in results or []:
+        rows = (result.get("data") or {}).get("rows") or []
+        for i, row in enumerate(rows[:MAX_ROWS], 1):
+            if not isinstance(row, dict) or str(row.get(column)) != key[1]:
+                continue
+            for field, val in row.items():
+                if str(field).endswith(("占比", "百分比")) and (num := _cell_num(val)) is not None:
+                    candidates.append((num, None, f"{result.get('title', '')} 第 {i} 行「{field}」"))
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def check_narrative(narrative, results, question="", extra=()):
     """文字说明里的数字逐个找对应的数值。返回
     {"checked": 检查了几个, "unverified": [没通过的原文片段], "issues": [{"token", "kind", "detail"}], "matched": [{"token", "source"}]}。
@@ -299,6 +321,13 @@ def check_narrative(narrative, results, question="", extra=()):
                 else:
                     issues.append({"token": n["token"], "kind": "no_source", "detail": f"{source}为 {int(expected)}，与说明不符"})
                 continue
+        share = _share_by_id(n, prefix, names, results)
+        if share:
+            if _find(n, [share])[0]:
+                matched.append({"token": n["token"], "source": share[2]})
+            else:
+                issues.append({"token": n["token"], "kind": "other_row", "detail": f"{n['token']} 与{share[2]}不符"})
+            continue
         named = _named(n["clause"], labels) if labels else []
         src, why = None, ""
         pool = cells
