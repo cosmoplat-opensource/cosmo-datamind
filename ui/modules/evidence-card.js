@@ -9,16 +9,16 @@ const TYPE_COLOR = {lookup:'#4A5FF3', judge:'#7A4FD6', whatif:'#D9772B', explain
 let STYLED = false;
 function style(){
   if(STYLED) return; STYLED = true;
-  const css = `.evc{border:1px solid #E5E9F2;border-radius:6px;background:#FAFBFF;margin:10px 0;padding:10px 12px;font-size:12.5px;line-height:1.55}
+  const css = `.evc{border:1px solid #E5E9F2;border-radius:6px;background:#FAFBFF;margin:10px 0;padding:10px 12px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .evc .evc-h{display:flex;gap:8px;align-items:flex-start}.evc .evc-t{color:#fff;border-radius:3px;padding:0 6px;font-size:12px;white-space:nowrap;margin-top:2px}
-.evc .evc-c{font-weight:600;color:#1f2329}.evc .evc-kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0 2px;color:#1f2329}
+.evc .evc-c{font-weight:600;color:#1f2329}.evc .evc-kv{display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr);gap:2px 12px;margin:8px 0 2px;color:#1f2329}
 .evc .evc-kv span:nth-child(odd){color:#646a73}.evc .evc-b{margin:8px 0 0;padding:0;list-style:none}.evc .evc-b li{margin:4px 0}
 .evc .evc-k{display:inline-block;min-width:30px;font-size:12px;color:#4A5FF3;background:#EEF2FF;border-radius:3px;padding:0 5px;margin-right:6px;text-align:center}
 .evc code,.evc pre{font-size:12px;background:#F2F4F8;border-radius:3px}.evc pre{padding:6px 8px;white-space:pre-wrap;margin:4px 0}
 .evc .evc-ev{color:#646a73}.evc ol{margin:4px 0 0 18px;padding:0}.evc .evc-f{color:#B26A00;margin-top:6px}
 .evc .evc-n{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}.evc .evc-n a,.evc .evc-n button{border:1px solid #D6DCFF;background:#fff;color:#4A5FF3;border-radius:12px;padding:1px 10px;cursor:pointer;text-decoration:none;font:inherit;line-height:inherit}.evc .evc-n a:focus-visible,.evc .evc-n button:focus-visible{outline:2px solid #4A5FF3;outline-offset:1px}
 .evc details summary{cursor:pointer;color:#646a73}
-.evc .evc-p{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.evc .evc-p code{white-space:nowrap;padding:0 5px}`;
+.evc .evc-p{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.evc .evc-p code{white-space:pre-wrap;max-width:100%;padding:0 5px}`;
   const el = document.createElement('style'); el.textContent = css; document.head.appendChild(el);
 }
 function trace(t){ return (t||[]).map(c => `${e(c.field)} ${e(c.op)} ${e(JSON.stringify(c.expect !== undefined ? c.expect : c.value))}(实际 ${e(JSON.stringify(c.actual))})`).join(';'); }
@@ -52,15 +52,16 @@ function chip(it, host, suffix){
 }
 window.renderEvidenceCard = function(card, host){
   if(!card || !card.type) return '';
-  style();
   const color = TYPE_COLOR[card.type] || '#4A5FF3';
   const nexts = (card.next || []).filter(n => (n.kind === 'question' && n.q) || n.href).map(n => chip(n, host));
   const links = (card.links || []).filter(l => l.href).map(l => chip(l, host, ' ↗'));
   const bs = (card.basis || []).map(basis).join('');
+  if(!card.conclusion && !card.kv?.length && !bs && !card.flags?.length && !nexts.length && !links.length) return '';
+  style();
   return `<div class="evc"><div class="evc-h"><span class="evc-t" style="background:${color}">依据卡 · ${e(card.type_cn || card.type)}</span><span class="evc-c">${e(card.conclusion).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</span></div>
    ${(card.kv || []).length ? `<div class="evc-kv">${card.kv.map(([k, v]) => `<span>${e(k)}</span><span>${e(v)}</span>`).join('')}</div>` : ''}
    ${bs ? `<ul class="evc-b">${bs}</ul>` : ''}
    ${(card.flags || []).map(f => `<div class="evc-f">⚠ ${e(f)}</div>`).join('')}
-   ${nexts.length || links.length ? `<div class="evc-n"><span class="evc-ev">下一步:</span>${nexts.join('')}${links.join('')}</div>` : ''}</div>`;
+   ${nexts.length || links.length ? `<div class="evc-n"><span class="evc-ev">相关操作</span>${nexts.join('')}${links.join('')}</div>` : ''}</div>`;
 };
 })();

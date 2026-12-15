@@ -18,6 +18,8 @@ const cases = {
   empty_or_untyped_cards_render_nothing() {
     const {win} = load();
     assert.equal(win.renderEvidenceCard(null, 'dq'), '');
+    assert.equal(win.renderEvidenceCard({type: 'lookup', conclusion: '', basis: [], kv: [], flags: []}, 'dq'), '');
+    assert.match(win.renderEvidenceCard({type: 'lookup', flags: ['待核对']}, 'dq'), /待核对/);
     assert.equal(win.renderEvidenceCard({conclusion: 'x'}, 'dq'), '');
   },
   a_judgement_card_shows_conclusion_values_rule_and_sql() {

@@ -112,8 +112,8 @@ WHERE s.status = 'delivered'
 
 ## 术语和适用范围
 
-- 本文将需统一标识、定义和复核的关键字段称为“关键数据元”（CDE）。业务术语说明一个概念在特定业务域中的含义。技术口径记录数据表、字段、单位、计算方法和适用条件。不同产品对同一概念的译名可能不同，参见 [Microsoft Purview 统一目录中的关键数据元素与术语](https://learn.microsoft.com/zh-cn/purview/unified-catalog)。
-- 字段血缘描述输入字段与输出字段的加工依赖。上溯用于核对指标来源，下查用于评估变更影响。参见 [DataWorks 的表级和字段级血缘说明](https://help.aliyun.com/zh/dataworks/user-guide/view-lineages)。DataMind 的查询范围限于本库登记并能解析的加工记录，未登记的外部作业不会出现在影响清单中。
+- DataMind 将需要统一标识、定义和复核的关键字段登记为“关键数据元”（CDE）。业务术语说明概念所属的业务域及含义。技术口径记录来源表、字段、计量单位、计算方法和适用条件。其他产品也使用“关键数据元素”这一译名，参见 [Microsoft Purview 统一目录中的关键数据元素与术语](https://learn.microsoft.com/zh-cn/purview/unified-catalog)。
+- 字段级血缘记录输入字段与输出字段之间的加工依赖关系。沿上游追溯指标来源，沿下游评估字段变更影响。参见 [DataWorks 的表级和字段级血缘说明](https://help.aliyun.com/zh/dataworks/user-guide/view-lineages)。DataMind 的查询范围限于本库登记并能解析的加工记录，未登记的外部作业不会出现在影响清单中。
 
 ## 本地验证
 

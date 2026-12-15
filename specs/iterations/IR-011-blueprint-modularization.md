@@ -31,7 +31,7 @@
 
 ## 任务 Tasks(每项一次提交)
 
-1. 建 srv_context 基座,server import 之(基础原语零风险抽取);集成验证。
+1. 将共用的上下文操作提取到 `srv_context`，由 `server` 导入并通过集成测试核对行为。
 2. 抽 engine 簇为 bp_engine + 注册;集成验证。
 3. 抽 actions 簇为 srv_actions + bp_actions + 注册；集成验证。
 4. 前端先抽目录与响应式横切模块；浏览器桌面/窄屏回归。

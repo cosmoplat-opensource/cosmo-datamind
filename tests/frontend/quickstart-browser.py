@@ -169,6 +169,11 @@ def test_quickstart():
           if (!html.includes('未核实') || html.includes('0 个 JOIN') || html.includes('未用于查询的候选表'))
             throw Error('历史记录凭空补出了连接次数或用表结论');
           if (dqAnchorModel(legacy).all.length !== 2) throw Error('候选表没有按物理名称去重');
+          const empty = {...anchor, explanation:{phase:'complete',result_sql_count:0,used_tables:[]}};
+          const preview = dqAnchorHTML(dqAnchorWithResults(empty, []));
+          if (!preview.includes('无查询结果') || /未核实|不完整|JOIN|生成中/.test(preview))
+            throw Error('未返回结果集时，取数说明误报记录缺失');
+          if (!dqAnchorHTML(dqAnchorWithResults(empty, [{}])).includes('未核实')) throw Error('返回记录缺少 SQL 时应显示未核实');
           const result = {objects:[{key:'upload',table:'up.orders'}],used:['stale'],
             explanation:{phase:'complete',usage_complete:true,result_sql_count:1,
                          used_tables:['orders','b','B'],sql_join_count:1}};

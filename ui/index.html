@@ -1726,19 +1726,27 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧记录只沿用已保存的读表清单
  const coverage=d.answer_status;
  const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对'};
- let html=coverage?`<div class="step"><b>${esc(coverage.basis==='plan'&&coverage.state==='answered'?'查询已执行':(stateLabel[coverage.state]||'待核对'))}</b> · ${coverage.basis==='plan'?'查询计划':'所问指标'}：${esc(coverage.requested.join('、')||'未识别')} · 已计算：${esc(coverage.computed.join('、')||'无')}${coverage.reason?' · '+esc(coverage.reason):''}</div>`:'';
+ let html='';
+ if(coverage){
+  const label=coverage.basis==='plan'&&coverage.state==='answered'?'查询已执行':(stateLabel[coverage.state]||'待核对');
+  const parts=[`<b>${esc(label)}</b>`];
+  if(coverage.requested?.length)parts.push((coverage.basis==='plan'?'查询计划':'所问指标')+'：'+esc(coverage.requested.join('、')));
+  if(coverage.computed?.length)parts.push('已计算：'+esc(coverage.computed.join('、')));
+  if(coverage.reason&&!d.narrative?.includes(coverage.reason))parts.push(esc(coverage.reason));
+  html=`<div class="step">${parts.join(' · ')}</div>`;
+ }
  html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?'内置模板 · 本地执行':'demo-deep-qa'}</span>
    <span class="dq-t ${origin==='history'?'warn':'idx'}">${origin==='history'?'历史回放':'本次实时分析'}</span>
    <span class="dq-t idx">执行 ${d.steps.length} 步 · 成功 ${okN}</span>
    ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="未取得引擎生成的计划，请核对模板的适用范围和计算口径。">使用备用查询计划</span>':''}
-   ${nres?`<span class="dq-t ok">${nres} 组结果</span>`:'<span class="dq-t warn">无图表结果</span>'}</div>`;
- html+=`<details class="dq-exec"${nres?'':' open'}><summary>执行记录(${d.steps.length})</summary><div class="dq-log">`+
+   ${nres?`<span class="dq-t ok">${nres} 组结果</span>`:''}</div>`;
+ html+=`<details class="dq-exec"${nres||coverage?.reason?'':' open'}><summary>执行记录（${d.steps.length}）</summary><div class="dq-log">`+
   d.steps.map(s=>`<div class="dq-logstep"><span class="ck ${s.ok?'':'no'}">${s.ok?'✓':'✗'}</span><span>${s.ts?`<span class="muted">[${esc(s.ts)}]</span> `:''}<b>${esc(s.step)}</b>${s.info?' — '+esc(s.info):''}</span></div>`).join('')+`</div></details>`;
  if(d.narrative)html+=`<div class="dq-insight">${dqMD(d.narrative)}</div>`;
  if(d.evidence_card && window.renderEvidenceCard){
   (window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;
   // 摘要与依据卡的结论相同时，只显示一次，保留原始记录供历史对话使用。
-  const repeated=d.narrative && d.evidence_card.conclusion===d.narrative;
+  const repeated=d.evidence_card.conclusion && d.narrative?.includes(d.evidence_card.conclusion);
   html+=repeated
    ? renderEvidenceCard({...d.evidence_card,conclusion:''},'dq')
    : renderEvidenceCard(d.evidence_card,'dq');

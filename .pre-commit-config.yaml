@@ -1,16 +1,16 @@
-# IR-007 预提交校验:提交即挡 lint 真 bug + 快速单测。
+# IR-007 提交前运行静态检查和测试。
 # 安装:pip install pre-commit && pre-commit install
 repos:
   - repo: local
     hooks:
       - id: ruff
-        name: ruff(F+B 真 bug)
+        name: Ruff 静态检查（F、B）
         entry: ruff check .
         language: system
         pass_filenames: false
         always_run: true
       - id: pytest-unit
-        name: pytest 单测(确定性层,秒级)
+        name: pytest 单元测试与前端行为测试
         entry: python3 -m pytest tests/ -q -p no:cacheprovider
         language: system
         pass_filenames: false

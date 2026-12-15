@@ -324,6 +324,8 @@ def test_unit_of_measure_is_verified_before_reporting_production(plant, monkeypa
         con.execute("UPDATE dim_product SET unit='件' WHERE prod_id=2")
     result = ask("工厂一共生产了多少件产品", stream)
     assert not result["results"] and "计量单位不一致" in result["narrative"]
+    result = ask("全厂总产量是多少", stream)
+    assert not result["results"] and "计量单位不一致" in result["narrative"]
     with sqlite3.connect(db) as con:
         con.execute("DELETE FROM dim_product WHERE prod_id=2")
     monkeypatch.setattr(server, "agent_sql_plan", plan(("全厂产量", TOTAL)))
@@ -342,3 +344,82 @@ def test_unit_check_rejects_scaling_and_invented_labels(plant):
     for rows in [[], [{"quantity": None}], [{"day": "Monday", "quantity": 1}]]:
         for unit in ["吨", ""]:
             assert "查询结果" in measure.unit_summary([{"data": {"rows": rows}}], unit)
+
+
+def test_part_of_month_and_comparisons_are_not_whole_months():
+    for question in (
+        "本月1日至10日销售收入",
+        "上月末销售金额",
+        "本月和去年12月销售额",
+        "本月前十天销售额",
+        "2024年2月上旬销售额",
+        "上个月最后一天销售额",
+        "2025年3月与上月销售额",
+        "从上月到今天的销售额",
+        "本月至今的销售收入",
+        "2024年2月和去年同期相比",
+    ):
+        assert measure.month(question, {}, None) is None, question
+    assert measure.month("2024年2月份销售额", {}, None) == dt.date(2024, 2, 1)
+    assert measure.month("本月每日销售额", {}, None) == dt.date.today().replace(day=1)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_sales_total_requires_order_amount_even_after_repair(plant, monkeypatch, stream):
+    sql = "SELECT SUM(amount) FROM fact_sales_order WHERE order_date LIKE '2026-12-%'"
+    wrong = sql.replace("SUM(amount)", "COUNT(*)")
+    monkeypatch.setattr(server, "agent_sql_plan", plan(("上月销售额", wrong)))
+    monkeypatch.setattr(server, "_repair_sql", lambda *a: wrong)
+    assert not ask("上月销售额", stream)["results"]
+    monkeypatch.setattr(server, "_repair_sql", lambda *a: sql)
+    result = ask("上月销售额", stream)
+    assert result["results"][0]["data"]["rows"] == [{"SUM(amount)": 35}]
+
+
+def test_sales_total_and_order_count_have_different_measures():
+    first = dt.date(2024, 2, 1)
+    clause = " FROM fact_sales_order WHERE order_date LIKE '2024-02-%'"
+    for expr in ("SUM(gross_profit_actual)", "SUM(DISTINCT amount)", "COUNT(*)", "SUM(amount)*10", "AVG(amount)"):
+        assert measure.problem("上月销售收入", "SELECT " + expr + clause, measure.SALES, first), expr
+    for question, expression in (
+        ("上月销售订单数", "COUNT(*)"),
+        ("上月销售订单平均金额", "AVG(amount)"),
+        ("上月销售额", "ROUND(COALESCE(SUM(amount), 0), 2)"),
+        ("上月销售收入是多少万元", "ROUND(SUM(amount) / 10000.0, 2)"),
+    ):
+        assert not measure.problem(question, "SELECT " + expression + clause, measure.SALES, first)
+    assert measure.problem(
+        "上月销售额", "SELECT SUM(amount)" + clause + " AND order_date<'2024-02-05'", measure.SALES, first
+    )
+    assert measure.problem(
+        "上月销售额", "SELECT SUM(amount)" + clause + " AND order_date LIKE '2024-01-%'", measure.SALES, first
+    )
+
+
+def test_output_total_cannot_be_scaled_or_sourced_from_another_scope():
+    for expr in ("SUM(quantity)*1000", "SUM(quantity) OVER ()", "COUNT(*)", "SUM(quantity) FILTER (WHERE quantity>5)"):
+        assert measure.problem("全厂总产量", TOTAL.replace("SUM(quantity)", expr), measure.OUTPUT, None), expr
+    assert not measure.problem(
+        "全厂总产量", TOTAL.replace("SUM(quantity)", "ROUND(SUM(quantity),2)"), measure.OUTPUT, None
+    )
+    sql = (
+        TOTAL
+        + " WHERE output_date LIKE '2024-02-%' AND order_id IN (SELECT order_id FROM fact_production_output GROUP BY order_id ORDER BY SUM(quantity) DESC LIMIT 1)"
+    )
+    assert measure.problem("本月产量最高的产线", sql, measure.OUTPUT, dt.date(2024, 2, 1))
+    assert not measure.problem(
+        "本月产量最高的产线",
+        sql.replace(" GROUP", " WHERE output_date LIKE '2024-02-%' GROUP"),
+        measure.OUTPUT,
+        dt.date(2024, 2, 1),
+    )
+
+
+def test_highest_line_name_can_rank_by_unprojected_total():
+    rank = TOP.replace(",SUM(o.quantity) AS total", "").replace("ORDER BY total", "ORDER BY SUM(o.quantity)")
+    assert not measure.problem(QUESTION, rank, measure.OUTPUT, None)
+    assert measure.problem(QUESTION, rank.replace("DESC", "ASC"), measure.OUTPUT, None)
+    assert measure.problem(QUESTION, rank.replace("SUM(o.quantity)", "COUNT(*)"), measure.OUTPUT, None)
+    assert measure.problem(QUESTION, rank.split(" ORDER BY")[0], measure.OUTPUT, None)
+    assert measure.problem(QUESTION, rank.replace("SELECT ", "SELECT SUM(o.quantity)*10,"), measure.OUTPUT, None)
+    assert measure.problem("全厂总产量", rank, measure.OUTPUT, None)

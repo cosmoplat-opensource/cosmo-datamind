@@ -6161,7 +6161,7 @@ class _PlanReview:
     def check_units(self, plan, clean):
         """量词不能代替计量单位。单位不一致时只展示原始量，混合单位不能合计。"""
         requested = qa_measure.requested_unit(self.question)
-        if not requested or not plan.get("analyses"):
+        if not plan.get("analyses") or (not requested and not qa_measure.plant_total(self.question)):
             return
         src = qa_measure.source(self.question, self.ir, _table_cols)
         if src not in (qa_measure.OUTPUT, qa_measure.SAMPLE_OUTPUT):
@@ -6176,6 +6176,8 @@ class _PlanReview:
                 rows = []
         if len(rows) > 1:
             plan.update(analyses=[], unavailable="产出明细的计量单位不一致或有缺失，请先按产品核对单位。")
+            return
+        if not requested:
             return
         self.output_unit = (rows[0]["unit"] or "") if rows else ""
         if self.output_unit != requested:
@@ -6409,7 +6411,7 @@ def _chat_impl():
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
         steps.append({"step": "clarify", "ok": False, "info": "需要使用者指明要统计的表"})
     else:
-        text = plan.get("unavailable") or "查询均失败,请换个问法或检查指标是否绑表。"
+        text = plan.get("unavailable") or "未能完成查询。请核对问题中的指标、数据表和字段。"
     summary = _qa_history_summary(results)
     anchor["explanation"] = _qa_anchor_explanation(anchor, results)
     anchor["used"] = anchor["explanation"]["used_tables"]
@@ -6560,7 +6562,8 @@ def chat_stream():
             degraded = True
         review.check_units(plan, clean_rules)
         analyses = (plan.get("analyses") or [])[:4]
-        yield push("plan_ready", True, f"分析计划就绪 · 拆解为 {len(analyses)} 个子分析")
+        if analyses:
+            yield push("plan_ready", True, f"查询计划包含 {len(analyses)} 项分析。")
         results = []
         for idx, a in enumerate(analyses, 1):
             title = a.get("title", "分析")
@@ -6616,8 +6619,8 @@ def chat_stream():
             text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)      # DR-073 不给不可靠的答案,请使用者指明
             yield push("clarify", False, "需要使用者指明要统计的表")
         else:
-            yield push("review", False, "无有效数据,无法生成报告")
-            text = plan.get("unavailable") or "查询均失败,请换个问法或检查指标是否绑表。"
+            text = plan.get("unavailable") or "未能完成查询。请核对问题中的指标、数据表和字段。"
+            yield push("review", False, text)
         summary = _qa_history_summary(results)
         anchor["explanation"] = _qa_anchor_explanation(anchor, results)
         anchor["used"] = anchor["explanation"]["used_tables"]
