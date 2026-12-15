@@ -170,3 +170,25 @@ def test_excerpt_preserves_values_without_cutting_a_row_in_half():
     data["data"]["rows"].append({"数量": "1" * 1600})
     result = server._result_excerpt([data])
     assert "42" in result and "1111" not in result
+
+
+@pytest.mark.parametrize("draft", [
+    "产量为 42 吨（查询返回 1 行，取样范围：全部）。",
+    "摘要取样范围为前 3 行和后 7 行。",
+    "<think>草稿</think>产量为 42 吨。",
+    "分析过程：先核对单位。产量为 42 吨。",
+])
+def test_summary_shows_query_values_instead_of_a_draft(runtime_queue, draft):
+    runtime_queue(draft)
+    data = [{"title": "产量", "data": {"rows": [{"数量_吨": 42}]}}]
+    steps, sent = [], []
+    text = server.narrative_llm("总产量是多少", data, steps, sent.append)
+    assert text == server._result_excerpt(data)
+    assert sent == [text] and steps[-1]["step"] == "narrative_check"
+
+
+def test_business_sampling_scope_is_a_valid_answer(runtime_queue):
+    line = "来料检验的取样范围为全部进厂钢板。"
+    runtime_queue(line)
+    data = [{"title": "质量检验", "data": {"rows": [{"取样范围": "全部进厂钢板"}]}}]
+    assert server.narrative_llm("来料检验的取样范围", data, []) == line

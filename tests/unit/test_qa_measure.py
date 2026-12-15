@@ -317,6 +317,8 @@ def test_unit_of_measure_is_verified_before_reporting_production(plant, monkeypa
     assert result["answer_status"]["state"] == "partial"
     assert "12 吨" in result["narrative"] and "无法按件统计" in result["narrative"]
     assert "12 件" not in result["narrative"]
+    result = ask("全部生产产出的总产量是多少", stream)
+    assert "12 吨" in result["narrative"] and result["answer_status"]["state"] == "answered"
     monkeypatch.setattr(server, "agent_sql_plan", plan(("工厂总产量(吨)", TOTAL)))
     result = ask("工厂一共生产了多少吨产品", stream)
     assert "12 吨" in result["narrative"] and result["answer_status"]["state"] == "answered"

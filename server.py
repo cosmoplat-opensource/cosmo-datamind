@@ -3430,6 +3430,14 @@ def _result_excerpt(results):
     return "\n".join(lines)
 
 
+# 仅拦截草稿标记和查询摘要的内部取样说明，保留质量检验等业务中的取样概念。
+_NARRATIVE_DRAFT = re.compile(
+    r"</?(?:think|analysis|reasoning)\b|(?:^|\n)\s*[*# ]*(?:分析|思考|推理)过程\s*[：:]"
+    r"|摘要取样|取样范围\s*(?:[：:]|为)?\s*(?:全部(?=[\s。），,).]|$)|前\s*\d+\s*行)|前\s*3\s*行和后\s*7\s*行",
+    re.I,
+)
+
+
 def narrative_llm(question, results, steps, emit=None):
     """仅对完整的查询结果生成叙述。抽样保持原顺序，不对时间方向作假设。"""
     from agent_runtime import get_runtime, available
@@ -3449,9 +3457,10 @@ def narrative_llm(question, results, steps, emit=None):
     if len(data_brief) > 3200:
         return None
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
-              "用中文回答问题，保留数值、单位和统计范围。行数以查询返回行数为准。按各项取样范围说明明细，不为抽样记录重新编排名次。"
-              "不得用样本推算全量合计、排名或变化趋势。按时间字段识别期间，不以行序判断时间先后。"
-              "没有直接依据时不推断原因。只输出面向用户的结论。")
+              "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
+              "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
+              "仅对完整结果作汇总或比较，不得从抽样记录推算总量、排名或趋势。按时间字段识别期间。"
+              "缺少直接依据时不推断原因。")
     for drv in _drv_order():
         if drv not in available(): continue
         rt = get_runtime(drv)
@@ -3470,8 +3479,9 @@ def narrative_llm(question, results, steps, emit=None):
             ok, reply = _llm_turn(rt, sid, prompt, 45, task="narrative")
         if ok and reply and not _looks_like_error(reply):
             text = reply.strip()
-            if results and (len(text) > 1500 or answer_record.check_narrative(text, results, question)["unverified"]):
-                steps.append({"step": "narrative_check", "ok": False, "info": "摘要过长或数值无法核实，改为展示查询记录。"})
+            if results and (len(text) > 1500 or _NARRATIVE_DRAFT.search(text)
+                            or answer_record.check_narrative(text, results, question)["unverified"]):
+                steps.append({"step": "narrative_check", "ok": False, "info": "摘要未通过内容核对，改为展示查询记录。"})
                 text = _result_excerpt(results)
             else:
                 steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": True, "info": f"{len(text)}字符"})
@@ -6177,10 +6187,13 @@ class _PlanReview:
         if len(rows) > 1:
             plan.update(analyses=[], unavailable="产出明细的计量单位不一致或有缺失，请先按产品核对单位。")
             return
+        unit = (rows[0]["unit"] or "") if rows else ""
         if not requested:
+            # 全厂合计也应注明已核实的单位。缺少单位时保留原始结果。
+            self.output_unit = unit or None
             return
-        self.output_unit = (rows[0]["unit"] or "") if rows else ""
-        if self.output_unit != requested:
+        self.output_unit = unit
+        if unit != requested:
             reason = (f"产品按{self.output_unit}计量，缺少换算依据，无法按{requested}统计。" if self.output_unit
                       else f"当前数据无法核实产量单位，不能将结果标为{requested}。")
             self.blocked.append("证据核验 · " + reason)
