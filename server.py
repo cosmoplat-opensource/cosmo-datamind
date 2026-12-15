@@ -3415,9 +3415,25 @@ def _rule_summary(results):
 
 # _ERR_REPLY / _looks_like_error 已收敛到 srv_engine(引擎回复语义,跨簇共用;见文件头 import)
 
+def _result_excerpt(results):
+    """舍弃无法核实的叙述后，仅展示第一项查询实际返回的记录，不重新计算合计。"""
+    first = results[0]
+    rows = first["data"]["rows"]
+    if len(rows) <= 1:
+        return _rule_summary([first])
+    lines = [f"{first['title']}共返回 {len(rows)} 行。以下按查询顺序列出原始记录。"]
+    for row in rows[:20]:
+        line = "，".join(f"{k} {v}" for k, v in row.items())
+        if sum(map(len, lines)) + len(line) + len(lines) > 1500:
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def narrative_llm(question, results, steps, emit=None):
     """仅对完整的查询结果生成叙述。抽样保持原顺序，不对时间方向作假设。"""
     from agent_runtime import get_runtime, available
+    import answer_record
     samples = []
     for item in results:
         data = item["data"]
@@ -3442,8 +3458,9 @@ def narrative_llm(question, results, steps, emit=None):
         sid = f"dmn_{uuid.uuid4().hex[:6]}"
         if emit is not None and drv == "claude-code" and hasattr(rt, "stream_turn"):
             m = _task_model("narrative")
-            def _push(ev):
-                if ev.get("type") == "text" and ev.get("text"): emit(ev["text"])
+            # 整段核对后再推送，避免客户端先看到未经核实的金额或产量。
+            def _push(_event):
+                pass
             try:
                 try: ok, reply = rt.stream_turn(_push, sid, prompt, timeout=45, model=m)
                 except TypeError: ok, reply = rt.stream_turn(_push, sid, prompt, timeout=45)
@@ -3451,10 +3468,16 @@ def narrative_llm(question, results, steps, emit=None):
                 ok, reply = False, str(e)
         else:
             ok, reply = _llm_turn(rt, sid, prompt, 45, task="narrative")
-            if ok and reply and emit is not None and not _looks_like_error(reply): emit(reply.strip()[:1500])
         if ok and reply and not _looks_like_error(reply):
-            steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": True, "info": f"{len(reply)}字符"})
-            return reply.strip()[:1500]
+            text = reply.strip()
+            if results and (len(text) > 1500 or answer_record.check_narrative(text, results, question)["unverified"]):
+                steps.append({"step": "narrative_check", "ok": False, "info": "摘要过长或数值无法核实，改为展示查询记录。"})
+                text = _result_excerpt(results)
+            else:
+                steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": True, "info": f"{len(text)}字符"})
+            if emit is not None:
+                emit(text)
+            return text
         if reply and _looks_like_error(reply):
             steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": False, "info": f"引擎报错,跳过: {reply.strip()[:80]}"})
     return None

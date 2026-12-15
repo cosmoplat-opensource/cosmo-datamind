@@ -143,3 +143,30 @@ def test_partial_query_is_not_treated_as_a_complete_series(make_sqlite, runtime_
     item["data"] = {"rows": []}
     assert "返回 0 行" in server._qa_history_summary(results)
     assert "最后一行" not in server._qa_history_summary(results)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_unverified_totals_do_not_reach_the_client(runtime_queue, streaming):
+    wrong = "实际产量合计约 116,351.60。"
+    rt, _ = runtime_queue(wrong, driver="claude-code" if streaming else "openai")
+    if streaming:
+        def stream(emit, *args, **kw):
+            emit({"type": "text", "text": wrong})
+            return True, wrong
+
+        rt.stream_turn = stream
+    results = [{"title": "产线产量", "data": {"rows": [{"产线": "甲线", "产量": 15740.55},
+                                                      {"产线": "乙线", "产量": 100610.65}]}}]
+    sent, steps = [], []
+    text = server.narrative_llm("按产量降序", results, steps, sent.append)
+    assert text and sent == [text] and "116,351.60" not in text
+    assert "15740.55" in text and "100610.65" in text
+    assert steps[-1]["step"] == "narrative_check"
+
+
+def test_excerpt_preserves_values_without_cutting_a_row_in_half():
+    data = {"title": "产量", "data": {"rows": [{"数量": 42}]}}
+    assert "42" in server._result_excerpt([data])
+    data["data"]["rows"].append({"数量": "1" * 1600})
+    result = server._result_excerpt([data])
+    assert "42" in result and "1111" not in result
