@@ -29,13 +29,15 @@ def _tables(obj):
     return {str(value).strip().lower() for value in values if str(value).strip()}
 
 
-def _targets(objects, action):
+def _targets(objects, action, *, bound_only=False):
     """按显式对象标识或绑定表匹配目标；不做模糊猜测。"""
     object_ref = str(action.get("object") or "").strip().lower()
     table_ref = str(action.get("object_table") or "").strip().lower()
     out = []
     for obj in objects:
         if obj.get("kind") == "action":
+            continue
+        if bound_only and table_ref and table_ref not in _tables(obj):
             continue
         aliases = {
             str(obj.get(key) or "").strip().lower()
@@ -49,7 +51,7 @@ def _targets(objects, action):
     return out
 
 
-def project_registered_actions(ir, action_types):
+def project_registered_actions(ir, action_types, *, bound_only=False):
     """原位投影启用动作，并返回统计；重复调用保持幂等。
 
     关系使用 ``candidate``，因为注册表绑定可以证明“已配置”，却不能替代领域专家对
@@ -79,7 +81,9 @@ def project_registered_actions(ir, action_types):
         node_key = _node_key(action_id)
         if not action_id or not node_key:
             continue
-        targets = _targets(objects, raw)
+        targets = _targets(objects, raw, bound_only=bound_only)
+        if bound_only and not targets:
+            continue
         risk = raw.get("risk") if raw.get("risk") in ("low", "high") else "high"
         spec = {
             "action_id": action_id,

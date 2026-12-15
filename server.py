@@ -37,6 +37,8 @@ from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
 import build_prep
+import build_inputs
+from file_publication import ReadBusy, read_with_retry
 import ontology_domain  # DR-066:有效行规则(验收与问数共用)
 import observability    # DR-066:构建与问数的结构化追踪与指标(ODD)
 import code_contracts   # DR-065:代码契约(代码包 / docx 读取,连接与码表契约)
@@ -108,7 +110,7 @@ from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, sql_code,
 # engine 路由迁出后,server 仅用这几项:运行时选择、引擎回复语义、启动自举与按任务选模
 from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
-from srv_actions import ACTION_TYPES_F, load_action_types as _load_ats
+from srv_actions import load_action_types as _load_ats
 from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
 import database_scope
 
@@ -510,12 +512,18 @@ def _open_api_url(url, timeout=12):
 
 def _load_ir_original(key):
     if _bad_gkey(key): return None
-    if key.startswith("built_"):
-        raw = _load_json(_confined(WORK, key + ".json"))
-        # 历史构建文件保留原样供审计；API/UI 使用深拷贝后的净化视图，不展示无来源
-        # 正例，并纠正“工单/记录=过程”这类可机械判定的类型混淆。
-        return content_quality.sanitize_ir(raw) if raw else raw
-    return _load_json(_graph_files(key))
+    for path in _graph_files(key):
+        raw = _read_record(path, "图谱快照")
+        if raw is None:
+            continue
+        if not isinstance(raw, dict) or "objects" not in raw or any(
+            not isinstance(raw.get(section, []), list)
+            or any(not isinstance(item, dict) for item in raw.get(section, []))
+            for section in ("objects", "relations", "links")
+        ):
+            raise _ReadProblem("图谱快照结构错误，请检查对象与关系列表", 422)
+        return content_quality.sanitize_ir(raw) if key.startswith("built_") else raw
+    return None
 
 def load_ir(key):
     import asset_lifecycle
@@ -769,26 +777,27 @@ def _read_problem(exc):
 
 
 def _read_record(path,label="文件"):
-    import errno
-    for attempt in range(3):
-        try:
-            with open(path,encoding="utf-8-sig") as fp:
-                raw=fp.read()
-            if str(path).endswith(".js"):
-                m=re.search(r"=\s*(\{.*\})\s*;?\s*$",raw,re.S)
-                raw=m.group(1) if m else ""
-            return json.loads(raw)
-        except FileNotFoundError:
-            if not os.path.exists(path):
-                return None
-        except (json.JSONDecodeError,UnicodeDecodeError) as exc:
-            raise _ReadProblem(label+"编码或内容损坏，请核对 UTF-8 和 JSON 格式",422) from exc
-        except OSError as exc:
-            if getattr(exc,"winerror",0) not in (32,33) and exc.errno not in (errno.EBUSY,errno.EAGAIN,errno.EINTR):
-                raise _ReadProblem(label+"存在但无法读取，请检查访问权限",503) from exc
-        if attempt<2:
-            time.sleep(.04*(attempt+1))
-    raise _ReadProblem(label+"暂时被占用，请稍后重试",503)
+    def read():
+        with open(path, encoding="utf-8-sig") as fp:
+            return fp.read()
+
+    try:
+        raw = read_with_retry(path, read)
+        if str(path).endswith(".js"):
+            match = re.search(r"=\s*(\{.*\})\s*;?\s*$", raw, re.S)
+            raw = match.group(1) if match else ""
+        result = json.loads(raw)
+        if result is None:
+            raise _ReadProblem(label + "内容为空，请检查 JSON 格式", 422)
+        return result
+    except FileNotFoundError:
+        return None
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise _ReadProblem(label + "编码或内容损坏，请核对 UTF-8 和 JSON 格式", 422) from exc
+    except ReadBusy as exc:
+        raise _ReadProblem(label + "暂时被占用，请稍后重试", 503) from exc
+    except OSError as exc:
+        raise _ReadProblem(label + "存在但无法读取，请检查访问权限", 503) from exc
 
 
 def _governance(db=None):
@@ -1839,7 +1848,10 @@ def _source_graph_keys_uncached(path):
     for key in dict.fromkeys(keys):
         import asset_lifecycle
         if asset_lifecycle.deleted(_QA_HOST, key): continue
-        ir = load_ir_edited(key)
+        try:
+            ir = load_ir_edited(key)
+        except (_ReadProblem, asset_lifecycle.LifecycleError):
+            continue  # 单个快照不可读时，其他本体仍可使用。
         if not ir or not database_scope.same_path(_source_graph_path(ir), path):
             continue                             # 读不到内容的不算
         if _graph_source_db(ir) is None and not _describes(ir, path):
@@ -1943,6 +1955,8 @@ def _database_scope_guard():
         if not database_scope.same_path(_source_graph_path(ir), _request_g.data_scope['path']):
             return jsonify({'error': '所选本体属于另一数据源，请切换数据库或选择当前来源的本体',
                             'code': 'graph_source_mismatch'}), 409
+        if request.endpoint == "graph" and key == request.view_args["key"]:
+            _request_g.checked_graph = ir
     return None
 
 
@@ -3194,6 +3208,33 @@ def _direct_plan(question,ir,focus_tables=None):
         return {"analyses":[],"unavailable":"当前无法核对产品线与销售订单的字段。请检查数据源。"}
 
 
+def _term_listing(question, resolution):
+    """仅为明确的单字段查询展示已发布术语的去重取值，不把指标计算简化成明细。"""
+    items = resolution.get("items") or []
+    if len(items) != 1:
+        return None
+    item = items[0]
+    if item.get("asset_type") == "指标" or item.get("expression"):
+        return None
+    table, column = item["table"], item["column"]
+    domain = item.get("domain") or ""
+    words = [item["name"], *item.get("aliases", [])]
+    names = "|".join(re.escape(word) for word in words if word)
+    qualifiers = "|".join(re.escape(s) for s in (table, domain, domain + "域" if domain else "") if s)
+    prefix = rf"(?:(?:{qualifiers})\s*)?"
+    if not re.fullmatch(rf"请?{prefix}(?:查询|查|查看|列出|显示)?\s*{prefix}(?:{names})(?:有哪些|列表)?[？?。]?",
+                        question.strip(), re.I):
+        return None
+    col = "t." + _quote_ident(column)
+    sql = f"SELECT DISTINCT {col} AS {_quote_ident(item['name'])} FROM {_quote_ident(table)} AS t WHERE {col} IS NOT NULL"
+    if item.get("scope_column"):
+        sql += " AND t." + _quote_ident(item["scope_column"]) + " = " + _sql_literal(item["scope_value"])
+    title = f"{domain} · " if domain else ""
+    title += f"{item['name']}（{table}.{column}，去重后最多显示 50 项）"
+    return {"analyses": [{"title": title, "sql": sql + f" ORDER BY {col} LIMIT 50"}],
+            "note": "按已发布的业务术语查询字段取值"}
+
+
 def fallback_plan(question, ir=None, focus_tables=None):
     """Offline plans use actual ontology bindings; uncovered questions stay unanswered."""
     p = []
@@ -3203,6 +3244,9 @@ def fallback_plan(question, ir=None, focus_tables=None):
         return direct
     if query_evidence.contracts(question, ir or {}) or ("产品线" in question and "毛利率" in question):
         return {"analyses": [], "unavailable": "请确认指标口径、筛选条件或时间范围，当前无法可靠计算。", "note": note}
+    listing = _term_listing(question, _domain_terms(question, ir, focus_tables))
+    if listing:
+        return listing
     objects = [o for o in (ir or {}).get("objects", []) if o.get("table")]
     focused = {t.lower() for t in (focus_tables or [])}
     available = [o for o in objects if not focused or o["table"].lower() in focused]
@@ -3527,7 +3571,14 @@ def graphs():
     def add(k, cat, paths, name=None):
         import asset_lifecycle
         if asset_lifecycle.deleted(_QA_HOST,k): return
-        row = _graph_row(k, cat, paths, inventory, inv_sig, name=name)
+        try:
+            row = _graph_row(k, cat, paths, inventory, inv_sig, name=name)
+            if row and _active_source() and not database_scope.same_path(
+                _source_graph_path(load_ir_edited(k) or {}), _active_db()
+            ):
+                return
+        except (_ReadProblem, asset_lifecycle.LifecycleError):
+            return
         if row: seen.add(k); out.append(row)
     for k, v in IR_SOURCES.items():
         add(k, "curated", v.get("paths", []), name=v["name"])
@@ -3537,17 +3588,14 @@ def graphs():
         add(os.path.basename(p)[:-5], "built", [p])
     for stale in set(_GRAPH_ROW_CACHE) - seen:   # 文件删除后条目随之出清,缓存不无界增长
         _GRAPH_ROW_CACHE.pop(stale, None)
-    if _active_source():
-        out = [row for row in out if database_scope.same_path(
-            _source_graph_path(load_ir_edited(row["id"]) or {}), _active_db())]
     return jsonify(out)
 
 @app.get("/api/graph/<key>")
 def graph(key):
-    ir=load_ir_edited(key)
-    if not ir and key.startswith("built_") and not _bad_gkey(key):
-        if _read_record(_confined(WORK,key+".json"),"图谱快照") is None:
-            return jsonify(error="图谱文件不存在"),404
+    # 使用本次请求已核对数据源的同一份快照，避免二次打开时读到另一版本。
+    ir = getattr(_request_g, "checked_graph", None) or load_ir_edited(key)
+    if ir is None and key.startswith("built_") and not _bad_gkey(key):
+        return jsonify(error="图谱文件不存在"), 404
     data=ir_to_graph(key,ir)
     if ir and isinstance(data,dict):
         src=_source_graph_path(ir)
@@ -6685,6 +6733,19 @@ _EVAL_SET_F = os.path.join(HERE, "benchmark", "qa_set.json")
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
+_EVAL_START_LOCK = threading.Lock()
+
+
+def _eval_drivers(model=None):
+    """只使用已注册且与指定模型兼容的评测引擎。"""
+    try:
+        from agent_runtime import available
+        ready = set(available())
+    except (ImportError, OSError, ValueError, RuntimeError, TypeError):
+        return ()
+    return tuple(d for d in _drv_order() if d in ready and (not model or _model_fits(d, model)))
+
+
 def _eval_result_file():
     if not _active_source() or database_scope.same_path(_active_db(), DB): return _EVAL_RES_F
     return os.path.join(WORK, "eval_" + _source_record_fields()["source_path_fp"][:16] + ".json")
@@ -6697,7 +6758,23 @@ def _eval_items():
                  'gold': t['rows'], 'gold_tables': [t['name']], 'tol': 0, 'exact': True,
                  'dataset_type': 'source_count_smoke'} for i,t in enumerate(rows,1)]
     data = _read_record(_EVAL_SET_F, "评测题集")
-    return (data or {}).get("items") or []
+    if data is None:
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list) or any(
+        not isinstance(it, dict) or not isinstance(it.get("q"), str) or not isinstance(it.get("id", ""), (str, int))
+        or not isinstance(it.get("gold_tables", []), list)
+        or not all(isinstance(t, str) for t in it.get("gold_tables", []))
+        or not isinstance(it.get("gold_sql", ""), str) for it in data["items"]
+    ):
+        raise _ReadProblem("评测题集格式错误，请检查题号、题目、参考表和参考 SQL", 422)
+    # 旧版题集只有问题文本，按原始题序补充标识，避免重复题号复用参考答案。
+    items = data["items"]
+    for index, it in enumerate(items, 1):
+        it.setdefault("id", f"item_{index}")
+    if len({it["id"] for it in items}) != len(items):
+        raise _ReadProblem("评测题号重复，请核对题集", 422)
+    return items
+
 
 def _ctx_naive():
     """评测基线仅包含物理表名和字段名。"""
@@ -6720,30 +6797,32 @@ def _ctx_graph(question):
 def _eval_sql_gen(question, ctx, model=None):
     """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql or None, err)"""
     try:
-        from agent_runtime import get_runtime, available
+        from agent_runtime import get_runtime
     except Exception as e:
         return None, str(e)[:80]
     prompt = (f"你是数据分析引擎。基于 SQLite 库(日期是 TEXT 'YYYY-MM-DD')写一条 SQL 回答问题。\n"
               f"问题: {question}\n可用表结构:\n{ctx}\n"
               f'只输出一个 JSON(不要其它文字): {{"sql": "SELECT ..."}}\n'
               f"要求: 只用上面列出的表列;单条 SELECT;若问「万元」记得除以 10000;「⋈/⋈⋈」是可信 JOIN 键(⋈⋈ 沿链经中间表),不要自造 JOIN;『月均』分母用 count(DISTINCT 月),不得除以固定常数;『最…的』问题:聚合排序 LIMIT 1。")
-    for drv in _drv_order():
-        if drv not in available(): continue
-        rt = get_runtime(drv)
+    reason = "没有可用的评测引擎"
+    for drv in _eval_drivers(model):
         sid = f"ev_{uuid.uuid4().hex[:6]}"
         try:
-            if model and _model_fits(drv, model):
-                try: ok, reply = rt.run_turn(sid, prompt, timeout=75, model=model)
-                except TypeError: ok, reply = rt.run_turn(sid, prompt, timeout=75)
+            rt = get_runtime(drv)
+            if model:
+                ok, reply = rt.run_turn(sid, prompt, timeout=75, model=model)
             else:
                 ok, reply = _llm_turn(rt, sid, prompt, 75, task="plan")
-        except Exception as e:
-            ok, reply = False, str(e)
+        except Exception as exc:
+            reason = f"评测引擎调用失败（{type(exc).__name__}）"
+            continue
+        reason = "引擎未返回有效 SQL" if ok else "评测引擎未完成本次请求"
         if ok and reply:
-            sql = (llm_json.extract(reply) or {}).get("sql")
+            result = llm_json.extract(reply)
+            sql = result.get("sql") if isinstance(result, dict) else None
             if isinstance(sql, str) and sql.strip():
                 return sql.strip(), ""
-    return None, "引擎未产出 SQL"
+    return None, reason
 
 def _eval_value(data):
     """结果 → 单值:首行第一个数值列;无数值取第一格字符串。"""
@@ -6803,16 +6882,38 @@ def _eval_reference(item, cache):
     return ref
 
 
+def _eval_groups():
+    return [("A", "基线 Text2SQL(仅英文表列)", lambda it: _ctx_naive(), False),
+            ("B", "图谱增强(中文语义+关系)", lambda it: _ctx_graph(it["q"]), False),
+            ("C", "本体全量(语义+关系+指标+术语+本体约束校验)", lambda it: build_context(it["q"]), True)]
+
+
+def _eval_covered(item, context):
+    return query_evidence.in_context(str(context), item.get("gold_sql") or "", item.get("gold_tables") or [])
+
+
+@app.get("/api/eval/coverage")
+def eval_coverage():
+    """核对每题的参考表列是否出现在检索结果中，无需调用模型或执行参考 SQL。"""
+    groups = _eval_groups()
+    items = _eval_items()
+    rows = [
+        {"id": item["id"], "q": item["q"],
+         "covered": {key: _eval_covered(item, context(item)) for key, _, context, _ in groups}}
+        for item in items
+    ]
+    counts = {key: sum(row["covered"][key] for row in rows) for key, *_ in groups}
+    return jsonify(items=rows, n=len(rows), counts=counts)
+
+
 def _run_eval(model=None, limit=None, repeats=1):
     """三组同题对照(DR-134 起):各组用同一套比对规则;可重复多次;报告候选上限与按题配对的组间差。
     correct 沿用题集声明的判定(数值容差 / 字符串);另按参考 SQL 的结果集给出严格一致与列容忍两种口径。"""
     items = _eval_items()[: (limit or 99)]
     repeats = max(1, min(int(repeats or 1), 5))
     ir = _active_ir()
-    arms = [("A", "基线 Text2SQL(仅英文表列)", lambda it: _ctx_naive(), False),
-            ("B", "图谱增强(中文语义+关系)", lambda it: _ctx_graph(it["q"]), False),
-            ("C", "本体全量(语义+关系+指标+术语+本体约束校验)", lambda it: build_context(it["q"]), True)]
-    EVAL_JOB.update(running=True, done=0, total=len(items) * len(arms) * repeats,
+    arms = _eval_groups()
+    EVAL_JOB.update(running=True, done=0, incomplete=False, total=len(items) * len(arms) * repeats,
                     started=time.strftime("%Y-%m-%d %H:%M:%S"), progress="启动", **_source_record_fields())
     out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "model": model or (_task_model("plan") or "(引擎缺省)"),
            "repeats": repeats, "items": [],
@@ -6824,6 +6925,7 @@ def _run_eval(model=None, limit=None, repeats=1):
            **_source_record_fields(),
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
     refs: dict = {}
+    missing = 0
     for it in items:
         ref = _eval_reference(it, refs)
         if ref and ref["rows"]:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
@@ -6833,16 +6935,14 @@ def _run_eval(model=None, limit=None, repeats=1):
         row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {}}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
-            needs = (ref or {}).get("needs") or []
-            arm = {"ceiling": qa_eval_stats.in_context(ctx if isinstance(ctx, str) else str(ctx),
-                                                      it.get("gold_tables") or [], needs), "runs": []}
+            arm = {"ceiling": _eval_covered(it, ctx), "runs": []}
             for rep in range(repeats):
                 EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
                 sql, err = _eval_sql_gen(it["q"], ctx, model=model)
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
                        "gate_block": False, "strict": None, "columns": None}
                 gold_sql = it.get("gold_sql") or ""
-                rec["coverage"] = query_evidence.in_context(ctx, gold_sql, it.get("gold_tables") or []) if gold_sql else arm["ceiling"]
+                rec["coverage"] = arm["ceiling"]
                 rec["scope_match"] = bool(sql) and query_evidence.score_scope(sql, gold_sql) if ref and gold_sql else None
                 if sql and sql_is_readonly(sql):
                     if gated:
@@ -6860,20 +6960,29 @@ def _run_eval(model=None, limit=None, repeats=1):
                             rec["err"] = str(e)[:120]
                     sql_l = (sql or "").lower()
                     rec["cite"] = all(t.lower() in sql_l for t in it.get("gold_tables") or [])
-                if ref and rec["strict"] is None:
+                if not sql:
+                    missing += 1
+                    rec.update(correct=None, state="not_run", scope_match=None, err=err or "未生成 SQL")
+                elif ref and rec["strict"] is None:
                     rec["strict"] = rec["columns"] = False
-                rec["accepted"] = bool(rec["correct"] and rec["scope_match"] is True)
+                rec["accepted"] = bool(rec["correct"] and rec["scope_match"] is True) if sql else None
                 rec["reference"] = rec["scope_match"] is not None
                 arm["runs"].append(rec)
                 EVAL_JOB["done"] += 1
             first = arm["runs"][0]
             row["arms"][key] = {**first, **arm}            # 首次运行的字段保留在原位置,界面与旧结果照旧可读
         out["items"].append(row)
-        _eval_summarize(out, [k for k, *_r in arms])
-        _atomic_json(_eval_result_file(), out)          # 每题落盘:中断也保留已跑部分
-    out["n"] = len(items)
+    out.update(n=len(items), unexecuted=missing)
+    path = _eval_result_file()
+    if missing or not items:
+        # 未生成查询不等同于答案错误。保留逐题诊断，避免产生不可比的组间得分。
+        out["incomplete"] = True
+        _atomic_json(path + ".incomplete", out)
+        EVAL_JOB.update(running=False, incomplete=True,
+                        progress=f"评测未完成，{missing} 次未生成 SQL。上次完整结果已保留。")
+        return
     _eval_summarize(out, [k for k, *_r in arms])
-    _atomic_json(_eval_result_file(), out)
+    _atomic_json(path, out)
     EVAL_JOB.update(running=False, progress="完成")
 
 
@@ -6912,9 +7021,10 @@ def eval_set():
 
 @app.post("/api/eval/run")
 def eval_run():
-    """启动一轮三组评测(后台线程,每题落盘);可传 model 覆盖本轮出 SQL 的模型、limit 限题数。"""
+    """后台执行三组评测。只发布完整成绩，未完成记录单独保存。"""
     if EVAL_JOB["running"]: return jsonify({"error": "评测已在运行", "job": EVAL_JOB}), 409
-    if not _eval_items(): return jsonify({"error": "题集缺失(benchmark/qa_set.json)"}), 500
+    items = _eval_items()
+    if not items: return jsonify({"error": "题集缺失(benchmark/qa_set.json)"}), 500
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
     model = (str(body.get("model") or "")).strip()[:80] or None
@@ -6924,19 +7034,37 @@ def eval_run():
     repeats = body.get("repeats", 1)
     if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 5:
         return jsonify({"error": "repeats 须为 1 到 5 的整数", "field": "repeats"}), 400
+    if not _eval_drivers(model):
+        return jsonify(error="没有可用的评测模型。请检查引擎设置和模型标识，原有成绩已保留。",
+                       code="evaluation_unavailable"), 503
+    total = len(items[: (limit or 99)]) * 3 * repeats
     ctx = contextvars.copy_context()
-    threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats), daemon=True).start()
-    return jsonify({"ok": True, "total": len(_eval_items()[: (limit or 99)]) * 3 * repeats, "repeats": repeats}), 202
+    with _EVAL_START_LOCK:
+        if EVAL_JOB["running"]:
+            return jsonify(error="评测已在运行", job=EVAL_JOB), 409
+        EVAL_JOB.update(running=True, progress="准备评测", incomplete=False, done=0, total=total,
+                        **_source_record_fields())
+        try:
+            threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats),
+                             daemon=True).start()
+        except RuntimeError:
+            EVAL_JOB.update(running=False, progress="评测线程启动失败")
+            return jsonify(error=EVAL_JOB["progress"]), 503
+    return jsonify(ok=True, total=total, repeats=repeats), 202
 
 @app.get("/api/eval/status")
 def eval_status():
-    if _active_source() and EVAL_JOB.get('source_path_fp') and not _source_record_matches(EVAL_JOB):
-        return jsonify({'running': False, 'notice': '另一数据源有评测任务运行，当前库显示自己的结果'})
-    return jsonify(EVAL_JOB)
+    ready = bool(_eval_drivers())
+    if EVAL_JOB.get('source_path_fp') and not _source_record_matches(EVAL_JOB):
+        return jsonify(running=False, ready=ready, notice="当前显示所选数据源的评测结果")
+    return jsonify(dict(EVAL_JOB, ready=ready))
 
 @app.get("/api/eval/results")
 def eval_results():
-    doc = _read_record(_eval_result_file(), "评测记录")
+    path = _eval_result_file()
+    if request.args.get("attempt") == "incomplete":
+        path += ".incomplete"
+    doc = _read_record(path, "评测记录")
     return jsonify(doc if doc is not None else {"empty": True, "note": "暂无评测记录"})
 
 QA_FB = os.path.join(WORK, "qa_feedback.json")
@@ -8837,6 +8965,7 @@ def _gather_evidence(db, cap_tabs=400, cap_docs=40, query="", focus=None):
     stats.update(files=len([f for f in files if f["chunks"]]), chars_total=texts)
     contracts = code_contracts.extract(raw_texts) if raw_texts else {"joins": [], "codebooks": [], "apis": [], "dicts": []}
     return {"schema": "\n".join(schema), "tab_cols": tab_cols, "governed":governed,
+            "dictionary": build_inputs.dictionary(tab_cols, dm_tables, dm_cols, raw_texts),
             "docs": doc_chunks.render(picked), "n_docs": len(used_by), "refs": refs, "files": files,
             "doc_stats": stats, "scope": scope if focus else None,
             "contracts": contracts,
@@ -10615,10 +10744,29 @@ def _attach_build_manifest(ir, *, q, source_id, source_name, skills, cqs,
                       "refs": manifest_ev["references"], "files": manifest_ev["files"]}
     return manifest
 
+@app.post("/api/build/scope")
+def build_scope_preview():
+    """显示实际表名，构建时根据当时的数据源重新校验。"""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict) or not isinstance(body.get("q"), str) or not isinstance(body.get("source", ""), str):
+        return jsonify(error="请填写建模诉求，数据源应为文本"), 400
+    db, _ = _resolve_src(body.get("source") or (_active_source() or {}).get("id") or "uploads")
+    tables = _sqlite_tables(db) if db else []
+    if not tables:
+        return jsonify(error="当前数据源没有可用的表"), 400
+    try:
+        scope = build_inputs.resolve(body["q"], tables, body.get("tables", []))
+    except ValueError as exc:
+        return jsonify(error=str(exc), field="tables"), 400
+    return jsonify(tables=scope, available=len(tables))
+
+
 @app.post("/api/build/inquire")
 def build_inquire():
     """Hermes 本体构建问询台:对话式驱动 → 意图解析 → 数据驱动构建(数据验证规则) → agent 命名/摘要。SSE 流式 agentic 步骤。"""
-    body = request.json or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("q", "source", "name")):
+        return jsonify(error="请填写建模诉求，数据源和名称应为文本"), 400
     q = (body.get("q") or "").strip()
     source = body.get("source") or (_active_source() or {}).get('id') or "uploads"
     name = (body.get("name") or "").strip()
@@ -10637,11 +10785,14 @@ def build_inquire():
     workload = filtered_workload
     workload_meta['questions_used'] = len(workload)
     stability = bool(body.get("stability"))    # M1 opt-in:二次独立生成量化一致性(构建耗时翻倍)
-    # 分轮构建的本轮范围(构建前检查给出的计划):只影响给模型看的结构与文档锚定,数据裁决仍用全库
-    scope_tables = body.get("tables") or []
-    if not isinstance(scope_tables, list) or len(scope_tables) > 300 or \
-            not all(isinstance(x, str) and 0 < len(x) <= 128 for x in scope_tables):
-        return jsonify({"error": "tables 须为不超过 300 个表名的列表", "field": "tables"}), 400
+    include_actions = body.get("include_actions", False)
+    if not isinstance(include_actions, bool):
+        return jsonify(error="是否加入注册动作须为布尔值", field="include_actions"), 400
+    requested_tables = body.get("tables", [])
+    try:
+        build_inputs.validate_tables(requested_tables)
+    except ValueError as exc:
+        return jsonify(error=str(exc), field="tables"), 400
     references_explicit = "references" in body
     try:
         requested_references = build_references.normalize(
@@ -10672,6 +10823,7 @@ def build_inquire():
     def gen():
         import time as _t
         t0 = _t.time()
+        scope_tables = requested_tables
         references = requested_references
         _obs["run"] = observability.Run("build", skills=len(skills), scoped=bool(scope_tables),
                                         rounds_scope=len(scope_tables), iterate=bool(base_graph),
@@ -10683,25 +10835,20 @@ def build_inquire():
             return sse({"type": "step", "step": step, "ok": ok, "info": info, "ts": _t.strftime("%H:%M:%S")})
         if not q:
             yield sse({"type": "error", "error": "请输入构建诉求"}); return
-        db, sname = None, source
-        if source == "demo": db, sname = DB, "示例主库"
-        elif source == "uploads": db, sname = UPLOAD_DB, "上传数据库"
-        else:
-            for c in _load_conns():
-                if c.get("id") == source:
-                    sname = c.get("name")
-                    if c.get("kind") == "sqlite" and c.get("path") and os.path.exists(c["path"]):
-                        db = c["path"]
-                    else:
-                        yield push("scope_source", False, f"「{sname}」为外部库,当前离线不可取数,请改选可用 SQLite 源")
-                        yield sse({"type": "error", "error": "数据源不可用(外部库需内网/驱动)"}); return
-                    break
+        db, sname = _resolve_src(source)
         if not db or not os.path.exists(db):
-            yield push("scope_source", False, "数据源不存在,请先上传数据或连接库")
-            yield sse({"type": "error", "error": "无可用数据源"}); return
-        if not _sqlite_tables(db):
+            yield push("scope_source", False, f"「{sname}」不可用，请先连接数据库或完成本地抽样")
+            yield sse({"type": "error", "error": "当前数据源没有可用的本地数据库"})
+            return
+        available_tables = _sqlite_tables(db)
+        if not available_tables:
             yield push("scope_source", False, f"「{sname}」无可读表,请先上传/建表")
             yield sse({"type": "error", "error": "数据源为空"}); return
+        try:
+            scope_tables = build_inputs.resolve(q, available_tables, requested_tables)
+        except ValueError as exc:
+            yield sse({"type": "error", "error": str(exc), "field": "tables"})
+            return
         yield push("intake", True, f"接收构建诉求 · 数据源「{sname}」· 编排技能 {len(skills)} 个")
         if cqs:
             yield push("cq_holdout", True, f"验收问题 {len(cqs)} 条已留出；不进入模型提议，仅在构建后盲测")
@@ -10753,9 +10900,11 @@ def build_inquire():
         ntab = len(ev["tab_cols"])
         if scope_tables:
             _unknown = [t for t in scope_tables if t not in ev["tab_cols"]]
-            yield push("round_scope", not _unknown,
-                       f"本轮范围 · {len(ev['scope'] or [])} 张表(全库 {ntab} 张参与数据验证)"
-                       + (f" · 数据源中不存在:{'、'.join(_unknown[:5])}" if _unknown else ""))
+            if _unknown:
+                yield sse({"type": "error", "error": "本轮所选表已变化，请重新核对：" + "、".join(_unknown[:5])})
+                return
+            yield push("round_scope", True,
+                       f"本轮选择 {len(scope_tables)} 张表，数据源共有 {ntab} 张表")
         emeta = f"库表 {ntab} 张"
         if ev["n_docs"]: emeta += f" · 文档/代码证据 {ev['n_docs']} 份"
         if ev["refs"]: emeta += f" · 引用资产 {len(ev['refs'])} 项"
@@ -10827,6 +10976,8 @@ def build_inquire():
                 else:
                     yield push("stability", False, "未取得第二次生成的关系候选，无法计算相似度。")
             # DR-072 本轮范围内模型没覆盖到的表补一个基础对象(名称取库表注释),否则这些表上的关系无从建立
+            if scope_tables:
+                build_inputs.restrict(extracted, scope_tables, base_ir)
             _nfill = _fill_uncovered_tables(extracted, scope_tables, base_ir, _table_comments(db))
             if _nfill:
                 yield push("coverage_fill", True, f"覆盖补齐 · 本轮 {_nfill} 张表模型未建对象,按库表注释补建基础对象(待审)")
@@ -10903,44 +11054,34 @@ def build_inquire():
             method = "数据驱动(LLM 离线降级)"
             yield push("llm_extract", False, "LLM 引擎超时/离线 → 回退纯数据驱动构建(数据验证规则)")
             yield sse({"type": "status", "text": "数据驱动构建本体中(读表 / 主外键推断 / 取值重叠验证)…"})
+            # 构建进程只写临时文件。主进程核对范围并完成合并后再发布。
+            _bp = _confined(WORK, "pending_" + uuid.uuid4().hex + ".json")
+            ir = None
             try:
-                # 三个 argv 的来源与约束(避免"看起来像命令注入"的疑虑,也真的封死它):
-                #   db   —— 只能是 DB / UPLOAD_DB / 已登记连接里的 sqlite 路径,且上文已 os.path.exists 校验;
-                #   outp —— _confined(WORK, built_<uuid>.json),不含用户输入;
-                #   gname—— 已过 _safe_argv。
-                # 且以 list 形式调用(不经 shell),元字符不会被解释。
-                # 迭代模式下写到临时文件:quick_build 会整体覆盖目标文件,若直接写 outp,
-                # 一旦构建在写盘后、合并前失败(异常/无产物),用户的基础本体就被一份未合并的
-                # 新产物覆盖且无从恢复。基础本体必须等合并成功后再由 _atomic_json 一次性替换。
-                _bp = _confined(WORK, key + ".building.json") if base_ir is not None else outp
                 proc = subprocess.Popen([sys.executable, _confined(HERE, "quick_build.py"), db, _bp, gname,
-                                         ACTION_TYPES_F] + ([json.dumps(scope_tables)] if scope_tables else []),
+                                         ""] + ([json.dumps(scope_tables)] if scope_tables else []),
                                         cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 try:
                     for line in iter(proc.stdout.readline, ""):
                         line = line.strip()
                         if line: yield push("construct", True, line[:120])
-                    proc.wait(timeout=10)
+                    if proc.wait(timeout=10) == 0:
+                        ir = _load_json(_bp)
                 finally:
-                    # DR-103 构建被取消或连接方关闭生成器时走到这里:结束子进程,清掉中间产物。
-                    # 此前这种情况下子进程无人回收,<key>.building.json 留在图谱目录里被列成一张图。
                     if proc.poll() is None:
                         proc.kill()
                         try: proc.wait(timeout=5)
                         except subprocess.TimeoutExpired: pass
-                        if _bp != outp:
-                            try: os.remove(_bp)
-                            except OSError: pass
             except Exception as e:
                 yield push("construct", False, f"构建异常:{str(e)[:90]}")
-            ir = _load_json(_bp)
-            if _bp != outp:
-                try: os.remove(_bp)                 # 中间产物不留在图谱目录里冒充一张图
-                except OSError: pass
+            finally:
+                try: os.remove(_bp)
+                except FileNotFoundError: pass
             if isinstance(ir, dict):
                 _bind_fallback_objects(ir, ev, _table_comments(db), _column_comments(db))
         if not isinstance(ir, dict) or not ir.get("objects"):
             yield sse({"type": "error", "error": "构建失败(无产物)"}); return
+        build_inputs.apply_dictionary(ir, ev.get("dictionary") or {})
         if ev.get("contracts_resolved") or ev.get("contracts_codebooks"):
             # 代码契约随产物保存:交叉复核据码表契约判断分组编码,复核与审阅也能看到出处
             ir_shape.ensure_scenario(ir)["code_contracts"] = {
@@ -10958,14 +11099,16 @@ def build_inquire():
                             _filled += 1
             if _filled:
                 yield push("code_labels", True, f"字段含义 · 按代码注释补全 {_filled} 个字段的中文名(只补空缺)")
-        if _hints.get("families"):
+        if not scope_tables and _hints.get("families"):
             _fa = concept_hints.attach_families(ir, _hints)
             if _fa["objects"] or _fa["duplicates"]:
                 yield push("concept_families", True,
                            f"表族归并 · {_fa['objects']} 个对象挂上同族成员表"
                            + (f" · {_fa['duplicates']} 个对象与已有对象同族,已标注待合并" if _fa["duplicates"] else ""))
         governance_model.attach(ir, ev.get("governed") or [])
-        action_projection = action_ontology.project_registered_actions(ir, _load_ats())
+        action_projection = action_ontology.project_registered_actions(
+            ir, _load_ats() if include_actions else [], bound_only=True
+        )
         if action_projection["added_nodes"] or action_projection["enriched_nodes"]:
             yield push("action_projection", True,
                        f"动作注册表投影 · 动作节点 {ir['scenario']['action_count']} 个 · "
@@ -10974,8 +11117,10 @@ def build_inquire():
         _attach_build_manifest(
             ir, q=q, source_id=source, source_name=sname, skills=skills, cqs=cqs,
             stability=stability, method=method,
-            evidence={"tables": ntab, "docs": ev["n_docs"], "refs": ev["refs"], "files": ev["files"]},
+            evidence={"tables": len(scope_tables) or ntab, "docs": ev["n_docs"], "refs": ev["refs"], "files": ev["files"]},
             created_at=_t.strftime("%Y-%m-%dT%H:%M:%S%z"), references=references)
+        ir["build_manifest"]["scope"] = {"tables": scope_tables, "include_actions": include_actions}
+        ir["build_history"][-1]["scope"] = ir["build_manifest"]["scope"]
         if _actor or _req_id:
             _who = {"actor": _actor, "request_id": _req_id, "job_id": (_job_box.get("job") or {}).get("id", "")}
             ir["build_manifest"]["initiated_by"] = _who
@@ -11121,6 +11266,13 @@ def build_inquire():
             yield push("review_kept", True,
                        f"人审结论保留 · 人工决定过的关系 {len(_review_snap)} 条留在图谱 · "
                        f"放回 {_kr['restored']} 条 · 恢复被改写的 {_kr['reverted']} 条")
+        if scope_tables:
+            try:
+                build_inputs.verify(ir, scope_tables, base_ir, include_actions)
+            except ValueError as exc:
+                yield sse({"type": "error", "error": str(exc)})
+                return
+        ir_shape.ensure_scenario(ir).update(object_count=len(ir["objects"]), relation_count=len(ir.get("relations", [])))
         quality = build_quality.evaluate(ir, cqs)
         ir["build_quality"] = quality
         ir["gaps"] = quality["gaps"]

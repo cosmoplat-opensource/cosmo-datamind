@@ -432,6 +432,9 @@ def check(ir, db):
     out = []
     for i, r in enumerate(rels):
         ev = r.get("evidence") or {}
+        # 注册动作绑定由配置和目标对象核对，没有可按数据行复核的连接键。
+        if ev.get("source") == "action_registry" and (objs.get(r.get("source_concept")) or {}).get("kind") == "action":
+            continue
         ct, pt = table(r.get("source_concept")), table(r.get("target_concept"))
         ck, pk = ev.get("child_key") or "", ev.get("parent_key") or ""
         if not ck or not pk:

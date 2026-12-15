@@ -10,7 +10,8 @@ import sqlite3
 
 from flask import Blueprint, jsonify, request, send_file
 
-from ontology_assets.lifecycle import LifecycleError, LifecycleService, identifier, require
+from file_publication import read_bytes
+from ontology_assets.lifecycle import LifecycleError, LifecycleService, identifier, require, snapshot_errors
 
 
 def root_for(host):
@@ -79,7 +80,8 @@ def base(host, key):
     if _hashes(host, key)['source_sha256'] == saved.get('source_sha256'):
         return _original(host, key)
     if saved.get('edit_count', 0) == 0:
-        return assets.load_data_ir(found['ontology_id'], found['version_id'])
+        with snapshot_errors():
+            return assets.load_data_ir(found['ontology_id'], found['version_id'])
     require(False, 'legacy_changed')
 
 
@@ -92,11 +94,16 @@ def effective(host,key):
         saved = version['metadata'].get('provenance', {})
         ops = saved.get('edit_ops', host._load_edits(key).get('ops', []))
         return host._replay_ir(key, base(host, key), ops[:host._IR_PIN.get()[key]])
-    return assets.load_data_ir(found['ontology_id'],found['version_id'])
+    with snapshot_errors():
+        return assets.load_data_ir(found['ontology_id'], found['version_id'])
 
 
 def _original(host,key):
-    value = host._load_json(host._forged_path(key[7:])) if key.startswith('forged_') else host._load_ir_original(key)
+    try:
+        value = host._load_ir_original(key)
+    except host._ReadProblem as exc:
+        code = 'storage_unavailable' if exc.code == 503 else 'legacy_snapshot_unavailable'
+        raise LifecycleError(code, str(exc)) from exc
     if not value:
         raise FileNotFoundError('missing legacy graph')
     return deepcopy(value)
@@ -114,8 +121,8 @@ def _hashes(host,key):
         paths=host.IR_SOURCES.get(key,{}).get('paths',[])
         path=next((Path(p) for p in paths if Path(p).is_file()),Path(host.WORK)/'__missing__')
     edit=Path(host._edits_path(key))
-    return {'source_sha256':hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None,
-            'edits_sha256':hashlib.sha256(edit.read_bytes()).hexdigest() if edit.is_file() else None}
+    return {'source_sha256':hashlib.sha256(read_bytes(path)).hexdigest() if path.is_file() else None,
+            'edits_sha256':hashlib.sha256(read_bytes(edit)).hexdigest() if edit.is_file() else None}
 
 
 def provenance(host,key):

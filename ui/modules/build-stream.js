@@ -93,6 +93,37 @@ const BC_IC={true:'<span class="ic" style="color:#22c55e">✓</span>',false:'<sp
 let BC_BUSY=false;
 /* opts(可选，供分轮构建调用):{q, tables, name}。给了 q 就不读、不清空输入框;
    成功返回 done 事件，失败或未执行返回 null——调用方据此决定是否继续下一轮。 */
+let bcScopeVersion=0, bcScopeTimer=null;
+function bcResetScope(){
+ ++bcScopeVersion;
+ clearTimeout(bcScopeTimer);
+ $('#bc_tables').value='';
+ $('#bc_actions').checked=false;
+ $('#bc_scope').open=false;
+ $('#bc_selection').textContent='';
+}
+function bcScopeChanged(){
+ const version=++bcScopeVersion;
+ clearTimeout(bcScopeTimer);
+ $('#bc_selection').textContent='';
+ const input=bcScopeInput($('#bc_q').value.trim());
+ if(input)bcScopeTimer=setTimeout(()=>bcScopePreview(version,input),300);
+}
+function bcScopeInput(q){
+ const raw=$('#bc_tables').value.trim();
+ if(!raw&&!/仅|只|限定|范围|限于|以下|下列|下面|这.*表|\bonly\b|limited\s+to/i.test(q))return null;
+ return {q,source:BC.src,tables:raw.split(/[、,，\n]+/).map(t=>t.trim()).filter(Boolean)};
+}
+async function bcScopePreview(version,input){
+ const out=$('#bc_selection');
+ const data=await J('/api/build/scope',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
+   .catch(()=>({error:'暂时无法核对表清单，请稍后重试。'}));
+ if(version!==bcScopeVersion||BC.src!==input.source)return null;
+ const error=data?.error||(!Array.isArray(data?.tables)?'未取得数据源的表清单，请重试。':'');
+ out.dataset.error=String(!!error);
+ out.textContent=error||(data.tables.length?'本轮 '+data.tables.length+' 张表 · '+data.tables.join('、'):'');
+ return error?null:data.tables;
+}
 async function bcInquire(opts){
  opts=opts&&typeof opts==='object'&&!(opts instanceof Event)?opts:{};
  if(BC_BUSY)return null;
@@ -108,6 +139,15 @@ async function bcInquire(opts){
  const workload=Array.isArray(opts.workload)?opts.workload:($('#bc_workload')?.value||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);
  if(workload.length)request.workload=workload;
  if(Array.isArray(opts.tables)&&opts.tables.length)request.tables=opts.tables;
+ const input=auto?null:bcScopeInput(q);
+ if(input){
+  const version=++bcScopeVersion;
+  clearTimeout(bcScopeTimer);
+  const scope=await bcScopePreview(version,input);
+  if(!scope||BC_BUSY||version!==bcScopeVersion||q!==$('#bc_q').value.trim()||BC.base!==request.base_graph)return null;
+  if(scope.length)request.tables=scope;
+ }
+ if($('#bc_actions').checked)request.include_actions=true;
  BC_BUSY=true;$('#bc_send').disabled=true;$('#bc_send').textContent='构建中…';if(!auto)$('#bc_q').value='';
  if(!BC.welcomed||$('#bc_log').querySelector('.bc-welcome'))$('#bc_log').innerHTML='';
  const ui=bcTraceStart(q,BC.base?BC.baseName:'',window.bcRefsText?bcRefsText(references):'—');
@@ -128,6 +168,7 @@ async function bcInquire(opts){
    done=await bcFollowJob(jobId,ui.on,after);
   }
   if(!request.base_graph&&$('#bc_name').value===request.name)$('#bc_name').value='';
+  if(!auto&&!$('#bc_q').value)bcResetScope();
   bcJobForget();
   return bcSettle(ui,q,done);
  }catch(e){

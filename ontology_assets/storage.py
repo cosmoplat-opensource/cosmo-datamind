@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from file_publication import staged_bytes
+from file_publication import read_bytes, staged_bytes
 from srv_context import confine
 
 SCHEMA_VERSION = 9
@@ -219,7 +219,7 @@ class Storage:
         return expected
 
     def read_bytes(self, relative, expected):
-        content = Path(confine(self.root, relative)).read_bytes()
+        content = read_bytes(Path(confine(self.root, relative)))
         if digest(content) != expected:
             raise ValueError("载荷文件摘要与登记记录不一致。")
         return content

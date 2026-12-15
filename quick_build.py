@@ -282,7 +282,7 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
                 # 全新 workdir 没有该文件——此前直接 FileNotFoundError 让整轮
                 # 构建崩掉,LLM 超时回退路径无产物。
                 action_types = []
-        action_ontology.project_registered_actions(ir, action_types)
+        action_ontology.project_registered_actions(ir, action_types, bound_only=bool(tables))
     print(f"[quick_build] 最终对象 {len(ir['objects'])} 个 · 关系 {len(ir['relations'])} 条 · "
           f"动作 {ir['scenario'].get('action_count', 0)} 个", flush=True)
     if source is not None:

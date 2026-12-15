@@ -91,13 +91,14 @@ def test_quick_metrics_apply_the_same_quality_restrictions(shop):
 
 def test_graph_snapshot_failure_and_empty_projection(shop, monkeypatch):
     client, db = shop
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: None)
     url = "/api/graph/built_9abcde"
     assert client.get(url).status_code == 404
     snapshot = Path(server.WORK, "built_9abcde.json")
     snapshot.write_text("invalid")
     assert client.get(url).status_code == 422
     snapshot.write_text("{}")
+    assert client.get(url).status_code == 422
+    snapshot.write_text('{"objects": []}', encoding="utf-8-sig")
     monkeypatch.setattr(server, "ir_to_graph", lambda *_: {"nodes": [], "edges": []})
     assert client.get(url).get_json() == {"nodes": [], "edges": []}
     approve(client, kind="required")
@@ -227,3 +228,29 @@ def test_skipped_standard_from_an_unselected_table(shop, monkeypatch):
     monkeypatch.setattr(gov.Registry, "terms", lambda *_: [published])
     summary = server.build_context("列出产品", focus_tables=["products"])
     assert "限定说明" not in str(summary)
+
+
+def test_temporary_snapshot_lock_and_invalid_json(shop, monkeypatch):
+    client, db = shop
+    key = "built_3ed662"
+    path = Path(server.WORK, key + ".json")
+    path.write_text('{"objects":[]}', encoding="utf-8-sig")
+    monkeypatch.setattr(server, "_source_graph_path", lambda ir: db)
+    url = "/api/graph/" + key
+    reads = []
+
+    def locked(filename, *args, **kwargs):
+        if str(filename) == str(path):
+            reads.append(filename)
+            if len(reads) < 3:
+                exc = PermissionError()
+                exc.winerror = 32
+                raise exc
+        return open(filename, *args, **kwargs)
+
+    monkeypatch.setattr(server, "open", locked, raising=False)
+    assert client.get(url, headers={"X-DataMind-Source": "demo"}).status_code == 200
+    assert len(reads) == 3
+    path.write_bytes(b"\xff\xfe")
+    assert client.get(url).status_code == 422
+    assert client.get("/api/graphs").status_code == 200

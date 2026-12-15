@@ -72,6 +72,16 @@ def _header_detail(rel, o2t, pt, ck, pk):
 def classify(rel, objs_by_name, o2t, catalogs=None):
     """返回 (类别, 理由, 优先级):类别为 reject / defer / review。"""
     ev = rel.get("evidence") or {}
+    if ev.get("source") == "action_registry":
+        source, target, _ = ir_shape.rel_id(rel)
+        action = objs_by_name.get(source) or {}
+        spec = action.get("action_spec") or {}
+        if (action.get("kind") == "action" and ev.get("action_id")
+                and action.get("action_id") == ev["action_id"] == spec.get("action_id")
+                and spec.get("binding_status") == "configured"
+                and target in (spec.get("target_objects") or []) and target in objs_by_name):
+            return "review", "注册动作已绑定目标对象，请核对业务适用范围", 0.0
+        return "reject", "动作标识或目标对象与注册配置不一致", 0.0
     note = str(rel.get("note") or "")
     ov = _num(ev.get("overlap"))
     if ov is None:
@@ -163,6 +173,7 @@ def triage(ir, keep=None):
     rels_key = "relations" if "relations" in ir else "links"
     rels = ir.get(rels_key) or []
     objs_by_name = {o.get("name"): o for o in ir.get("objects") or [] if isinstance(o, dict)}
+    objs_by_name.update({o["id"]: o for o in ir.get("objects") or [] if isinstance(o, dict) and o.get("id")})
     o2t = {k: (v or {}).get("table") for k, v in objs_by_name.items()}
     catalogs = {key_links.table_core(t): t for t in o2t.values() if t and key_links._is_catalog(t)}
     kept, rejected, deferred = [], list(ir.get("rejected_relations") or []), list(ir.get("deferred_relations") or [])

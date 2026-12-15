@@ -45,6 +45,8 @@ def test_governance_journey():
         expect(page.locator("#gl_list")).to_contain_text("销单金额")
         page.locator(".nav[data-p=qaeval]").click()
         page.select_option("#qe_repeats", "1")
+        page.click("#qe_check")
+        expect(page.locator("#qe_coverage")).to_contain_text("当前参考表列覆盖情况")
         expect(page.locator("#qe_body")).to_contain_text("范围待核对")
         assert page.locator("#qe_body td").count() == 5
         expect(page.locator("#qe_kpis .n").last).to_have_text("0/1")
@@ -84,6 +86,28 @@ def test_governance_journey():
             return [options.yAxis.map(y=>y.name),options.series.map(s=>[s.yAxisIndex,s.data.length])];
         }""")
         assert axes == [["金额（元）", "毛利率（%）"], [[0, 4], [1, 4]]], axes
+        original_size = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 720})
+        chart.evaluate("""e=>{
+            const c=echarts.getInstanceByDom(e);
+            c.resize({animation:{duration:0}});
+            c.getZr().flush();
+        }""")
+        labels = chart.evaluate("""e=>{
+            const c=echarts.getInstanceByDom(e), o=c.getOption();
+            const bounds=c.getZr().storage.getDisplayList().filter(t=>t.type==='tspan').map(t=>{
+                const r=t.getBoundingRect().clone();
+                if(t.transform)r.applyTransform(t.transform);
+                return [t.style.text,r.x,r.x+r.width];
+            });
+            return [o.xAxis[0].data,bounds,c.getWidth()];
+        }""")
+        lines, bounds, width = labels
+        spans = {name: (start, end) for name, start, end in bounds}
+        assert all(line in spans for line in lines) and len(lines) == 4, labels
+        left, right = (spans[title] for title in axes[0])
+        assert 0 <= left[0] < left[1] < right[0] < right[1] <= width, labels
+        page.set_viewport_size(original_size)
         chart.evaluate("e=>e.scrollIntoView({block:'center'})")
         if os.environ.get("DATAMIND_PROOF_DIR"):
             page.locator("#dq_stream .dq-res:has(.chart)").first.screenshot(
