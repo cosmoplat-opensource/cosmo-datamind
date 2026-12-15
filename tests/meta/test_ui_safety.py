@@ -171,11 +171,23 @@ def test_robotics_graph_kinds_are_not_told_apart_by_colour_alone():
     assert "lineDash" in views and "fontSize:10" not in views
 
 
-def test_every_browser_test_finds_the_local_browser_the_same_way():
+def test_every_browser_test_finds_the_local_browser_the_same_way(tmp_path, monkeypatch):
     """浏览器测试统一经 tests/browser_runtime.browser_executable() 找本机浏览器(含 macOS 的 Chrome),
     各自维护一份候选清单时,新加的测试漏了 macOS 路径,只能在装了 Playwright 自带 Chromium 的机器上跑。"""
     import tests.browser_runtime as rt
     assert "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" in rt.BROWSER_CANDIDATES
+    system = tmp_path / "system"
+    explicit = tmp_path / "explicit"
+    system.touch()
+    explicit.touch()
+    monkeypatch.setattr(rt, "BROWSER_CANDIDATES", (str(system),))
+    for name in ("GITHUB_ACTIONS", "PLAYWRIGHT_BROWSERS_PATH", "DATAMIND_BROWSER_EXECUTABLE"):
+        monkeypatch.delenv(name, raising=False)
+    assert rt.browser_executable() == str(system)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
+    assert rt.browser_executable() is None
+    monkeypatch.setenv("DATAMIND_BROWSER_EXECUTABLE", str(explicit))
+    assert rt.browser_executable() == str(explicit)
     files = [*(ROOT / "tests").rglob("*.py"), ROOT / "test_ui.py", ROOT / "test_ui_ops.py"]
     own_lists = [str(p.relative_to(ROOT)) for p in files
                  if p.name not in ("browser_runtime.py", "test_ui_safety.py") and "chromium.launch" in p.read_text(encoding="utf-8")

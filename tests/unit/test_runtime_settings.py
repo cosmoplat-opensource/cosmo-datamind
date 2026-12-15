@@ -1,5 +1,6 @@
 """The shipped example, local launcher, server and clients must use the same defaults."""
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +10,12 @@ from scripts import service
 
 def test_example_paths_resolve_even_outside_the_checkout(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    env = service.service_env(ROOT / ".env.example")
+    from domain_runs.robotics_build_routing import resolve_route
+
+    example = ROOT / ".env.example"
+    offline = resolve_route(config={}, environ=service.read_env(example), registry=SimpleNamespace(available=list))
+    assert offline.public()["method"] == "legacy_xml"
+    env = service.service_env(example)
     for key in PATH_DEFAULTS:
         assert env[key] == configured_path(key, {}) == configured_path(key, {key: " "})
     assert Path(env["DATAMIND_DB"]) == ROOT / "examples" / "demo_metrics.db"

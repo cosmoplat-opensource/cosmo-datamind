@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from playwright.async_api import async_playwright
 
 
-# 本机浏览器的候选位置:优先环境变量,其次 macOS 与 Linux 的常见安装位置;都没有时由 Playwright 用自带的 Chromium
+# 未指定浏览器目录时，允许复用 macOS 和 Linux 上的本机浏览器。
 BROWSER_CANDIDATES = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -15,12 +15,17 @@ BROWSER_CANDIDATES = (
 
 
 def browser_executable():
-    """第一个存在的本机浏览器路径;返回 None 时交给 Playwright 自带的 Chromium。"""
-    candidates = () if os.environ.get("GITHUB_ACTIONS") == "true" else BROWSER_CANDIDATES
+    """显式指定可执行文件时优先使用。指定了 Playwright 浏览器目录时使用配套版本。"""
+    managed = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or os.environ.get("GITHUB_ACTIONS") == "true"
+    candidates = () if managed else BROWSER_CANDIDATES
     for path in (os.environ.get("DATAMIND_BROWSER_EXECUTABLE"), *candidates):
         if path and os.path.isfile(path):
             return path
     return None
+
+
+async def launch_chromium(runtime):
+    return await runtime.chromium.launch(executable_path=browser_executable())
 
 
 @asynccontextmanager

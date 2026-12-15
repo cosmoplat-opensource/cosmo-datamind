@@ -111,6 +111,8 @@ python -m playwright install chromium firefox webkit
 python scripts/check.py --suite ui
 ```
 
+若设置了 `PLAYWRIGHT_BROWSERS_PATH`，安装和运行时应指向同一目录。需要使用指定版本的本机浏览器时，可设置 `DATAMIND_BROWSER_EXECUTABLE` 为其可执行文件的完整路径。
+
 `test_all.py` 源码中设有 546 个集成检查点。运行时按数据和可用组件选择分支，实测通过数与跳过数见 `.check-results/` 中的日志。单独执行客户端脚本时，`DATAMIND_URL` 可指定目标服务。请确保测试进程与服务使用同一份示例库和工作目录。
 
 ## 生产部署

@@ -196,6 +196,9 @@ def main():
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
                                   env, reports, results)
                     if args.suite in ("ui", "all"):
+                        # 浏览器路径只传给验收客户端，不注入已启动的应用服务。
+                        if os.environ.get("DATAMIND_BROWSER_EXECUTABLE"):
+                            env["DATAMIND_BROWSER_EXECUTABLE"] = os.environ["DATAMIND_BROWSER_EXECUTABLE"]
                         for name in ("governance-cycle", "governance-journey", "governance-candidates", "governance-register", "quickstart-browser"):
                             run_check(name, [py, f"tests/frontend/{name}.py"], env, reports, results)
                         for name, file in (("master-workflows-browser", "master_workflows_browser.py"),

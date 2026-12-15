@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""COSMO DataMind 全 UI 走查(可选,需 playwright):
-     pip install playwright && playwright install chromium
-     python3 server.py &   # 先起服务(DATAMIND_URL 可覆盖地址)
-     python3 test_ui.py
-   覆盖:18 页逐页渲染(激活可见/内容非空/零 pageerror)+ 子 UI 交互
-   (弹窗开合/表单执行/详情点击/筛选过滤/图表渲染/技能复用问数)。"""
+"""检查工作台各页面、表单、图表和已保存查询。推荐用 scripts/check.py --suite ui 启动隔离服务。"""
 import asyncio, json, sys
-from tests.browser_runtime import browser_executable, close_browser, managed_playwright
+from tests.browser_runtime import close_browser, launch_chromium, managed_playwright
 
 import os
 from runtime_settings import configured_path, service_url
@@ -24,14 +19,9 @@ def ok(name, _extra=""):  R["pass"].append(name); print(f"  ✓ {name}")
 def bad(name, why=""): R["fail"].append(f"{name} :: {why}"); print(f"  ✗ {name} :: {why}")
 
 
-async def launch_browser(pw):
-    """优先复用本机浏览器；未找到时回落 Playwright 自带 Chromium。"""
-    executable = browser_executable()
-    return await pw.chromium.launch(executable_path=executable) if executable else await pw.chromium.launch()
-
 async def main():
     async with managed_playwright() as pw:
-        b = await launch_browser(pw)
+        b = await launch_chromium(pw)
         pg = await (await b.new_context(viewport={"width":1440,"height":950})).new_page()
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)[:160]))
