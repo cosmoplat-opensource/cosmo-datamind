@@ -13,6 +13,7 @@ from sqlglot.optimizer.scope import Scope, build_scope
 
 from cq_check import anchor_objects, object_key, relation_is_strong
 import query_evidence
+import qa_measure
 from governance_model import GovernanceInputError
 from ir_shape import bound_relations, table_bindings
 
@@ -28,6 +29,13 @@ def declared_intent(question, ir):
     tables = {object_key(o, i): (o.get("table") or "").lower()
               for i, o in enumerate(ir.get("objects", []))}
     objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
+    # “产量”等宽泛别名不能把已指定的明细来源改成日汇总表。
+    src = qa_measure.source(q, ir)
+    if src:
+        objs = [o for o in objs if not o["table"].startswith("dws_")]
+        if not any(o["table"] == src.table for o in objs):
+            key = next(k for k, t in tables.items() if t == src.table)
+            objs.append({"key": key, "cn": src.label, "table": src.table, "matched": src.label})
     metrics = []
     for o in ir.get("objects", []):
         for m in (o.get("supported_metrics") or []):

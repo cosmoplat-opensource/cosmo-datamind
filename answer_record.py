@@ -286,6 +286,19 @@ def check_narrative(narrative, results, question="", extra=()):
     names = _col_names(results)
     issues, matched = [], []
     for n in nums:
+        # “月度产量趋势”216行指该结果的行数。产量列即使也有216，仍不能据此核实行数。
+        prefix = n["clause"][:n["pos"]].rstrip()
+        suffix = n["clause"][n["pos"] + len(n["token"]):].lstrip()
+        if n["token"].replace(",", "").isdigit() and re.match(r"行(?:$|数据|记录|明细|[，,。；;、\s])", suffix):
+            label = re.sub(r"(?:共计|共有|共|返回|共返回|查询返回)?\s*$", "", prefix).rstrip(" ”」】")
+            counts = [d for d in derived if d[2].endswith("的行数") and label.endswith(d[2][:-3])]
+            if len(counts) == 1:
+                expected, _, source = counts[0]
+                if n["value"] == expected:
+                    matched.append({"token": n["token"], "source": source})
+                else:
+                    issues.append({"token": n["token"], "kind": "no_source", "detail": f"{source}为 {int(expected)}，与说明不符"})
+                continue
         named = _named(n["clause"], labels) if labels else []
         src, why = None, ""
         pool = cells

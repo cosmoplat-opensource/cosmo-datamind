@@ -91,7 +91,19 @@ def test_narrative_keeps_first_and_last_and_handles_empty_results(runtime_queue,
     monkeypatch.setattr(server, "_task_model", lambda task: "test-model")
     assert server.narrative_llm("趋势", results, steps, sent.append) == "截至第十四周。"
     assert sent == ["截至第十四周。"] and steps[0]["ok"]
+    assert '"查询返回行数": 15, "摘要取样行数": 10' in calls[0][0]
     assert '"week": 14' in calls[0][0] and '"week": 4' not in calls[0][0]
+
+
+def test_ranked_summary_never_renumbers_the_tail(runtime_queue):
+    _, calls = runtime_queue("共 12 条产线。")
+    results = [dict(title="按产量降序", data=dict(rows=[dict(rank=n) for n in range(1, 13)])),
+               dict(title="产品排名", data=dict(rows=[dict(rank=n) for n in range(1, 24)]))]
+    server.narrative_llm("产量", results, [])
+    prompt = calls[0][0]
+    assert '"查询返回行数": 12, "摘要取样行数": 12, "取样范围": "全部"' in prompt
+    assert '"查询返回行数": 23, "摘要取样行数": 20, "取样范围": "前20行"' in prompt
+    assert prompt.count('"rank": 4') == 2 and '"rank": 20' in prompt and '"rank": 21' not in prompt
 
 
 def test_stream_old_adapter_and_failure(monkeypatch, runtime_queue):

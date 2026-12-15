@@ -216,3 +216,14 @@ def test_numeric_strings_and_zero_totals_do_not_duplicate_comparisons(monkeypatc
     monkeypatch.setattr(ar, "MAX_LABELS", 1)
     assert list(ar._labels(results)) == ["华北"]
     assert ar._near_col({"clause": "1200 元收入，50 元利润"}, {"收入": "revenue", "利润": "profit"}) == "revenue"
+
+
+def test_named_result_row_count_takes_precedence_over_a_matching_cell():
+    results = [{"title": "产量趋势", "data": {"rows": [{"产量": 216, "占比": 0.5}] * 216}},
+               {"title": "产量占比", "data": {"rows": [{"占比": 216}] * 12}}]
+    valid = ar.check_narrative("“产量趋势”216行，另有产量占比。", results)
+    assert valid["matched"] == [{"token": "216", "source": "产量趋势的行数"}]
+    assert not valid["unverified"]
+    wrong = ar.check_narrative("“产量占比”共返回 216 行数据。", results)
+    assert wrong["unverified"] == ["216"] and "12" in wrong["issues"][0]["detail"]
+    assert not ar.check_narrative("本页列出前 216 行。", results)["issues"]

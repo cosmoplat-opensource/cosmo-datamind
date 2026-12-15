@@ -33,6 +33,7 @@ import data_governance
 import query_evidence
 import sales_by_line
 import monthly_metrics
+import qa_measure
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
@@ -1114,8 +1115,8 @@ def _data_window():
             r = q(f'SELECT MIN("{col}") a, MAX("{col}") b FROM "{tbl}"', limit=1)
             row = (r.get("rows") or [{}])[0]
             if row.get("a") and row.get("b"):
-                win = (f'数据时间窗: {row["a"]} ~ {row["b"]}(业务数据截止于此;'
-                       f'问"最近N个月"请以 {row["b"]} 为基准倒推,不要用 date("now"),否则查空)')
+                win = (f'数据时间窗: {tbl}.{col} 从 {row["a"]} 至 {row["b"]}。'
+                       '数据截止日只表示数据覆盖范围。不得用最新有数据的月份替代用户要求的自然月。')
                 break
         except Exception:
             continue
@@ -2182,6 +2183,9 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         window = _data_window()
         if window:
             lines.append(window)
+        src = qa_measure.source(question, ir, _table_cols)
+        if src and src.table in {t.lower() for t in tables}:
+            lines.append(qa_measure.guidance(src, _requested_month(question, ir)))
         lines.extend(_glossary_block(picked))
         selected = {t.lower() for t in tables}
         for item in _standards[:12]:
@@ -2505,7 +2509,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
     """A2 本体约束拦截:SQL 执行前对照本体校验,不符合本体约束的查询直接拦下。
     ① 表白名单:FROM/JOIN 的表必须在本体/数据目录/上传库(up.)/CTE 内 —— 拦臆造表名;
     ② 异名连接键须匹配已验证或人工确认的关系。严格模式还按查询块检查同名键、
-      USING 和隐式连接。兼容模式仅凭同名键通过此项检查，仍须检查适用范围和重复计数。
+      USING 和隐式连接。聚合查询在兼容模式下同样必须有可核实的关联键。
     → (ok, reason)"""
     s = _sql_for_gate(sql)
     # 只在解析表名时去掉字符串常量:WHERE title = '... from experts' 不能解析出表 experts;
@@ -2733,7 +2737,8 @@ def _validate_sql_ontology(sql, ir, strict=False):
                    else f"{t} 与 {other} 都关联到 {p} 的同一行,{t} 的每一行会按 {other} 的行数重复")
             return False, (f"扇出风险:{fn.upper()}({shown}) 聚合的是 {t} 的列 {col},而{how}(已拦截);"
                            f"请把两边分别按 {p} 的键聚合后再关联,或只关联其中一张")
-    if strict and ("," in sql or re.search(r"\bjoin\b", sql, re.I)):
+    # 汇总时，即使是示例本体也不能将地点名称、CASE 映射等当成唯一的关联键。
+    if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and ("," in sql or re.search(r"\bjoin\b", sql, re.I)):
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents)
         if problem:
             return False, problem
@@ -2887,6 +2892,15 @@ def _standard_problem(ir, metrics, db=None):
     return ""
 
 
+def _requested_month(question, ir):
+    return qa_measure.month(question, ir, lambda: ro_connect(_qa_db()))
+
+
+def _measure_problem(question, sql, ir):
+    src = qa_measure.source(question, ir, _table_cols)
+    return qa_measure.problem(question, sql, src, _requested_month(question, ir)) if src else ""
+
+
 def _checked_plan_sql(question,sql,ir,strict=False,focus_tables=None,audit=None):
     ok, why = _qa_validate_sql(sql,ir,strict=strict,focus_tables=focus_tables)
     if not ok:
@@ -2897,6 +2911,7 @@ def _checked_plan_sql(question,sql,ir,strict=False,focus_tables=None,audit=None)
     for label,issue in (
         ("domain",lambda:domains["issue"]),
         ("contract",lambda:query_evidence.contract_problem(sql,matched) or _standard_problem(ir,matched)),
+        ("measure",lambda:_measure_problem(question,sql,ir)),
         ("trace",lambda:query_evidence.trace_problem(question,sql,ir)),
         ("quality",lambda:_governance().blocking(sql=sql,checks=checks,upload=UPLOAD_DB,required=domains["required"])),
     ):
@@ -3072,7 +3087,7 @@ def agent_sql_plan(question, context, steps, probe_runner=None):
 可用表结构:
 {context}
 只输出一个 JSON(不要其它文字): {{"analyses":[{{"title":"...","sql":"SELECT ...","chart":{{"type":"line|bar|pie","x":"列名","y":["列名"]}}}}], "note":"一句话分析思路"}}
-要求: {_EXACT_RULES if exact else _REPORT_RULES}SQL 只用上面列出的表列;若上下文给出「表间关系(⋈)」,跨表 JOIN 必须优先使用这些键,不要自造 JOIN 条件;「⋈⋈」为两跳链,须完整沿链 JOIN 中间表;均值计算:『月均/日均』分母用 count(DISTINCT 期间),不得除以固定常数;『最…的』单值问题:JOIN 后聚合再 ORDER BY … LIMIT 1。"""
+要求: {_EXACT_RULES if exact else _REPORT_RULES}SQL 只用上面列出的表列;联表汇总只能使用已验证的表间关系(⋈)及完整关联键，缺少关联时可以按原表中的维度编号分组，不得推断编号对应的名称;「⋈⋈」为两跳链,须完整沿链 JOIN 中间表;均值计算:『月均/日均』分母用 count(DISTINCT 期间),不得除以固定常数;『最…的』单值问题:JOIN 后聚合再 ORDER BY … LIMIT 1。"""
     _variant = _PLAN_VARIANT.get()
     if _variant == "decompose":
         prompt += "\n先在 note 中逐项写出:需要的表与列、筛选条件(含库中的实际取值)、聚合方式与返回的列,再写 SQL。"
@@ -3193,6 +3208,20 @@ def _direct_plan(question,ir,focus_tables=None):
             except ValueError:
                 pass
         return {"analyses":[],"unavailable":"请确认指标口径及来源，当前无法唯一确定计算方式。"}
+    src = qa_measure.source(question, ir, _table_cols)
+    if src:
+        if focus_tables and src.table not in {t.lower() for t in focus_tables}:
+            return {"analyses": [], "unavailable": f"所选范围未包含{src.label}明细表 {src.table}。"}
+        first = _requested_month(question, ir)
+        if first:
+            # 空月份不能由模型改成最新月份，也不能把空集上的 COALESCE(SUM(...), 0) 当作实际金额。
+            try:
+                end = qa_measure.next_month(first)
+                rows = q(f"SELECT 1 FROM {src.table} WHERE {src.date} >= '{first}' AND {src.date} < '{end}' LIMIT 1")
+            except (OSError, sqlite3.Error):
+                return {"analyses": [], "unavailable": f"无法核对{src.label}的日期范围，请检查数据源。"}
+            if not rows["rows"]:
+                return {"analyses": [], "unavailable": f"{src.label}数据未覆盖{first:%Y年%m月}，无法计算该月的结果。"}
     target = sales_by_line.scope(question)
     if target is None:
         return None
@@ -3400,13 +3429,16 @@ def narrative_llm(question, results, steps, emit=None):
         if _result_limits(data):
             return None
         rows = data["rows"]
-        sample = rows if len(rows) <= 10 else rows[:3] + rows[-7:]
-        samples.append({"标题": item["title"], "返回行数": len(rows), "样本": sample})
+        # 排名必须保留连续的行，不能把末尾样本接在前三名之后。
+        ordered = re.search(r"排名|排行|名次|排序|降序|升序|前\d+名|top\s*\d+", question + item["title"], re.I)
+        sample = rows[:20] if ordered else rows if len(rows) <= 10 else rows[:3] + rows[-7:]
+        samples.append({"标题": item["title"], "查询返回行数": len(rows), "摘要取样行数": len(sample),
+                        "取样范围": "全部" if len(rows) == len(sample) else "前20行" if ordered else "前3行和后7行", "样本": sample})
     data_brief = json.dumps(samples, ensure_ascii=False)
     if len(data_brief) > 3200:
         return None
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
-              "用中文回答问题，保留数值、单位和统计范围。超过 10 行的结果只列前 3 行和后 7 行，"
+              "用中文回答问题，保留数值、单位和统计范围。行数以查询返回行数为准。按各项取样范围说明明细，不为抽样记录重新编排名次。"
               "不得用样本推算全量合计、排名或变化趋势。按时间字段识别期间，不以行序判断时间先后。"
               "没有直接依据时不推断原因。只输出面向用户的结论。")
     for drv in _drv_order():
@@ -5882,7 +5914,7 @@ def _qa_key(question, history, focus=None, graphs=None, clean=True, _gate=None):
     history_sig = [(h.get("q", ""), h.get("summary", "")) for h in (history or [])[-2:]
                    if isinstance(h, dict)]
     paths.append(_governance(db).path)
-    sig = json.dumps([question, history_sig, sorted(focus or []), sorted(graphs or []),
+    sig = json.dumps([time.strftime("%Y-%m-%d"), question, history_sig, sorted(focus or []), sorted(graphs or []),
                       source_sig, _stat_sig(*paths), bool(clean), _ANSWER_STYLE.get()], ensure_ascii=False)
     contract = qa_contract_cache_key(_QA_HOST, question, history, focus, graphs, _gate)
     return hashlib.sha256((sig + contract).encode("utf-8")).hexdigest()
@@ -6106,6 +6138,33 @@ class _PlanReview:
     dimensions: list = dataclasses.field(default_factory=list)
     unresolved: list = dataclasses.field(default_factory=list)
     blocked: list = dataclasses.field(default_factory=list)
+    output_unit: str | None = None
+
+    def check_units(self, plan, clean):
+        """量词不能代替计量单位。单位不一致时只展示原始量，混合单位不能合计。"""
+        requested = qa_measure.requested_unit(self.question)
+        if not requested or not plan.get("analyses"):
+            return
+        src = qa_measure.source(self.question, self.ir, _table_cols)
+        if src not in (qa_measure.OUTPUT, qa_measure.SAMPLE_OUTPUT):
+            return
+        sql = qa_measure.UNIT_SQL
+        rows = []
+        if src == qa_measure.OUTPUT and _checked_plan_sql("", sql, self.ir, strict=True, focus_tables=self.focus)[0]:
+            try:
+                with self.gate.execution(sql):
+                    rows = q(sql, clean=clean)["rows"]
+            except (OSError, sqlite3.Error):
+                rows = []
+        if len(rows) > 1:
+            plan.update(analyses=[], unavailable="产出明细的计量单位不一致或有缺失，请先按产品核对单位。")
+            return
+        self.output_unit = (rows[0]["unit"] or "") if rows else ""
+        if self.output_unit != requested:
+            reason = (f"产品按{self.output_unit}计量，缺少换算依据，无法按{requested}统计。" if self.output_unit
+                      else f"当前数据无法核实产量单位，不能将结果标为{requested}。")
+            self.blocked.append("证据核验 · " + reason)
+        plan["note"] = "产量按原始记录汇总，未作单位换算。"
 
     def validate(self, sql):
         return _checked_plan_sql(self.question, sql, self.ir, strict=self.strict,
@@ -6123,19 +6182,28 @@ class _PlanReview:
     def execution_failure(title):
         return f"{title}: 查询执行失败，请检查数据源、字段和计算表达式。"
 
-    def prepare(self, sql, results, steps, context):
+    def check_analysis(self, sql, title, results):
+        ok, reason = self.validate(sql)
+        if ok:
+            issue = qa_measure.analysis_problem(sql, title, results, self.question, self.ir, _table_cols, self.output_unit)
+            if issue:
+                return False, "证据核验 · " + issue
+        return ok, reason
+
+    def prepare(self, sql, results, steps, context, title=""):
         """只允许只读查询执行。改写后重新校验，已知的对象冲突必须消除。"""
         self.gate.fresh()
         if not sql_is_readonly(sql):
             steps.append({"step": "exec_sql", "ok": False, "info": "已拒绝非只读查询 " + sql[:60]})
             return None
-        ok, reason = self.validate(sql)
+        task = f"{self.question}\n本项分析：{title}。保留该项的分组维度和时间范围。缺少可核实的名称关联时，直接按原表中的维度编号分组。" if title else self.question
+        ok, reason = self.check_analysis(sql, title, results)
         if not ok and self.engine_plan:
-            steps.append({"step": "ontology_gate", "ok": False, "info": "查询未通过本体校验，将根据校验结果修正一次。" + reason})
-            fixed = _repair_sql(self.question, context, sql, reason)
+            steps.append({"step": "sql_repair", "ok": False, "info": "首次校验未通过，正在修正查询。" + reason})
+            fixed = _repair_sql(task, context, sql, reason)
             if fixed:
                 sql = fixed
-                ok, reason = self.validate(sql)
+                ok, reason = self.check_analysis(sql, title, results)
         if not ok:
             if not results:
                 self.gate.validate_sql(sql)
@@ -6147,10 +6215,10 @@ class _PlanReview:
         if self.engine_plan and check["verdict"] == "mismatch":
             steps.append(intent_check.step_of(check))
             try:
-                fixed = _intent_repair(self.question, context, sql, check)
+                fixed = _intent_repair(task, context, sql, check)
             except (TimeoutError, RuntimeError, ValueError):
                 fixed = None
-            if fixed and self.validate(fixed)[0]:
+            if fixed and self.check_analysis(fixed, title, results)[0]:
                 revised = intent_check.cross_check(self.intent, fixed, self.ir)
                 if revised["verdict"] != "mismatch":
                     sql, check = fixed, revised
@@ -6269,10 +6337,14 @@ def _chat_impl():
         steps.append({"step": "plan_timeout", "ok": False, "info": "未取得引擎生成的查询计划，尝试匹配内置模板。"})
         plan = fallback_plan(q_eff, ir=ir_gate, focus_tables=focus_tables)
         degraded = True
+    try:
+        review.check_units(plan, clean_rules)
+    except QAContractError as exc:
+        return jsonify(gate.failure(exc)), 409
     results = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
-            sql = review.prepare(a.get("sql", ""), results, steps, ctx)
+            sql = review.prepare(a.get("sql", ""), results, steps, ctx, a.get("title") or "")
         except QAContractError as exc:
             return jsonify(gate.failure(exc)), 409
         if not sql:
@@ -6292,7 +6364,7 @@ def _chat_impl():
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
             revised = _bounded(lambda _s=sql, _d=_seen: _verify_answer(q_eff, ctx, _s, _d), 60)
             if revised:
-                okr, whyr = review.validate(revised)
+                okr, whyr = review.check_analysis(revised, a.get("title") or "", results)
                 if okr:
                     try:
                         with gate.execution(revised):
@@ -6311,7 +6383,8 @@ def _chat_impl():
                 steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": data, "quality_checks": audit.get(sql, [])})
     if results:
-        text = (_rule_summary(results) if exact
+        text = (qa_measure.unit_summary(results, review.output_unit) if review.output_unit is not None
+                else _rule_summary(results) if exact
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
         text += _dimension_caveat(review.dimensions)
     elif review.unresolved or review.blocked:
@@ -6467,6 +6540,7 @@ def chat_stream():
             yield push("plan_timeout", False, "未取得引擎生成的查询计划，尝试匹配内置模板。")
             plan = fallback_plan(q_eff, ir=ir_gate, focus_tables=focus_tables)
             degraded = True
+        review.check_units(plan, clean_rules)
         analyses = (plan.get("analyses") or [])[:4]
         yield push("plan_ready", True, f"分析计划就绪 · 拆解为 {len(analyses)} 个子分析")
         results = []
@@ -6475,7 +6549,7 @@ def chat_stream():
             yield push("gen_sql", True, f"[{idx}/{len(analyses)}] {title}")
             checks = []
             try:
-                sql = review.prepare(a.get("sql", ""), results, checks, ctx)
+                sql = review.prepare(a.get("sql", ""), results, checks, ctx, title or "")
             except QAContractError as exc:
                 yield {"type": "error", **gate.failure(exc)}
                 return
@@ -6506,6 +6580,8 @@ def chat_stream():
             yield push("review", True, f"已取得 {len(results)} 项查询结果，共 {len(analyses)} 项分析")
             yield {"type": "status", "text": "正在整理查询结果…"}
             def summarize(emit):
+                if review.output_unit is not None:
+                    return qa_measure.unit_summary(results, review.output_unit)
                 return narrative_llm(question, results, steps, emit=emit)
 
             for event in _worker_events(summarize, 55, 55):
@@ -6951,6 +7027,9 @@ def _run_eval(model=None, limit=None, repeats=1):
                 if sql and sql_is_readonly(sql):
                     if gated:
                         okv, why = _validate_sql_ontology(sql, ir)
+                        if okv:
+                            why = _measure_problem(it["q"], sql, ir)
+                            okv = not why
                         if not okv:
                             rec["gate_block"] = True; rec["err"] = "本体约束拦截:" + why
                     if not rec["gate_block"]:
