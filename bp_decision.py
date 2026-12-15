@@ -8,7 +8,7 @@ POST /api/ont/constraints/<key>/delete     {"id": ...}
 GET  /api/ont/routes/<key>                 工艺路线清单,每条带按方向核验的结果
 POST /api/ont/routes/<key>                 {"route": {...}} 新增或更新,返回核验结果
 POST /api/ont/routes/<key>/delete          {"id": ...}
-GET  /api/ont/lighting/<key>               点亮矩阵
+GET  /api/ont/lighting/<key>               数据接入矩阵
 POST /api/ont/lighting/<key>               {"objects": {对象名: {status, source}}, "unlit": [...]}(合并写入)
 GET  /api/ont/decision_audit/<key>         决策层审计
 """
@@ -138,7 +138,7 @@ def routes_delete(key):
     return _write(key, lambda ir: {"ok": True, "total": _delete(ir, "routes", rid, "工艺路线")})
 
 
-# ── 点亮矩阵 ────────────────────────────────────────────────────────────
+# ── 数据接入矩阵 ────────────────────────────────────────────────────────────
 @bp_decision.get("/api/ont/lighting/<key>")
 def lighting_get(key):
     ir, err = _read(key)

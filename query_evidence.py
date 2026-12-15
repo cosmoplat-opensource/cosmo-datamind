@@ -98,10 +98,12 @@ def contracts(question, ir):
         for m in arr if isinstance(arr, list) else []:
             if (
                 not isinstance(m, dict)
-                or m.get("status") != "certified"
-                or not metric_contract.is_contract(m)
+                or not (metric_contract.suspension(m) or
+                        (m.get("status") == "certified" and metric_contract.is_contract(m)))
             ):
                 continue
+            if m.get("id") and m.get("id") == question.strip():
+                hits.append((0, len(question), m))
             for word in [m.get("name"), *(m.get("synonyms") or [])]:
                 if not isinstance(word, str) or len(word.strip()) < 2:
                     continue
@@ -118,11 +120,30 @@ def contracts(question, ir):
     return selected
 
 
+def metric_problem(metrics):
+    seen = set()
+    for m in metrics:
+        problem = metric_contract.suspension(m)
+        if problem:
+            return problem
+        name = str(m.get("name") or m.get("id") or "").casefold()
+        if name in seen:
+            return "同名指标对应多项计算口径，请选择指标标识或限定本体版本。"
+        seen.add(name)
+    return ""
+
+
 def contract_problem(sql, metrics):
     """Prove the measured expression and every required predicate on the same binding."""
-    if not metrics:
-        return ""
+    problem = metric_problem(metrics)
+    if not metrics or problem:
+        return problem
     try:
+        if len(metrics) == 1 and (metrics[0].get("measure") or {}).get("agg") == "period_end":
+            m = metrics[0]
+            if any(parse(sql) == parse(metric_contract.compile_sql(m, grain=g)) for g in (None, "month")):
+                return ""
+            return "期末值须按已登记对象键核对月末快照。"
         query = parse(sql)
         if not isinstance(query, exp.Select) or len(list(query.find_all(exp.Select))) != 1:
             return "指标口径待核实，复杂查询无法确认所用的计算与筛选条件"
@@ -569,7 +590,46 @@ def _calibers(tree, line):
     return result
 
 
-def lineage(sql, *, suggest=False):
+def _projection_unit(node, sources, projected):
+    """只承认原值传递和可复核的伏特换算，跨查询块逐层追踪。"""
+    if isinstance(node, (exp.Paren, exp.Avg, exp.Sum, exp.Min, exp.Max)):
+        return _projection_unit(node.this, sources, projected)
+    if isinstance(node, exp.Column):
+        source = sources.get(node.table.lower()) if node.table else next(iter(sources.values()))
+        if isinstance(source, Scope):
+            return projected[id(source)].get(node.name.lower())
+        return "raw"
+    if isinstance(node, (exp.Div, exp.Mul)) and isinstance(node.expression, exp.Literal) and node.expression.is_number:
+        literal = node.expression.this
+        if ((isinstance(node, exp.Div) and literal == "1000.0") or
+                (isinstance(node, exp.Mul) and literal == "0.001")):
+            if _projection_unit(node.this, sources, projected) == "raw":
+                return "kV"
+    return None
+
+
+def projection_problem(sql, required):
+    terms = [r for r in required if r.get("use")]
+    if not terms:
+        return ""
+    try:
+        line = lineage(sql, projection=True)
+    except (ValueError, SqlglotError, RecursionError):
+        return "无法核对业务术语对应的查询结果，请明确列名、来源和计算方式。"
+    for term in terms:
+        key = (term["table"] + "." + term["column"]).lower()
+        if term["use"] == "condition":
+            if key not in line["predicate_fields"]:
+                return f"筛选条件应使用 {key}，请核对术语“{term['name']}”。"
+            continue
+        unit = term.get("target_unit") or "raw"
+        if not any(fields == [key] and (not term.get("unit") or line["units"][name] == unit)
+                   for name, fields in line["outputs"].items()):
+            return f"请核对业务域“{term.get('domain') or term['table']}”中“{term['name']}”的结果列和单位，来源应为 {key}。"
+    return ""
+
+
+def lineage(sql, *, suggest=False, projection=False):
     """Resolve SELECT / CREATE AS / INSERT SELECT with joins and nonrecursive CTEs.
 
     Do not execute the script. Ambiguous names and stars require explicit binding.
@@ -582,6 +642,8 @@ def lineage(sql, *, suggest=False):
     outputs: dict = {}
     conditions = set()
     clauses = []
+    projected = {}
+    predicates = set()
     blocks = list(traverse_scope(tree))
     needed = {id(blocks[-1])}
     tables = {}
@@ -622,18 +684,22 @@ def lineage(sql, *, suggest=False):
             raise GovernanceInputError("字段归属不明确，请展开 * 并指定表别名")
 
         named = {}
-        for projection in select.expressions:
-            name = projection.alias_or_name
-            if not name or projection.is_star or name.lower() in named or projection.find(exp.Subquery):
+        units = {}
+        for index, item in enumerate(select.expressions):
+            name = item.alias_or_name or (f"_expr_{index}" if projection else "")
+            if not name or item.is_star or name.lower() in named or item.find(exp.Subquery):
                 raise GovernanceInputError("请显式列出字段并为每项计算提供唯一别名")
             deps = set()
-            for c in projection.find_all(exp.Column):
+            for c in item.find_all(exp.Column):
                 deps.update(resolve(c))
-            if not deps and projection.find(exp.Count):
+            if not deps and item.find(exp.Count):
                 if not rows:
                     raise GovernanceInputError("COUNT 没有可追溯的来源表")
                 deps.update(rows)
             named[name.lower()] = deps
+            if projection:
+                units[name.lower()] = _projection_unit(item.unalias(), sources, projected)
+        projected[id(block)] = units
         outputs[id(block)] = named
         for node in [
             *select.args.get("joins", []),
@@ -657,6 +723,8 @@ def lineage(sql, *, suggest=False):
                     conditions.update(named[c.name.lower()])
                 else:
                     conditions.update(resolve(c))
+                    if isinstance(node, exp.Where):
+                        predicates.update(resolve(c))
     line = {
         "outputs": {k: sorted(v) for k, v in named.items()},
         "conditions": sorted(conditions),
@@ -666,6 +734,8 @@ def lineage(sql, *, suggest=False):
             for p in tree.expressions
         },
     }
+    if projection:
+        line.update(units=units, predicate_fields=sorted(predicates))
     if suggest:
         line["calibers"] = _calibers(tree, line)
     return line

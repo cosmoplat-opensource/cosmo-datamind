@@ -1,34 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""业务规则与约束 + 确定性推理引擎 —— DR-028。
+"""业务规则求值、触发依据与冲突检查（DR-028）。
 
-《本体智能研究报告(1.0)》的三层架构里,我们此前只做了语义层的前三要素与行动层:
+普通比较要求字段有值。缺值由 missing 显式判断，exists 用于核实字段是否有值。
+同一规则的所有条件均满足时才记录结论。不同规则对同一动作给出冲突结论时，
+保留各自的求值依据，供业务人员复核。
 
-  语义层:对象 ✓ 属性 ✓ 关系 ✓ **规则与约束 ✗**
-  决策层:逻辑推理 / 一致性校验 / 触发条件 / 业务判定  —— **整层缺失**
-  行动层:API / 工作流 / 动作编排 / 权限控制 ✓(动作中心)
-
-报告对决策层的要求很具体:"逻辑推理基于语义层的概念关系与业务规则,推导出未显式
-记录的**隐含结论**,如由审批层级与金额规则推导出某笔订单应走的审批路径";
-"形成完整可追溯的**决策路径**——每一条结论均可回溯至具体规则依据,支持合规审计"。
-
-本模块补齐这一层,设计遵循本系统一贯规范:
-
-- **推理是确定性的,不调 LLM**。规则是业务写死的逻辑边界,用模型"推"会把
-  概率当逻辑;报告要的"每条结论可回溯至具体规则依据",模型给不了这种回溯。
-- **每条结论必带 trace**。结论不能只给答案,要给"依据哪条规则、哪个字段、
-  什么阈值"——这是合规审计的最低要求,也是与"猜一个"的分界线。
-- **规则冲突要报出来,不能静默取一条**。两条规则对同一情形给出相反判定时,
-  系统无权替业务做选择;静默取第一条等于把冲突藏进黑箱。
-
-规则形态(刻意保持朴素,不引入规则 DSL):
+示例
   {
-    "id": "r_high_amount",
-    "cn": "大额订单需总监审批",
-    "on": "sales_order",                    # 作用对象(本体对象键)
-    "when": [{"field": "amount", "op": ">=", "value": 100000}],   # 全部满足才触发
-    "then": {"decision": "需总监审批", "action": "escalate_approval", "severity": "high"},
-    "note": "依据 2026 版审批权限手册"
+    "id": "r_state",
+    "cn": "设备状态检查",
+    "on": "machine",
+    "when": [{"field": "status", "op": "!=", "value": "运行"}],
+    "then": {"decision": "核对设备状态"}
   }
 """
 import re
@@ -47,14 +31,14 @@ _ALLOWED_SEVERITY = ("low", "medium", "high")
 
 
 def validate_rule(r):
-    """规则校验:结构非法一律拒收——规则是逻辑边界,带病入库会污染全部下游判定。"""
+    """检查业务规则的标识、适用对象、条件和结论。"""
     if not isinstance(r, dict):
         return "规则须为对象"
     rid = str(r.get("id") or "").strip()
     if not re.match(r"^[A-Za-z0-9_\-]{1,40}$", rid):
         return "id 需为 1-40 位字母数字下划线连字符"
     if not str(r.get("cn") or "").strip():
-        return "cn(规则中文名)必填 —— 规则须可被业务读懂"
+        return "cn（规则中文名）必填"
     if not str(r.get("on") or "").strip():
         return "on(作用对象)必填"
     conds = r.get("when")
@@ -86,6 +70,12 @@ def _eval_cond(c, facts):
     op = c["op"]
     want = c.get("value")
     got = facts.get(f)
+    trace = {"field": f, "op": op, "expect": want, "actual": got}
+    if op not in ("exists", "missing"):
+        if got is None or got == "":
+            return False, {**trace, "hit": False, "reason": "missing_input"}
+        if want is None:
+            return False, {**trace, "hit": False, "reason": "missing_operand"}
     a, b = _num(got), _num(want)
     if a is not None and b is not None and op in (">=", "<=", ">", "<", "==", "!="):
         got_c, want_c = a, b                      # 数值可比时按数值比,避免 "100" < "99" 的字符串陷阱
@@ -95,7 +85,7 @@ def _eval_cond(c, facts):
         hit = bool(_OPS[op](got_c, want_c))
     except Exception:
         hit = False
-    return hit, {"field": f, "op": op, "expect": want, "actual": got, "hit": hit}
+    return hit, {**trace, "hit": hit}
 
 
 def evaluate(rules, obj_key, facts):
@@ -143,7 +133,7 @@ def evaluate(rules, obj_key, facts):
             conflicts.append({
                 "action": act, "rules": [g["rule"] for g in group],
                 "decisions": sorted(decisions),
-                "why": "多条规则对同一动作给出不同结论,系统不替业务择一 —— 须人工裁定或修订规则",
+                "why": "多条规则对同一动作给出不同结论。系统不替业务择一，请业务负责人复核规则并作出决定。",
             })
     return {
         "object": obj_key, "facts": facts,
@@ -151,8 +141,7 @@ def evaluate(rules, obj_key, facts):
         "skipped_count": len(skipped),
         "conflicts": conflicts,
         "traces": traces,
-        "note": "确定性规则求值,不调 LLM;每条结论均带 trace 可回溯至具体规则与字段阈值。"
-                "未触发不等于合规——只说明现有规则未覆盖该情形",
+        "note": "未触发不等于合规。请核对规则的适用范围和字段值。缺值时，普通比较不触发，缺值检查可单独配置。",
     }
 
 

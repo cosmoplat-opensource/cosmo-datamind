@@ -105,7 +105,7 @@ async function diagAsk(q, ac) {
       } else if (d.type === 'error') {
         res.innerHTML = `<div class="step" style="color:#b91c1c;margin-top:8px">${esc(d.error)}</div>`;
       } else if (d.type === 'done') {
-        const CB = { verified: ['ok', '已验证'], candidate: ['warn', '待取证'] };
+        const CB = { verified: ['ok', '已验证'], candidate: ['warn', '候选'] };
         res.innerHTML =
           `<h3 style="margin:10px 0 6px">候选根因 <span class="muted" style="font-weight:400;font-size:12px">实体:${esc(d.entity)} · 沿 ${d.relations_used} 条本体关系召回${(d.metrics || []).length ? ' · 指标:' + d.metrics.map(esc).join('、') : ''}</span></h3>` +
           (d.causes || [])

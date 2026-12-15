@@ -103,6 +103,18 @@ def test_device_class_layout(live):
       const nodes = [...svg.querySelectorAll('[data-node-id]')];
       const labels = [...svg.querySelectorAll('[data-edge-id] g rect')];
       if (labels.length !== 6) throw Error('缺少关系标签');
+      const names = labels.map(box => box.parentNode.querySelector('text').textContent);
+      if (names.filter(s => s === '子类关系').length !== 3 || names.filter(s => s === '并集成员').length !== 2)
+        throw Error('设备类的子类和并集成员标注有误 ' + names);
+      for (const badge of svg.querySelectorAll('.individual-count')) {
+        const b = badge.previousElementSibling.getBoundingClientRect(), t = badge.getBoundingClientRect();
+        if (t.left < b.left || t.right > b.right || t.top < b.top || t.bottom > b.bottom ||
+            b.top <= badge.parentNode.querySelector('text').getBoundingClientRect().bottom)
+          throw Error('实例数与节点名或计数框重叠 ' + JSON.stringify({b,t}));
+        const circle = badge.parentNode.querySelector('circle').getBoundingClientRect();
+        const dx = b.width/2, dy = b.bottom - (circle.top+circle.bottom)/2;
+        if (Math.hypot(dx,dy) > circle.width/2) throw Error('实例计数框超出节点');
+      }
       const boxes = [...nodes.map(n => n.querySelector('circle')), ...labels].map(e => {
         const b = e.getBoundingClientRect();
         if (b.left < canvas.left || b.right > canvas.right || b.top < canvas.top || b.bottom > canvas.bottom)
@@ -160,13 +172,13 @@ def test_classes_properties_instances_update_one_canvas(live):
     sid, panel = open_class_panel(page, site)
     expect(panel).to_have_attribute('data-stage', 'classes')
     page.evaluate("document.querySelector('[data-testid=interactive-ontology-graph-panel] svg').dataset.retained='yes'")
-    support.click_operation(page, '确认类别', '/confirm-classes')
+    support.click_operation(page, '确认类定义', '/confirm-classes')
     support.wait_design(page, sid, 'properties', 'awaiting_input')
-    page.get_by_role('button', name='开始关系与属性设计', exact=True).click()
+    page.get_by_role('button', name='开始属性设计', exact=True).click()
     support.wait_design(page, sid, 'properties', 'awaiting_confirmation')
     expect(panel.locator('svg')).to_have_attribute('data-retained', 'yes')
     expect(panel.locator('svg [data-edge-id]').first).to_be_visible()
-    support.click_operation(page, '确认骨架并构建实例', '/confirm-schema')
+    support.click_operation(page, '确认定义并构建个体', '/confirm-schema')
     expect(page).to_have_url(re.compile(r'#robotics-view\?.*view=interactive-ontology-graph'), timeout=25000)
     expect(interactive_graph_panel(page)).to_have_attribute('data-kind', 'version', timeout=15000)
     assert len(calls) == 2
@@ -188,13 +200,13 @@ def test_revision_changes_preserve_view_and_history_is_read_only(live):
     page.get_by_text('继续提修改意见', exact=True).click()
     page.get_by_label('建模要求', exact=True).fill('尚未发送的文字')
     expect(node).to_have_attribute('transform', before)
-    support.click_operation(page, '确认类别', '/confirm-classes')
+    support.click_operation(page, '确认类定义', '/confirm-classes')
     support.wait_design(page, sid, 'properties', 'awaiting_input')
     expect(node).to_have_attribute('transform', before)
     before_calls = len(calls)
     page.get_by_label('设计修订', exact=True).select_option('1')
     expect(page.locator('.rd-status')).to_contain_text('历史修订 1 · 只读')
-    expect(page.get_by_role('button', name='确认类别', exact=True)).to_have_count(0)
+    expect(page.get_by_role('button', name='确认类定义', exact=True)).to_have_count(0)
     page.get_by_label('设计修订', exact=True).select_option('current')
     assert len(calls) == before_calls
 
@@ -269,9 +281,9 @@ def test_first_oversized_graph_can_open_a_class_from_the_index(live, nodes, edge
     visible = panel.locator('svg [data-node-id]')
     counts = panel.locator('.interactive-ontology-graph-counts')
     expect(visible).to_have_count(0)
-    expect(notice).to_contain_text('类别')
+    expect(notice).to_contain_text('类名')
     expect(options.locator('option')).to_have_count(nodes + 1)
-    expect(counts).to_contain_text(f'{nodes} 个类别')
+    expect(counts).to_contain_text(f'{nodes} 个类')
     expect(panel).to_have_attribute('data-revision', 'fixed')
 
     if edges:
@@ -355,7 +367,7 @@ def test_blank_search_prompts_without_changing_selection_or_scope(live):
     }""")
     nodes = panel.get_by_label('节点详情', exact=True)
     nodes.select_option('https://probe.test/#AtomicSkill')
-    expect(panel.get_by_role('button', name='查看实例关系')).to_be_visible()
+    expect(panel.get_by_role('button', name='查看对象属性断言')).to_be_visible()
     details = panel.locator('.interactive-ontology-graph-entity h3')
     expect(details).to_have_text('类别 2')
     scope = panel.get_by_label('展示范围', exact=True)
@@ -369,7 +381,7 @@ def test_blank_search_prompts_without_changing_selection_or_scope(live):
     for term in ('', '   '):
         search.fill(term)
         panel.get_by_role('button', name='查找', exact=True).click()
-        expect(notice).to_have_text('请输入要查找的类别、关系或实例名称。')
+        expect(notice).to_have_text('请输入要查找的类、属性或个体名称。')
         expect(details).to_have_text('类别 2')
         expect(scope).to_have_value('skills')
         expect(search).to_be_focused()
@@ -452,7 +464,7 @@ def test_class_expansion_empty_shared_and_paged_instances(live):
     panel.get_by_role('button',name='收起实例',exact=True).click()
     expect(panel.locator('svg [data-node-id]')).to_have_count(2)
     panel.locator('[data-node-id="https://probe.test/#1"]').dblclick()
-    expect(panel.locator('[role=status]')).to_contain_text('没有显式归属实例')
+    expect(panel.locator('[role=status]')).to_contain_text('没有直接声明的实例')
     page.set_viewport_size({'width':390,'height':844})
     assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     assert calls==[]
@@ -496,11 +508,11 @@ def test_representative_scale_performance_and_disposal(live):
 def test_late_fixed_result_during_history_switch_is_cached_without_overwriting_history(live):
     site,page,calls=live
     sid, panel = open_class_panel(page, site)
-    support.click_operation(page,'确认类别','/confirm-classes')
+    support.click_operation(page,'确认类定义','/confirm-classes')
     support.wait_design(page,sid,'properties','awaiting_input')
-    page.get_by_role('button',name='开始关系与属性设计',exact=True).click()
+    page.get_by_role('button',name='开始属性设计',exact=True).click()
     support.wait_design(page,sid,'properties','awaiting_confirmation')
-    support.click_operation(page,'确认骨架并构建实例','/confirm-schema')
+    support.click_operation(page,'确认定义并构建个体','/confirm-schema')
     expect(page).to_have_url(re.compile(r'#robotics-view\?'),timeout=25000)
     expect(interactive_graph_panel(page)).to_have_attribute('data-kind','version')
     # Delay delivery of a genuine server response; never replace its bytes or status.

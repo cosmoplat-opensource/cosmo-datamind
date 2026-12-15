@@ -66,8 +66,11 @@ def _tokens(sql):
 
 
 class _Parser:
-    def __init__(self, sql):
+    def __init__(self, sql, referenced_only):
         self.t = _tokens(sql)
+        # 校验覆盖整条语句。取数说明只展开最终查询引用的公用表表达式。
+        self.deferred: dict[int, tuple[int, int, dict[str, int], int | None]] | None = {} if referenced_only else None
+        self.join_count = 0
         self.match = {}
         stack = []
         for i, tok in enumerate(self.t):
@@ -128,8 +131,8 @@ class _Parser:
             lo, hi = lo + 1, hi - 1
         if lo >= hi:
             raise ParseError("空的查询")
-        ctes = set(ctes)
         if self.kw(lo) == "with":
+            ctes = dict(ctes)
             i = lo + 1
             if self.kw(i) == "recursive":
                 i += 1
@@ -147,8 +150,12 @@ class _Parser:
                     i += 1
                 if self.op(i) != "(":
                     raise ParseError("WITH 缺少子查询")
-                ctes.add(name)                           # 递归 CTE 可以引用自己
-                self.query(i + 1, self.match[i], ctes, parent)
+                # 用左括号位置标识定义，区分内外层同名 CTE，保留声明处的作用域。
+                ctes[name] = i
+                if self.deferred is None:
+                    self.query(i + 1, self.match[i], ctes, parent)
+                else:
+                    self.deferred[i] = (i + 1, self.match[i], ctes, parent)
                 i = self.match[i] + 1
                 if self.op(i) == ",":
                     i += 1
@@ -219,6 +226,11 @@ class _Parser:
                 elif schema == "up":
                     item = {"kind": "table", "table": "up." + name, "name": name}
                 elif not schema and name in ctes:
+                    # 展开前移出待处理列表，递归和多次引用均只统计一次。
+                    if self.deferred is not None:
+                        body = self.deferred.pop(ctes[name], None)
+                        if body:
+                            self.query(*body)
                     item = {"kind": "cte", "table": None, "name": name}
                 else:
                     item = {"kind": "table", "table": name, "name": name}
@@ -262,6 +274,8 @@ class _Parser:
             if not self.join_word(i):
                 raise ParseError(f"FROM 子句里无法解析:{self.t[i][1]}")
             while self.join_word(i, hi):
+                if self.kw(i) == "join":
+                    self.join_count += 1
                 natural = natural or self.kw(i) == "natural"
                 i += 1
 
@@ -306,15 +320,15 @@ def _resolve(cores, core, alias):
     return None, False
 
 
-def analyze(sql):
-    """解析一条 SELECT 语句 → {"tables": [真实表], "cores": [{id, tables: [(别名, 表)]}],
+def analyze(sql, *, referenced_only=False):
+    """解析一条 SELECT 语句 → {"tables": [真实表], "join_count": 显式 JOIN 数, "cores": [{id, tables: [(别名, 表)]}],
     "pairs": [{a, ca, b, cb, ta, tb, core, on, joined}], "usings": [{core, alias, table, cols, earlier: [(别名, 表)]}],
     "aggs": [(函数, 括号里的内容, 查询块)]}。pairs 只含两侧都解析到真实表的等式;joined 表示两个别名都在本块的 FROM 里。"""
-    p = _Parser(sql)
-    p.query(0, len(p.t), set(), None)
+    p = _Parser(sql, referenced_only)
+    p.query(0, len(p.t), {}, None)
     if not p.cores:
         raise ParseError("没有 SELECT")
-    out: dict = {"tables": [], "cores": [], "pairs": [], "usings": [], "aggs": []}
+    out: dict = {"tables": [], "join_count": p.join_count, "cores": [], "pairs": [], "usings": [], "aggs": []}
     for core in p.cores:
         real = [(it["alias"], it["table"]) for it in core["items"] if it["kind"] == "table"]
         out["tables"] += [t for _a, t in real]

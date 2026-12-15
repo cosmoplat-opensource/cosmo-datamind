@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""问数使用本体的决策层(DR-119)。入口在 server.py 的 /api/chat 与 /api/chat/stream。
+"""按本体中的业务规则处理问数请求（DR-119）。
 
-各项作用都依赖图谱中的声明;图谱没有对应内容时该项不起作用,问题交回原来的 NL2SQL:
+根据问题涉及的对象选择约束、规则和使用说明。对尚未接入的字段，返回缺失信息
+及数据来源。普通查询由问数入口生成 SQL。规则判定、解释、追踪、异常汇总和
+动作推演分别保留依据和适用范围。
 
-1. 上下文按锚定对象召回:作用对象在锚定子图内的约束与判定规则全部带上;使用提醒先取作用于锚定对象的。
-2. 未接入属性拦截:问句包含点亮矩阵 ``lighting.unlit`` 中的属性词(如"实际完工")时不生成 SQL,答复缺少的数据及来源系统。
-3. 业务词解析:概念名与别名按最长匹配;图谱声明 ``clock`` 时把时间词换算成日期区间。
-4. 问题分型与求解:
-     查数      NL2SQL(不在本模块)
-     判定      规则条件编译为只读 SQL 计数并取样,样例行再经 rule_engine 复核;不能编译时逐行求值(有上限,超限时标明)
-     解释      须命中约束或规则;引用约束参数与依据,使用提醒作补充
-     追踪      按 ``main_chain`` 逐跳查询;每一跳须是本体中已验证或人工确认的关系
-     异常汇总  规则本全部规则的判定计数
-     推演      只考虑作用对象在本图谱中、且必填参数都声明了 ``param_grounding`` 的动作;从问句取参数,调用低风险动作,
-               高风险动作只给出参数与动作中心入口;动作没有配置执行器时如实说明只做了登记
-5. 每个答案附依据卡(结论、依据、关键值、提示、下一步)。
+工序追踪优先采用 main_chain，也可根据工艺路线和已核验的连接键推导。
+进度按声明的起止时间和基准日期计算。计划时间只能用于估算计划进度。
 
-图谱中的可选声明:
-  clock            {"table", "today", "window_end"?}
-  main_chain       可省略:没有声明时从图谱的工艺路线(routes)推出,见 ontology_decision.main_chain。
-                   {"root": {table, key, label, show[]},
-                    "hops": [{table, fk, parent?, pk?, key?, label, order_by?, start?, end?, step?, resource?, show[],
-                              lookups: [{table, local, key, show: {列: 显示名}}], flag?: {column, value, label}}],
-                    "status": {table, key, show: {列: 显示名}}}
+主要配置
+  main_chain      {"root": {table, key, label, show[]},
+                   "hops": [{table, fk, parent?, pk?, key?, label, order_by?, start?, end?, step?, resource?, show[],
+                            lookups: [{table, local, key, show: {列: 显示名}}], flag?: {column, value, label}}],
+                   "status": {table, key, show: {列: 显示名}}}
   param_grounding  {参数名: {"table", "key", "match": [列], "show"?: [候选里一并显示的列], "via": {table, key, column}?} | {"type": "date"}}
   concepts[].aliases、caveats[].objects
 """
@@ -33,6 +23,8 @@ import datetime as dt
 import re
 import sqlite3
 
+from cq_check import relation_is_strong
+from ir_shape import bound_relations, rel_role, table_bindings
 import ontology_decision
 import rule_engine
 
@@ -57,7 +49,7 @@ def _table_of(o):
 def _obj_by_table(ir):
     out: dict = {}
     for o in _objects(ir):
-        for t in [o.get("table"), o.get("name")] + list(o.get("tables") or []):
+        for t in [*table_bindings(o), o.get("name")]:
             if t:
                 out.setdefault(str(t).lower(), o)
     return out
@@ -117,7 +109,7 @@ def anchored_objects(ir, anchor_tables):
     idx = _obj_by_table(ir)
     names = set()
     for t in anchor_tables or []:
-        o = idx.get(str(t or "").lower().removeprefix("up."))
+        o = idx.get(str(t or "").lower())
         if o:
             names |= {str(o.get("name") or ""), _table_of(o)}
     return {n for n in names if n}
@@ -535,7 +527,7 @@ def rule_sql(rule):
         if not _ident(f):
             return None
         if op in _SQL_OPS:
-            where.append(f'"{f}" {_SQL_OPS[op]} {_lit(w.get("value"))}')
+            where.append(f"(\"{f}\" <> '' AND \"{f}\" {_SQL_OPS[op]} {_lit(w.get('value'))})")
         elif op == "exists":
             where.append(f"(\"{f}\" IS NOT NULL AND \"{f}\" <> '')")
         elif op == "missing":
@@ -552,6 +544,11 @@ def evaluate_rule(rule, connect, sample=500, key_cols=None):
     表不存在时返回 None。"""
     t = rule.get("on")
     if not _ident(t) or not _has_table(connect, t):
+        return None
+    # SQLite 可能将未匹配的双引号标识符当作字符串。字段缺失时无法对该表作出判定。
+    fields = {row["name"] for row in _rows(connect, f'PRAGMA table_xinfo("{t}")')}
+    if any(not isinstance(c, dict) or not isinstance(c.get("field"), str) or c["field"] not in fields
+           for c in rule.get("when") or []):
         return None
     total = _scalar(connect, f'SELECT COUNT(*) FROM "{t}"') or 0
     sql = rule_sql(rule)
@@ -639,7 +636,7 @@ def _next_for_rules(fired_rules, actions):
 def lookup_card(question, results, ir, used, metric_cards, anchored, caveats_used, rules, actions, narrative=""):
     sql_text = " ".join(str(r.get("sql") or "") for r in results or [])
     in_sql = {t for t in anchored if re.search(r"(?<![A-Za-z0-9_])" + re.escape(t) + r"(?![A-Za-z0-9_])", sql_text)}
-    # 约束、点亮矩阵按对象名登记,SQL 里出现的是表名:表出现了,对象的各种指代都算出现
+    # 约束、数据接入矩阵按对象名登记,SQL 里出现的是表名:表出现了,对象的各种指代都算出现
     for o in _objects(ir):
         if _table_of(o) in in_sql:
             in_sql |= {str(o[k]) for k in ("id", "name", "table") if o.get(k)}
@@ -787,16 +784,38 @@ def run_explain(question, ir, rules, anchored, pinned=()):
     return {"results": [], "narrative": text, "evidence_card": card}
 
 
-def _verified(ir, child, parent, role=""):
-    """两张表对应的对象之间已验证或人工确认的关系;主线的这一跳指定了角色时只认那个角色(DR-126)。"""
-    idx = _obj_by_table(ir)
-    cn = str((idx.get(child.lower()) or {}).get("name") or child)
-    pn = str((idx.get(parent.lower()) or {}).get("name") or parent)
-    for r in (ir or {}).get("relations") or []:
-        if {r.get("source_concept"), r.get("target_concept")} == {cn, pn} and r.get("status") in ("verified", "asserted", "exists") \
-                and (not role or str(r.get("role") or "") == role):
-            return r
-    return None
+def _verified(ir, table, parent, fk, pk, role=""):
+    """逐段核对业务关系和连接字段，两个方向分别按各自的子键、父键匹配。"""
+    def unique_key(name):
+        keys = {o.get("id") or o.get("name") for o in _objects(ir)
+                if any(t.lower() == name.lower() for t in table_bindings(o))}
+        return next(iter(keys)) if len(keys) == 1 else None
+
+    a, b = unique_key(table), unique_key(parent)
+    if not a or not b:
+        return None
+    matches = []
+    for r in bound_relations(ir):
+        if not relation_is_strong(r) or (role and rel_role(r) != role.strip()):
+            continue
+        ev = r.get("evidence") or {}
+        pair = (r["source"], r["target"], ev.get("child_key"), ev.get("parent_key"))
+        if pair in ((a, b, fk, pk), (b, a, pk, fk)):
+            matches.append(r)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _trace_progress(start, end, today):
+    """以基准日零时推算。缺少时间、起止颠倒或时区不可比时保留未知状态。"""
+    try:
+        begin = dt.datetime.fromisoformat(str(start))
+        finish = dt.datetime.fromisoformat(str(end))
+    except ValueError:
+        return "无法判断"
+    if begin.tzinfo or finish.tzinfo or finish < begin:
+        return "无法判断"
+    now = dt.datetime.combine(today, dt.time())
+    return "已完成" if finish <= now else ("进行中" if begin <= now else "未开工")
 
 
 def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
@@ -819,47 +838,75 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
     kv += [(k, head[0].get(k)) for k in root.get("show") or [] if k in head[0]]
     rows_of = {root["table"]: head}                 # 每张表已取到的行,供后续各跳按声明的父表取键
     prev = root["table"]
-    for hop in mc.get("hops") or []:
+    for hop in hops:
         t, fk = hop.get("table"), hop.get("fk")
         parent = hop.get("parent") or prev
         pk = hop.get("pk") or (root["key"] if parent == root["table"] else (mc_hop_key(mc, parent) or fk))
         if not (_ident(t) and _ident(fk) and _ident(pk) and parent in rows_of):
-            lines.append(f"主线声明不完整({t}),未继续追踪。")
+            lines.append(f"追踪路径缺少表名或连接字段，已在 {t} 前停止。")
             break
-        rel = _verified(ir, t, parent, str(hop.get("role") or ""))
-        vals = list(dict.fromkeys(r.get(pk) for r in rows_of[parent] if r.get(pk) is not None))[:500]
-        order = f' ORDER BY "{hop["order_by"]}"' if _ident(hop.get("order_by")) else ""
-        shown_sql = f'SELECT * FROM "{t}" WHERE "{fk}" IN ({", ".join(_lit(v) for v in vals[:20])}{", …" if len(vals) > 20 else ""}){order}'
-        basis.append({"kind": "relation", "text": f"{t}.{fk} → {parent}.{pk}" + (f"（{hop['role']}）" if hop.get("role") else ""),
-                      **({"role": hop["role"]} if hop.get("role") else {}),
-                      "status": rel.get("status") if rel else "未在本体中验证", "overlap": (rel or {}).get("overlap")})
+        rel = _verified(ir, t, parent, fk, pk, rel_role(hop))
+        role = rel_role(hop) or rel_role(rel or {})
+        basis.append({"kind": "relation", "text": f"{t}.{fk} = {parent}.{pk}" + (f"（{role}）" if role else ""),
+                      **({"role": role} if role else {}),
+                      "status": (rel.get("status") or rel.get("evidence_status")) if rel else "未在本体中验证",
+                      "overlap": (rel or {}).get("overlap")})
         if not rel:
-            lines.append(f"{t} 与 {parent} 的连接未在本体中验证,未继续追踪。")
+            lines.append(f"{t} 与 {parent} 的连接未在本体中验证、角色不唯一或审核未通过，已停止追踪。")
             break
-        if validate:
-            ok, why = validate(shown_sql.replace(", …", ""))
-            if not ok:
-                return None
+        vals = list(dict.fromkeys(r[pk] for r in rows_of[parent] if r.get(pk) is not None))
         if not vals:
+            lines.append(f"{parent}.{pk} 没有可用的连接值，未继续追踪。")
             break
-        rows = _rows(connect, f'SELECT * FROM "{t}" WHERE "{fk}" IN ({",".join("?" * len(vals))}){order}', tuple(vals), 2000)
+        if len(vals) > 500:
+            lines.append(f"{parent}.{pk} 共 {len(vals)} 个不同取值，本次只追踪前 500 个。")
+            vals = vals[:500]
+        order = f' ORDER BY "{hop["order_by"]}"' if _ident(hop.get("order_by")) else ""
+        sql = f'SELECT * FROM "{t}" WHERE "{fk}" IN ({",".join("?" * len(vals))}){order}'
+        if validate and not validate(sql)[0]:
+            return None
+        rows = _rows(connect, sql, tuple(vals), 2001)
+        if len(rows) > 2000:
+            lines.append(f"{t} 的匹配记录超过 2,000 行，以下统计和追踪仅涵盖前 2,000 行。")
+            rows = rows[:2000]
         for lk in hop.get("lookups") or []:
             if not (isinstance(lk, dict) and all(_ident(lk.get(x)) for x in ("table", "local", "key")) and _has_table(connect, lk["table"])):
                 continue
-            ref = {str(r.get(lk["key"])): r for r in _rows(connect, f'SELECT * FROM "{lk["table"]}"', limit=20000)}
+            if not _verified(ir, t, lk["table"], lk["local"], lk["key"], rel_role(lk)):
+                lines.append(f"{t} 与 {lk['table']} 的关联无法核实，未补充该表的字段。")
+                continue
+            ref: dict = {}
+            source_rows = _rows(connect, f'SELECT * FROM "{lk["table"]}"', limit=20001)
+            if len(source_rows) > 20000:
+                lines.append(f"{lk['table']} 超过 20,000 行，未核对全部连接值，未补充该表的字段。")
+                continue
+            for item in source_rows:
+                key = item.get(lk["key"])
+                if key is not None:
+                    ref[key] = item if key not in ref else None
+            ambiguous = False
             for r in rows:
-                m = ref.get(str(r.get(lk["local"])), {})
+                match = ref.get(r.get(lk["local"]), {})
+                if match is None:
+                    ambiguous = True
+                    match = {}
                 for col, cn in (lk.get("show") or {}).items():
-                    r[cn] = m.get(col)
+                    r[cn] = match.get(col)
+            if ambiguous:
+                lines.append(f"{lk['table']}.{lk['key']} 存在重复值，相关记录未补充名称。")
         hop_label = hop.get("label") or t
         if rows and hop.get("start") and hop.get("end"):
-            now = today.isoformat() + " 00:00:00"
+            start, end = hop["start"], hop["end"]
+            timing = f"按 {start} 和 {end} 推算，基准时点为 {today.isoformat()} 00:00"
+            lines.append(timing + "。")
+            kv.append(("进度依据", timing))
             for r in rows:
-                s, e = str(r.get(hop["start"]) or ""), str(r.get(hop["end"]) or "")
-                r["进度"] = "已完成" if e and e <= now else ("进行中" if s and s <= now else "未开工")
+                r["进度"] = _trace_progress(r.get(start), r.get(end), today)
             done = sum(1 for r in rows if r["进度"] == "已完成")
             doing = [r for r in rows if r["进度"] == "进行中"]
-            todo = [r for r in rows if r["进度"] == "未开工"]
+            todo = sorted((r for r in rows if r["进度"] == "未开工"),
+                          key=lambda r: dt.datetime.fromisoformat(str(r[start])))
+            unknown = len(rows) - done - len(doing) - len(todo)
             step_cols = [cn for lk in hop.get("lookups") or [] if isinstance(lk, dict) for cn in (lk.get("show") or {}).values()][:1]
             name_cols = step_cols + [hop.get("step") or ""]
             res_col = hop.get("resource") or ""
@@ -870,27 +917,39 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
             def res(r, col=res_col):
                 return str(r.get(col) or "") if col else ""
 
-            def at(r, col=res_col):
-                return f"({r.get(col)})" if col and r.get(col) else ""
-            s = f"{hop_label} 共 {len(rows)} 个:已完成 {done}"
+            s = f"{hop_label}共 {len(rows)} 个，已完成 {done} 个"
             if doing:
-                s += ",进行中 " + "、".join(name(r) + at(r) for r in doing[:3])
+                current = [name(r) + (f"（{res(r)}）" if res(r) else "") for r in doing[:3]]
+                s += f"，进行中 {len(doing)} 个"
+                if any(current):
+                    s += "，包括" + "、".join(filter(None, current))
             if todo:
-                s += f",下一道 {name(todo[0])}(计划 {str(todo[0].get(hop['start']))[:16]} 开工" + (f",{res(todo[0])}" if res(todo[0]) else "") + ")"
-            elif not doing:
-                s += f",全部完成于 {str(rows[-1].get(hop['end']))[:16]}"
+                first = todo[0]
+                when = dt.datetime.fromisoformat(str(first[start]))
+                s += f"，下一道工序为{name(first) or '未命名工序'}，开始时间为 {when:%Y-%m-%d %H:%M}"
+                if res(first):
+                    s += f"（{res(first)}）"
+            elif done == len(rows):
+                last = max(dt.datetime.fromisoformat(str(r[end])) for r in rows)
+                s += f"，按所列时间推算，于 {last:%Y-%m-%d %H:%M} 全部完成"
+            if unknown:
+                s += f"，另有 {unknown} 个因时间信息缺失或无效而无法判断"
+                kv.append(("无法判断", unknown))
             fl = hop.get("flag") or {}
             if fl.get("column"):
                 flagged = [r for r in rows if str(r.get(fl["column"])) == str(fl.get("value")) and r["进度"] != "已完成"]
                 if flagged:
-                    s += f";其中 {len(flagged)} 个{fl.get('label') or '被标记'}" + (f"({'、'.join(sorted({res(r) for r in flagged if res(r)}))})" if res(flagged[0]) else "")
+                    resources = "、".join(sorted({res(r) for r in flagged if res(r)}))
+                    s += f"，其中 {len(flagged)} 个{fl.get('label') or '被标记'}" + (f"（{resources}）" if resources else "")
             lines.append(s + "。")
             kv += [("已完成", done), ("进行中", len(doing)), ("未开工", len(todo))]
         elif not rows:
             lines.append(f"没有{hop_label}。")
         extra = [cn for lk in hop.get("lookups") or [] if isinstance(lk, dict) for cn in (lk.get("show") or {}).values()] + ["进度"]
         show = [c for c in list(hop.get("show") or []) + extra if rows and c in rows[0]]
-        results.append(_result(f"{rid} 的{hop_label}", shown_sql, [{c: r.get(c) for c in show} for r in rows] if show else rows))
+        if len(rows) > 500:
+            lines.append(f"{hop_label}明细仅显示前 500 行。")
+        results.append(_result(f"{rid} 的{hop_label}", sql, [{c: r.get(c) for c in show} for r in rows] if show else rows))
         rows_of[t] = rows
         prev = t
         if not rows:
@@ -905,9 +964,9 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
             fired = rule_engine.evaluate(rules or [], st["table"], srow[0])["fired"]
             kv += [(cn, srow[0][col]) for col, cn in (st.get("show") or {}).items() if col in srow[0]]
             if fired:
-                lines.append("判定:" + ";".join(f"{f['cn']}({f['decision']})" for f in fired) + "。")
+                lines.append("。".join(f"{f['cn']}（{f['decision']}）" for f in fired) + "。")
             basis += [{"kind": "rule", "id": f["rule"], "cn": f["cn"], "text": f["decision"], "trace": f["trace"]} for f in fired]
-    text = f"{label} {rid}:" + "".join(lines)
+    text = f"{label} {rid}。" + "".join(lines)
     return {"results": results, "narrative": text, "evidence_card": _card("trace", text, basis, kv=kv)}
 
 

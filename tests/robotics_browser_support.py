@@ -238,6 +238,15 @@ def wait_version_ui(page, ref):
     return panel
 
 
+def expect_version_without_task(panel):
+    """检查本体结构结果，任务适配和实际执行分别核对。"""
+    from playwright.sync_api import expect
+    states = panel.get_by_test_id('design-overview').locator('.od-states > div')
+    for label, value in [('设计与结构', '结构检查通过'), ('任务适配', '未评估'), ('执行验证', '执行未验证')]:
+        expect(states.filter(has_text=label).locator('strong')).to_have_text(value)
+    expect(states.filter(has_text='任务适配')).to_contain_text('尚未提供任务')
+
+
 def download_from_ui(page, site, row, kind):
     names = {'ontology': '下载 OWL', 'validation': '下载报告', 'manifest': '下载 manifest'}
     record = next(a for a in RunStore(site.root, read_only=True).artifacts(row['run_id']) if a['kind'] == kind)

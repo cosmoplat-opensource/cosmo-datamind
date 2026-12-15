@@ -22,5 +22,5 @@ class ModelingError(ValueError):
 def checked_tbox(value):
     from ._schema import load_tbox
     if not isinstance(value, dict):
-        raise ModelingError('invalid_schema', '需要已确认的 TBox 骨架。')
+        raise ModelingError('invalid_schema', '请提供已确认的类和属性定义。')
     return load_tbox(canonical({'namespace': value.get('namespace'), 'result': value}).encode())

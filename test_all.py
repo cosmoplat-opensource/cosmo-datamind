@@ -1041,7 +1041,7 @@ chk("Y6 问数复用已保存技能(skill_reuse 步)", r.status_code==200 and an
 # ③ 保存为技能
 r=po("/api/build/skill/from_graph",json={"graph":"demo","name":"reg-distill"})
 chk("Y7 产物保存为技能", r.status_code==200 and r.json().get("ok"))
-chk("Y8 保存内容三件套", all(k in g("/api/build/skill/reg-distill").json()["content"] for k in ("关系动词表","对象类型分布","规范")))
+chk("Y8 保存关系动词、对象类型分布和建模规范", all(k in g("/api/build/skill/reg-distill").json()["content"] for k in ("关系动词表","对象类型分布","规范")))
 po("/api/build/skill/delete",json={"name":"reg-distill"})
 # ① 对比端点
 r=po("/api/build/skill_compare",json={"skills_a":["no-such-skill"],"skills_b":[]})
@@ -1147,7 +1147,7 @@ chk("Z21 所有三方依赖均已声明", not _missing, f"未声明: {_missing}"
 _srv=open(_os.path.join(_root,"server.py"),encoding="utf-8").read()
 chk("Z22 导出路径 rdflib 缺失可降级", "pip3 install rdflib" in _srv and _srv.count("except ImportError")>=2)
 
-print("=== AA. 语义增强三件套(对标 Trane arXiv:2603.10047 的 M1/M4/M5)===")
+print("=== AA. 词表、指标统计和关系提议一致性===")
 import importlib as _il, sys as _sy
 _sy.path.insert(0,_root); _srvmod=_il.import_module("server")
 # M5 词汇表注入:表名带权威中文 + 分层约定 + 缩写锚定
@@ -1168,9 +1168,11 @@ chk("AA6 M1 Jaccard 计算正确(1/3)", _st["jaccard"]==round(1/3,4) and _bo==1)
 chk("AA7 M1 大小写空白归一", _st["both"]==1)
 chk("AA8 M1 逐条 stable 标注", [r["stable"] for r in _r1["relations"]]==[True,False])
 chk("AA9 M1 空输入不崩", _srvmod._stability_annotate({},{})[0]["jaccard"]==0.0)
-# 设计约束:一致性是软信号,不得覆盖 status(数据裁决才是可复核的数据证据)
-_sd=_srvmod._stability_annotate.__doc__ or ""
-chk("AA10 M1 明确不作否决权(设计留痕)", "不作否决权" in _sd or "不应因" in _sd)
+_first={"relations":[dict(_r1["relations"][0],role="售达方",status="verified")]}
+_second={"relations":[dict(_r1["relations"][0],role="送达方")]}
+_stats,_both=_srvmod._stability_annotate(_first,_second)
+chk("AA10 同名关系按角色比较，保留验证状态", _both==0 and _stats["union"]==2 and
+    _first["relations"][0]["stable"] is False and _first["relations"][0]["status"]=="verified")
 
 print("=== AB. 人工评审记录与分组通过率===")
 # 无数据时须如实降级,不给误导性百分比
@@ -1205,7 +1207,7 @@ for _ in range(12):     # 精确回退到测试前的栈深;绝不多撤(undo �
 _depth1=len(g("/api/ont/edits?graph=demo").json().get("ops",[]))
 chk("AB10 精确回退到测试前栈深(不误撤他人草案)", _depth1==_depth0, f"{_depth1} != {_depth0}")
 
-print("=== AC. 诊断流水线(④ M3 单任务 Agent,确定性组件)===")
+print("=== AC. 诊断候选排序和检查清单===")
 _allow={"生产工单","设备","产线"}
 _raw=[{"cause":"轴承温度异常","path":"设备→产线","evidence":"dws_equipment_daily.temp 超阈","confidence":"verified"},
       {"cause":"外部因素","path":"天气→设备","evidence":"无","confidence":"verified"},
@@ -1219,8 +1221,10 @@ chk("AC4 排序理由可解释", "路径在本体边界内" in _r[0]["rank_basis
 _k,_f=_srvmod._dg_checklist_gate(["检查 dws_equipment_daily 趋势","联系 external_vendor 核对","巡检设备润滑"],
                                  _allow,["dws_equipment_daily"])
 chk("AC5 G2 未知引用被标记而非丢弃", len(_f)==1 and "external_vendor" in str(_f) and len(_k)==2)
-chk("AC6 评估为确定性(不调 LLM,设计留痕)", "不用 LLM" in (_srvmod._dg_rank.__doc__ or ""))
-chk("AC7 审核为规则而非模型自审(设计留痕)", "而非 LLM" in (_srvmod._dg_checklist_gate.__doc__ or ""))
+_reranked=_srvmod._dg_rank([dict(c) for c in reversed(_b)])
+chk("AC6 调换输入顺序后不同得分的候选排序不变", [(c["cause"],c["rank_score"]) for c in _reranked]==[(c["cause"],c["rank_score"]) for c in _r])
+_again=_srvmod._dg_checklist_gate(["检查 DWS_EQUIPMENT_DAILY","检查 unlisted_table"],_allow,["dws_equipment_daily"])
+chk("AC7 按表名核对引用并保留未知项", _again==(["检查 DWS_EQUIPMENT_DAILY"],[{"item":"检查 unlisted_table","unknown_refs":["unlisted_table"]}]))
 chk("AC8 流水线 opt-in 不改默认行为", 'pipeline = bool((request.json or {}).get("pipeline"))' in _srv)
 chk("AC9 诊断空问句仍拒答", po("/api/diagnose/stream",json={"q":""},headers=H).status_code==200)
 # Z16:error 键在全站统一表示"失败"。/api/overview 的优雅降级(库不可用时返回零值 KPI)
@@ -1290,8 +1294,8 @@ chk("AN12 结果卡、实时消息和会话记录均保留本体分析范围",
     "function dqAnchorHTML" in _qa_anchor and "dqAnchorHTML(d.anchor)" in _ui
     and "dqAnchorHTML(ev.anchor)" in _qa_stream and "anchor:done.anchor" in _stream_code)
 chk("AN13 超出上限时显式说明截断(不静默少画)",
-    "图中只画了 ${CAP} 个对象" in _qa_anchor and "仍在规划上下文中，模型可以使用" in _qa_anchor)
-chk("AN14 UI 先解释本体约束再提供技术证据", "本体如何约束本次分析" in _qa_anchor
+    "图中显示 ${keep.length} / ${all.length} 个节点" in _qa_anchor and "${drawn.length} / ${rels.length} 条关系" in _qa_anchor)
+chk("AN14 UI 先解释本体约束再提供技术证据", "查询使用的数据表" in _qa_anchor
     and "候选表的选择依据" in _qa_anchor and "查看关系图（技术证据）" in _qa_anchor)
 
 # ═══════════ AO. 选中图谱作锚定本体(DR-033)═══════════
@@ -1366,7 +1370,8 @@ chk("AO17 构建器落结构化 JOIN 键(不再只写进 note 文本)",
 chk("AO18 旧构建产物的键可从 note 回填并标来源",
     _srvmod._rel_keys({"note": "order_id→fact_delivery.order_id 重叠90%·父键唯一"})[:3]
     == ("order_id", "order_id", "note"))
-chk("AO19 UI 标出键降级与键来源", "键存疑·已降级" in _qa_anchor and "键·备注回填" in _qa_anchor)
+chk("AO19 区分键名不匹配与从备注读取的连接键",
+    "键名不匹配，未采用" in _qa_anchor and "连接键取自备注" in _qa_anchor and "dropped_key" in _qa_anchor)
 chk("AO20 问数流推送『锚定本体』步骤", "anchor_ontology" in open("server.py", encoding="utf-8").read())
 # 短缩写污染:词典把「销售订单」扩展出 so,子串匹配会命中 reason_code / sensor_id
 _t5 = {}; _srvmod.build_context("各客户的销售订单金额排名", trace=_t5, graph_keys=["built_9c3fd1"])
@@ -1678,7 +1683,8 @@ chk("AO33 回退提示显示在锚定条头部(默认可见,不藏在折叠区)"
 # 边样式表 EST 是图谱与锚定子图共用的集中定义,定义在更靠前处;
 # 探针只截锚定段会漏掉它(ReferenceError),故一并带上。
 _est=_ui[_ui.index("const EST="):_ui.index("const GEST=EST;")]
-_fn=_est+"\n"+_qa_anchor
+_review=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","review.js"),encoding="utf-8").read()
+_fn=_review+"\n"+_est+"\n"+_qa_anchor
 _big={"objects":[{"key":f"o{i}","cn":f"对象{i}","table":f"t{i}","reason":"数据源限定","ncol":3}
                  for i in range(60)],
       "relations":[{"s":f"t{40+i}","t":f"t{50+i}","verb":"关联","status":"verified",
@@ -1687,15 +1693,15 @@ _big={"objects":[{"key":f"o{i}","cn":f"对象{i}","table":f"t{i}","reason":"数�
 _probe2=("const esc=x=>String(x==null?'':x).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\n"
    +_fn+"\nconst h=dqAnchorHTML("+json.dumps(_big,ensure_ascii=False)+");"
    +"console.log(JSON.stringify({rect:(h.match(/<rect /g)||[]).length,line:(h.match(/<path /g)||[]).length,"
-   +"cut:/图中只画了/.test(h),sum:/108|60 个对象/.test(h)}));")
+   +"cut:h.includes('图中显示 16 / 60 个节点、8 / 8 条关系'),sum:h.includes('候选 60 张表')}));")
 try:
     _o2=_sp.run(["node","-e",_probe2],capture_output=True,text=True,timeout=20)
     _j2=json.loads(_o2.stdout.strip())
     chk("AN15 截断只画上限内对象", _j2["rect"]==16, str(_j2))
     chk("AN15b 截断时优先保留有关系的对象(连线为 8 条)", _j2["line"]==8, str(_j2))
-    chk("AN15c 截断时给出说明", _j2["cut"])
+    chk("AN15c 截断时给出说明", _j2["cut"] and _j2["sum"], str(_j2))
 except Exception as _e:
-    chk("AN15 截断策略探针", False, f"node 探针失败: {_e} / {_o2.stdout[:120] if '_o2' in dir() else ''}")
+    chk("AN15 截断策略探针", False, f"node 探针失败: {_e} / {(_o2.stderr or _o2.stdout)[:400] if '_o2' in dir() else ''}")
 
 print(f"\n{'='*40}\n结果: {P} 通过 / {F} 失败 / {len(skips)} 条件跳过")
 if fails:

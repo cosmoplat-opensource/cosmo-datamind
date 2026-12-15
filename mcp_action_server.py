@@ -183,7 +183,10 @@ def call_tool(name, args):
             if d.get("caliber"): lines.append("计算规则:" + d["caliber"])
             if d.get("compiled_sql"): lines.append("SQL:" + d["compiled_sql"])
             ad = d.get("allowed_dimensions") or {}
-            if ad: lines.append("可下钻:" + "、".join(ad.get("columns") or []) + " | 关联对象:" + "、".join(o["object"] for o in ad.get("objects") or []))
+            if ad:
+                related = [str(o["object"]) + (f'（{o["role"]}）' if o.get("role") else "")
+                           for o in ad.get("objects") or []]
+                lines.append("可下钻:" + "、".join(ad.get("columns") or []) + " | 关联对象:" + "、".join(related))
             if st != "certified": lines.append("提示:该计算规则尚未经业务确认(certified),对外作答请注明。")
             return "\n".join(lines), False
         if st != "certified":

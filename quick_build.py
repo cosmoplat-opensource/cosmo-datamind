@@ -146,8 +146,9 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
         kind, _kind_reason = content_quality.normalize_kind("object", name=t, table=t)
         objects.append({"name": t, "kind": kind, "tables": [t], "field_count": len(info),
                         "indicators": [], "remark": f"quick_build 自 {t}",
-                        # ── IOF-AV 机读注释（数据驱动路径无模型定义，标为原始概念）──
-                        "bfo": _KIND_BFO.get(kind, "MaterialEntity"), "definition": "", "isPrimitive": True,
+                        # 仅保存数据库能证明的字段信息，原始概念须由建模人员明确认定。
+                        "attrs": [{"col": col, "type": dtype} for col, dtype in cols_of[t]],
+                        "bfo": _KIND_BFO.get(kind, "MaterialEntity"), "definition": "", "isPrimitive": False,
                         "example": "", "counterExample": "", "maturity": "Provisional",
                         "provenance": {"directSource": t, "adaptedFrom": [], "excerptedFrom": None}})
     # Resolve implicit REFERENCES only after every table's ordered PK is known.

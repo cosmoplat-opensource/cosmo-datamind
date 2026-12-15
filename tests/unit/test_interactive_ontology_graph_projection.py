@@ -324,3 +324,48 @@ def test_anonymous_expression_and_malformed_union_are_distinct():
     graph.add((head, RDF.rest, head))
     with pytest.raises(ValueError, match="并集"):
         api()._project(graph, {}, "非法并集")
+
+
+def test_annotations_are_not_individual_data_values():
+    from ontology_assets import detail_view
+
+    source = TTL + """
+        s:note a owl:AnnotationProperty .
+        s:a rdfs:label "装配臂"@zh ; rdfs:comment "用于装配"@zh ; s:note "待复核" ; s:unknown "无声明" .
+    """
+    version, raw = fixed(Graph().parse(data=source, format="turtle").serialize(format="xml", encoding="utf-8"))
+    view = api().project_version(version, raw)
+    item = next(i for i in view["individuals"] if i["id"] == NS + "a")
+    assert item["labels"] == [{"language": "zh", "value": "装配臂"}] and item["definition"] == "用于装配"
+    data = {(d["predicate"], d["value"]) for d in item["data"]}
+    detail = detail_view.project(version, raw)
+    assert data == {(d["property"], d["value"]) for d in detail["data_assertions"]} == {(NS+"code", ""), (NS+"n", "0")}
+
+
+def test_annotations_and_declarations_do_not_create_business_assertions():
+    from ontology_assets import detail_view
+
+    source = TTL + """
+        s:documentation a owl:AnnotationProperty .
+        s:a s:documentation s:b ; rdfs:seeAlso s:b ; owl:differentFrom s:b .
+        s:Resource a owl:NamedIndividual, s:Arm .
+    """
+    version, raw = fixed(Graph().parse(data=source, format="turtle").serialize(format="xml", encoding="utf-8"))
+    graph = api().project_version(version, raw)
+    detail = detail_view.project(version, raw)
+    assert [r["predicate"] for r in graph["relations"]] == [NS + "uses"]
+    assert [r["property"] for r in detail["object_assertions"]] == [NS + "uses"]
+    assert next(i for i in graph["individuals"] if i["id"] == NS + "Resource")["types"] == [NS + "Arm"]
+    assert next(i for i in detail["individuals"] if i["id"] == NS + "Resource")["class_ids"] == [NS + "Arm"]
+
+
+def test_detail_distinguishes_union_from_multiple_domains():
+    from ontology_assets import detail_view
+
+    version, raw = fixed(Graph().parse(data=TTL, format="turtle").serialize(format="xml", encoding="utf-8"))
+    detail = detail_view.project(version, raw)
+    rows = {prop["id"]: prop for prop in detail["object_properties"]}
+    union, both = rows[NS + "uses"], rows[NS + "separate"]
+    assert union["domain_ids"] == both["domain_ids"] == [NS + "Arm", NS + "Gripper"]
+    assert union["domain_text"] == f"（{NS}Arm 或 {NS}Gripper）"
+    assert both["domain_text"] == f"{NS}Arm 且 {NS}Gripper"

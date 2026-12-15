@@ -19,6 +19,8 @@
 
 ## 逐段核对业务路径
 
-`POST /api/ont/chain` 通过 `cq_check.check_chain` 检查相邻对象间的路径。对象名称须完整匹配。各段均能通过已验证或人工确认的关系到达时，结果为 `intact`。需要经过候选关系时标为 `weak`，任一段不连通时标为 `broken`。检查时应记录具体断点，不能只看路径首尾能否到达。
+`POST /api/ont/chain` 通过 `cq_check.check_chain` 检查相邻对象间的路径。对象名称须完整匹配。别名指向多个对象时，返回 `ambiguous` 清单，需改用唯一标识。各段均有可用的业务关系路径时，结果为 `intact`。存在路径但关系证据不足或审核未通过时标为 `weak`，任一段不连通时标为 `broken`。
+
+指定 `directed: true` 时由 `cq_check.check_route` 逐段检查直接关系、方向和指定角色。仅存在反向关系或角色不符时，相关分段标为 `reversed`。
 
 [能力问题检查](DR-024-competency-questions-driven-build.md)以业务问题为起点。这里的路径检查面向指定的对象序列，数据源检查面向具体的表和字段。

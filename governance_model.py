@@ -27,6 +27,8 @@ def metric_fields(m):
     time = m.get("time") if isinstance(m.get("time"), dict) else {}
     cols = [
         measure.get("col"),
+        measure.get("denominator"),
+        *(measure.get("keys") or []),
         m.get("value_col"),
         time.get("col"),
         *(f.get("col") for f in m.get("filters") or [] if isinstance(f, dict)),
@@ -345,11 +347,14 @@ def resolve(items, question, tables, focus=None):
                     ),
                 }
             candidates = chosen
-            required.append(chosen[0])
-        elif len(all_entries) > len(candidates) or (
-            candidates[0].get("asset_type") == "指标" and candidates[0].get("scope_column")
-        ):
-            required.append(candidates[0])
+        entry = candidates[0]
+        if len(keys) > 1 or len(all_entries) > len(candidates) or entry.get("cde_code") or (
+            entry.get("asset_type") == "指标" and entry.get("scope_column")
+        ) or word != entry["name"].casefold():
+            condition = re.search(re.escape(word) + r"\s*(?:超过|高于|低于|大于|小于|等于|不少于|不超过|[<>＝=])",
+                                  question, re.I)
+            target = "kV" if entry.get("unit") == "V" and re.search(r"(?<![A-Za-z])(?:kV|千伏)(?![A-Za-z])", question) else ""
+            required.append({**entry, "use": "condition" if condition else "output", "target_unit": target})
         selected.update({i["id"]: i for i in candidates})
     return {"items": list(selected.values()), "required": required, "issue": "", "choices": []}
 
@@ -511,6 +516,27 @@ def layers(items, tables):
             aid = node("action:" + action, action, "action", category="动作")
             edge(cid, aid, "constraint", "执行前检查")
     return {"nodes": list(nodes.values()), "edges": edges, "layers": LAYERS}
+
+
+def standard_history(ir, fields, current):
+    """用数据元编码匹配修订，字段重绑、停用与口径变化均需重新确认。"""
+    snapshots, changes = [], []
+    active = {r["cde_code"]: r for r in current if r.get("cde_code")}
+    keys = ("table", "column", "unit", "scope_column", "scope_value", "technical",
+            "definition", "data_type", "kind", "value", "expression", "inputs", "conditions_sql")
+    for obj in ir.get("objects") or []:
+        for old in (obj.get("evidence") or {}).get("field_standards") or []:
+            if field(old) not in fields or old in snapshots:
+                continue
+            snapshots.append(old)
+            if not old.get("cde_code"):
+                continue
+            now = active.get(old["cde_code"])
+            diff = [k for k in keys if old.get(k) != now.get(k)] if now else ["retired"]
+            if diff:
+                changes.append({"cde_code": old["cde_code"], "before": old.get("version"),
+                                "after": (now or {}).get("version"), "fields": diff})
+    return {"build_standards": snapshots, "standard_changes": changes}
 
 
 def attach(ir, items):

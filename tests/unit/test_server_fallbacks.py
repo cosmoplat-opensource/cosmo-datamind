@@ -350,3 +350,10 @@ def test_stream_scope_error_carries_the_selected_ontology(monkeypatch):
     monkeypatch.setattr(server, "_qa_scope_error", lambda *a: "数据表不可用")
     r = server.app.test_client().post("/api/chat/stream", json={"q": "销售额", "nocache": True})
     assert "ontology_not_queryable" in r.text and "数据表不可用" in r.text
+
+
+def test_negative_metric_observations_are_not_automatically_anomalies(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_qa_db", lambda: str(tmp_path / "orders.db"))
+    monkeypatch.setattr(server, "q", Mock(return_value={"rows": [{"mn": -5, "mx": 5, "av": 0, "n": 2, "neg": 1}]}))
+    row, = server._metric_baselines([{"table": "orders", "name": "毛利", "col": "margin"}])
+    assert "观测区间[-5, 5]" in row and "1 行为负值" in row and "取决于业务规则" in row

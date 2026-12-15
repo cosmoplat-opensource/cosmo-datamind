@@ -1,6 +1,6 @@
 """Run directly in an isolated workdir. No online model and no production data."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
 import shutil
@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 @contextmanager
 def governance_page(evaluate=False, *, tutorial=False):
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as cleanup:
         work = Path(tmp) / "work"
         work.mkdir()
         if not tutorial:
@@ -44,6 +44,9 @@ def governance_page(evaluate=False, *, tutorial=False):
             assert sum(r["status"] == "verified" for r in ir["relations"]) == 4
         import server
 
+        # 在临时库被清理前停止构建和设计任务，避免轮询已删除的数据库。
+        cleanup.callback(server.app.extensions['robotics'].close)
+
         if not tutorial:
             server._drv_order = lambda *a, **k: []
         if evaluate:
@@ -55,6 +58,9 @@ def governance_page(evaluate=False, *, tutorial=False):
         http = make_server("127.0.0.1", 0, server.app, threaded=True)
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
+        cleanup.callback(http.server_close)
+        cleanup.callback(worker.join, 5)
+        cleanup.callback(http.shutdown)
         base = f"http://127.0.0.1:{http.server_port}"
         from tests.browser_runtime import browser_executable
 
@@ -73,6 +79,3 @@ def governance_page(evaluate=False, *, tutorial=False):
             yield page, base, errors
         finally:
             browser.close()
-            http.shutdown()
-            worker.join(5)
-            http.server_close()

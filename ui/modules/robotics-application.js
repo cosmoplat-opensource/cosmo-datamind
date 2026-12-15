@@ -2,7 +2,7 @@
 (function(global){
   'use strict';
   const esc=value=>global.RoboticsAssets.escape(value),prefix='/api/robotics/application-adaptations';
-  const kinds={classes:'类别',object_properties:'关联',data_properties:'字段'};
+  const kinds={classes:'类',object_properties:'对象属性',data_properties:'数据属性'};
   const businessNames={cppType:'参数的数据类型',ParameterBinding:'参数的取值方式',hasBinding:'技能调用与参数取值的关联',
     literalValue:'参数的固定值',SkillInvocation:'技能的调用信息',PortContract:'技能的输入输出约定',
     mapsToPort:'参数与技能输入输出的对应关系',bindingDirection:'参数的传递方向',direction:'参数的输入输出方向',
@@ -83,7 +83,7 @@
       draft=[...(state.role_map?.bindings||state.role_proposal.bindings)];
       for(const [kind,roles] of Object.entries(state.role_proposal.required_roles||{}))for(const role of roles)if(!draft.some(b=>b.kind===kind&&b.role===role))draft.push({kind,role,iri:''});
       const active=['queued','running'].includes(state.status),done=state.status==='completed',missing=state.status==='needs_tbox_revision',retry=['failed','interrupted'].includes(state.status)&&!!state.role_map;
-      const groups=[['classes','类别'],['object_properties','关系'],['data_properties','属性']];
+      const groups=[['classes','类'],['object_properties','对象属性'],['data_properties','数据属性']];
       const options=state.role_proposal.term_options||state.role_proposal.bindings.map(b=>({...b,id:b.role,label:b.role}));
       const unresolved=state.matching?.unresolved||[];
       const review=draft.filter(b=>unresolved.length?unresolved.some(i=>i.kind===b.kind&&i.role===b.role):(state.role_proposal.required_roles?.[b.kind]||[]).includes(b.role));

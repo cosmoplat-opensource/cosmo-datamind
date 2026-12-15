@@ -28,3 +28,12 @@ def test_incomplete_relations_and_certified_metrics(tmp_path):
     report = usage_stat.report(tmp_path, ir, "g")
     assert report["top"][0]["calls"] == 1
     assert [item["object"] for item in report["advice"]] == ["a"]
+
+
+def test_metric_use_resolves_new_ids_without_relabeling_ambiguous_history(tmp_path):
+    ir = {"objects":[],"metric_layers":{"atomic":[dict(id="due",name="金额",status="certified"),
+                                                  dict(id="paid",name="金额",status="deprecated")]}}
+    usage_stat.record(tmp_path, "g", ["metric:due","metric:paid","metric:金额"])
+    data = usage_stat.report(tmp_path,ir,"g")
+    assert {row.get("id",row["name"]):row["status"] for row in data["metrics"]} == {
+        "due":"certified","paid":"deprecated","金额":"unknown"}

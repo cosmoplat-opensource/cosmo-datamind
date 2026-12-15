@@ -61,7 +61,7 @@ def test_detail_primary_actions_are_identical_for_all_robotics_versions(show_det
 
 
 def instance_rows(panel):
-    return panel.get_by_role('table', name='实例列表', exact=True).locator('tbody tr')
+    return panel.get_by_role('table', name='命名个体列表', exact=True).locator('tbody tr')
 
 
 def test_detail_open_reads_only_the_requested_fixed_version(show_detail):
@@ -83,10 +83,13 @@ def test_detail_header_explains_fixed_version_domain_and_build_method(show_detai
 
 def test_summary_keeps_classes_properties_individuals_and_assertions_distinct(show_detail):
     page, _, _ = show_detail()
-    summary(page, '类别数', 2)
-    summary(page, '关系定义数', 1)
-    summary(page, '实例数', 360)
-    summary(page, '实例关系数', 359)
+    summary(page, '类数', 2)
+    summary(page, '对象属性数', 1)
+    summary(page, '数据属性数', 1)
+    summary(page, '类断言数', 360)
+    summary(page, '数据属性断言数', 360)
+    summary(page, '命名个体数', 360)
+    summary(page, '对象属性断言数', 359)
 
 
 def test_initial_overview_does_not_mount_all_instances_or_serialize_raw_reports(show_detail):
@@ -101,7 +104,7 @@ def test_four_detail_tabs_have_one_active_panel_and_preserve_version(show_detail
     page, calls, errors = show_detail()
     expect(page.get_by_role('tab')).to_have_count(4)
     expect(page.get_by_role('tab', name='应用', exact=True)).to_have_count(0)
-    for name in ('概览', '类别与关系', '实例', '来源与版本'):
+    for name in ('概览', '术语层', '断言层', '来源与版本'):
         panel = tab(page, name)
         expect(panel).to_be_visible()
         expect(page.get_by_role('tabpanel')).to_have_count(1)
@@ -111,7 +114,7 @@ def test_four_detail_tabs_have_one_active_panel_and_preserve_version(show_detail
 
 def test_instances_default_to_25_rows_with_bounded_dom(show_detail):
     page, _, _ = show_detail()
-    panel = tab(page, '实例')
+    panel = tab(page, '断言层')
     expect(instance_rows(panel)).to_have_count(25)
     expect(panel).to_contain_text('调用 001')
     assert '调用 360' not in panel.text_content()
@@ -123,7 +126,7 @@ def test_instances_default_to_25_rows_with_bounded_dom(show_detail):
 
 def test_instance_pagination_last_page_and_previous_do_not_duplicate_rows(show_detail):
     page, calls, _ = show_detail()
-    panel = tab(page, '实例')
+    panel = tab(page, '断言层')
     for _ in range(14):
         panel.get_by_role('button', name='下一页', exact=True).click()
     expect(instance_rows(panel)).to_have_count(10)
@@ -140,11 +143,11 @@ def test_instance_pagination_last_page_and_previous_do_not_duplicate_rows(show_d
 @pytest.mark.parametrize('query', ['调用 360', 'call_360', NS + 'Call_360'])
 def test_search_matches_instance_name_or_full_id_without_case_sensitivity(show_detail, query):
     page, _, _ = show_detail()
-    panel = tab(page, '实例')
-    panel.get_by_role('textbox', name='搜索实例', exact=True).fill(query)
+    panel = tab(page, '断言层')
+    panel.get_by_role('textbox', name='搜索个体', exact=True).fill(query)
     expect(instance_rows(panel)).to_have_count(1)
     expect(panel).to_contain_text('调用 360')
-    summary(page, '实例数', 360)
+    summary(page, '命名个体数', 360)
 
 
 def test_search_and_type_filter_intersect_and_reset_to_first_page(show_detail):
@@ -154,53 +157,53 @@ def test_search_and_type_filter_intersect_and_reset_to_first_page(show_detail):
     row['group'] = 'business'
     data['design']['abox']['individuals'][-1] = dict(row)
     page, _, _ = show_detail(data)
-    panel = tab(page, '实例')
+    panel = tab(page, '断言层')
     panel.get_by_role('button', name='下一页', exact=True).click()
-    panel.get_by_role('combobox', name='实例类型', exact=True).select_option(NS + 'Workpiece')
+    panel.get_by_role('combobox', name='所属类', exact=True).select_option(NS + 'Workpiece')
     expect(instance_rows(panel)).to_have_count(1)
     expect(panel).to_contain_text('调用 360')
     expect(panel.get_by_role('button', name='上一页', exact=True)).to_be_disabled()
-    panel.get_by_role('textbox', name='搜索实例', exact=True).fill('调用 001')
-    expect(panel).to_contain_text('没有匹配的实例')
-    panel.get_by_role('combobox', name='实例类型', exact=True).select_option('')
+    panel.get_by_role('textbox', name='搜索个体', exact=True).fill('调用 001')
+    expect(panel).to_contain_text('没有匹配的个体')
+    panel.get_by_role('combobox', name='所属类', exact=True).select_option('')
     expect(instance_rows(panel)).to_have_count(1)
     expect(panel).to_contain_text('调用 001')
-    panel.get_by_role('textbox', name='搜索实例', exact=True).fill('')
+    panel.get_by_role('textbox', name='搜索个体', exact=True).fill('')
     expect(instance_rows(panel)).to_have_count(25)
     expect(panel).to_contain_text('调用 001')
 
 
 def test_empty_business_group_does_not_claim_the_ontology_is_empty(show_detail):
     page, _, _ = show_detail()
-    panel = tab(page, '实例')
+    panel = tab(page, '断言层')
     panel.get_by_role('combobox', name='展示范围', exact=True).select_option('business')
     expect(panel).to_contain_text('尚未包含业务对象与配置实例')
-    expect(panel).to_contain_text('类别定义不等于实例')
+    expect(panel).to_contain_text('可切换至“技能与流程”或“全部对象”')
     assert '本体为空' not in panel.inner_text()
-    summary(page, '实例数', 360)
+    summary(page, '命名个体数', 360)
     panel.get_by_role('combobox', name='展示范围', exact=True).select_option('skills')
     expect(instance_rows(panel)).to_have_count(25)
 
 
 def test_declared_classes_without_individuals_remain_a_valid_empty_instance_view(show_detail):
     page, _, errors = show_detail(detail_fixture(count=0))
-    summary(page, '类别数', 2)
-    summary(page, '实例数', 0)
-    summary(page, '实例关系数', 0)
-    panel = tab(page, '实例')
-    expect(panel).to_contain_text('尚无实例')
+    summary(page, '类数', 2)
+    summary(page, '命名个体数', 0)
+    summary(page, '对象属性断言数', 0)
+    panel = tab(page, '断言层')
+    expect(panel).to_contain_text('当前版本未记录命名个体')
     assert errors == []
 
 
 def test_schema_tables_show_definitions_without_turning_classes_into_instances(show_detail):
     page, _, _ = show_detail()
-    panel = tab(page, '类别与关系')
-    expect(panel.get_by_role('table', name='类别列表', exact=True).locator('tbody tr')).to_have_count(2)
-    expect(panel.get_by_role('table', name='关系列表', exact=True).locator('tbody tr')).to_have_count(1)
+    panel = tab(page, '术语层')
+    expect(panel.get_by_role('table', name='类列表', exact=True).locator('tbody tr')).to_have_count(2)
+    expect(panel.get_by_role('table', name='对象属性列表', exact=True).locator('tbody tr')).to_have_count(1)
     expect(panel.get_by_role('table', name='数据属性列表', exact=True).locator('tbody tr')).to_have_count(1)
     expect(panel).to_contain_text('工件')
     assert '调用 360' not in panel.text_content()
-    summary(page, '实例数', 360)
+    summary(page, '命名个体数', 360)
 
 
 @pytest.mark.parametrize(('status', 'freshness', 'message'), [
@@ -233,8 +236,8 @@ def test_design_application_task_and_execution_are_independent_states(show_detai
 
 def test_application_version_displays_current_facts_instead_of_parent_snapshot(show_detail):
     page, _, errors = show_detail(application_fixture())
-    summary(page, '实例数', 2)
-    panel = tab(page, '实例')
+    summary(page, '命名个体数', 2)
+    panel = tab(page, '断言层')
     expect(instance_rows(panel)).to_have_count(2)
     expect(panel).to_contain_text('调用 002')
     assert errors == []
@@ -246,7 +249,7 @@ def test_untrusted_instance_names_are_rendered_as_text(show_detail):
     data['detail_view']['individuals'][0]['label'] = attack
     data['design']['abox']['individuals'][0]['label'] = attack
     page, _, errors = show_detail(data)
-    panel = tab(page, '实例')
+    panel = tab(page, '断言层')
     expect(panel).to_contain_text(attack)
     expect(panel.locator('img')).to_have_count(0)
     assert page.evaluate('window.__detail_xss || 0') == 0 and errors == []
@@ -265,7 +268,7 @@ def test_detail_tabs_and_long_identifiers_do_not_expand_page_width(show_detail, 
     data['detail_view']['individuals'][0]['id'] = NS + 'long_identifier_' * 40
     data['design']['abox']['individuals'][0]['id'] = data['detail_view']['individuals'][0]['id']
     page, _, errors = show_detail(data, width=width)
-    for name in ('概览', '类别与关系', '实例', '来源与版本'):
+    for name in ('概览', '术语层', '断言层', '来源与版本'):
         tab(page, name)
         dimensions = page.get_by_test_id('robotics-version').evaluate('''node => ({
           own: node.scrollWidth - node.clientWidth,
@@ -274,3 +277,37 @@ def test_detail_tabs_and_long_identifiers_do_not_expand_page_width(show_detail, 
         })''')
         assert max(dimensions.values()) <= 1, (name, width, dimensions)
     assert errors == []
+
+
+@pytest.mark.parametrize(('result', 'message'), [
+    (None, '未记录结构检查结果'), (False, '结构检查未通过'), (True, '结构检查通过')
+])
+def test_structure_status_requires_an_explicit_result(show_detail, result, message):
+    detail = detail_fixture(count=2)
+    if result is not None:
+        detail['validation'] = {'shacl_conforms': result}
+        detail['result'] = {'validation': {'shacl_conforms': not result}}
+    page, _, _ = show_detail(detail)
+    expect(tab(page, '概览')).to_contain_text(message)
+
+
+def test_multiple_class_memberships_and_literal_metadata(show_detail):
+    detail = detail_fixture(count=27)
+    view = detail['detail_view']
+    view['individuals'][0]['class_ids'].append(NS + 'Workpiece')
+    view['data_assertions'][0].update(value='零件', language='zh')
+    view['data_assertions'][1].update(value='', datatype='xsd:string')
+    page, _, errors = show_detail(detail)
+    summary(page, '命名个体数', 27)
+    summary(page, '类断言数', 28)
+    panel = tab(page, '断言层')
+    panel.get_by_text('查看全部断言', exact=True).click()
+    table = panel.get_by_role('table', name='类断言', exact=True)
+    expect(table.locator('tbody tr')).to_have_count(25)
+    panel.get_by_role('button', name='类断言下一页').click()
+    expect(table.locator('tbody tr')).to_have_count(3)
+    values = panel.get_by_role('table', name='数据属性断言', exact=True)
+    expect(values).to_contain_text('zh')
+    expect(values).to_contain_text('xsd:string')
+    expect(values).to_contain_text('""')
+    assert not errors

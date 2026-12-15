@@ -112,7 +112,7 @@ def key_name_ok(child_key, parent_key):
     for a, b in zip(cs, ps, strict=True):   # 上面已校验等长
         sa, sb = expand(key_stem(a)), expand(key_stem(b))
         # `id`/`code` 这类泛化父键没有词根,不能把任意 `order_id → id` 都视作
-        # 「键名相容」——这正是稠密自增值域产生假 verified 的入口。两边都无词根时
+        # 键名相容。不同自增列的取值范围可能重叠。两边都无词根时
         # 仅接受原始列名相同;只有一边无词根时交给 name_ok 借父表名作第二证据。
         if not sa or not sb:
             if not sa and not sb and _snake(a) == _snake(b):

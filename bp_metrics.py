@@ -24,29 +24,13 @@ def configure_metrics(load_graph, open_writable, db_for_source, write_json, writ
                  write_json=write_json, write_lock=write_lock, default_graph=default_graph)
 
 
-class AmbiguousMetric(ValueError):
-    pass
-
-
 def _ambiguity(ir, name):
     """名称被多个指标共用时的提示,直接由图谱数据生成(不回显异常文本)。"""
     ids = [str(m.get("id") or "?") for arr in ((ir or {}).get("metric_layers") or {}).values()
-           for m in (arr or []) if isinstance(m, dict) and m.get("name") == name]
+           for m in (arr or []) if isinstance(m, dict) and name in (m.get("name"),m.get("id"))]
+    if len(ids) != len(set(ids)):
+        return "指标标识重复，请核对模型中的指标定义。"
     return f"名称「{name}」对应多个指标,请用指标主键指明:" + "、".join(ids)
-
-
-def _find(ir, name):
-    """先按指标主键找,再按名称找。名称被多个指标共用时抛 AmbiguousMetric,不按排列顺序替调用方挑一个。"""
-    entries = [(layer, i, m) for layer, arr in ((ir or {}).get("metric_layers") or {}).items()
-               for i, m in enumerate(arr or []) if isinstance(m, dict)]
-    by_id = [e for e in entries if e[2].get("id") == name]
-    if by_id:
-        return by_id[0]
-    by_name = [e for e in entries if e[2].get("name") == name]
-    if len(by_name) > 1:
-        raise AmbiguousMetric(f"名称「{name}」对应多个指标,请用指标主键指明:"
-                              + "、".join(str(e[2].get("id") or "?") for e in by_name))
-    return by_name[0] if by_name else (None, None, None)
 
 
 @bp_metrics.get("/api/metric/contract")
@@ -57,11 +41,14 @@ def metric_contract_view():
     if ir is None: return jsonify({"error": "非法图谱键"}), 400
     if not ir: return jsonify({"error": "图谱不存在"}), 404
     try:
-        layer, _, m = _find(ir, name)
-    except AmbiguousMetric:
+        layer, _, m = metric_contract.find_metric(ir, name)
+    except ValueError:
         return jsonify({"error": _ambiguity(ir, name)}), 409
     if not m: return jsonify({"error": "指标不存在"}), 404
-    out = {"graph": key, "layer": layer, "metric": m, "is_contract": metric_contract.is_contract(m)}
+    version = metric_contract.model_version(ir)
+    if request.args.get("version", version) != version:
+        return jsonify(error="指标版本已变化，请刷新后重试。"), 409
+    out = {"graph": key, "version": version, "layer": layer, "metric": m, "is_contract": metric_contract.is_contract(m)}
     if metric_contract.is_contract(m):
         try: out["compiled_sql"] = metric_contract.compile_sql(m)
         except ValueError as e: out["compile_error"] = str(e)
@@ -89,11 +76,13 @@ def metric_status():
         if err:
             return err
         try:
-            layer, idx, m = _find(ir, name)
-        except AmbiguousMetric:
+            layer, idx, m = metric_contract.find_metric(ir, name)
+        except ValueError:
             return jsonify({"error": _ambiguity(ir, name)}), 409
         if not m:
             return jsonify({"error": "指标不存在"}), 404
+        if "version" in body and body["version"] != metric_contract.model_version(ir):
+            return jsonify(error="指标已变更，请重新核对当前版本。"), 409
         if status == "certified":
             if not metric_contract.is_contract(m):
                 return jsonify({"error": "旧形状指标没有可编译的计算规则,不能确认为 certified;先补契约"}), 400
@@ -122,7 +111,7 @@ def metric_adjudicate():
         if err:
             return err
         ir = deepcopy(ir)
-    previous_metrics = deepcopy(ir.get("metric_layers"))
+    previous_version = metric_contract.model_version(ir)
     # 数据源缺省取构建清单记录的来源,再退到示例主库;外部库或不存在则如实拒绝
     source = body.get("source") or ((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo"
     db = _deps["db_for_source"](source)
@@ -132,7 +121,7 @@ def metric_adjudicate():
         latest, wp, err = _deps["open_writable"](key)
         if err:
             return err
-        if latest.get("metric_layers") != previous_metrics:
+        if metric_contract.model_version(latest) != previous_version:
             return jsonify({"error": "核验期间指标已修改，请重新核验"}), 409
         latest["metric_layers"] = out["metric_layers"]
         _deps["write_json"](wp, latest)

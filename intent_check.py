@@ -11,9 +11,10 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, build_scope
 
+from cq_check import anchor_objects, object_key, relation_is_strong
 import query_evidence
 from governance_model import GovernanceInputError
-from ir_shape import obj_names as _obj_names
+from ir_shape import bound_relations, table_bindings
 
 
 # DR-156 / IR-028 T06: SQLite quotes must not turn a correct count into a mismatch.
@@ -22,22 +23,11 @@ _IDENT = _PART + r'(?:\s*\.\s*' + _PART + r')?'
 
 
 def declared_intent(question, ir):
-    """通道 A:只看问句。确定性锚定本体对象 + 抽取指标词。"""
+    """采用验收问题的名称匹配规则识别业务对象，并提取问题中的指标名称。"""
     q = (question or "").lower()
-    objs, seen = [], set()
-    for o in ir.get("objects", []):
-        key = o.get("id") or o.get("name")
-        if not key or key in seen:
-            continue
-        for nm in _obj_names(o):
-            n = nm.lower()
-            # 与 CQ 锚定同一从严策略:中文≥2字、英文≥3字符,完整出现才算命中
-            if (len(n) >= 2 if re.search(r"[一-鿿]", n) else len(n) >= 3) and n in q:
-                objs.append({"key": key, "matched": nm,
-                             "cn": o.get("cn") or o.get("name") or key,
-                             "table": (o.get("table") or "").lower()})
-                seen.add(key)
-                break
+    tables = {object_key(o, i): (o.get("table") or "").lower()
+              for i, o in enumerate(ir.get("objects", []))}
+    objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
     metrics = []
     for o in ir.get("objects", []):
         for m in (o.get("supported_metrics") or []):
@@ -47,7 +37,7 @@ def declared_intent(question, ir):
 
 
 def _query_references(sql):
-    """从最终查询回溯实际使用的数据源，排除未引用的公共表表达式。"""
+    """从最终查询回溯实际使用的数据源，排除未引用的公用表表达式。"""
     tables, literals = set(), set()
     try:
         root = build_scope(query_evidence.parse(sql))
@@ -64,7 +54,8 @@ def _query_references(sql):
                 if isinstance(source, Scope):
                     pending.append(source)
                 elif isinstance(source, exp.Table) and source.name:
-                    tables.add(source.name.lower())
+                    prefix = "up." if source.db.lower() == "up" else ""
+                    tables.add(prefix + source.name.lower())
             for predicate in scope.find_all(exp.EQ, exp.NEQ, exp.Like, exp.In):
                 clause = predicate.find_ancestor(exp.Where, exp.Having, exp.Select)
                 if not isinstance(clause, (exp.Where, exp.Having)):
@@ -84,22 +75,24 @@ def _query_references(sql):
 
 
 def actual_intent(sql, ir):
-    """按查询块区分物理表、子查询别名和公共表表达式。"""
+    """按查询块区分物理表、子查询别名和公用表表达式。"""
     tables, _ = _query_references(sql)
     return _intent_from_tables(tables, ir)
 
 
 def _intent_from_tables(tabs, ir):
-    hit, seen = [], set()
-    for o in ir.get("objects", []):
-        t = (o.get("table") or "").lower()
-        key = o.get("id") or o.get("name")
-        if t and t in tabs and key not in seen:
-            hit.append({"key": key, "cn": o.get("cn") or o.get("name") or key, "table": t})
-            seen.add(key)
-    return {"tables": sorted(tabs), "objects": hit,
-            "unmapped": sorted(t for t in tabs
-                               if t not in {o["table"] for o in hit})}
+    hit, seen, mapped = [], set(), set()
+    for i, o in enumerate(ir.get("objects", [])):
+        key = object_key(o, i)
+        for name in table_bindings(o):
+            t = name.lower()
+            if t not in tabs:
+                continue
+            mapped.add(t)
+            if key not in seen:
+                hit.append({"key": key, "cn": o.get("cn") or o.get("name") or key, "table": t})
+                seen.add(key)
+    return {"tables": sorted(tabs), "objects": hit, "unmapped": sorted(tabs - mapped)}
 
 
 def _mask_filter_values(question, literals):
@@ -112,14 +105,9 @@ def _mask_filter_values(question, literals):
 
 def _linked(ka, kb, ir):
     """问句对象与 SQL 所用对象之间是否有已验证(或人工确认)的直接关系。"""
-    rels = list(ir.get("relations") or []) + list(ir.get("links") or [])
-    for r in rels:
-        if r.get("status") not in ("verified", "asserted"):
-            continue
-        s_, t_ = r.get("source_concept") or r.get("source"), r.get("target_concept") or r.get("target")
-        # 只认「SQL 所用的表持有指向问句对象的外键」这一方向:考勤表 → 活动。
-        # 反方向(问句问器具、SQL 只查了器具的上级企业)仍是答非所问
-        if s_ in kb and t_ in ka:
+    # 仅当查询对象通过可用的业务关系指向问题所述对象时，才接受间接匹配。
+    for r in bound_relations(ir):
+        if r["source"] in kb and r["target"] in ka and relation_is_strong(r):
             return True
     return False
 
@@ -181,20 +169,15 @@ _SQL_WORDS = {"on", "where", "join", "left", "right", "inner", "outer", "full", 
 
 
 def dimension_check(question, sql, ir):
-    """维度词核对(DR-069):问句里的维度词(「线别」)在 SQL 中取自哪一列,该列在本体中有没有这层含义。
-
-    依据只认本体:列所在对象的中文名、列的中文名(库表注释或代码中的字段说明)。都对不上时,
-    这一列是模型自己挑的——实测把轨道列(track)当成了线别,答案完全错误却没有任何提示。
-    只提示、不阻断:提示写进执行记录与报告,由使用者核对。
-    """
+    """对照本体中的对象名称、别名和列名，提示需要复核的分组维度。"""
     q, s = question or "", sql or ""
     alias, tables = {}, []
     for m in re.finditer(r"\b(?:from|join)\s+(%s)(?:\s+(?:as\s+)?([A-Za-z_]\w*))?" % _IDENT, s, re.I):
-        t = m.group(1).strip('"`[]').lower()
-        t = t.split(".")[-1] if t.startswith("up.") else t
+        parts = [v.strip('"`[]').lower() for v in re.findall(_PART, m.group(1))]
+        t = ".".join(parts) if parts[0] == "up" else parts[-1]
         tables.append(t)
         al = (m.group(2) or "").lower()
-        alias[t] = t
+        alias[parts[-1]] = t
         if al and al not in _SQL_WORDS:
             alias[al] = t
     by_table = {(o.get("table") or "").lower(): o for o in ir.get("objects", []) if o.get("table")}

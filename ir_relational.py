@@ -24,6 +24,8 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 import ir_shape
+import cq_check
+import metric_contract
 
 SCHEMA = """
 CREATE TABLE ont_object (
@@ -40,6 +42,11 @@ CREATE TABLE ont_object (
   counter_example TEXT,
   maturity      TEXT,               -- Provisional/Released...
   is_candidate  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE ont_object_table (
+  obj_id TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  PRIMARY KEY (obj_id, table_name)
 );
 CREATE TABLE ont_attribute (
   obj_id     TEXT NOT NULL,
@@ -58,7 +65,11 @@ CREATE TABLE ont_relation (
   temporal      TEXT,               -- atAllTimes/atSomeTime
   status        TEXT NOT NULL,      -- verified/asserted/inferred/candidate/gap
   is_candidate  INTEGER NOT NULL DEFAULT 0,
-  note          TEXT
+  note          TEXT,
+  relation_ref  TEXT NOT NULL,
+  role          TEXT,
+  semantic_status TEXT,
+  usable        INTEGER NOT NULL
 );
 CREATE TABLE ont_evidence (
   rel_id     INTEGER NOT NULL,
@@ -86,11 +97,13 @@ CREATE TABLE ont_metric (
   grains     TEXT,                  -- 逗号分隔
   dimensions TEXT,                  -- 逗号分隔(绑定表自身列)
   compiled_sql TEXT,                -- 契约编译出的标量 SQL(只读派生,不回写)
-  certified_by TEXT
+  certified_by TEXT,
+  measure_json TEXT,
+  suspension TEXT
 );
 CREATE VIEW v_consumable_metric AS
   SELECT metric_id, layer, name, bound_table, agg, compiled_sql, status
-  FROM ont_metric WHERE status IN ('verified','certified') AND compiled_sql IS NOT NULL;
+  FROM ont_metric WHERE status IN ('verified','certified') AND compiled_sql IS NOT NULL AND suspension IS NULL;
 CREATE VIEW v_verified_join AS
   SELECT r.source_obj, so.bound_table AS source_table, e.child_key,
          r.target_obj, tv.bound_table AS target_table, e.parent_key,
@@ -99,7 +112,8 @@ CREATE VIEW v_verified_join AS
   JOIN ont_evidence e ON e.rel_id = r.rel_id
   LEFT JOIN ont_object so ON so.obj_id = r.source_obj
   LEFT JOIN ont_object tv ON tv.obj_id = r.target_obj
-  WHERE r.status = 'verified' AND e.child_key IS NOT NULL AND e.parent_key IS NOT NULL;
+  WHERE r.usable = 1 AND length(trim(e.child_key)) > 0 AND length(trim(e.parent_key)) > 0
+    AND so.bound_table IS NOT NULL AND tv.bound_table IS NOT NULL;
 """
 
 
@@ -123,10 +137,11 @@ def project(ir, con):
         if not isinstance(o, dict):
             raise ValueError("本体对象必须为字典")
         oid = _s(o.get("id") or o.get("name"))
+        con.executemany("INSERT INTO ont_object_table VALUES (?,?)", [(oid, t) for t in ir_shape.table_bindings(o)])
         con.execute(
             "INSERT OR REPLACE INTO ont_object VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (oid, _s(o.get("name")), _s(o.get("cn")), _s(o.get("kind")), _s(o.get("bfo")),
-             _s(o.get("table")), _s(o.get("pk")), _s(o.get("definition")),
+             _s(ir_shape.single_table(o)) or None, _s(o.get("pk")), _s(o.get("definition")),
              1 if o.get("isPrimitive") else 0, _s(o.get("example")), _s(o.get("counterExample")),
              _s(o.get("maturity")), 1 if o.get("candidate") else 0))
         for a in (o.get("attrs") or []):
@@ -135,14 +150,16 @@ def project(ir, con):
                          _s(a.get("sources"))))
             n_attr += 1
 
-    links, source_key, target_key = ir_shape.rels(ir)
+    links = list(ir_shape.bound_relations(ir))
     n_ev = 0
     for i, l in enumerate(links, 1):
-        con.execute("INSERT OR REPLACE INTO ont_relation VALUES (?,?,?,?,?,?,?,?,?)",
-                    (i, _s(l.get(source_key)), _s(l.get(target_key)), _s(l.get("verb")),
+        con.execute("INSERT OR REPLACE INTO ont_relation VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (i, _s(l.get("source")), _s(l.get("target")), _s(l.get("verb")),
                      _s(l.get("founded_relation")), _s(l.get("temporal")),
                      _s(l.get("status")) or "candidate",
-                     1 if l.get("candidate") else 0, _s(l.get("note"))))
+                     1 if l.get("candidate") else 0, _s(l.get("note")),
+                     ir_shape.relation_key(l), ir_shape.rel_role(l),
+                     _s(l.get("semantic_status") or l.get("semantic")), int(cq_check.relation_is_strong(l))))
         ev = l.get("evidence") or {}
         if ev:
             ovv = ev.get("overlap")
@@ -159,18 +176,17 @@ def project(ir, con):
             compiled = ""
             if ms.get("agg") and m.get("table"):
                 try:
-                    import metric_contract
                     compiled = metric_contract.compile_sql(m)
                 except (ValueError, ImportError):
                     compiled = ""
-            con.execute("INSERT OR REPLACE INTO ont_metric VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (_s(m.get("id")), _s(layer), _s(m.get("name")), _s(m.get("type")),
+            con.execute("INSERT INTO ont_metric VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (_s(m.get("id") or m.get("name")), _s(layer), _s(m.get("name")), _s(m.get("type")),
                          _s(m.get("desc")), _s(m.get("table")), _s(m.get("value_col")),
                          _s(m.get("unit")), 1 if m.get("candidate") else 0,
                          _s(m.get("status")) or "candidate", _s(m.get("entity")), _s(ms.get("agg")),
                          _s(m.get("filters")) if m.get("filters") else None, _s(tm.get("col")),
                          _s(tm.get("grain")), _s(m.get("dimensions")), compiled or None,
-                         _s(m.get("certified_by"))))
+                         _s(m.get("certified_by")), _s(ms), metric_contract.suspension(m) or None))
             n_metric += 1
     con.commit()
     return {"ont_object": len(objs), "ont_attribute": n_attr,

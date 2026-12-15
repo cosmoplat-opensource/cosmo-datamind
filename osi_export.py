@@ -25,12 +25,12 @@ import hashlib
 import json
 
 import ir_shape
+import cq_check
 import metric_contract as MC
-from ir_shape import rels as _rels
+from ir_shape import single_table as _table
 
 SPEC_VERSION = "0.2.0.dev0"
 VENDOR = "datamind"
-_STRONG = ("verified", "asserted")
 _DATATYPE = {
     "INT": "Integer", "INTEGER": "Integer", "BIGINT": "Integer", "SMALLINT": "Integer", "TINYINT": "Integer",
     "REAL": "Float", "FLOAT": "Float", "DOUBLE": "Float",
@@ -111,10 +111,6 @@ def _key(o, idx):
     return o.get("id") or o.get("name") or o.get("cn") or f"_obj{idx}"
 
 
-def _table(o):
-    return o.get("table") or ((o.get("tables") or [None])[0]) or ""
-
-
 def _datatype(t):
     t = str(t or "").upper()
     for k, v in _DATATYPE.items():
@@ -155,6 +151,12 @@ def _metric_expression(m):
     agg, col = ms["agg"], ms.get("col")
     ref = f"{table}.{col}" if col else None
     conds = " AND ".join(_cond(table, f) for f in (m.get("filters") or []))
+    if agg == "ratio":
+        def component(column):
+            term = f"{table}.{column}"
+            return f"CASE WHEN {conds} THEN {term} END" if conds else term
+        return MC.ratio_expression(m, component(col), component(ms["denominator"]),
+                                   f"CASE WHEN {conds} THEN 1 END" if conds else "*")
     if agg == "count":
         inner = ref or "1"
         return f"COUNT(CASE WHEN {conds} THEN {inner} END)" if conds else (f"COUNT({ref})" if ref else "COUNT(*)")
@@ -198,17 +200,19 @@ def semantic_model(ir, model_name=None):
             "custom_extensions": _ext({"object": _key(o, i), "kind": o.get("kind"), "bfo": o.get("bfo"),
                                        "maturity": o.get("maturity"), "candidate": bool(o.get("candidate"))}),
         }))
-    rels, sk, tk = _rels(ir)
+    rels = list(ir_shape.bound_relations(ir))
     seen_r, relationships, weak = set(), [], []
     for r in rels:
-        s, t = r.get(sk), r.get(tk)
+        s, t = r.get("source"), r.get("target")
         if s not in by_key or t not in by_key:
             continue
         ev = r.get("evidence") or {}
         ck, pk = ev.get("child_key"), ev.get("parent_key")
-        rec = {"source": s, "target": t, "verb": r.get("verb"), "status": r.get("status") or "candidate",
+        rec = {"id": ir_shape.relation_key(r), "semantic_status": r.get("semantic_status"), "source": s, "target": t, "verb": r.get("verb"), "status": r.get("status") or "candidate",
                "child_key": ck, "parent_key": pk, "overlap": ev.get("overlap")}
-        if r.get("status") in _STRONG and ck and pk and s in ds_of_key and t in ds_of_key:
+        if (cq_check.relation_is_strong(r) and ck and pk and s in ds_of_key and t in ds_of_key
+                and len(str(ck).split(",")) == len(str(pk).split(","))
+                and all(c.strip() for key in (ck,pk) for c in str(key).split(","))):
             relationships.append(_clean({
                 "name": _unique(f"{ds_of_key[s]}_to_{ds_of_key[t]}", seen_r),
                 "from": ds_of_key[s], "to": ds_of_key[t],
@@ -225,8 +229,16 @@ def semantic_model(ir, model_name=None):
             if not isinstance(m, dict):
                 continue
             status = m.get("status") or ("candidate" if m.get("candidate", True) else "")
-            if not (MC.is_contract(m) and m.get("table")):
-                unbound.append({"name": m.get("name"), "layer": layer, "status": status,
+            reason = MC.suspension(m)
+            if MC.is_contract(m) and not reason:
+                try:
+                    m = MC.normalize(m)
+                    if m["measure"]["agg"] == "period_end":
+                        reason = "月末快照需要先按对象分组，不能导出为单层聚合表达式"
+                except ValueError as exc:
+                    reason = str(exc)
+            if reason or not (MC.is_contract(m) and m.get("table")):
+                unbound.append({"reason": reason, "name": m.get("name"), "layer": layer, "status": status,
                                 "table": m.get("table"), "value_col": m.get("value_col"),
                                 "desc": m.get("desc"), "formula": m.get("formula")})
                 continue
@@ -245,7 +257,7 @@ def semantic_model(ir, model_name=None):
                 "ai_context": {"synonyms": list(m.get("synonyms") or []) or None,
                                "instructions": f"状态 {status};" + (f"单位 {m['unit']};" if m.get("unit") else "")
                                                + "按时间列 " + (m.get("time") or {}).get("col", "") if (m.get("time") or {}).get("col") else f"状态 {status}"},
-                "custom_extensions": _ext({"status": status, "layer": layer, "entity": m.get("entity"),
+                "custom_extensions": _ext({"id": m.get("id"), "measure": m.get("measure"), "status": status, "layer": layer, "entity": m.get("entity"),
                                            "time": m.get("time"), "filters": m.get("filters"),
                                            "dimensions": m.get("dimensions"), "unit": m.get("unit"),
                                            "compiled_sql": ev.get("compiled_sql"),
@@ -262,6 +274,8 @@ def semantic_model(ir, model_name=None):
         "metrics": metrics,
         "custom_extensions": _ext({
             "ir_digest": hashlib.sha256(json.dumps(ir, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16],
+            "multi_table_bindings": {_key(o,i): ir_shape.table_bindings(o) for i,o in enumerate(objs)
+                                     if len(ir_shape.table_bindings(o)) > 1},
             "candidate_relations": weak, "unbound_metrics": unbound}),
     })
     return {"version": SPEC_VERSION, "semantic_model": [model]}
@@ -274,14 +288,14 @@ def ontology(ir, name=None):
     by_key = {_key(o, i): o for i, o in enumerate(objs)}
     uppers = sorted({str(o.get("bfo")) for o in objs if o.get("bfo")})
     comps = [{"concept": u, "type": "EntityType", "description": f"上层类别(BFO 2020 / IOF Core):{u}"} for u in uppers]
-    rels, sk, tk = _rels(ir)
+    rels = list(ir_shape.bound_relations(ir))
     for i, o in enumerate(objs):
         k = _key(o, i)
         seen_n, relationships = set(), []
         for r in rels:
-            if r.get(sk) != k or r.get(tk) not in by_key or r.get("status") not in _STRONG:
+            if r.get("source") != k or r.get("target") not in by_key or not cq_check.relation_is_strong(r):
                 continue
-            t, verb = r.get(tk), r.get("verb") or "关联"
+            t, verb = r.get("target"), r.get("verb") or "关联"
             ev = r.get("evidence") or {}
             relationships.append(_clean({
                 "name": _unique(f"{verb}_{t}", seen_n),

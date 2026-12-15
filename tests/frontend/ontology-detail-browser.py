@@ -101,7 +101,7 @@ def test_real_fixed_detail_tabs_are_readonly_and_fit_the_full_application_shell(
     site, page, info = live; page.set_viewport_size({'width': width, 'height': 1000 if width > 600 else 844})
     before = db_rows(site.root), blob_bytes(site.root)
     panel = open_detail(site, page, info[kind])
-    for name in ('概览', '类别与关系', '实例', '来源与版本'):
+    for name in ('概览', '术语层', '断言层', '来源与版本'):
         page.get_by_role('tab', name=name, exact=True).click()
         expect(page.get_by_role('tabpanel', name=name, exact=True)).to_be_visible()
         geometry = panel.evaluate('node=>[node.scrollWidth-node.clientWidth,document.documentElement.scrollWidth-innerWidth]')
@@ -363,7 +363,7 @@ def test_detail_tabs_work_with_keyboard_and_keep_visible_panel_identity(live):
     last = page.get_by_role('tab', name='来源与版本', exact=True)
     expect(last).to_be_focused(); expect(last).to_have_attribute('aria-selected', 'true')
     last.press('Home'); expect(first).to_be_focused(); first.press('ArrowRight')
-    expect(page.get_by_role('tabpanel', name='类别与关系', exact=True)).to_be_visible()
+    expect(page.get_by_role('tabpanel', name='术语层', exact=True)).to_be_visible()
     done(site)
 
 

@@ -22,14 +22,14 @@ function gvAlerts(d){
    `<div>${[a.name,a.field,a.ack_by,a.note,a.resolution,a.closed_at].filter(Boolean).map(esc).join(' · ')}</div>`).join('')}</details>`:'');
 }
 function gvCandidateTerms(c){
- if(c.state!=='draft'||!c.suggested_aliases?.length)return '';
+ if(c.state!=='draft'||(c.cde_code&&c.technical_at)||!c.suggested_aliases?.length)return '';
  return `<fieldset><legend>勾选确认采用的别名</legend>${c.suggested_aliases.map(a=>
   `<label><input type="checkbox" data-alias="${esc(a)}"> ${esc(a)} <small>来自${esc(c.alias_sources?.[a]||'文档')}</small></label>`).join('')}</fieldset>`;
 }
 function gvSign(c){
  if(!c.cde_code||c.state!=='draft')return '';
  if(c.technical_at)return `<p class="gv-ok">技术复核已完成 · ${esc(c.technical_reviewer)} · ${esc(c.technical_at)}，请由另一位业务同事确认发布。</p>
- <label>核对业务口径<textarea aria-label="核对业务口径" maxlength="500">${esc(c.definition)}</textarea></label>`;
+ <label>核对业务口径<textarea aria-label="核对业务口径" readonly maxlength="500">${esc(c.definition)}</textarea></label>`;
  return `<div class="gv-tools"><label>核对技术口径<textarea aria-label="核对技术口径">${esc(c.technical)}</textarea></label>
   <label>技术复核人<input aria-label="技术复核人" placeholder="姓名或工号"></label>
   <button data-op="technical">完成技术复核</button></div>`;

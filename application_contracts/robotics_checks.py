@@ -29,7 +29,7 @@ def schema(data):
         return row('schema.payload','missing' if problems else 'passed',
             [issue(p['code'],'schema',p['message'],entity=[origin['tbox']['namespace']+p.get('role','')],
                 expected=p.get('expected'),observed=p.get('observed'),
-                evidence=[origin['role_map']['tbox_sha256']],actions=[action('robotics.revise_tbox','修订本体骨架',target)]) for p in problems])
+                evidence=[origin['role_map']['tbox_sha256']],actions=[action('robotics.revise_tbox','修订类和属性定义',target)]) for p in problems])
     if not doc:return row('schema.payload')
     from domain_runs.robotics_application_service import proposal, diagnosis
     tbox=doc['state']['schema_confirmation']['tbox']; problems=diagnosis(tbox,proposal(tbox))
@@ -38,7 +38,7 @@ def schema(data):
     mapping_target={'resource_kind':'ontology_version','resource_id':ref['version_id'],'expected_revision':0,
         **ref,'mode':data['context']['mode']}
     from domains.robotics.modeling.vocabulary import same_vocabulary
-    choices=[action('robotics.revise_tbox','修订本体骨架',target),
+    choices=[action('robotics.revise_tbox','修订类和属性定义',target),
              action('robotics.adapt_execution','核对角色对应',mapping_target)]
     # DR-172: trusted fixed terms need definitions; unknown vocabularies require explicit correspondence.
     if not same_vocabulary(doc['state'].get('vocabulary',{}).get('sha256')):

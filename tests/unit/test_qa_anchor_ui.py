@@ -49,11 +49,11 @@ def test_backend_explanation_counts_real_join_keywords_and_deduplicates_tables()
 
 
 def test_ui_module_load_order_and_plain_language_information_architecture():
-    assert '/assets/styles/qa-anchor.css?v=2' in UI
-    assert '/assets/modules/qa-anchor.js?v=5' in UI
-    assert UI.index('/assets/modules/qa-anchor.js?v=5') < UI.index('<script>const $=')
-    for text in ("SQL 最终直接使用", "候选表的选择依据", "候选不等于实际使用",
-                 "本次 SQL 没有执行 JOIN", "查看关系图（技术证据）"):
+    assert '/assets/styles/qa-anchor.css?v=4' in UI
+    assert '/assets/modules/qa-anchor.js?v=7' in UI
+    assert UI.index('/assets/modules/qa-anchor.js?v=7') < UI.index('<script>const $=')
+    for text in ("查询使用的数据表", "候选表的选择依据", "按匹配方式分组",
+                 "查询未使用 JOIN 子句", "查看关系图（技术证据）"):
         assert text in MODULE
     assert "function dqAnchorWithResults" in MODULE
     assert "d.anchor=dqAnchorWithResults(d.anchor,d.results)" in UI
@@ -66,10 +66,68 @@ def test_index_keeps_anchor_module_out_of_monolith():
 
 
 def test_relation_diagram_stays_readable_and_routes_around_boxes():
-    """关系图(技术证据)按原尺寸显示、不随窄面板缩小(缩到三成时字只有 4 px),字号不小于 11 px;
+    """关系图(技术证据)按原尺寸显示、不随窄面板缩小(缩到三成时字只有 4 px),字号不小于 14 px;
     直线会穿过无关对象框时改走弧线,不让读者误以为连到了中间那个框。"""
     fn = MODULE[MODULE.index("function dqAnchorGraph"):MODULE.index("function dqAnchorHTML")]
     assert "max-width:none" in fn and "style=\"width:100%" not in fn
     sizes = [float(x) for x in re.findall(r'font-size="([\d.]+)"', fn)]
-    assert sizes and min(sizes) >= 11
+    assert sizes and min(sizes) >= 14
     assert "function dqRoute" in MODULE and "dqRoute(" in fn
+
+
+def test_sql_usage_ignores_literals_comments_and_cte_aliases():
+    sql = """WITH src AS (SELECT 'JOIN dim_region' AS note, * FROM "fact_sales")
+      SELECT * FROM src s JOIN src b ON s.id=b.id /* JOIN dim_product */ -- FROM fictitious
+    """
+    explanation = server._qa_anchor_explanation(_anchor(), [{"sql": sql}])
+    assert explanation["used_tables"] == ["fact_sales"]
+    assert explanation["sql_join_count"] == 1
+    assert explanation["context_only_tables"] == ["dim_region", "dim_product"]
+
+
+def test_sql_usage_keeps_quoted_spaces_and_counts_only_explicit_join_keywords():
+    sql = 'SELECT * FROM "订单 表" x, [订单明细] y WHERE x.id=y.id'
+    explanation = server._qa_anchor_explanation(_anchor(), [{"sql": sql}])
+    assert explanation["used_tables"] == ["订单 表", "订单明细"]
+    assert explanation["sql_join_count"] == 0
+
+
+def test_missing_or_partial_sql_evidence_does_not_prove_nonuse():
+    for results in ([], [{}], [{"sql": "SELECT * FROM ("}],
+                    [{"sql": "SELECT * FROM fact_sales"}, {"sql": "SELECT * FROM ("}]):
+        explanation = server._qa_anchor_explanation(_anchor(), results)
+        assert explanation["sql_join_count"] is None
+        assert explanation["context_only_tables"] == []
+        assert not explanation["usage_complete"]
+    assert explanation["used_tables"] == ["fact_sales"]
+    assert explanation["result_sql_count"] == 2
+
+
+def test_main_and_attached_tables_keep_distinct_bindings():
+    anchor = {"objects": [{"table": "orders"}, {"table": "up.orders"}]}
+    single = server._qa_anchor_explanation(anchor, [{"sql": 'SELECT * FROM "UP"."Orders"'}])
+    assert single["used_tables"] == ["up.orders"]
+    assert single["context_only_tables"] == ["orders"]
+    both = server._qa_anchor_explanation(anchor, [
+        {"sql": "SELECT a.id FROM main.orders a JOIN up.orders u ON u.id=a.id"}])
+    assert both["used_tables"] == ["orders", "up.orders"]
+    assert both["context_only_tables"] == []
+    assert both["sql_join_count"] == 1
+
+
+def test_unused_cte_does_not_supply_tables_or_join_evidence():
+    sql = """WITH ignored AS (SELECT * FROM dim_region r JOIN dim_product p ON r.id=p.id),
+                  src AS (SELECT * FROM fact_sales)
+             SELECT * FROM src"""
+    x = server._qa_anchor_explanation(_anchor(), [{"sql": sql}])
+    assert x["usage_complete"] and x["used_tables"] == ["fact_sales"]
+    assert x["context_only_tables"] == ["dim_region", "dim_product"]
+    assert x["sql_join_count"] == 0
+
+
+def test_term_expansion_explains_which_input_matched(monkeypatch):
+    monkeypatch.setattr(server, "_gloss_pairs", lambda: [
+        ("sales", "销售"), ("sale", "销售"), ("order", "订单"), ("sales", "销售额")])
+    assert server._term_expansions("按订单月份统计销售毛利率") == {
+        "sales": "销售", "sale": "销售", "order": "订单"}
+    assert server._term_expansions("ORDER 统计") == {"订单": "ORDER"}

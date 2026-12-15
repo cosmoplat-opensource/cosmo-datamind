@@ -74,3 +74,24 @@ def test_chain_endpoint_can_check_direction(tmp_path, monkeypatch):
     fwd = c.post("/api/ont/chain", json={"graph": "built_route1", "chain": ["绕线", "干燥"], "directed": True}).get_json()
     back = c.post("/api/ont/chain", json={"graph": "built_route1", "chain": ["干燥", "绕线"], "directed": True}).get_json()
     assert fwd["verdict"] == "intact" and back["verdict"] == "reversed"
+
+
+def test_routes_and_chains_require_an_unambiguous_business_object():
+    ir = {"objects": [{"id": "a", "name": "到货", "aliases": ["收货"]},
+                      {"id": "b", "name": "入库", "aliases": ["收货"]},
+                      {"id": "c", "name": "检验"}],
+          "relations": [{"source_concept": "到货", "target_concept": "检验",
+                         "status": "verified", "role": " 送检 "}]}
+    for check in (cq_check.check_chain, cq_check.check_route):
+        for _ in range(2):
+            ir["objects"].reverse()
+            result = check(["收货", "检验"], ir)
+            assert result["verdict"] == "unanswerable" and result["ambiguous"] == ["收货"]
+            assert not result["missing"] and not result["segments"]
+            assert cq_check.chain_gaps(result)[0]["type"] == "chain_ambiguous_node"
+            assert check(["a", "检验"], ir)["verdict"] == "intact"
+    assert cq_check.check_route(["a", "c"], ir, ["送检"])["segments"][0]["role"] == "送检"
+    wrong = cq_check.check_route(["a", "c"], ir, ["退货"])
+    assert "角色" in cq_check.chain_gaps(wrong)[0]["fix"]
+    assert cq_check.check_chain("到货", ir)["verdict"] == "invalid"
+    assert cq_check.check_chain([123, "检验"], ir)["missing"] == ["123"]

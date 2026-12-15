@@ -169,7 +169,8 @@ def test_tracing_follows_verified_relations_and_reports_progress_against_the_clo
     assert route == {"type": "trace", "root_id": "P1001"}
     kv = dict(ans["evidence_card"]["kv"])
     assert kv["订单"] == "P1001" and kv["已完成"] == 1 and kv["进行中"] == 1 and kv["未开工"] == 1
-    assert "进行中 干燥(干燥炉1)" in ans["narrative"] and "下一道 总装" in ans["narrative"]
+    assert "进行中 1 个，包括干燥（干燥炉1）" in ans["narrative"] and "下一道工序为总装" in ans["narrative"]
+    assert "按 plan_start 和 plan_end 推算" in kv["进度依据"] and "2026-11-10 00:00" in ans["narrative"]
     assert ans["evidence_card"]["basis"][0]["status"] == "verified"
     rows = ans["results"][0]["data"]["rows"]
     assert [r["工序名"] for r in rows] == ["绕线", "干燥", "总装"] and [r["进度"] for r in rows] == ["已完成", "进行中", "未开工"]
@@ -919,3 +920,96 @@ def test_trial_optional_field_and_executor_recommendation(trial_world):
 
     _, report = _whatif(trial_world, "如果客户A新增一张订单,12月5日能否按期交付?", simulate, actions=[action])
     assert "建议甲" in str(report["evidence_card"])
+
+
+def test_rule_counts_exclude_missing_values(world):
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("CREATE TABLE machines (id INTEGER, status TEXT)")
+        db.executemany("INSERT INTO machines VALUES (?,?)", enumerate([None, "", "运行", "维护"]))
+    rule = dict(RULES[0], on="machines")
+    for op, expected in [("!=", ["3"]), ("missing", ["0", "1"]), ("exists", ["2", "3"])]:
+        rule["when"] = [{"field": "status", "op": op, "value": "运行"}]
+        result = qd.evaluate_rule(rule, world["connect"], key_cols=["id"])
+        assert result["method"] == "sql" and not result["mismatch"]
+        assert result["keys"] == expected and result["count"] == len(expected)
+    rule["when"] = [{"field": "absent", "op": "!=", "value": "运行"}]
+    assert qd.evaluate_rule(rule, world["connect"]) is None
+
+
+def test_trace_keeps_invalid_or_missing_schedule_unknown(world):
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("UPDATE tasks SET plan_start=NULL WHERE task_id=1")
+        db.execute("UPDATE tasks SET plan_end='2026-01-01' WHERE task_id=2")
+        db.execute("UPDATE tasks SET plan_end='未排产' WHERE task_id=3")
+    report = qd.run_trace({"root_id": "P1001"}, world["ir"], [], world["connect"], dt.date(2026, 11, 10))
+    assert [r["进度"] for r in report["results"][0]["data"]["rows"]] == ["无法判断"] * 3
+    assert "无法判断" in report["narrative"] and "全部完成" not in report["narrative"]
+    assert "下一道" not in report["narrative"]
+
+
+def test_trace_requires_the_role_keys_and_review_to_agree(world):
+    ir = world["ir"]
+    relation = ir["relations"][0]
+    for change in ({"human_review": "rejected"}, {"semantic_status": "disputed"},
+                   {"evidence": {"child_key": "other", "parent_key": "order_no"}}):
+        altered = dict(ir, relations=[dict(relation, **change)])
+        assert qd.run_trace({"root_id": "P1001"}, altered, [], world["connect"], dt.date.today())["results"] == []
+    ir["relations"][1]["semantic"] = "fail"
+    report = qd.run_trace({"root_id": "P1001"}, ir, [], world["connect"], dt.date.today())
+    assert report["results"]  # 人工确认可覆盖旧版模型的 fail 记录
+    ir["relations"][1]["semantic_status"] = "rejected"
+    report = qd.run_trace({"root_id": "P1001"}, ir, [], world["connect"], dt.date.today())
+    assert "工序名" not in report["results"][0]["data"]["columns"]
+    assert "未补充" in report["narrative"]
+    assert qd._verified(ROLE_IR, "op", "wo", "op_id", "first_op_id", "末道工序") is None
+    assert not od.main_chain_from_route(dict(ROLE_IR, relations=[
+        dict(ROLE_IR["relations"][0], semantic_status="disputed")]), {"steps": ["工单", "工序"]})
+    assert qd._verified(ir, "unknown", "orders", "id", "order_no") is None
+
+
+def test_trace_validates_and_returns_the_statement_used_for_each_step(world):
+    ir = _route_only(world)
+    checked = []
+    with sqlite3.connect(world["db"]) as db:
+        db.executemany("INSERT INTO tasks(task_id,order_no,op_code) VALUES (?, 'P1001', ?)",
+                       [(n, f'S{n}') for n in range(30, 530)])
+
+    def validate(sql):
+        checked.append(sql)
+        return True, ""
+
+    result = qd.run_trace({"root_id": "P1001"}, ir, [], world["connect"], dt.date.today(), validate=validate)
+    assert checked == [r["sql"] for r in result["results"]]
+    assert checked[1].count("?") == 500
+    assert "只追踪前 500 个" in result["narrative"]
+    assert "明细仅显示前 500 行" in result["narrative"]
+
+
+def test_trace_never_picks_a_duplicate_lookup_or_a_partial_dictionary(world):
+    def trace():
+        return qd.run_trace({"root_id": "P1001"}, world["ir"], [], world["connect"], dt.date(2026, 11, 10))
+
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("CREATE TABLE copy AS SELECT * FROM operations")
+        db.execute("DROP TABLE operations")
+        db.execute("ALTER TABLE copy RENAME TO operations")
+        db.execute("INSERT INTO operations VALUES ('WIND', '另一名称')")
+    result = trace()
+    assert "存在重复值" in result["narrative"]
+    assert [r["工序名"] for r in result["results"][0]["data"]["rows"]] == [None, "干燥", "总装"]
+    with sqlite3.connect(world["db"]) as db:
+        db.executemany("INSERT INTO operations VALUES (?, '其他')", ((str(i),) for i in range(20000)))
+        db.executemany("INSERT INTO tasks(task_id,order_no) VALUES (?, 'P1001')", ((i,) for i in range(5, 2006)))
+    result = trace()
+    assert "工序名" not in result["results"][0]["data"]["columns"]
+    assert "超过 20,000 行" in result["narrative"]
+    assert "仅涵盖前 2,000 行" in result["narrative"]
+
+
+def test_trace_null_keys_do_not_trigger_unrelated_reads(world):
+    ir = _route_only(world)
+    with sqlite3.connect(world["db"]) as db:
+        db.execute("UPDATE tasks SET op_code=NULL")
+    result = qd.run_trace({"root_id": "P1001"}, ir, [], world["connect"], dt.date.today())
+    assert len(result["results"]) == 1
+    assert "没有可用的连接值" in result["narrative"]

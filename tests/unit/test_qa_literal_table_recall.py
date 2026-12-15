@@ -90,28 +90,18 @@ def test_literal_name_cannot_override_explicit_table_scope(literal_qa, route):
     assert literal_qa[-1]['sql'] == []
 
 
-@pytest.mark.parametrize('sql', [
-    'SELECT COUNT(*) FROM "fact_ap"',
-    'SELECT COUNT(*) FROM `fact_ap`',
-    'SELECT COUNT(*) FROM [fact_ap]',
-    'WITH "picked" AS (SELECT * FROM "fact_ap") SELECT COUNT(*) FROM "picked"',
-    'SELECT COUNT(*) FROM "up"."fact_ap"',
+@pytest.mark.parametrize(('sql', 'table'), [
+    ('SELECT COUNT(*) FROM "fact_ap"', 'fact_ap'),
+    ('SELECT COUNT(*) FROM `fact_ap`', 'fact_ap'),
+    ('SELECT COUNT(*) FROM [fact_ap]', 'fact_ap'),
+    ('WITH "picked" AS (SELECT * FROM "fact_ap") SELECT COUNT(*) FROM "picked"', 'fact_ap'),
+    ('SELECT COUNT(*) FROM "up"."fact_ap"', 'up.fact_ap'),
 ])
-def test_successful_quoted_sql_is_counted_as_actual_table_use(sql):
-    explanation = server._qa_anchor_explanation({'objects': [{'table': 'fact_ap'}]}, [{'sql': sql}])
-    assert explanation['used_tables'] == ['fact_ap']
+def test_quoted_sql_has_the_same_source_in_the_explanation_and_intent(sql, table):
+    ir = {'objects': [{'id': 'fact_ap', 'table': table}]}
+    explanation = server._qa_anchor_explanation(ir, [{'sql': sql}])
+    assert explanation['used_tables'] == [table]
     assert explanation['context_only_tables'] == []
-
-
-@pytest.mark.parametrize('sql', [
-    'SELECT COUNT(*) FROM "fact_ap"',
-    'SELECT COUNT(*) FROM `fact_ap`',
-    'SELECT COUNT(*) FROM [fact_ap]',
-    'WITH "picked" AS (SELECT * FROM "fact_ap") SELECT COUNT(*) FROM "picked"',
-    'SELECT COUNT(*) FROM "up"."fact_ap"',
-])
-def test_quoted_table_does_not_trigger_false_intent_mismatch(sql):
-    ir = {'objects': [{'id': 'fact_ap', 'table': 'fact_ap'}]}
     result = intent_check.cross_check('fact_ap这个表有多少条记录？', sql, ir)
     assert result['verdict'] == 'aligned'
-    assert result['actual']['tables'] == ['fact_ap']
+    assert result['actual']['tables'] == [table]

@@ -96,3 +96,24 @@ def test_rule_validation_rejects_incomplete_conditions_and_invalid_decisions():
         assert rule_engine.validate_rule(bad)
     hit, trace = rule_engine._eval_cond(base["when"][0], {})
     assert not hit and trace["actual"] is None
+
+
+def test_comparisons_require_an_observed_value():
+    def check(facts, op, value=None):
+        rule = {"id": "state", "on": "machine", "when": [{"field": "status", "op": op, "value": value}]}
+        result = rule_engine.evaluate([rule], "machine", facts)
+        trace = result["traces"][0]["conditions"][0]
+        assert trace["hit"] == bool(result["fired_count"])
+        return trace
+
+    for facts in ({}, {"status": None}, {"status": ""}):
+        for op, value in (("!=", "运行"), ("<", "运行"), ("in", [None, ""]), ("contains", "None")):
+            outcome = check(facts, op, value)
+            assert not outcome["hit"] and outcome["reason"] == "missing_input"
+        assert check(facts, "missing")["hit"]
+        assert not check(facts, "exists")["hit"]
+    assert check({"status": "维护"}, "!=", "运行")["hit"]
+    assert not check({"status": "运行"}, "!=", "运行")["hit"]
+    assert check({"status": 0}, "==", 0)["hit"]
+    assert check({"status": False}, "exists")["hit"]
+    assert not check({"status": "运行"}, "!=")["hit"]

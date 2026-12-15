@@ -63,24 +63,9 @@ class DataQAAdapter:
                               'payload': raw, 'lifecycle_revision': life['revision']})
         if len(documents) == 1:
             return snapshots, documents[0]
-        # Preserve master semantic layers and distinct roles in fixed-version unions.
-        import ir_shape
         import workload_concepts
-        layers = {}
-        objects, links, seen_objects, seen_links = [], [], set(), set()
-        for doc in documents:
-            layers = workload_concepts.merge_layers(layers, doc)
-            rels, sk, tk = self.host._rels(doc)
-            for index, obj in enumerate(doc['objects']):
-                key = self.host._obj_key(obj, index)
-                if key not in seen_objects:
-                    seen_objects.add(key); objects.append({**obj, 'id': key})
-            for rel in rels:
-                pair = (rel.get(sk), rel.get(tk))
-                identity = ir_shape.rel_id(rel)
-                if all(pair) and identity not in seen_links:
-                    seen_links.add(identity); links.append({**rel, 'source': pair[0], 'target': pair[1]})
-        return snapshots, {'objects': objects, 'links': links, **layers}
+        versions = [(ref["ontology_id"], ref["version_id"], doc) for ref, doc in zip(refs, documents)]
+        return snapshots, workload_concepts.merge_models(versions)
 
     def resolve(self, *, graph_keys=None, asset_refs=None, question=None, plan=None, focus_tables=None):
         """Freeze actual edited content, ordered input vector and current local query catalog."""

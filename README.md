@@ -2,11 +2,11 @@
 
 [![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
 
-COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。它把数据库里的表、字段和连接键对应到订单、产品、产线等业务对象，记录对象之间的关系和指标的计算口径。业务人员可以用中文提问，再从答案查看实际执行的 SQL、用到的数据表和查询结果。
+COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
 
 [快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
 
-[字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
+[本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
 
 ## 在本机运行
 
@@ -29,13 +29,15 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 ![六表示例的本体图谱。灰色实线表示已验证的表间关系，橙色虚线表示待复核的候选关系。](docs/img/01-ontology-graph.png)
 
-六张表可在本地生成六个对象和六条关系，其中四条通过数据验证，两条保留为候选。例如，产品编号与产出记录编号都是从 1 开始的整数，即便取值完全重合，也不足以认定它们指向同一对象。从图谱进入“深度问数”，输入“按订单月份统计销售毛利率”，即可在未配置模型的情况下查看查询结果和 SQL。[模型配置与问数教程](docs/TUTORIAL-llm-build-qa.md)
+六张示例表对应六个对象类型。六条关系中，四条通过数据验证，两条待复核。产品编号的范围为 101 至 105，产出记录编号的范围为 1 至 910。虽然每个产品编号都能匹配到同值的产出记录编号，二者却分别标识产品和产出记录，不能据此关联订单和生产批次。
+
+从图谱进入“深度问数”，输入“按订单月份统计销售毛利率”，即可在未配置模型的情况下查看查询结果和 SQL。[模型配置与问数教程](docs/TUTORIAL-llm-build-qa.md)
 
 ## 主要功能
 
 - **数据目录与本体构建。** 浏览表和字段，从数据库结构与取值推断对象关系。可引入业务文档和行业标准辅助建模，由业务人员复核候选关系、名称和定义。
 - **指标与问数。** 定义指标的聚合、过滤条件与时间范围，编译并核验 SQL。问数时按所选本体检查取数范围、连接条件和重复计数风险，在答案中查看计算依据。
-- **评审与维护。** 检查数据源变化，查看关系证据，记录人工判断，管理本体版本。可在修改前后重跑同一组问答，比较结果。
+- **评审与维护。** 检查数据源变化，查看关系证据，记录人工判断，管理本体版本。可用同一组问题比较修改前后的查询结果。
 - **标准与系统接入。** 导出 RDF、JSON-LD 等格式，通过 SPARQL 查询图谱。外部智能体可按授权发起构建、查询进度，或提交 SQL 获取执行前的检查结果。
 - **领域应用。** 制造与能碳建模可选用领域技能。机器人示例从行为树 XML 和节点模型构建 OWL，根据任务生成候选行为树，供离线校验。
 

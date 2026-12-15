@@ -205,13 +205,13 @@ async def main():
             t = await pg.inner_text("#p_chat")
             ok("问数出结果", t.replace("\n", " ")[-70:])
             (ok if ("意图" in t) else bad)("执行记录显示查询意图核对结果")
-            # DR-032 锚定可视化改版后叫「本体如何约束本次分析」:四步链路 + 可展开的技术证据
-            (ok if ("本体如何约束本次分析" in t) else bad)("对话框内出现本体约束区块")
+            # DR-032 取数依据分列候选表和实际查询使用的表。
+            (ok if ("查询使用的数据表" in t) else bad)("对话框内出现本体约束区块")
             nsvg = await pg.evaluate(
-                "document.querySelectorAll('#p_chat .dq-card svg rect').length")
+                "document.querySelectorAll('#p_chat .dq-card .qa-graph-wrap svg rect').length")
             (ok if nsvg > 0 else bad)("锚定图渲染出对象节点", f"{nsvg} 个方框")
             nline = await pg.evaluate(
-                "document.querySelectorAll('#p_chat .dq-card svg line').length")
+                "document.querySelectorAll('#p_chat .dq-card .qa-graph-wrap svg path').length")
             ok("锚定图关系连线", f"{nline} 条")
             (ok if ("候选连接依据" in t or nline == 0) else bad)("有关系时给出候选连接依据")
         except Exception as _e:
@@ -263,10 +263,10 @@ async def main():
                 "锚定本体名 = 选中的图谱", f"{picked[1][:12]} | 卡片: {t2[:120]}")
             (ok if "示例企业数据本体" not in t2 else bad)("未回落到示例本体")
             (ok if "锚定本体" in t2 else bad)("执行记录含『锚定本体』步骤")
-            # 改版后的链路是固定四步:分析问题→本体范围→进入规划→SQL 实际执行
-            _steps = [x for x in ("分析问题", "本体范围", "进入规划", "SQL 实际执行") if x in t2]
-            (ok if len(_steps) == 4 else bad)(
-                "约束链路四步可见(分析→范围→规划→实际执行)", "命中:" + "、".join(_steps))
+            steps = ("1 · 查询问题", "2 · 本体范围", "3 · 候选范围", "4 · 结果 SQL")
+            positions = [t2.find(step) for step in steps]
+            (ok if min(positions) >= 0 and positions == sorted(positions) else bad)(
+                "依次显示查询问题、本体范围、候选范围和结果 SQL", str(positions))
             nrect = await pg.evaluate(
                 "document.querySelectorAll('#p_chat .dq-card:last-of-type svg rect').length")
             (ok if nrect > 0 else bad)("选中本体后仍画出锚定子图", f"{nrect} 框")
@@ -290,14 +290,18 @@ async def main():
             await pg.click("#dq_ancbar button:has-text('在图谱中定位')")
             await pg.wait_for_timeout(4000)
             hb = await pg.inner_text("#g_hlbar")
-            (ok if "本次查询" in hb and "规划候选" in hb else bad)("图谱页显示查询范围", hb[:70])
+            (ok if "本次查询" in hb and "候选对象类型" in hb else bad)("图谱页显示查询范围", hb[:100])
             import re as _re
-            m = _re.search(r"图中共\s*(\d+)\s*个对象，规划候选\s*(\d+)\s*个", hb)
-            # 小本体可能被整体召回(N==M),那是正确结果;要守的是 0<N<=M
-            (ok if m and 0 < int(m.group(2)) <= int(m.group(1)) else bad)(
-                "高亮数量有据且不超过本体规模", m.group(0) if m else hb[:50])
-            if m and m.group(1) == m.group(2):
-                ok("本体被整体召回", "%s —— 小本体的正常结果,看不出淡出对比" % m.group(0))
+            counts = await pg.evaluate("""() => {
+                const nodes = gChart.getNodes().map(n => n.getModel()._n);
+                return [nodes.length, nodes.filter(n => GRAPH_HL.set.has(n.id)).length,
+                        nodes.filter(n => (n.tables || []).some(t => GRAPH_HL.used.has(String(t).toLowerCase()))).length];
+            }""")
+            totals = _re.search(r"图中共\s*(\d+)\s*个对象类型，候选对象类型\s*(\d+)\s*个", hb)
+            used = _re.search(r"(\d+)\s*个对应 SQL 使用的表", hb)
+            shown = [int(totals[1]), int(totals[2]), int(used[1]) if used else 0] if totals else []
+            (ok if shown == counts and 0 < counts[1] <= counts[0] else bad)(
+                "图谱总数、候选对象数和实际用表对应的对象数与图中节点一致", f"图中 {counts}，页面 {shown}")
             (ok if "清除高亮" in hb else bad)("高亮可清除")
         except Exception as _e:
             bad("选中本体后问数或断言失败", f"{_e}")
@@ -338,7 +342,7 @@ async def main():
                 await pg.wait_for_timeout(300)
                 t4 = await pg.inner_text("#p_chat .dq-card:last-of-type")
                 (ok if "缓存结果" not in t4 else bad)("重复提问同样真跑,不给缓存答案")
-                (ok if "本体如何约束本次分析" in t3 else bad)("示例问数同样给出本体约束区块")
+                (ok if "查询使用的数据表" in t3 else bad)("示例问数同样给出本体约束区块")
                 # 「新对话 + 点示例」应当自成一条流程,并落进历史对话
                 conv1 = await pg.evaluate("dqAllConv().length")
                 (ok if conv1 == conv0 + 1 else bad)("示例问数自建一条新会话", f"{conv0}→{conv1}")
@@ -373,10 +377,10 @@ async def main():
             # 最关键的一条:对话区本身要换成迭代语境,而不是继续显示「新建本体」的欢迎页
             (ok if "继续构建" in body and clicked in body else
              bad)("对话区换为基础本体上下文", body[:60].replace("\n", " "))
-            _merge_copy_ok = "并入" in body and "不被覆盖" in body and "删除既有" in body
-            (ok if _merge_copy_ok else bad)(
-                "说明合并语义(并入/不覆盖/不删除既有)",
-                "" if _merge_copy_ok else "缺合并语义说明")
+            merge_rules = ("并入当前本体", "已有对象和关系不会因本轮未提及而删除",
+                           "仅在证据等级提高时更新关系状态", "保留人工复核记录")
+            (ok if all(rule in body for rule in merge_rules) else bad)(
+                "说明增量合并、保留已有内容和关系状态更新条件", body[:180])
             (ok if nm_dis else bad)("迭代时名称框禁用", f"disabled={nm_dis}")
             (ok if "本轮" in ph else bad)("诉求框提示改为增量说明", ph[:40])
             await pg.evaluate("bcIterClear()")

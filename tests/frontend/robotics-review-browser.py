@@ -18,7 +18,8 @@ from rdflib import Graph, RDFS
 from domain_runs import RunStore
 from ontology_assets import AssetStore
 from ontology_assets.governance import GovernanceService
-from tests.robotics_browser_support import (LiveSite, choose_robotics, done, fill_robotics, submit_from_ui, wait_run_ui)
+from tests.robotics_browser_support import (LiveSite, choose_robotics, done, expect_version_without_task,
+                                            fill_robotics, submit_from_ui, wait_run_ui)
 from tests.robotics_governance_support import evidence_spec, field, publish_args, review, save_args
 from tests.robotics_review_browser_support import (REVIEWER, action, bytes_snapshot, field_edit, identity, open_editor,
     ref_from_run, review_publish, save, section, version_download)
@@ -89,9 +90,7 @@ def test_ui_upload_edit_compare_review_publish_download_and_restart(live):
     page.goto(site.url + '/#library?asset=' + ref['ontology_id'] + '&version=' + saved['version_id'])
     fixed = page.get_by_test_id('robotics-version')
     expect(fixed).to_have_attribute('data-version-id', saved['version_id'])
-    expect(fixed).to_contain_text('结构检查：通过')
-    expect(fixed).to_contain_text('任务适配：未评估')
-    expect(fixed).to_contain_text('执行：未验证')
+    expect_version_without_task(fixed)
     record = next(r for r in records if r['kind'] == 'ontology')
     version_download(page, site, fixed, published, 'ontology', record)
     done(site)

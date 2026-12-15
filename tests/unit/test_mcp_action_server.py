@@ -187,9 +187,9 @@ class TestSemanticReadTools:
         monkeypatch.setattr(mcp, "_http", lambda method, path, payload=None: (
             {"metric": {"name": "销售金额", "status": "verified", "table": "t"}, "layer": "atomic",
              "caliber": "SUM(amount)", "compiled_sql": "SELECT SUM(amount) FROM t",
-             "allowed_dimensions": {"columns": ["status"], "objects": [{"object": "customer"}]}}, None))
+             "allowed_dimensions": {"columns": ["status"], "objects": [{"object": "customer"}, {"object": "customer", "role": "送达方"}]}}, None))
         text, err = mcp.call_tool("describe_metric", {"name": "销售金额"})
-        assert not err and "计算规则:SUM(amount)" in text and "尚未经业务确认" in text and "customer" in text
+        assert not err and "计算规则:SUM(amount)" in text and "尚未经业务确认" in text and "customer、customer（送达方）" in text
 
     def test_search_concept_renders_hits(self, monkeypatch):
         monkeypatch.setattr(mcp, "_http", lambda method, path, payload=None: (

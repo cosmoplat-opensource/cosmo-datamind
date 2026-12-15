@@ -101,18 +101,22 @@ def report(workdir, ir, graph):
             "action": "结合统计窗口和业务周期核对未调用原因。",
         })
     # 指标使用度(DR-054):键以 metric: 开头;高频 × candidate 的指标优先补核验/人工确认计算规则
-    mstat = {}
+    mstat, labels, legacy_names = {}, {}, {}
     for arr in ((ir.get("metric_layers") or {}).values() if isinstance(ir.get("metric_layers"), dict) else []):
         for m in (arr or []):
             if isinstance(m, dict) and m.get("name"):
-                mstat[m["name"]] = m.get("status") or ("candidate" if m.get("candidate", True) else "")
+                code = m.get("id") or m["name"]
+                mstat[code] = m.get("status") or ("candidate" if m.get("candidate", True) else "")
+                labels[code] = m["name"]
+                legacy_names[m["name"]] = code if m["name"] not in legacy_names else None
     mrows = []
     for k, u in usage.items():
         if not k.startswith("metric:"):
             continue
-        name = k[7:]
-        mrows.append({"name": name, "calls": sum(u.get(x, 0) for x in ("query", "diagnose", "action")),
-                      "status": mstat.get(name, "unknown"), "last": u.get("last", "")})
+        code = k[7:] if k[7:] in labels else legacy_names.get(k[7:]) or k[7:]
+        mrows.append({"name": labels.get(code, k[7:]), **({"id":code} if code in labels and labels[code] != code else {}),
+                      "calls": sum(u.get(x, 0) for x in ("query", "diagnose", "action")),
+                      "status": mstat.get(code, "unknown"), "last": u.get("last", "")})
     mrows.sort(key=lambda x: -x["calls"])
     for r in mrows[:max(1, len(mrows) // 3)] if mrows else []:
         if r["status"] in ("candidate", "unknown") and r["calls"] > 0:

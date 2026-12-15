@@ -88,3 +88,8 @@ def test_strip_cn_suffix_and_name_variants():
                                        "aliases": ["订单"]})
     assert "销售订单" in variants and "销售订单事实表" in variants and "订单" in variants
     assert len(variants) == len(set(variants))
+
+
+def test_string_bindings_and_aliases_are_whole_names():
+    obj = {"id": "order", "aliases": "销售订单", "tables": "orders", "table": "orders"}
+    assert ir_shape.obj_names(obj) == ["order", "orders", "销售订单"]

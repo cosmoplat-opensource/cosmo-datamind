@@ -30,7 +30,11 @@ def test_ambiguous_name_requires_metric_id(sales):
 @pytest.mark.parametrize("name", ["余额", "完成率"])
 def test_snapshot_and_ratio_are_labeled_as_heuristic(sales, name):
     sales.append(dict(name=name, table="sales", value_col="amount"))
-    result = get(name).json
+    assert get(name).status_code == 409
+    result = server.app.test_client().get("/api/metric/quick", query_string={
+        "name": name, "graph": "sales", "preview": "mean"}).json
+    name += "（观测均值）"
+    assert result["metric"] == name
     assert result["status"] == "heuristic" and result["agg"] == "avg"
     assert result["data"]["rows"][0][name] == 5
 

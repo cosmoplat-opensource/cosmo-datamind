@@ -23,7 +23,7 @@ def test_missing_role_identifies_kind_name_and_required_semantics(kind, role, la
     result = resolve_roles(tbox=schema, role_map=mapping)
     gap = next(i for i in result['issues'] if i.get('role') == role)
     assert role in gap['message'] and label in gap['message']
-    assert {'classes': '类别', 'object_properties': '关系', 'data_properties': '数据属性'}[kind] in gap['message']
+    assert {'classes': '类', 'object_properties': '对象属性', 'data_properties': '数据属性'}[kind] + '角色映射' in gap['message']
     assert gap['expected']['kind'] == kind and gap['expected']['role'] == role
     assert gap['expected']['label'] == label
     if kind == 'object_properties':

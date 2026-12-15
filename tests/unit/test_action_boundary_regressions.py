@@ -265,3 +265,31 @@ def test_action_input_and_optional_files(tmp_path, monkeypatch):
     for params in ([0], {}, [select], [dict(select, options="ab")], [dict(select, options=3)]):
         assert mod.valid_action_params(params) is None
     assert mod.valid_action_params([dict(select, options=[" a ", "", "b"])])[0]["options"] == ["a", "b"]
+
+
+@pytest.mark.parametrize("change", ["disabled", "changed", "removed", "description"])
+def test_pending_approval_uses_requested_definition(action_client, monkeypatch, change):
+    client, records = action_client
+    definitions = actions.load_action_types()
+    definitions[0]["risk"] = "high"
+    monkeypatch.setattr(actions, "load_action_types", lambda: copy.deepcopy(definitions))
+    response = client.post("/api/action/invoke", json={"action_id":"number","operator":"甲","params":{"amount":1}})
+    assert response.status_code == 200 and records[0]["status"] == "pending"
+    if change == "removed":
+        definitions.clear()
+    elif change == "disabled":
+        definitions[0]["enabled"] = False
+    elif change == "changed":
+        definitions[0]["effects"][0]["event"] = "已销账"
+    else:
+        definitions[0]["desc"] = "补充填报说明"
+    body = {"id":records[0]["id"], "decision":"approve", "approver":"乙"}
+    result = client.post("/api/action/approve", json=body)
+    if change == "description":
+        assert result.status_code == 200 and records[0]["effects"] == ["数值已登记(已记录)"]
+        assert records[0]["real_writeback"] is False
+    else:
+        assert result.status_code == 409 and records[0]["status"] == "pending"
+        assert not records[0]["effects"]
+        body.update(decision="deny", comment="需按现行定义重新申请")
+        assert client.post("/api/action/approve", json=body).status_code == 200

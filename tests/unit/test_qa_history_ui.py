@@ -10,7 +10,7 @@ HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8"
 
 
 def test_history_module_loads_before_main_chat_script():
-    assert UI.index('/assets/modules/qa-stream.js?v=1') < UI.index("<script>const $=")
+    assert UI.index('/assets/modules/qa-stream.js?v=2') < UI.index("<script>const $=")
     assert "async function ask()" in STREAM and "async function ask()" not in UI
     assert '/assets/modules/qa-history.js?v=2' in UI
     assert UI.index('/assets/modules/qa-history.js?v=2') < UI.index("<script>const $=")

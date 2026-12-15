@@ -164,7 +164,7 @@ def test_revisiting_graph_pages_refreshes_the_graph_lists():
 def test_graph_list_reload_is_last_call_wins():
     """重访图谱页会重取列表(按原选中项),紧接着「在本体图谱中查看」又按新本体取一次:
     两次请求先后返回不定,必须以后发起的那次为准,不能让旧选中项覆盖刚点开的新本体。"""
-    fn = UI[UI.index("async function graphs(pref)"):UI.index("// 与平台原版一致的 G6 渲染")]
+    fn = UI[UI.index("async function graphs(pref)"):UI.index("const GKIND=")]
     assert "const seq=++G_LIST_SEQ" in fn
     assert "if(seq!==G_LIST_SEQ)return" in fn
 

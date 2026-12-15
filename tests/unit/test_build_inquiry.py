@@ -348,3 +348,25 @@ def test_incremental_build_forks_if_base_changes_during_grounding(
 def test_build_summary_strips_surrounding_space(runtime_queue):
     runtime_queue("  员工归属部门。  ")
     assert server._build_summary("人事", "人事", PROPOSAL) == "员工归属部门。"
+
+
+def test_build_summary_preserves_role_and_distinguishes_semantic_review(runtime_queue):
+    ir = {"objects": [{"name": "工单"}, {"name": "工序", "kind": "event"}],
+          "links": [{"source": "工单", "target": "工序", "role": "末道工序",
+                     "status": "verified", "semantic": "pass", "semantic_status": "disputed"}]}
+    _, calls = runtime_queue("<think>草稿</think>未核实的结论")
+    assert server._build_summary("工序", "工艺", ir) is None
+    data = json.loads(calls[0][0].split("\n", 1)[1])
+    row, = data["关系样例"]
+    assert row["role"] == "末道工序" and row["semantic"] == "disputed" and not row["usable_for_cq"]
+    assert data["统计"] == ("本体“工艺”包含 2 个对象类型，其中 1 个为事件类型。对象类型包括工单、工序。"
+                          "共记录 1 条关系，标为已通过数据验证的有 1 条。语义审核存疑或否决的关系有 1 条。")
+    assert "对象类型包括" not in server._build_rule_summary("空模型", {})
+    assert server._build_summary("工序", "工艺", {"objects": [{"name": "工" * 8001}]}) is None
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("reply", ["", "  ", "</analysis>草稿", "甲" * 1401])
+def test_build_summary_rejects_empty_internal_or_truncated_text(runtime_queue, reply):
+    runtime_queue(reply)
+    assert server._build_summary("人事", "人事", PROPOSAL) is None

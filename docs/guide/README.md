@@ -4,7 +4,7 @@
 
 ## 试用与部署
 
-| 要做的事 | 从这里开始 |
+| 使用场景 | 操作说明 |
 | --- | --- |
 | 打开制造运营演示库，查看已建好的本体 | [首页启动命令](../../README.md#在本机运行) · [演示库、图谱与历史记录说明](../../examples/README-demo.md) |
 | 从六张 SQLite 表建本体，核对月度毛利率 | [快速入门](../../QUICKSTART.md) · [示例 SQL](../../examples/sample_db.sql) |
@@ -17,6 +17,7 @@
 
 | 主题 | 功能与依据 |
 | --- | --- |
+| 统一术语与统计口径 | [业务概念、对象类型与 OWL 类](../guides/ontology-contracts.md) · [关系角色和断言统计](../../specs/decisions/DR-197-ontology-terminology.md) |
 | 对象与关系 | 从表结构、声明外键和取值统计中提取证据。关系记录区分数据验证（`verified`）、人工确认（`asserted`）和候选（`candidate`）等状态。可检查连接键、父键唯一性、取值重叠及候选被保留的原因。[构建流程](../pipelines/ontology_build.yaml) · [人工复核](../../specs/decisions/DR-013-human-review-relations.md) |
 | 业务术语与公式 | 构建时可以分别填写业务问题与验收问题。业务问题用于发现术语、派生公式和取数需求，验收问题用于检查本体能否回答预定问题。可在业务语义复核中确认或否决字段绑定。[业务概念与数据目录](../../specs/decisions/DR-093-research-semantic-capabilities.md) |
 | 行业与标准 | 可选用制造、电子制造和能碳建模技能，结合本地 BFO、IOF、gUFO 或 B2MML 资源做候选映射。参照模式将缺项列入人工复核，强约束模式会将核心缺项计入验收结论。[构建技能](../../skills_seed/) · [标准资源与许可](../../ontology/standards/README.md) · [参照模式](../../specs/decisions/DR-052-build-industry-and-standard-references.md) |

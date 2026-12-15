@@ -19,6 +19,7 @@ unknown 结果未知（超时、连接中断、回执不完整或进程中断）
 → JSON {"ok": bool, "summary": 文字结论, "real_writeback": bool, "effects": [...], 其余字段原样保留}。
 同一个 idempotency_key 重复到达时，执行器不应重复执行。
 """
+import hashlib
 import json
 import math
 import os
@@ -75,6 +76,14 @@ def _executor_spec(action_id):
     if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         return None
     return {"url": entry["url"], "simulate_only": entry.get("simulate_only") is True}
+
+
+def _action_revision(action):
+    """绑定申请时的业务定义及执行配置。展示说明和启停状态另行判断。"""
+    definition = {k: v for k, v in action.items() if k not in ("desc", "enabled")}
+    payload = json.dumps([definition, _executor_spec(action["id"])], sort_keys=True,
+                         ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def _executor_url(action_id):
@@ -419,6 +428,8 @@ def invoke(action_id, params, operator, simulate=False):
         "approve_comment": "",
         **_scope_fields(),
     }
+    if item["status"] == "pending":
+        item.update(action_revision=_action_revision(action_type), requested_effects=_recorded_effects(action_type))
     if item["status"] == "executed":
         item["effects"] = _recorded_effects(action_type)
         if spec:
@@ -495,11 +506,16 @@ def action_approve():
             (entry for entry in load_action_types() if entry["id"] == item["action_id"]),
             {},
         ) or {}
+        if decision == "approve":
+            if not action_type or action_type.get("enabled") is False:
+                return jsonify(error="动作已停用或删除，请驳回原申请。"), 409
+            if item.get("action_revision") != _action_revision(action_type):
+                return jsonify(error="无法核对原申请的动作版本，请按现行定义重新申请。"), 409
         item["approver"] = approver
         item["approve_comment"] = comment
         item["approve_ts"] = time.strftime("%Y-%m-%d %H:%M")
         if decision == "approve":
-            item["effects"] = _recorded_effects(action_type)
+            item["effects"] = item["requested_effects"]
             if _executor_spec(item["action_id"]):      # 批准后要调用执行器:先记「已发出调用」,回执到了再定结果
                 item.update(status="executing", exec_started=time.time())
             else:

@@ -25,15 +25,19 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import sqlite3
 import time
 from decimal import Decimal, DecimalException
 
+import cq_check
+import ir_shape
 from srv_context import ro_connect, sql_is_readonly
 
-AGGS = ("sum", "count", "count_distinct", "avg", "min", "max")
+AGGS = ("ratio", "period_end", "sum", "count", "count_distinct", "avg", "min", "max")
 FILTER_OPS = ("=", "!=", ">", ">=", "<", "<=", "in", "not_in", "is_null", "not_null")
 GRAINS = ("day", "month", "quarter", "year")
 LAYERS = ("atomic", "derived", "composite")
@@ -43,7 +47,7 @@ DEFAULT_TOLERANCE = 0.01          # 相对容差 1%;参照为 0 时退化为绝�
 QUERY_TIMEOUT_S = 8.0             # 与深度问数的语句级超时一致
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_STRONG = ("verified", "asserted")
+
 
 
 def _ident(name):
@@ -65,6 +69,36 @@ def is_contract(m):
     return isinstance(m, dict) and isinstance(m.get("measure"), dict) and bool(m["measure"].get("agg"))
 
 
+def model_version(ir):
+    """模型中影响指标的来源、定义及复核结果发生变化时，请求必须重新读取。"""
+    data = {k: ir.get(k) for k in ("ontology_key", "build_manifest", "metric_layers")}
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def find_metric(ir, name):
+    """优先按标识解析，旧调用方传入的名称必须唯一。"""
+    entries = [(layer, i, m) for layer, arr in ((ir or {}).get("metric_layers") or {}).items()
+               for i, m in enumerate(arr or []) if isinstance(m, dict)]
+    matches = [e for e in entries if e[2].get("id") == name] or [e for e in entries if e[2].get("name") == name]
+    if len(matches) > 1:
+        raise ValueError("指标标识或名称不唯一")
+    return matches[0] if matches else (None, None, None)
+
+
+def suspension(m):
+    """业务确认和最近一次复算是两项独立事实。暂停使用时仍保留二者。"""
+    if m.get("status") == "deprecated":
+        return "指标已停用，请选择现行指标。"
+    evidence = m.get("evidence") or {}
+    if evidence.get("match") is False:
+        return "指标复算结果与参照不一致，请核对计算规则和参照范围。"
+    if evidence.get("error") or evidence.get("executed") is False or (
+        evidence.get("reference") and evidence.get("match") is None and evidence["reference"].get("note")
+    ):
+        return "指标最近一次复算未成功，请重新核验。"
+    return ""
+
+
 def status_rank(status):
     return STATUS_RANK.get(str(status or "candidate"), 0)
 
@@ -80,9 +114,12 @@ def normalize(m, ir=None):
     name = str(m.get("name") or "").strip()
     if not name:
         raise ValueError("指标 name 必填")
+    identifier = str(m.get("id") or name).strip()
+    if not identifier or len(identifier) > 256 or len(name) > 80:
+        raise ValueError("指标标识应为 1 至 256 个字符，名称应为 1 至 80 个字符")
     out = {
-        "id": str(m.get("id") or name).strip()[:80],
-        "name": name[:80],
+        "id": identifier,
+        "name": name,
         "synonyms": _clean_list(m.get("synonyms") or m.get("aliases"), 20, 40),
         "layer": m.get("layer") if m.get("layer") in LAYERS else "atomic",
         "type": str(m.get("type") or "")[:40],
@@ -106,6 +143,18 @@ def normalize(m, ir=None):
     if agg and not col and agg not in ("count",):
         raise ValueError(f"指标「{name}」声明了聚合 {agg} 但缺少合法度量列")
     out["measure"] = {"col": col, "agg": agg}
+    if agg == "ratio":
+        denominator = _ident(measure.get("denominator"))
+        basis = str(measure.get("basis") or "").strip()
+        if not denominator or not basis or out["unit"] not in ("%", "1"):
+            raise ValueError("比率须登记分母列、统计对象和结果单位（% 或 1）")
+        out["measure"].update(denominator=denominator, basis=basis)
+    if agg == "period_end":
+        keys = measure.get("keys")
+        if (not isinstance(keys, list) or not keys or not all(_ident(k) for k in keys)
+                or measure.get("missing") != "null"):
+            raise ValueError("期末值须登记对象键，并指定缺测时返回空值")
+        out["measure"].update(keys=[_ident(k) for k in keys], missing="null")
     table = _ident(m.get("table") or m.get("bound_table"))
     if not table and out["entity"] and ir:
         table = _ident(_entity_table(out["entity"], ir))
@@ -134,10 +183,17 @@ def normalize(m, ir=None):
     tm = m.get("time") if isinstance(m.get("time"), dict) else {}
     tcol = _ident(tm.get("col") or m.get("time_col"))
     grains = [g for g in (tm.get("grain") or tm.get("grains") or []) if g in GRAINS]
+    if agg == "period_end" and (not tcol or tm.get("grain") != ["month"]):
+        raise ValueError("期末值目前仅支持已登记日期列的自然月末快照")
     out["time"] = {"col": tcol, "grain": grains or (["month"] if tcol else [])}
-    out["dimensions"] = [d for d in (_ident(x) for x in (m.get("dimensions") or [])) if d][:20]
-    inputs = _clean_list(m.get("inputs"), 20, 80)
-    out["inputs"] = inputs
+    dims = m.get("dimensions") or []
+    if not isinstance(dims, (list, tuple)) or len(dims) > 20 or not all(_ident(x) for x in dims):
+        raise ValueError("维度应为不超过 20 项的合法列名列表")
+    out["dimensions"] = [_ident(x) for x in dims]
+    inputs = m.get("inputs") or []
+    if not isinstance(inputs, (list, tuple)) or len(inputs) > 20 or any(len(str(i)) > 256 for i in inputs):
+        raise ValueError("指标输入应为不超过 20 项的标识列表")
+    out["inputs"] = _clean_list(inputs, 20, 256)
     out["formula"] = str(m.get("formula") or "")[:400]
     for key in ("certified_by", "certified_at", "review_reason"):
         if m.get(key):
@@ -154,7 +210,9 @@ def _scalar(v):
         return v
     if v is None:
         return None
-    return str(v)[:200]
+    if len(str(v)) > 200:
+        raise ValueError("单个过滤取值不能超过 200 个字符")
+    return str(v)
 
 
 def _clean_list(values, max_items, max_len):
@@ -176,68 +234,58 @@ def _obj_key(o, idx):
     return o.get("id") or o.get("name") or o.get("cn") or f"_obj{idx}"
 
 
-def _obj_table(o):
-    t = o.get("table")
-    if not t and o.get("tables"):
-        t = o["tables"][0]
-    return t or ""
-
-
 def _entity_table(entity, ir):
     e = str(entity).strip().lower()
     for i, o in enumerate(_objects(ir)):
         names = {str(_obj_key(o, i)).lower(), str(o.get("name") or "").lower(),
-                 str(o.get("cn") or "").lower(), str(_obj_table(o)).lower()}
+                 str(o.get("cn") or "").lower(), str(ir_shape.single_table(o)).lower()}
         if e in names:
-            return _obj_table(o)
+            return ir_shape.single_table(o)
     return ""
 
 
-def _rels(ir):
-    if "links" in (ir or {}):
-        return ir["links"], "source", "target"
-    return (ir or {}).get("relations", []), "source_concept", "target_concept"
-
-
 def allowed_dimensions(contract, ir):
-    """指标可下钻的维度:绑定表自身的列,以及沿 verified/asserted 关系一跳可达的对象。
+    """返回本表字段及通过业务关系直接关联的维度，保留连接键与业务角色。
 
-    维度可达性由本体约束——这正是「本体作为契约」的含义:不在已验证关系上的表不能
-    作为该指标的维度,即便 SQL 语法上能 JOIN。
+    仅采用允许用于查询且两端都能确定物理表的关系。反向连接标明行数增加的风险。
     """
     table = (contract.get("table") or "").lower()
     own, joined = [], []
     key_by_table = {}
     for i, o in enumerate(_objects(ir)):
-        t = _obj_table(o)
+        t = ir_shape.single_table(o)
         if t:
             key_by_table[t.lower()] = _obj_key(o, i)
         if t and t.lower() == table:
             own = [a.get("col") for a in (o.get("attrs") or []) if a.get("col")]
     me = key_by_table.get(table)
     if me:
-        rels, sk, tk = _rels(ir)
-        for r in rels:
-            if r.get("status") not in _STRONG:
+        for r in ir_shape.bound_relations(ir):
+            if not cq_check.relation_is_strong(r):
                 continue
             ev = r.get("evidence") or {}
             ck, pk = ev.get("child_key"), ev.get("parent_key")
             if not (ck and pk):
                 continue
-            s, t = r.get(sk), r.get(tk)
-            if s == me and t:
-                joined.append({"object": t, "table": _table_of(t, ir), "child_key": ck, "parent_key": pk,
-                               "status": r.get("status")})
-            elif t == me and s:
-                joined.append({"object": s, "table": _table_of(s, ir), "child_key": pk, "parent_key": ck,
-                               "status": r.get("status"), "fan_out_risk": True})
+            s, t, role = ir_shape.rel_id(r)
+            if me not in (s, t):
+                continue
+            reverse = s != me
+            other = s if reverse else t
+            dim = {"object": other, "table": _table_of(other, ir), "status": r.get("status"),
+                   "child_key": pk if reverse else ck, "parent_key": ck if reverse else pk}
+            if reverse:
+                dim["fan_out_risk"] = True
+            if role:
+                dim["role"] = role
+            joined.append(dim)
     return {"columns": own, "objects": [j for j in joined if j["table"]]}
 
 
 def _table_of(key, ir):
     for i, o in enumerate(_objects(ir)):
         if _obj_key(o, i) == key:
-            return _obj_table(o)
+            return ir_shape.single_table(o)
     return ""
 
 
@@ -256,7 +304,7 @@ def _time_bucket(col, grain):
 
 
 def _filter_sql(f):
-    c, op, v = _q(f["col"]), f["op"], f.get("value")
+    c, op, v = _q(f["col"]), f.get("op") or "=", f.get("value")
     if op == "is_null":
         return f"{c} IS NULL"
     if op == "not_null":
@@ -275,6 +323,44 @@ def _lit(v):
     return "'" + str(v).replace("'", "''") + "'"
 
 
+def ratio_expression(c, numerator, denominator, rows="*"):
+    scale = "100.0" if c.get("unit") == "%" else "1.0"
+    return (f"CASE WHEN COUNT({numerator}) = COUNT({rows}) AND COUNT({denominator}) = COUNT({rows}) "
+            f"THEN {scale} * SUM({numerator}) / NULLIF(SUM({denominator}), 0) END")
+
+
+def _closing_sql(c, grain, dimensions, order):
+    """逐对象核对月末快照。对象范围为当月有观测记录的对象。"""
+    measure = c["measure"]
+    keys = measure["keys"]
+    if grain not in (None, "month") or not set(dimensions).issubset(keys):
+        raise ValueError("期末库存只支持按月和已登记的对象键汇总")
+    day, value = _q(c["time"]["col"]), _q(measure["col"])
+    month = _time_bucket(c["time"]["col"], "month")
+    end = f"date({day}) = date({day}, 'start of month', '+1 month', '-1 day')"
+    valid = " AND ".join(f"{_q(k)} IS NOT NULL" for k in keys)
+    where = " AND ".join(_filter_sql(f) for f in c["filters"])
+    select = [f"{month} AS p", *[f"{_q(k)} AS k{i}" for i,k in enumerate(keys)]]
+    positions = ", ".join(str(i+1) for i in range(len(select)))
+    select.append(f"CASE WHEN {valid} AND COUNT(CASE WHEN {end} THEN 1 END) = 1 "
+                  f"THEN MAX(CASE WHEN {end} THEN {value} END) END AS qty")
+    inner = f"SELECT {', '.join(select)} FROM {_q(c['table'])}"
+    if where:
+        inner += " WHERE " + where
+    inner += " GROUP BY " + positions
+    labels = (['p AS "期间"'] if grain else []) + [f"k{keys.index(k)} AS {_q(k)}" for k in dimensions]
+    group = ", ".join(str(i+1) for i in range(len(labels)))
+    labels.append(f"CASE WHEN COUNT(qty) = COUNT(*) THEN SUM(qty) END AS {_alias(c['name'])}")
+    sql = f"WITH snapshots AS ({inner}) SELECT {', '.join(labels)} FROM snapshots"
+    if not grain:
+        sql += " WHERE p = (SELECT MAX(p) FROM snapshots)"
+    if group:
+        sql += " GROUP BY " + group
+        if order:
+            sql += " ORDER BY " + group
+    return sql
+
+
 def compile_sql(contract, grain=None, dimensions=None, order=True):
     """由契约确定性生成 SQLite SQL。
 
@@ -289,7 +375,11 @@ def compile_sql(contract, grain=None, dimensions=None, order=True):
         raise ValueError("指标未绑定表,无法编译")
     if agg not in AGGS:
         raise ValueError("指标缺少合法聚合方式,无法编译")
-    if agg == "count" and not col:
+    if agg == "period_end":
+        return _closing_sql(c, grain, dimensions or [], order)
+    if agg == "ratio":
+        expr = ratio_expression(c, _q(col), _q(c["measure"]["denominator"]))
+    elif agg == "count" and not col:
         expr = "COUNT(*)"
     elif agg == "count_distinct":
         expr = f"COUNT(DISTINCT {_q(col)})"
@@ -348,7 +438,10 @@ def schema_missing(db_path, contract, *, connection=None):
         if connection is None:
             con.close()
     wanted = []
-    mc = (c.get("measure") or {}).get("col")
+    measure = c.get("measure") or {}
+    wanted.extend(measure.get("keys") or [])
+    wanted.append(measure.get("denominator"))
+    mc = measure.get("col")
     if mc:
         wanted.append(mc)
     wanted += [f.get("col") for f in (c.get("filters") or [])]
@@ -362,6 +455,8 @@ def schema_missing(db_path, contract, *, connection=None):
 _ALGEBRA = {
     "sum": ("additive", "可以相加"), "count": ("additive", "可以相加"),
     "min": ("rollup", "可以从细粒度取最值上卷,不能相加"), "max": ("rollup", "可以从细粒度取最值上卷,不能相加"),
+    "ratio": ("reconstructible", "分别汇总分子和分母后计算比率"),
+    "period_end": ("semi_additive", "按对象汇总月末快照，跨月取最后一期"),
     "avg": ("reconstructible", "不能直接相加或再求平均,要用合计除以计数重算"),
     "count_distinct": ("opaque", "不能相加也不能上卷,换粒度要回到明细重算"),
 }
@@ -380,7 +475,11 @@ def describe(contract):
     """契约的一行计算规则文本(供计算规则卡与问数上下文):SUM(amount) WHERE status != 'cancelled' 按 order_date/month。"""
     m = contract.get("measure") or {}
     agg, col = (m.get("agg") or "").upper(), m.get("col") or "*"
-    if agg == "COUNT_DISTINCT":
+    if agg == "RATIO":
+        expr = f"{m.get('basis')}，{ratio_expression(contract, col, m.get('denominator'))}"
+    elif agg == "PERIOD_END":
+        expr = f"期末值 SUM({col})，按 {', '.join(m.get('keys') or [])} 取月末唯一快照，缺失或重复返回空值"
+    elif agg == "COUNT_DISTINCT":
         expr = f"COUNT(DISTINCT {col})"
     else:
         expr = f"{agg}({col})"
@@ -520,7 +619,8 @@ def adjudicate(db_path, contract, ir=None, references=None, tol=DEFAULT_TOLERANC
 
 
 def _failed_adjudication(contract, evidence, error):
-    contract["evidence"] = {**evidence, "error": error}
+    reference = (contract.get("evidence") or {}).get("reference")
+    contract["evidence"] = {**evidence, "reference": reference, "error": error}
     if contract.get("status") not in ("certified", "deprecated"):
         contract.update(status="candidate", candidate=True)
     return contract
@@ -558,7 +658,7 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
         elif ref.get("kind") == "sql" and ref.get("sql"):
             rres = execute(db_path, ref["sql"], connection=con)
             if rres.get("error"):
-                best = best or {"source": ref.get("source", ""), "kind": "sql",
+                best = best or {**ref, "source": ref.get("source", ""), "kind": "sql",
                                 "note": "参照 SQL 无法执行:" + rres["error"], "match": None}
                 continue
             # 参照带分组时,按参照的形状重新编译本指标再比;分组列取参照的非数值列
@@ -572,11 +672,11 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
                         raise ValueError(";".join(missing_dims))
                     mine = execute(db_path, compile_sql(c, grain=grain, dimensions=dims), connection=con)
                 except ValueError as exc:
-                    best = best or {"source": ref.get("source", ""), "kind": "sql",
+                    best = best or {**ref, "source": ref.get("source", ""), "kind": "sql",
                                     "note": f"无法按参照形状编译:{exc}", "match": None}
                     continue
                 if mine.get("error"):
-                    best = best or {"source": ref.get("source", ""), "kind": "sql",
+                    best = best or {**ref, "source": ref.get("source", ""), "kind": "sql",
                                     "note": "按参照形状执行失败:" + mine["error"], "match": None}
                     continue
         else:
@@ -652,15 +752,14 @@ def upsert_layers(ir, contracts):
     for k, arr in layers.items():
         for i, m in enumerate(arr):
             if isinstance(m, dict):
-                for key in (m.get("id"), m.get("name")):
-                    if key:
-                        index.setdefault(str(key), (k, i))
+                key = m.get("id") or m.get("name")
+                if key:
+                    index.setdefault(str(key), (k, i))
     for c in contracts:
-        hit = index.get(str(c.get("id"))) or index.get(str(c.get("name")))
+        hit = index.get(str(c.get("id") or c.get("name")))
         if hit is None:
             layers[c["layer"]].append(c)
             index[str(c["id"])] = (c["layer"], len(layers[c["layer"]]) - 1)
-            index.setdefault(str(c["name"]), index[str(c["id"])])
             stat["added"] += 1
             continue
         k, i = hit
@@ -685,7 +784,7 @@ def upsert_layers(ir, contracts):
 
 
 def _same_caliber(a, b):
-    fields = ("table", "entity", "measure", "filters", "time", "dimensions", "inputs", "formula")
+    fields = ("table", "entity", "unit", "measure", "filters", "time", "dimensions", "inputs", "formula")
     try:
         ca, cb = normalize(a), normalize(b)
     except ValueError:

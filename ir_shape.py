@@ -1,17 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""IR 形状兼容规则的集中定义。
-
-系统里并存两种 IR 形状:示例图谱用 ``links``(端点键 source/target),构建产物用
-``relations``(端点键 source_concept/target_concept)。这条兼容规则此前在
-server / cq_check / drift_check / compat_check / module_split / health_check
-六处各抄一份——形状一旦扩展(如第三种端点键),就要改六个地方且极易漏改。
-对象可指代名称的取名规则同理,cq_check 与 intent_check 各有一份且**不一致**:
-intent_check 少收了 app 形状的 ``tables``,多表概念在意图核验里无法按表名指代。
-
-本模块只依赖 stdlib,供全部确定性检查模块与 server 共同 import。
-"""
+"""统一读取两种版本的本体模型，保留对象标识、表绑定和关系角色。"""
 from __future__ import annotations
+
+
+SEMANTIC_DISPUTES = ("fail", "rejected", "disputed")
+SEMANTIC_REVIEWED = (*SEMANTIC_DISPUTES, "pass", "approved", "model_supported")
+
+
+def semantic_status(relation):
+    """新版语义审核状态优先，旧记录沿用 semantic。"""
+    return relation.get("semantic_status") or relation.get("semantic") or ""
+
+
+def table_bindings(obj):
+    """按原顺序保留所有物理表映射，单表字段与列表中的重复项只记一次。"""
+    tables = obj.get("tables") or []
+    if isinstance(tables, str):
+        tables = [tables]
+    return list(dict.fromkeys(t.strip() for t in [obj.get("table"), *tables]
+                              if isinstance(t, str) and t.strip()))
+
+
+def field_count(obj):
+    """保留旧版模型登记的字段数，只有明细时按明细计数。"""
+    return next((n for n in (obj.get("field_count"), obj.get("attr_count"))
+                 if type(n) is int and n >= 0), len(obj.get("attrs") or []))
+
+
+def single_table(obj):
+    tables = table_bindings(obj)
+    return tables[0] if len(tables) == 1 else ""
 
 
 def scenario(ir):
@@ -60,6 +79,34 @@ def rel_ref(r):
     return f"rel:{s}->{t}" + (f"#{role}" if role else "")
 
 
+def object_aliases(objects):
+    """同名对象不能通过名称绑定，明确给出的对象主键优先。"""
+    by_name, ids = {}, {}
+    for obj in objects:
+        key = obj.get("id") or obj.get("name")
+        name = obj.get("name")
+        if name:
+            by_name[name] = key if name not in by_name else None
+        if key:
+            ids[key] = key
+    return {**by_name, **ids}
+
+
+def bound_relations(ir):
+    """把旧记录的名称端点解析为对象主键，不改写原始记录。"""
+    aliases = object_aliases(ir.get("objects") or [])
+    rows, sk, tk = rels(ir)
+    for row in rows:
+        source, target = row.get(sk), row.get(tk)
+        yield {**row, "source": aliases.get(source, source), "target": aliases.get(target, target)}
+
+
+def relation_key(r):
+    """保留已有关系标识，兼容只有端点、角色或业务动词的历史记录。"""
+    return str(r.get("relation_id") or r.get("id") or
+               (rel_ref(r) if rel_role(r) or not r.get("verb") else rel_ref(r) + "#" + str(r["verb"])))
+
+
 def parse_rel_ref(ref):
     """rel:<源>-><目标>[#<角色>] → (源, 目标, 角色或 None);写法不对返回 None。
     角色为 None 表示调用方没有指明角色,由查找方决定是否有歧义。"""
@@ -99,21 +146,9 @@ def name_variants(o):
 
 
 def obj_names(o):
-    """一个对象的全部可指代名称——把自然语言词锚定到对象时用。
-
-    app 形状的对象没有 id、可绑多张表(``tables``);demo 形状则 id/name/cn/table
-    都可能被业务人员用来指代;DR-027 的业务别名(``aliases``)两种形状都有。
-    统一取超集:少收一个键的后果是「明明存在的对象说找不到」,比多收严重得多。
-    """
-    out = []
-    for k in ("id", "name", "cn", "table"):
-        v = o.get(k)
-        if isinstance(v, str) and v.strip():
-            out.append(v.strip())
-    for a in (o.get("aliases") or []):
-        if isinstance(a, str) and a.strip():
-            out.append(a.strip())
-    for t in (o.get("tables") or []):
-        if isinstance(t, str) and t.strip():
-            out.append(t.strip())
-    return out
+    """返回去重后的对象标识、名称、业务别名和绑定表名。"""
+    aliases = o.get("aliases") or []
+    if isinstance(aliases, str):
+        aliases = [aliases]
+    values = [o.get("id"), o.get("name"), o.get("cn"), *table_bindings(o), *aliases]
+    return list(dict.fromkeys(v.strip() for v in values if isinstance(v, str) and v.strip()))

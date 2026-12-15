@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
     "incomplete_sample_evidence_is_flagged", "pending_filter_is_default_only_when_something_is_pending",
     "unreviewed_verified_rows_are_not_labelled_pending", "text_and_status_filters_and_paging",
     "batch_uses_only_visible_selected_rows", "set_aside_relations_are_listed_and_can_be_added_back",
-    "samples_are_fetched_on_demand_and_late_results_are_dropped",
+    "samples_are_fetched_on_demand_and_late_results_are_dropped", "review_follows_role_and_revision",
 ])
 def test_review_ui_behavior(case):
     node = shutil.which("node")
@@ -27,4 +27,4 @@ def test_review_ui_behavior(case):
 def test_review_module_is_loaded_and_submissions_are_attributed():
     html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
     assert "/assets/modules/review.js" in html and "/assets/styles/review.css" in html
-    assert "source=RVM.graphPage?'graph':'review'" in html          # 评审台与图谱页的决定不再记成外部调用
+    assert "source=review.graphPage?'graph':'review'" in html          # 评审台与图谱页的决定不再记成外部调用

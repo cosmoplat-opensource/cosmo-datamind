@@ -22,7 +22,9 @@ def test_inline_handlers_do_not_put_html_escaped_text_inside_js_strings():
 def test_server_strings_are_escaped_before_reaching_innerhtml():
     assert "<h3>${esc(n)} · 字段</h3>" in MODULES["catalog.js"]
     assert "(rd.sources||[]).map(esc).join('、')" in INDEX
-    assert "esc(SB[rd.status]||rd.status)" in INDEX
+    assert "esc(RV_STATUS[rd.status]||rd.status)" in INDEX
+    assert "esc(RV_STATUS[r.status] || r.status" in MODULES["review.js"]
+    assert "jsAttr(target)" in INDEX and "esc(rd.role)" in INDEX
     assert ".map(([v,n])=>esc(v)+'×'+n)" in INDEX and ".map(([k,n])=>esc(KNM(k))+':'+n)" in INDEX
 
 

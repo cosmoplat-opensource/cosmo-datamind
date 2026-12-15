@@ -33,16 +33,19 @@ def test_governance_cycle():
         page.fill("#gv_document", "已交付订单金额（别名：交付订单金额、回款金额）")
         page.fill("#gv_sql", "SELECT SUM(amount) AS total FROM fact_sales_order WHERE status='delivered'")
 
-        def review():
+        def review(select_alias=False):
             page.click("[data-op=draft]")
             expect(page.locator("[data-op=publish]")).to_be_disabled()
+            if select_alias:
+                page.check('[data-alias="交付订单金额"]')
             page.fill('[aria-label="技术复核人"]', "数据同事")
             page.click("[data-op=technical]")
             expect(page.locator("[data-op=publish]")).to_be_enabled()
             page.locator('#gv_records details[open] [aria-label="复核人"]').first.fill("业务同事")
 
-        review()
-        page.check('[data-alias="交付订单金额"]')
+        review(select_alias=True)
+        expect(page.locator('[aria-label="核对业务口径"]')).to_have_attribute("readonly", "")
+        expect(page.locator('[data-alias="交付订单金额"]')).to_have_count(0)
         page.click("[data-op=publish]")
         expect(page.locator("#gv_alerts")).to_contain_text("待处理")
         expect(page.locator("#quality_kpis")).to_contain_text("错误级检查项")

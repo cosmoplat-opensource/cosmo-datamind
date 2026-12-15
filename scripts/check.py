@@ -78,14 +78,19 @@ def run_check(name, args, env, reports, results):
             log.write(f"\nFAIL: acceptance process exceeded {timeout} seconds\n")
             code = 124
         finally:
-            if os.name == "posix":
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            elif process.poll() is None:
-                process.kill()
-            process.wait()
+            # 正常返回时 wait 已回收子进程。只在超时或中断时终止未退出的任务。
+            if process.poll() is None:
+                if os.name == "posix":
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    except PermissionError as exc:
+                        log.write(f"无法终止检查进程组，改为终止子进程。{exc}\n")
+                        process.kill()
+                else:
+                    process.kill()
+                process.wait()
     results.append({"name": name, "exit_code": code,
                     "seconds": round(time.monotonic() - start, 3), "log": f"{name}.log"})
     (reports / "summary.json").write_text(json.dumps(results, indent=2) + "\n")

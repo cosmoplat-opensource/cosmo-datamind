@@ -19,12 +19,10 @@ _qi = lambda s: '"' + str(s).replace('"', '""') + '"'
 
 
 def _signals(con, table, col):
-    """取一列的 distinct 集合、非空计数与**候选键唯一性**。
+    """返回非空值集合、非空行数和候选键唯一性判定。
 
-    唯一性判定与 `sqlite_evidence.relation_signals` 逐值对齐:比较**总行数**与 distinct 非空值数
-    (即 SQL 的 `COUNT(*)` vs `COUNT(DISTINCT col)`)——含 NULL 的列因此判为**不唯一**,
-    这正是候选键的语义(可为空就不是键)。若先剔 NULL 再比,会把含空值的列误判为唯一,
-    评测台就会比生产宽松,结论无法迁移。
+    与 sqlite_evidence.relation_signals 采用同一判定规则。总行数须大于零，
+    且等于非空去重值数。存在缺值或重复值时，不能据此将该列认定为候选键。
     """
     try:
         vals = [r[0] for r in con.execute(f'SELECT t.{_qi(col)} FROM {_qi(table)} AS t')]
