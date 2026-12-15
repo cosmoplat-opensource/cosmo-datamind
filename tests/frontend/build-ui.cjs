@@ -291,6 +291,7 @@ const cases = {
     await f.ctx.egLLMSave(button);
     assert.equal(button.disabled,false);
     assert.equal(calls[0].model,'local');
+    assert.equal(Object.hasOwn(calls[0],'key'),false);
     assert.equal(f.run('EG.llm.ready'),true);
     await f.ctx.egLLMClear(button);
     assert.equal(button.disabled,false);
@@ -302,6 +303,12 @@ const cases = {
     assert.deepEqual(calls[2],{base:'',key:'',model:'',timeout:'',max_tokens:''});
     assert.equal(f.run('EG.llm.ready'),false);
     assert.equal(refreshes,2);
+    f.run("EG.llm.env_locked=['model','base']");
+    f.$('#eg_l_key').value='explicit-local-test';
+    await f.ctx.egLLMSave(button);
+    assert.equal(calls[3].key,'explicit-local-test');
+    assert.equal(Object.hasOwn(calls[3],'model'),false);
+    assert.equal(Object.hasOwn(calls[3],'base'),false);
   },
   async engine_empty_registry() {
     const f=fixture();f.ctx.egRenderLLM=()=>{};

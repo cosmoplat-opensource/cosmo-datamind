@@ -1399,7 +1399,7 @@ async function egUpdateLLM(btn,llm){
 async function egLLMSave(btn){
  const settings=egLLMBody();
  if(!settings.key.trim())delete settings.key;
- for(const field of EG.llm?.env_locked||[])delete settings[field];
+ for(const field of EG?.llm?.env_locked||[])delete settings[field];
  const r=await egUpdateLLM(btn,settings);
  if(!r)return;
  const ready=!!r.llm?.ready;
