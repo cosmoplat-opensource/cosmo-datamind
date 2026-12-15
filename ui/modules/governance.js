@@ -231,6 +231,8 @@ function govMetric(d){
 function govCheckSummary(result){
  if(!Array.isArray(result.quality_checks))return '';
  if(!result.quality_checks.length)return '<div class="muted">字段质量未检查，未命中适用的已发布规则。</div>';
- return '<details><summary class="muted">字段质量 · '+result.quality_checks.length+' 条适用规则通过</summary>'+
- result.quality_checks.map(c=>'<div class="step">'+[c.name,c.version,c.path?.join(' ← ')||c.field,c.rows+' 行',c.checked_at].filter(Boolean).map(esc).join(' · ')+'</div>').join('')+'</details>';
+ const passed=result.quality_checks.filter(c=>c.state==='passed').length;
+ const text=passed===result.quality_checks.length?passed+' 条适用规则通过':result.quality_checks.length+' 条检查记录，确认通过 '+passed+' 条';
+ return '<details><summary class="muted">字段质量 · '+text+'</summary>'+
+ result.quality_checks.map(c=>'<div class="step">'+[c.name,c.version,c.path?.join(' ← ')||c.field,c.rows==null?'':c.rows+' 行',c.checked_at].filter(Boolean).map(esc).join(' · ')+'</div>').join('')+'</details>';
 }

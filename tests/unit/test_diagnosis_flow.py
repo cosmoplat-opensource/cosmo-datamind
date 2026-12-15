@@ -114,3 +114,20 @@ def test_stream_old_adapter_and_failure(monkeypatch, runtime_queue):
     rt, calls = runtime_queue("x")
     assert server._llm_turn(rt, "sid", "q", 20, task="narrative") == (True, "x")
     assert "model" not in calls[0][1]
+
+
+def test_partial_query_is_not_treated_as_a_complete_series(make_sqlite, runtime_queue):
+    db = make_sqlite({"t": ("id INTEGER, note TEXT", [(1, "短"), (2, "长" * 50000)])})
+    results = [{"title": "按编号倒序", "sql": "SELECT * FROM t ORDER BY id DESC"}]
+    item = results[0]
+    item["data"] = server.q(item["sql"], db=db, limit=1)
+    _, calls = runtime_queue("不应调用")
+    for summary in (server._rule_summary(results), server._qa_history_summary(results)):
+        assert "仅返回前 1 行" in summary and "1 个单元格" in summary and "最新" not in summary
+    assert server.narrative_llm("结果", results, []) is None
+    item["data"] = {"rows": [{"note": "长" * 4000}]}
+    assert server.narrative_llm("结果", results, []) is None
+    assert not calls
+    item["data"] = {"rows": []}
+    assert "返回 0 行" in server._qa_history_summary(results)
+    assert "最后一行" not in server._qa_history_summary(results)

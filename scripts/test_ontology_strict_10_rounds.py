@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import sys
@@ -22,6 +21,11 @@ import time
 import uuid
 
 import requests  # type: ignore[import-untyped]
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from runtime_settings import service_url
 
 
 CQ_SUPPLIER = "哪些供应商的采购订单交付延期且质量评分低？"
@@ -31,7 +35,7 @@ CQ_METRIC = "营业收入、毛利率和计划达成率分别由哪些表与字�
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default=os.environ.get("DATAMIND_URL", "http://127.0.0.1:8093"))
+    ap.add_argument("--url", default=service_url())
     ap.add_argument("--workdir", required=True, help="被测服务的 workdir 绝对路径")
     ap.add_argument("--graph", required=True, help="已完成的 108 表构建产物")
     ap.add_argument("--report", required=True, help="JSON 测试报告路径")

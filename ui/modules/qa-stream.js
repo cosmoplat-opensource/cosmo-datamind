@@ -255,17 +255,7 @@ async function dqAsk(q, ac) {
         elapsed: done.elapsed,
         session: done.session,
         steps: done.steps,
-        results: (done.results || []).map((r) => ({
-          title: r.title,
-          result_id: r.result_id,
-          sql: r.sql,
-          chart: r.chart,
-          data: {
-            columns: r.data.columns,
-            rows: (r.data.rows || []).slice(0, DQ_HIST_ROWS),
-            total_rows: (r.data.rows || []).length,
-          },
-        })),
+        results: (done.results || []).map(dqStoredResult),
       };
       myConv.turns.push({ q, d: dT });
       if (!myConv.title) myConv.title = q;

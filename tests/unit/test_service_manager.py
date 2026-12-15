@@ -68,9 +68,9 @@ def test_valid_restart_keeps_configured_target_and_stop_start_order(tmp_path, mo
     monkeypatch.setattr(service.sys, "argv", ["service.py", "restart", "--env-file", str(path)])
     calls = []
     monkeypatch.setattr(service, "stop", lambda: calls.append("stop"))
-    monkeypatch.setattr(service, "start", lambda env: calls.append(("start", env["DATAMIND_DB"], env["DATAMIND_PORT"])))
+    monkeypatch.setattr(service, "start", lambda env, **kw: calls.append(("start", env["DATAMIND_DB"], env["DATAMIND_PORT"], kw)))
     assert service.main() == 0
-    assert calls == ["stop", ("start", str(db), "18092")]
+    assert calls == ["stop", ("start", str(db), "18092", {"env_file_loaded": True})]
 
 
 @pytest.fixture
@@ -157,9 +157,14 @@ def test_start_waits_for_database_and_reports_code_changes(deployment, monkeypat
     service.start(deployment)
     assert json.loads(capsys.readouterr().out)["database_ready"]
     monkeypatch.setattr(service, "owned_pid", lambda: 42)
-    monkeypatch.setattr(service, "urlopen", Mock(side_effect=OSError("stopped")))
     service.start(deployment)
-    assert not json.loads(capsys.readouterr().out)["database_ready"]
+    assert not json.loads(capsys.readouterr().out)["env_file_loaded"]
+    monkeypatch.setattr(service, "urlopen", Mock(side_effect=OSError("stopped")))
+    with pytest.raises(RuntimeError, match="different address"):
+        service.start({**deployment, "DATAMIND_PORT": "8093"})
+    with pytest.raises(RuntimeError, match="not ready"):
+        service.start(deployment)
+    assert not service.get_status()["database_ready"]
     assert service.subprocess.run.call_count == 1
     (tmp_path / "server.py").write_text("release=2")
     with pytest.raises(RuntimeError, match="older"):
@@ -203,3 +208,27 @@ def test_cli_without_active_service(deployment, monkeypatch, action, code):
     monkeypatch.setattr(service, "start", Mock())
     assert service.main() == code
     assert service.start.call_count == int(action == "start")
+
+
+def test_restart_rejects_unreadable_database_or_busy_new_port_before_stop(deployment, tmp_path, monkeypatch):
+    database = tmp_path / "local.db"
+    monkeypatch.setattr(service, "owned_pid", lambda: 42)
+    monkeypatch.setattr(service, "get_status", lambda: {"url": "http://127.0.0.1:8092"})
+    monkeypatch.setattr(service.sys, "argv", ["service.py", "restart", "--port", "8093"])
+    monkeypatch.setattr(service, "stop", lambda: pytest.fail("must preserve the running service"))
+    database.write_bytes(b"invalid sqlite header")
+    assert service.main() == 1
+    assert database.read_bytes() == b"invalid sqlite header"
+    database.write_bytes(b"")
+    service.socket.socket.return_value.__enter__.return_value.connect_ex.return_value = 0
+    assert service.main() == 1
+
+
+@pytest.mark.parametrize("resource", ["skills_seed/demo/SKILL.md", "drivers/Bridge.java",
+                                     "domains/robotics/resources/input.json", "benchmark/questions.json"])
+def test_service_tracks_runtime_resources(deployment, tmp_path, resource):
+    before = service.source_digest()
+    file = tmp_path / resource
+    file.parent.mkdir(parents=True)
+    file.write_text("first")
+    assert service.source_digest() != before

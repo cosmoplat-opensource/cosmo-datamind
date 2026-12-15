@@ -6,6 +6,8 @@ Concurrency is provided by gthread until those states are externalized.
 """
 import os
 
+from runtime_settings import listen_port
+
 
 def _bounded_env(name, default, low, high):
     try:
@@ -16,7 +18,7 @@ def _bounded_env(name, default, low, high):
 
 
 _host = os.environ.get("DATAMIND_HOST") or "127.0.0.1"
-_port = _bounded_env("DATAMIND_PORT", 8092, 1, 65535)
+_port = listen_port()
 
 bind = f"{_host}:{_port}"
 workers = 1

@@ -1,7 +1,6 @@
 """DataMind MCP servers share a stdlib-only HTTP client and stdio transport."""
 
 import json
-import os
 import re
 import sys
 import urllib.error
@@ -14,15 +13,6 @@ _LOG_CTRL = re.compile(r"\r\n|[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 def _log(msg):
     """控制字符转义后写入标准错误，标准输出只传输协议消息。"""
     print(_LOG_CTRL.sub("␊", str(msg)), file=sys.stderr, flush=True)
-
-
-def _default_base():
-    """默认服务地址由 DATAMIND_HOST/PORT 组合而来,与 server.py 的监听配置同源。
-    服务端绑全网卡时客户端仍走回环(0.0.0.0 不是可连接地址)。"""
-    host = os.environ.get("DATAMIND_HOST") or "localhost"
-    if host in ("0.0.0.0", "::"):
-        host = "localhost"
-    return "http://%s:%s" % (host, os.environ.get("DATAMIND_PORT") or "8092")
 
 
 def request_json(service, url, method, payload, timeout, headers=None):

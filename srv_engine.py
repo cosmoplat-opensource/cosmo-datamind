@@ -64,20 +64,13 @@ ENGINE_CFG_F = os.path.join(WORK, "engine_config.json")
 # 而这恰是「不接上游引擎也能用」的唯一通路,配不了等于这条路只对读过源码的人开放。
 LLM_ENV = {"base": "DATAMIND_LLM_BASE", "key": "DATAMIND_LLM_KEY", "model": "DATAMIND_LLM_MODEL",
            "timeout": "DATAMIND_LLM_TIMEOUT", "max_tokens": "DATAMIND_LLM_MAX_TOKENS"}
-# 启动时就存在的 LLM 环境变量:这些由部署方注入,界面一律不覆盖。
-# 必须在进程启动、尚未应用本地配置之前快照 —— 之后 _apply_engine_cfg 会把配置写进
-# os.environ,那时再判断就分不清「运维注入」与「界面保存」了。
-_ENV_LOCKED_AT_BOOT = {v for v in ("DATAMIND_LLM_BASE", "DATAMIND_LLM_KEY", "DATAMIND_LLM_MODEL",
-                                   "DATAMIND_LLM_TIMEOUT", "DATAMIND_LLM_MAX_TOKENS")
-                       if os.environ.get(v)}
-
 # 本地自建端点的默认前缀:不写死 IP —— 各家 vLLM/Ollama 的监听地址与端口并不一致,
 # 部署方用 DATAMIND_LOCAL_LLM_BASE 覆盖即可,界面上的「一键填入」随之跟着变。
 LOCAL_LLM_BASE = os.environ.get("DATAMIND_LOCAL_LLM_BASE") or "http://localhost:8000/v1"
 
 LLM_PRESETS = [   # 常见服务商的端点前缀,供界面一键填入;模型名随各家版本变动,故只给端点
     {"id": "zhipu", "name": "智谱 GLM", "base": "https://open.bigmodel.cn/api/coding/paas/v4"},
-    {"id": "deepseek", "name": "DeepSeek", "base": "https://api.deepseek.com/v1"},
+    {"id": "deepseek", "name": "DeepSeek", "base": "https://api.deepseek.com"},
     {"id": "moonshot", "name": "Moonshot Kimi", "base": "https://api.moonshot.cn/v1"},
     {"id": "dashscope", "name": "阿里百炼", "base": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
     {"id": "openai", "name": "OpenAI", "base": "https://api.openai.com/v1"},
@@ -85,6 +78,8 @@ LLM_PRESETS = [   # 常见服务商的端点前缀,供界面一键填入;模型�
 ]
 ENGINE_KEY_VARS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
                    "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY"]
+# 应用本地配置前记录部署方指定的字段。后续界面保存的值也会写入进程环境。
+_ENV_LOCKED_AT_BOOT = {v for v in (*LLM_ENV.values(), *ENGINE_KEY_VARS) if os.environ.get(v)}
 ENGINE_MODEL_OPTS = {
     # 以下是界面候选项。实际可用的模型和别名取决于本机运行时、账号和服务端配置。
     "claude-code": ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-fable-5",
@@ -123,13 +118,17 @@ def _apply_engine_cfg(cfg):
     _llm = cfg.get("llm") or {}
     for fld, var in LLM_ENV.items():
         v = str(_llm.get(fld) or "").strip()
-        # 「环境变量优先」只对启动时由部署方注入的变量成立(DR-096)。此前按「变量当前有值」判断,
-        # 而上一次应用配置时写入的值也算「有值」:换服务商后地址与模型不更新,只有 Key 更新,
-        # 新 Key 被发往旧端点。Key 一直允许配置补位,这里保持不变。
-        if var in _ENV_LOCKED_AT_BOOT and fld != "key":
+        if var in _ENV_LOCKED_AT_BOOT:
             continue
-        if v: os.environ[var] = v
-        elif var not in _ENV_LOCKED_AT_BOOT: os.environ.pop(var, None)
+        if fld == "key" and v:
+            configured = str(_llm.get("base") or "").strip().rstrip("/")
+            active = os.environ.get(LLM_ENV["base"], "").strip().rstrip("/")
+            if not configured or configured != active:
+                v = ""
+        if v:
+            os.environ[var] = v
+        else:
+            os.environ.pop(var, None)
     try:                                            # 端点变了要重新注册,否则改完仍用旧实例
         import agent_runtime as _arx, openai_runtime as _orx
         _orx.register(_arx)

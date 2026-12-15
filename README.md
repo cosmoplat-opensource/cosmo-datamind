@@ -18,7 +18,7 @@ cd cosmo-datamind
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
+python server.py
 ```
 
 打开 [本地工作台](http://127.0.0.1:8092)，在“本体图谱”中选择对象查看绑定的数据表，点击连线查看连接键与验证依据。示例库含 108 张合成数据表，覆盖销售、采购、生产、质量和能耗等业务。本机后台运行可用 `./start.sh`，用 `./status.sh` 查看状态，`./stop.sh` 停止服务。向其他用户开放访问时，需在反向代理上配置身份认证和 TLS。[示例数据说明](examples/README-demo.md) · [部署指南](INSTALL.md) · [安全说明](SECURITY.md)

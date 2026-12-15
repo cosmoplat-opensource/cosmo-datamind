@@ -1,6 +1,7 @@
 """Fallbacks for unavailable engines, source snapshots and incomplete metadata."""
 
 import logging
+from pathlib import Path
 import socket
 import sys
 import urllib.request
@@ -29,9 +30,9 @@ def test_invalid_environment_and_sanitization(monkeypatch, tmp_path):
     assert not hasattr(server._QA_HOST, "missing_member")
     record = logging.makeLogRecord({"msg": "%d", "args": ("invalid",)})
     assert server._LogSanitizer().filter(record)
-    monkeypatch.setenv("TEST_DIR", " ")
+    monkeypatch.setenv("DATAMIND_ENGINE_DIR", " ")
     monkeypatch.setenv("TEST_INT", "not-number")
-    assert server._env_dir("TEST_DIR", "default") == "default"
+    assert server.configured_path("DATAMIND_ENGINE_DIR") == str(Path(server.HERE).parent / "ontology-engine")
     assert server._positive_int_env("TEST_INT", 2048) == 2048
     for host in ("0.0.0.0", "invalid host"):
         with pytest.raises(ValueError):
@@ -357,3 +358,33 @@ def test_negative_metric_observations_are_not_automatically_anomalies(monkeypatc
     monkeypatch.setattr(server, "q", Mock(return_value={"rows": [{"mn": -5, "mx": 5, "av": 0, "n": 2, "neg": 1}]}))
     row, = server._metric_baselines([{"table": "orders", "name": "毛利", "col": "margin"}])
     assert "观测区间[-5, 5]" in row and "1 行为负值" in row and "取决于业务规则" in row
+
+
+def test_ui_version_includes_nested_resources_and_deletions(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(server, "HERE", str(tmp_path))
+    root = tmp_path / "ui"
+    client = server.app.test_client()
+
+    def version():
+        response = client.get("/api/uiver")
+        assert response.cache_control.no_store
+        return response.json["v"]
+
+    assert version() == 0
+    (root / "modules" / "graph").mkdir(parents=True)
+    (root / "index.html").touch()
+    initial = version()
+    assert 0 < initial < 2**53 and version() == initial
+    module = root / "modules/graph/view.js"
+    module.write_text("v1")
+    os.utime(module, (1000, 1000))
+    first = version()
+    module.write_text("v2 changed")
+    os.utime(module, (1000, 1000))
+    assert len({initial, first, version()}) == 3
+    module.unlink()
+    assert version() == initial
+    (root / "modules/graph/view.css").touch()
+    assert version() != initial

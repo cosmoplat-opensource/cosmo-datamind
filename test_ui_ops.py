@@ -17,10 +17,9 @@
 import asyncio, os, sys
 from tests.browser_runtime import browser_executable, close_browser, managed_playwright
 
-# 被测地址:优先 DATAMIND_URL,否则由服务端同一套 DATAMIND_HOST/PORT 组合而来
-# ——不写死 IP 字面量,免得它与 server 的实际监听配置各自漂移。
-B = os.environ.get("DATAMIND_URL") or "http://%s:%s" % (
-    os.environ.get("DATAMIND_HOST") or "localhost", os.environ.get("DATAMIND_PORT") or "8092")
+from runtime_settings import service_url
+
+B = service_url()
 R = {"p": [], "f": [], "s": []}
 def ok(n, extra=""):  R["p"].append(n); print(f"  ✓ {n}" + (f"  {extra}" if extra else ""))
 def bad(n, why=""):   R["f"].append(f"{n} :: {why}"); print(f"  ✗ {n} :: {why}")

@@ -56,3 +56,10 @@ def test_variant_changes_planner_instruction(monkeypatch):
         finally:
             server._PLAN_VARIANT.reset(tok)
     assert len(set(seen)) == 3
+
+
+def test_partial_rows_do_not_form_a_false_majority():
+    rows = [{"n": 1}]
+    candidates = [{"rows": rows, "partial": True}, {"rows": rows, "partial": True}, {"rows": rows}]
+    selected, info = server._vote_candidates("q", candidates, chooser=lambda _, groups: 2)
+    assert selected == 2 and info == {"groups": 3, "votes": 1, "tie": True}

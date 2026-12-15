@@ -43,7 +43,8 @@ def engine_config_get():
         "hermes_provider": os.environ.get("HERMES_PROVIDER", ""),
         "model_options": ENGINE_MODEL_OPTS, "hermes_providers": ENGINE_HERMES_PROVIDERS,
         "task_models": {t: (cfg.get("task_models") or {}).get(t, "") for t in ENGINE_TASKS},
-        "keys": {v: _mask_key(keys.get(v) or os.environ.get(v, "")) for v in ENGINE_KEY_VARS},
+        "keys": {v: _mask_key(os.environ.get(v) or keys.get(v, "")) for v in ENGINE_KEY_VARS},
+        "locked_keys": [v for v in ENGINE_KEY_VARS if v in _ENV_LOCKED_AT_BOOT],
         "llm": {
             "base": os.environ.get(LLM_ENV["base"], ""),
             "key": _mask_key(os.environ.get(LLM_ENV["key"], "")),
@@ -52,11 +53,7 @@ def engine_config_get():
             "timeout": os.environ.get(LLM_ENV["timeout"], ""),
             "max_tokens": os.environ.get(LLM_ENV["max_tokens"], ""),
             "ready": "openai" in available(),
-            # env 注入的项不可经界面覆盖,前端据此置灰并说明原因。
-            # 判据只看「启动时该 env 是否存在」——与配置文件里存了什么无关:
-            # 原先拿两者比对,值恰好相同就漏判为未锁定。
-            "env_locked": [f for f, v in LLM_ENV.items()
-                           if f != "key" and v in _ENV_LOCKED_AT_BOOT],
+            "env_locked": [f for f, v in LLM_ENV.items() if v in _ENV_LOCKED_AT_BOOT],
         },
         "llm_presets": LLM_PRESETS})
 
@@ -68,7 +65,7 @@ def engine_config_set():
     if not isinstance(body, dict):
         return jsonify({"error": "配置必须为 JSON 对象"}), 400
     cfg = _load_engine_cfg()
-    removed_keys = []
+    changed_keys = []
     if "driver" in body:
         if body["driver"] not in available():
             return jsonify({"error": f"无此运行时: {body['driver']}", "available": available()}), 400
@@ -84,19 +81,39 @@ def engine_config_set():
             else: tm.pop(t, None)
     if isinstance(body.get("llm"), dict):                # OpenAI 兼容端点
         lm = cfg.setdefault("llm", {})
-        for fld in LLM_ENV:
-            if fld not in body["llm"]: continue
-            raw = body["llm"][fld]
+        patch = body["llm"]
+        previous = str(lm.get("base") or "").strip()
+        active = os.environ.get(LLM_ENV["base"], "").strip()
+        for fld, var in LLM_ENV.items():
+            if fld not in patch: continue
+            raw = patch[fld]
+            if fld in ("base", "key", "model") and raw is not None and not isinstance(raw, str):
+                return jsonify({"error": f"{fld} 须为字符串"}), 400
             v = "" if raw is None else str(raw).strip()
             if fld in ("timeout", "max_tokens") and v:
                 if len(v) > 400 or not v.isascii() or not v.isdecimal() or int(v) <= 0:
                     return jsonify({"error": f"{fld} 需为正整数"}), 400
             if fld == "base" and v and not v.startswith(("http://", "https://")):
                 return jsonify({"error": "端点地址须以 http:// 或 https:// 开头"}), 400
-            if v: lm[fld] = v[:400]
+            if len(v) > 400:
+                return jsonify({"error": f"{fld} 不能超过 400 个字符"}), 400
+            if v and var in _ENV_LOCKED_AT_BOOT and v != os.environ.get(var):
+                return jsonify({"error": f"{fld} 已由部署环境指定，无法在此修改"}), 400
+            if v: lm[fld] = v
             else:
                 lm.pop(fld, None)
-    # 端点配好却仍指向未注册的运行时,是最常见的「配了没反应」:自动切过去,并告知已切
+        # 地址和密钥属于同一配置。切换服务时不得沿用旧地址的密钥。
+        base = active if LLM_ENV["base"] in _ENV_LOCKED_AT_BOOT else lm.get("base", "")
+        if base and LLM_ENV["key"] in _ENV_LOCKED_AT_BOOT and base.rstrip("/") != active.rstrip("/"):
+            return jsonify({"error": "请在部署环境中同时设置端点地址和 API Key"}), 400
+        if not base or not lm.get("base") and "key" not in patch:
+            lm.pop("key", None)
+        elif lm.get("key"):
+            if "key" not in patch and str(lm.get("base")).rstrip("/") != previous.rstrip("/"):
+                return jsonify({"error": "更换端点地址时须同时提供对应的 API Key"}), 400
+            if "key" in patch:
+                lm["base"] = base
+    # 保存完整配置时切换到兼容驱动。
     _switched = ""
     if isinstance(body.get("llm"), dict) and "driver" not in body:
         _cur = cfg.get("driver") or os.environ.get("CLAW_DRIVER", "")
@@ -107,13 +124,17 @@ def engine_config_set():
         ks = cfg.setdefault("keys", {})
         for var, val in body["keys"].items():
             if var not in ENGINE_KEY_VARS: return jsonify({"error": f"不支持的 Key 变量: {var}"}), 400
+            if var in _ENV_LOCKED_AT_BOOT:
+                return jsonify({"error": f"{var} 已由部署环境指定，无法在此修改"}), 400
             val = str(val or "").strip()
-            if val: ks[var] = val[:200]
+            if len(val) > 200:
+                return jsonify({"error": f"{var} 不能超过 200 个字符"}), 400
+            changed_keys.append(var)
+            if val: ks[var] = val
             else:
                 ks.pop(var, None)
-                removed_keys.append(var)   # 清除须同步弹出进程 env
     _save_engine_cfg(cfg)
-    for var in removed_keys:
+    for var in changed_keys:
         os.environ.pop(var, None)
     _apply_engine_cfg(cfg)
     resp = engine_config_get()

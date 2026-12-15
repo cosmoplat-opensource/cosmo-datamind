@@ -262,3 +262,67 @@ def test_clear_saved_key_and_invalid_config_shape(monkeypatch):
     assert client.post("/api/engine/config", json=[]).status_code == 400
     assert client.post("/api/engine/config", json={"keys": {"OPENAI_API_KEY": ""}}).status_code == 200
     assert saved["keys"] == {} and "OPENAI_API_KEY" not in os.environ
+
+
+def test_saved_key_changes_only_with_matching_endpoint(monkeypatch, runtime_queue):
+    from copy import deepcopy
+
+    _clean_llm_env(monkeypatch)
+    runtime_queue()
+    _saved(monkeypatch)
+    saved = {"llm": {"base": SAVED_BASE, "key": SAVED_KEY}}
+    monkeypatch.setattr(bp_engine, "_load_engine_cfg", lambda: deepcopy(saved))
+    monkeypatch.setattr(bp_engine, "_save_engine_cfg", saved.update)
+    monkeypatch.setattr(bp_engine, "_apply_engine_cfg", lambda cfg: None)
+    client = server.app.test_client()
+
+    def update(**fields):
+        return client.post("/api/engine/config", json={"llm": fields})
+
+    other = "https://new.example.test/v1"
+    assert update(base=other).status_code == 400
+    assert update(key="x" * 401).status_code == 400
+    assert update(base=["bad"]).status_code == 400
+    assert saved["llm"] == {"base": SAVED_BASE, "key": SAVED_KEY}
+    assert update(base=SAVED_BASE + "/", model="m2").status_code == 200
+    assert saved["llm"]["key"] == SAVED_KEY
+    assert update(base=other, key="local-test").status_code == 200
+    assert saved["llm"]["base"] == other and saved["llm"]["key"] == "local-test"
+    assert update(base="").status_code == 200
+    assert "key" not in saved["llm"]
+
+
+def test_locked_engine_configuration_and_key_rotation(monkeypatch, runtime_queue):
+    from copy import deepcopy
+    import os
+
+    _clean_llm_env(monkeypatch)
+    runtime_queue()
+    _saved(monkeypatch)
+    locks = {"DATAMIND_LLM_BASE", "DATAMIND_LLM_KEY", "OPENAI_API_KEY"}
+    monkeypatch.setattr(bp_engine, "_ENV_LOCKED_AT_BOOT", locks)
+    monkeypatch.setattr(srv_engine, "_ENV_LOCKED_AT_BOOT", locks)
+    saved = {"llm": {"base": "https://other.example.test", "key": "previous"}}
+    monkeypatch.setenv("OPENAI_API_KEY", "deployment")
+    monkeypatch.setenv("MOONSHOT_API_KEY", "before")
+    monkeypatch.setattr(bp_engine, "_load_engine_cfg", lambda: deepcopy(saved))
+    monkeypatch.setattr(bp_engine, "_save_engine_cfg", saved.update)
+    monkeypatch.setattr(openai_runtime, "register", lambda ar: None)
+    client = server.app.test_client()
+    url = "/api/engine/config"
+    srv_engine._apply_engine_cfg(saved)
+    assert os.getenv("DATAMIND_LLM_KEY") == SAVED_KEY
+    assert client.get(url).json["llm"]["env_locked"] == ["base", "key"]
+    for body in ({"llm": {"base": "https://other.example.test"}}, {"llm": {"key": "changed"}},
+                 {"keys": {"OPENAI_API_KEY": ""}}, {"keys": {"MOONSHOT_API_KEY": "x" * 201}}):
+        assert client.post(url, json=body).status_code == 400
+    assert os.getenv("OPENAI_API_KEY") == "deployment" and os.getenv("MOONSHOT_API_KEY") == "before"
+    for value in ("first-local", "updated-local"):
+        response = client.post(url, json={"keys": {"MOONSHOT_API_KEY": value}})
+        assert response.status_code == 200 and value not in response.text
+        assert os.getenv("MOONSHOT_API_KEY") == saved["keys"]["MOONSHOT_API_KEY"] == value
+    locks.remove("DATAMIND_LLM_KEY")
+    srv_engine._apply_engine_cfg(saved)
+    assert "DATAMIND_LLM_KEY" not in os.environ
+    assert client.post(url, json={"llm": {"key": "new-local"}}).status_code == 200
+    assert saved["llm"]["base"] == SAVED_BASE and os.getenv("DATAMIND_LLM_KEY") == "new-local"

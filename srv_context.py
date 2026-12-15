@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""共享上下文 —— DR-043 蓝图化的前置基座。
-
-把 server.py 里**无路由/无 app 依赖**的基础原语抽到此处,供 server 与后续各
-Flask blueprint **共同 import**(避免 blueprint↔server 循环导入)。只含 stdlib 依赖、
-不引用任何路由态/业务全局,故抽取零风险、可独立测试。
-
-首批:只读连接、只读 SQL 判定、写锁、JSON/文本原子写——各 blueprint 落盘/取数都要用。
-路径(DB/WORK 等)与引擎自举仍留在 server.py(与 sys.path 装配耦合),按需再迁。
-"""
+"""服务共享的路径、只读连接、SQL 校验、写锁和文件存储。"""
 import json
 import os
 import re
@@ -16,6 +8,8 @@ import sqlite3
 import tempfile
 import threading
 from pathlib import Path
+
+from runtime_settings import configured_path
 
 
 def confine(base, *parts):
@@ -32,14 +26,9 @@ def confine(base, *parts):
         raise ValueError("路径越界,拒绝访问:%s" % p)
     return p
 
-# ── 基础路径(env 可覆盖):只读数据源 / 上传库 / 工作目录。与 server 同目录,值与旧定义逐字一致。
-#    PLATFORM/OUTPUTS 与 sys.path 引擎自举仍留 server(与装配耦合),此处只收无副作用的路径。
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-DB = os.environ.get("DATAMIND_DB", os.path.join(ROOT, "demo_metrics.db"))
-WORK = os.path.abspath(
-    os.environ.get("DATAMIND_WORKDIR") or os.path.join(HERE, "workdir")
-)
+DB = configured_path("DATAMIND_DB")
+WORK = configured_path("DATAMIND_WORKDIR")
 UPLOAD_DB = os.path.join(WORK, "uploads.db")
 os.makedirs(WORK, exist_ok=True)
 

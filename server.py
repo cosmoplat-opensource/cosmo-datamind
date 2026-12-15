@@ -100,7 +100,8 @@ for _h in logging.getLogger().handlers:        # basicConfig 建的 root handler
     _h.addFilter(_LogSanitizer())
 _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
-from srv_context import (HERE, ROOT, DB, UPLOAD_DB, WORK, confine, sql_code,
+from runtime_settings import configured_path, listen_port
+from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, sql_code,
                          ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
                          _atomic_bytes, _RDF_LOCK)
 # 引擎运行时与配置层(跨簇共享,故先于路由抽出;见 srv_engine 模块头)
@@ -111,25 +112,8 @@ from srv_actions import ACTION_TYPES_F, load_action_types as _load_ats
 from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
 import database_scope
 
-# ── 可配置路径(env 覆盖):HERE/ROOT/DB/UPLOAD_DB/WORK 已收敛到 srv_context(见文件头 import)。
-#   PLATFORM/OUTPUTS 与引擎 sys.path 自举与装配耦合,留在此处。
-#   DATAMIND_ENGINE_DIR 上游本体引擎目录(可选;缺失则 LLM 构建降级为纯数据驱动)
-#   DATAMIND_OUTPUTS_DIR 成果库目录(可选);DATAMIND_HOST/PORT 监听地址与端口
-def _env_dir(var, default):
-    """取目录型环境变量,归一化成一个**确定的**绝对路径。
-
-    这两个变量决定「从哪读引擎/成果」,并会被拼进 sys.path 与各处文件路径,属于配置面。
-    相对值(.env.example 里就是 `../ontology-engine`)一律按**程序所在目录**解析,
-    而不是按进程 cwd —— 否则同一份配置在不同启动目录指向不同地方,既是运维陷阱,
-    也让"用 cwd 把它挪到一个受控目录"成为一种可利用的手法。
-    """
-    v = (os.environ.get(var) or "").strip()
-    if not v:
-        return default
-    return os.path.normpath(v if os.path.isabs(v) else os.path.join(HERE, v))
-
-PLATFORM = _env_dir("DATAMIND_ENGINE_DIR",  os.path.join(ROOT, "ontology-engine"))
-OUTPUTS  = _env_dir("DATAMIND_OUTPUTS_DIR", os.path.join(ROOT, "outputs"))
+PLATFORM = configured_path("DATAMIND_ENGINE_DIR")
+OUTPUTS = configured_path("DATAMIND_OUTPUTS_DIR")
 LOCAL_SKILL_ROOT = os.path.join(HERE, "skills_seed")
 _BUILTIN_SKILL_ROOTS = (LOCAL_SKILL_ROOT, os.path.join(PLATFORM, "web", "skills_seed"))
 # 引擎目录只在**确实存在**时入 sys.path,且用 append 而非 insert(0):
@@ -142,10 +126,7 @@ if os.path.isdir(_ENGINE_PKG) and _ENGINE_PKG not in sys.path:
 # 监听地址与端口的集中定义:默认只绑回环(本地原型的安全默认——本服务无鉴权,
 # 绑 0.0.0.0 等于把建库/删文件/跑技能的接口开给整个网段)。需要对外时由部署方显式设置。
 LISTEN_HOST = os.environ.get("DATAMIND_HOST") or "127.0.0.1"   # 空串会被 Flask 当成 0.0.0.0
-try:
-    LISTEN_PORT = int(os.environ.get("DATAMIND_PORT") or "8092")
-except ValueError:
-    LISTEN_PORT = 8092
+LISTEN_PORT = listen_port()
 
 # ── 上游引擎缺失时的降级垫片 ──────────────────────────────────────────
 # 本仓库不含上游本体引擎(agent_runtime 由 DATAMIND_ENGINE_DIR 提供)。
@@ -300,6 +281,14 @@ def _json_object_guard():
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return jsonify({"error": "请求体必须为有效的 JSON 对象"}), 400
+        if request.endpoint in {"chat", "chat_stream"}:
+            if not isinstance(body.get("q", ""), str):
+                return jsonify({"error": "问题须为字符串", "field": "q"}), 400
+            history = body.get("history")
+            if history is not None and (not isinstance(history, list) or any(
+                    not isinstance(item, dict) or not isinstance(item.get("q", ""), str)
+                    or not isinstance(item.get("summary", ""), str) for item in history)):
+                return jsonify({"error": "历史问答须为数组，每轮问题和摘要须为字符串", "field": "history"}), 400
         # 标识类字段只能是字符串或数字:传成列表/对象时路由里的正则、字典查找会直接抛异常(500)
         for field in ("graph", "key", "id", "base_graph"):
             if field in body and not isinstance(body[field], (str, int, type(None))) or isinstance(body.get(field), bool):
@@ -2409,9 +2398,7 @@ def _uploads_schema():
         return ""
 
 def _llm_timeout(default=180):
-    """LLM 单轮超时(秒),可经 DATAMIND_LLM_TIMEOUT 覆盖。
-    原先规划调用写死 60s —— 推理型模型思考就要 60s+,每次刚好超时,
-    表现为「返回几十字符」的静默失败,极难定位。"""
+    """生成 SQL 计划时使用的请求超时，单位为秒。"""
     try: return max(10, int(os.environ.get("DATAMIND_LLM_TIMEOUT") or default))
     except (TypeError, ValueError): return default
 
@@ -3292,11 +3279,37 @@ def fallback_plan(question, ir=None, focus_tables=None):
     return {"analyses": p, "note": note,
             "unavailable": "当前内置查询未覆盖这个问题；请明确要查询的表和统计方式，或连接问数引擎后重试。" if not p else ""}
 
+def _result_limits(data):
+    """区分查询返回上限与单元格长度限制。均不能据此推算完整结果。"""
+    notes = []
+    if data.get("truncated"):
+        notes.append(f"仅返回前 {len(data['rows'])} 行，结果未全部列出")
+    if data.get("truncated_cells"):
+        notes.append(f"有 {data['truncated_cells']} 个单元格的内容被截短")
+    return "，".join(notes)
+
+
+def _qa_history_summary(results):
+    """续问保留本次查询的实际取数范围，避免将截断的末行作为完整结果。"""
+    parts = []
+    for item in results:
+        data = item["data"]
+        rows = data["rows"]
+        scope = _result_limits(data) or f"返回 {len(rows)} 行"
+        last = "，返回的最后一行 " + json.dumps(rows[-1], ensure_ascii=False)[:150] if rows else ""
+        parts.append(f"{item['title']} [{item['sql'][:120]}] {scope}{last}")
+    return "。".join(parts)[:1200]
+
+
 def _rule_summary(results):
     """按查询返回的行数和列名生成摘要，不推断排序、趋势或成因。"""
     summaries = []
     for result in results:
         rows = result["data"]["rows"]
+        limits = _result_limits(result["data"])
+        if limits:
+            summaries.append(f"{result['title']}，{limits}。")
+            continue
         if not rows:
             continue
         row = rows[-1]
@@ -3327,15 +3340,23 @@ def _rule_summary(results):
 # _ERR_REPLY / _looks_like_error 已收敛到 srv_engine(引擎回复语义,跨簇共用;见文件头 import)
 
 def narrative_llm(question, results, steps, emit=None):
-    """引擎生成业务洞察;成功返回文本,失败/离线/引擎报错返回 None(由调用方降级为 _rule_summary)。
-    emit(片段) 非空且引擎支持流式(claude-code stream-json)时逐段回调 —— B6 叙述流式;
-    其它引擎自动回落一次性(emit 收到整段)。"""
+    """仅对完整的查询结果生成叙述。抽样保持原顺序，不对时间方向作假设。"""
     from agent_runtime import get_runtime, available
-    # 长序列取「首3 + 末7 行」而非只取前6——否则时序按月升序时 LLM 只看到最早几期、看不到最新期(如毛利率末期骤降),
-    # 会写出与图表矛盾、且把最早几期误当"最近"的洞察。末尾即最新期,是趋势/异常的关键。
-    def _samp(rows): return rows if len(rows) <= 10 else (rows[:3] + rows[-7:])
-    data_brief = json.dumps([{"title": r["title"], "总行数": len(r["data"]["rows"]), "样本(首3+末7,末尾为最新期)": _samp(r["data"]["rows"])} for r in results], ensure_ascii=False)[:3200]
-    prompt = f"问题: {question}\n各分析结果样本(长序列取首尾,末尾为最新期): {data_brief}\n用中文给出 3-5 句结论式业务洞察,**重点关注最新期(数据末尾)的变化与异常**(基于数据,不要编造),直接输出文本。"
+    samples = []
+    for item in results:
+        data = item["data"]
+        if _result_limits(data):
+            return None
+        rows = data["rows"]
+        sample = rows if len(rows) <= 10 else rows[:3] + rows[-7:]
+        samples.append({"标题": item["title"], "返回行数": len(rows), "样本": sample})
+    data_brief = json.dumps(samples, ensure_ascii=False)
+    if len(data_brief) > 3200:
+        return None
+    prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
+              "用中文回答问题，保留数值、单位和统计范围。超过 10 行的结果只列前 3 行和后 7 行，"
+              "不得用样本推算全量合计、排名或变化趋势。按时间字段识别期间，不以行序判断时间先后。"
+              "没有直接依据时不推断原因。只输出面向用户的结论。")
     for drv in _drv_order():
         if drv not in available(): continue
         rt = get_runtime(drv)
@@ -3378,16 +3399,18 @@ def index():
 
 @app.get("/api/uiver")
 def ui_version():
-    """按入口文件、模块脚本和样式的最新修改时间提示已打开的页面刷新。"""
-    try:
-        ui_files = [os.path.join(HERE, "ui", "index.html")]
-        ui_files += glob.glob(os.path.join(HERE, "ui", "modules", "*.js"))
-        ui_files += glob.glob(os.path.join(HERE, "ui", "styles", "*.css"))
-        response = jsonify({"v": int(max(os.path.getmtime(path) for path in ui_files))})
-        response.headers["Cache-Control"] = "no-store"
-        return response
-    except Exception as e:
-        return jsonify({"v": 0, "error": str(e)})
+    """检测整个界面的变更，包括子目录中的模块、样式和被删除的文件。"""
+    root = Path(HERE) / "ui"
+    version = 0
+    if (root / "index.html").is_file():
+        paths = sorted(str(p) for p in root.rglob("*") if p.suffix in (".js", ".css", ".html"))
+        # 保持正整数协议，限制在 JavaScript 的安全整数范围内。
+        digest = hashlib.blake2b(repr(_stat_sig(*paths)).encode(), digest_size=6)
+        version = int.from_bytes(digest.digest(), "big") or 1
+    response = jsonify({"v": version})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.get("/vendor/<path:f>")
 def vendor(f):
@@ -5901,7 +5924,9 @@ def _vote_candidates(question, cands, chooser=None):
     票数相同时由 chooser(缺省为模型)在并列的组中选一组。返回 (候选下标, 说明)。"""
     groups: dict = {}
     for i, c in enumerate(cands):
-        groups.setdefault(_row_key(c.get("rows")), []).append(i)
+        # 返回的前几行相同，不能证明两份完整结果相同。
+        key = ("partial", i) if c.get("partial") else _row_key(c.get("rows"))
+        groups.setdefault(key, []).append(i)
     # 空结果不与有数据的结果比票数(DR-098):两路候选各自查不出行时,结果键相同,会以 2 票压过唯一查出数据的那一路
     if len(groups) > 1 and frozenset() in groups:
         groups.pop(frozenset())
@@ -5915,7 +5940,7 @@ def _vote_candidates(question, cands, chooser=None):
 
 
 def _chat_candidates(k):
-    """精确作答的多路候选:按不同规划策略各走一遍完整问数链路(并行),再按执行结果投票。"""
+    """各策略分别生成并执行查询，再按结果分组选取答复。"""
     variants = ["", "probe", "decompose"][:max(1, min(k, 3))]
     outs = [None] * len(variants)
     failures = [None] * len(variants)
@@ -5939,8 +5964,13 @@ def _chat_candidates(k):
         t.start(); threads.append(t)
     for t in threads:
         t.join(300)
-    cands = [{"rows": o["results"][0]["data"]["rows"], "sql": o["results"][0]["sql"], "i": i}
-             for i, o in enumerate(outs) if o and o.get("results")]
+    cands = []
+    for i, output in enumerate(outs):
+        if output and output.get("results"):
+            first = output["results"][0]
+            data = first["data"]
+            cands.append({"rows": data["rows"], "sql": first["sql"], "i": i,
+                          "partial": bool(data.get("truncated") or data.get("truncated_cells"))})
     if not cands:
         for result in outs:
             if result and not result.get("routed_skip"):
@@ -5950,26 +5980,36 @@ def _chat_candidates(k):
     chosen = outs[cands[idx]["i"]]
     chosen.setdefault("steps", []).append({
         "step": "candidate_vote", "ok": True,
-        "info": (f"多路候选 · {len(variants)} 条候选 · {info['groups']} 组结果 · 采纳 {info['votes']} 票"
-                 + (" · 票数相同,由模型选择" if info["tie"] else ""))})
+        "info": (f"{len(cands)} 条候选 · {info['groups']} 组结果 · 所选结果获 {info['votes']} 票"
+                 + (" · 最高票数相同" if info["tie"] else ""))})
     chosen["candidates"] = [{"sql": c["sql"], "variant": variants[c["i"]] or "default"} for c in cands]
     return jsonify(chosen)
 
 
+def _requested_chat(body):
+    """同步问数和流式精确作答共用候选校验、投票和结果格式。"""
+    style = _ANSWER_STYLE.set("exact" if body.get("answer_style") == "exact" else "")
+    try:
+        count = body.get("candidates", 1) if _ANSWER_STYLE.get() == "exact" else 1
+        if type(count) not in (int, str) or str(count) not in ("1", "2", "3"):
+            return app.make_response((jsonify({"error": "candidates 必须为 1 至 3 的整数"}), 400))
+        count = int(count)
+        return app.make_response(_chat_candidates(count) if count > 1 else _chat_impl())
+    finally:
+        _ANSWER_STYLE.reset(style)
+
+
 @app.post("/api/chat")
 def chat():
-    token = _with_qa_source(_qa_scope(request.json or {})[1])
-    style = _ANSWER_STYLE.set("exact" if (request.json or {}).get("answer_style") == "exact" else "")
-    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None,
-                            q=(request.json or {}).get("q", ""))
+    body = request.json or {}
+    token = _with_qa_source(_qa_scope(body)[1])
+    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None, q=body.get("q", ""))
     try:
-        count = (request.json or {}).get("candidates", 1) if _ANSWER_STYLE.get() == "exact" else 1
-        if type(count) not in (int, str) or str(count) not in ("1", "2", "3"):
-            run.finish("error", error="invalid_candidates")
-            return jsonify({"error": "candidates 必须为 1 至 3 的整数"}), 400
-        _k = int(count)
-        resp = _chat_candidates(_k) if _k > 1 else _chat_impl()
-        data = resp.get_json(silent=True) if hasattr(resp, "get_json") else None
+        resp = _requested_chat(body)
+        if resp.status_code >= 400:
+            run.finish("error", error=f"http_{resp.status_code}")
+            return resp
+        data = resp.get_json(silent=True)
         for st in (data or {}).get("steps", []) if isinstance(data, dict) else []:
             run.step(st.get("step"), st.get("ok", True), timed=False)   # 同步接口事后补记:不记耗时
             if st.get("step") == "ontology_gate" and st.get("ok") is False:
@@ -5987,7 +6027,6 @@ def chat():
         raise
     finally:
         _reset_qa_source(token)
-        _ANSWER_STYLE.reset(style)
 
 
 @dataclasses.dataclass
@@ -6220,7 +6259,7 @@ def _chat_impl():
         steps.append({"step": "clarify", "ok": False, "info": "需要使用者指明要统计的表"})
     else:
         text = plan.get("unavailable") or "查询均失败,请换个问法或检查指标是否绑表。"
-    summary = "; ".join(f"{r['title']}[{r['sql'][:120]}]→{len(r['data']['rows'])}行,末行{json.dumps(r['data']['rows'][-1] if r['data']['rows'] else {}, ensure_ascii=False)[:150]}" for r in results)[:1200]
+    summary = _qa_history_summary(results)
     anchor["explanation"] = _qa_anchor_explanation(anchor, results)
     anchor["used"] = anchor["explanation"]["used_tables"]
     resp = {"steps": steps, "results": results, "narrative": text, "note": plan.get("note", ""),
@@ -6246,7 +6285,7 @@ def _sse_event(obj):
 def chat_stream():
     """深度问数流式:SSE 逐条推送执行步骤(对齐平台 chat-bi 的实时执行记录),末尾 done 事件带完整结果。"""
     body = request.json or {}
-    question = (body.get("q") or "").strip()
+    question = body.get("q", "").strip()
     history = body.get("history") or []
     bypass_cache = _qa_bypass_cache(body)
     def gen():
@@ -6254,7 +6293,20 @@ def chat_stream():
         t0 = _t.time(); session = uuid.uuid4().hex[:8]
         if not question:
             yield {"type": "error", "error": "empty"}; return
-        focus_tables, graph_keys = _qa_scope(body)          # 与同步 /api/chat 共用作用域归一
+        if body.get("answer_style") == "exact":
+            # 候选投票完成后才发送最终选中的结果，避免展示落选的 SQL。
+            response = _requested_chat(body)
+            answer = response.get_json()
+            if response.status_code >= 400:
+                yield {**answer, "type": "error"}
+                return
+            for step in answer.get("steps", []):
+                yield {**step, "type": "step"}
+            for index, item in enumerate(answer.get("results", [])):
+                yield {"type": "result", "index": index, "result": item}
+            yield {**answer, "type": "done", "elapsed": round(_t.time() - t0, 1), "session": session}
+            return
+        focus_tables, graph_keys = _qa_scope(body)
         try:
             gate = _qa_request_gate(body, question, focus_tables, graph_keys)
             if gate.blocked:
@@ -6391,8 +6443,8 @@ def chat_stream():
             except Exception:
                 yield push("exec_sql", False, review.execution_failure(f"[{idx}] {title}"))
         if results:
-            yield push("review", True, f"审视分析结果 · 检查数据完整性与统计方式 · {len(results)}/{len(analyses)} 项有效")
-            yield {"type": "status", "text": "汇总数据,生成业务洞察报告…"}
+            yield push("review", True, f"已取得 {len(results)} 项查询结果，共 {len(analyses)} 项分析")
+            yield {"type": "status", "text": "正在整理查询结果…"}
             def summarize(emit):
                 return narrative_llm(question, results, steps, emit=emit)
 
@@ -6412,7 +6464,7 @@ def chat_stream():
         else:
             yield push("review", False, "无有效数据,无法生成报告")
             text = plan.get("unavailable") or "查询均失败,请换个问法或检查指标是否绑表。"
-        summary = "; ".join(f"{r['title']}[{r['sql'][:120]}]→{len(r['data']['rows'])}行,末行{json.dumps(r['data']['rows'][-1] if r['data']['rows'] else {}, ensure_ascii=False)[:150]}" for r in results)[:1200]
+        summary = _qa_history_summary(results)
         anchor["explanation"] = _qa_anchor_explanation(anchor, results)
         anchor["used"] = anchor["explanation"]["used_tables"]
         resp = {"steps": steps, "results": results, "narrative": text, "note": plan.get("note", ""),
@@ -6433,9 +6485,12 @@ def chat_stream():
         token = _with_qa_source(_qa_scope(body)[1])
         run = observability.Run("qa", mode="stream", on_source_db=_QA_DB.get() is not None, q=question)
         results = 0
+        error = False
         try:
             for ev in gen():
-                if ev.get("type") == "step":
+                if ev.get("type") == "error":
+                    error = True
+                elif ev.get("type") == "step":
                     run.step(ev.get("step"), ev.get("ok", True))
                     if ev.get("step") == "ontology_gate" and ev.get("ok") is False:
                         observability.count("qa.gate_block", reason=_gate_category(ev.get("info")))
@@ -6446,7 +6501,7 @@ def chat_stream():
                 elif ev.get("type") == "done":
                     results = max(results, len(ev.get("results") or []))
                 yield _sse_event(ev)
-            run.finish("ok" if results else "empty", results=results)
+            run.finish("error" if error else "ok" if results else "empty", results=results)
         except QAContractError as exc:
             run.finish("error", error=exc.code)
             yield _sse_event({"type":"error", **qa_contract_failure(exc)})

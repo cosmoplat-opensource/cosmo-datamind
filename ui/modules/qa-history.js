@@ -1,8 +1,38 @@
 /* 深度问数会话状态：区分本次实时分析与历史回放，历史记录只读、续问自动分支。 */
 window.DQ_VIEW_MODE = 'new';
-// 历史回放随对话存进浏览器存储:结果行在此上限内全量保存,超出时记下原始行数并在回放卡上注明(DR-161)
+// 浏览器只保存部分结果行。服务端查询上限与本地回放上限分别记录。
 const DQ_HIST_ROWS = 2000;
 let leftLiveChat = false;
+
+function dqStoredResult(result) {
+  const { title, result_id, sql, chart, data } = result;
+  const rows = data.rows || [];
+  const saved = {
+    title, result_id, sql, chart,
+    data: {
+      columns: data.columns,
+      rows: rows.slice(0, DQ_HIST_ROWS),
+      total_rows: rows.length,
+      truncated: data.truncated,
+      truncated_cells: data.truncated_cells,
+    },
+  };
+  // 历史页展示查询时的检查记录，排除规则内部用于诊断的原始数据。
+  if (Array.isArray(result.quality_checks)) {
+    saved.quality_checks = result.quality_checks.map(({ name, version, field, path, rows, state, checked_at }) =>
+      ({ name, version, field, path, rows, state, checked_at }));
+  }
+  return saved;
+}
+
+function dqRowSummary(data) {
+  const shown = data.rows.length;
+  const returned = Number.isSafeInteger(data.total_rows) && data.total_rows > shown ? data.total_rows : shown;
+  const notes = [data.truncated ? '仅返回前 ' + returned + ' 行，结果未全部列出' : String(returned)];
+  if (returned > shown) notes.push('回放仅保留前 ' + shown + ' 行');
+  if (data.truncated_cells > 0) notes.push('查询结果中有 ' + data.truncated_cells + ' 个单元格的内容被截短');
+  return notes.join(' · ');
+}
 
 function dqLeaveChat() {
   leftLiveChat = true;

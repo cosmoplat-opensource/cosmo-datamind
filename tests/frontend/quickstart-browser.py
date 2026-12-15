@@ -1,6 +1,7 @@
 """按快速入门建库、问数并核对图表和读表范围。可选保存浏览器原图。"""
 
 import os
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -191,6 +192,7 @@ def test_quickstart():
         expect(page.locator("#g_hlbar")).to_contain_text("1 个对应 SQL 使用的表")
         graph("05-graph-highlight", highlight=True)
         # 仅验证本机配置流程。缺少密钥时在本地返回错误，不调用模型。
+        page.set_viewport_size({"width": 1440, "height": 920})
         page.click(".nav[data-p=enginecfg]")
         settings = page.locator("#eg_llm")
         expect(settings.locator("h3")).to_contain_text("未配置")
@@ -199,6 +201,10 @@ def test_quickstart():
         page.fill("#eg_l_model", "local-demo-model")
         settings.get_by_role("button", name="测试连接", exact=True).click()
         expect(page.locator("#eg_l_out")).to_contain_text("端点地址与 API Key 缺一不可")
+        assert settings.evaluate("""item => {
+          const rect = item.getBoundingClientRect();
+          return rect.top >= 0 && rect.bottom <= innerHeight;
+        }"""), "连接测试反馈超出了截图范围"
         proof("07-engine-test", "#eg_llm")
         page.fill("#eg_l_key", "local-config-only-DEMO")
         settings.get_by_role("button", name="保存并启用", exact=True).click()
@@ -207,6 +213,13 @@ def test_quickstart():
         assert "local-config-only" not in settings.inner_html()
         assert "已就绪" not in settings.inner_text()
         proof("08-engine-ready", "#eg_llm")
+        page.fill("#eg_l_model", "local-demo-updated")
+        with page.expect_response(lambda r: r.url.endswith("/api/engine/config") and r.request.method == "POST") as save:
+            settings.get_by_role("button", name="保存并启用", exact=True).click()
+        assert save.value.json()["llm"]["key_set"]
+        expect(page.locator("#eg_l_model")).to_have_value("local-demo-updated")
+        expect(page.locator("#eg_l_key")).to_have_attribute("placeholder", re.compile("已保存"))
+        expect(settings.locator("h3")).to_contain_text("已配置")
         # 同一对节点可有多个角色。两条关系的证据和评审目标必须一一对应。
         import json
         import server

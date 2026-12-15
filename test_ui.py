@@ -10,10 +10,9 @@ import asyncio, json, sys
 from tests.browser_runtime import browser_executable, close_browser, managed_playwright
 
 import os
-# 被测地址:优先 DATAMIND_URL,否则由服务端同一套 DATAMIND_HOST/PORT 组合而来
-# ——不写死 IP 字面量,免得它与 server 的实际监听配置各自漂移。
-BASE = os.environ.get("DATAMIND_URL") or "http://%s:%s" % (
-    os.environ.get("DATAMIND_HOST") or "localhost", os.environ.get("DATAMIND_PORT") or "8092")
+from runtime_settings import configured_path, service_url
+
+BASE = service_url()
 PAGES = ["home","graph","metrics","catalog","quality","glossary","sqldev","sparql",
          "chat","review","build","actioncenter","qaeval",
          "enginecfg","conn","viz",
@@ -148,7 +147,8 @@ async def main():
         (ok if ("http" in t or "结果" in t) else bad)("sparql 执行", t[:60])
         # chat:命中已保存技能(不出网,秒回)
         await go("chat")
-        q = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "workdir", "qa_skills.json")))[0]["question"]
+        with open(os.path.join(configured_path("DATAMIND_WORKDIR"), "qa_skills.json"), encoding="utf-8") as skills:
+            q = json.load(skills)[0]["question"]
         await pg.fill("#p_chat textarea, #p_chat input[type=text]", q)
         await pg.click("#p_chat button:has-text('发送'), #p_chat button:has-text('提问')")
         try:

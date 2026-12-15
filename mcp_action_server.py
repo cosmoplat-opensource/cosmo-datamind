@@ -19,12 +19,12 @@
 环境变量:DATAMIND_URL;未设时由 DATAMIND_HOST/DATAMIND_PORT 组合(缺省 localhost:8092)
 """
 import json
-import os
 import urllib as urllib
 
-from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _default_base, _log, request_json, serve
+from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _log, request_json, serve
+from runtime_settings import _default_base as _default_base, service_url
 
-BASE = (os.environ.get("DATAMIND_URL") or _default_base()).rstrip("/")
+BASE = service_url()
 _SERVICE = "datamind-actions"
 
 _DECISION_CAPTURE_NOTE = "当前接口仅保存决策记录，未写回业务系统（decision_capture，real_writeback=False）。"

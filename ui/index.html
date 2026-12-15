@@ -338,7 +338,7 @@ a{color:var(--acc)}
  <div class="page" id="p_qaeval"><h2>问数评测 <span class="muted">比较表结构、图谱增强和本体约束三组结果</span></h2>
   <div class="card"><div class="row" style="align-items:center;gap:10px">
     <button id="qe_run" onclick="qeRun()">开始评测</button>
-    <span class="muted" style="font-size:12px">评测模型（留空使用默认配置）</span><input id="qe_model" placeholder="如 deepseek-chat" style="width:220px">
+    <span class="muted" style="font-size:12px">评测模型（留空使用默认配置）</span><input id="qe_model" placeholder="填写可用的模型标识" style="width:220px">
     <span class="muted" style="font-size:12px">重复次数</span><select id="qe_repeats" style="width:70px"><option>1</option><option selected>3</option><option>5</option></select>
     <span class="muted" id="qe_status"></span></div>
    <div class="muted" style="font-size:13px;margin-top:6px">系统在当前数据库执行参考查询，逐题保存结果。下方显示最近一次评测的实际参数。</div></div>
@@ -734,17 +734,17 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/build-prep.js?v=5"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=8"></script>
-<script src="/assets/modules/qa-history.js?v=2"></script>
+<script src="/assets/modules/qa-history.js?v=3"></script>
 <script src="/assets/modules/qa-anchor.js?v=7"></script>
 <script src="/assets/modules/evidence-card.js?v=3"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
-<script src="/assets/modules/governance.js?v=2"></script>
+<script src="/assets/modules/governance.js?v=3"></script>
 <script src="/assets/modules/qa-evaluation.js"></script>
 <script src="/assets/modules/graph-render.js?v=7"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
-<script src="/assets/modules/qa-stream.js?v=2"></script>
+<script src="/assets/modules/qa-stream.js?v=3"></script>
 <script src="/assets/modules/action-log.js?v=1"></script>
 <script src="/assets/modules/metrics.js?v=4"></script>
 <script>const $=s=>document.querySelector(s);
@@ -1313,8 +1313,9 @@ async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e})
   +'<table><tr><th>Provider</th><th>当前</th><th>新值</th><th>操作</th></tr>'
   +Object.entries(KL).map(([v,l])=>`<tr><td>${esc(l)} <span class="muted" style="font-size:12px">${esc(v)}</span></td>
     <td>${EG.keys[v]?`<code>${esc(EG.keys[v])}</code>`:'<span class="muted">未设置</span>'}</td>
+    ${EG.locked_keys?.includes(v)?'<td colspan="2" class="muted">由部署环境指定</td>':`
     <td><input id="eg_k_${esc(v)}" type="password" placeholder="粘贴新 Key" style="width:240px"></td>
-    <td><button class="ghost" onclick="egSaveKey(${jsAttr(v)})">保存</button>${EG.keys[v]?` <button class="ghost" style="color:#b91c1c" onclick="egClearKey(${jsAttr(v)})">清除</button>`:''}</td></tr>`).join('')+'</table>';}
+    <td><button class="ghost" onclick="egSaveKey(${jsAttr(v)})">保存</button>${EG.keys[v]?` <button class="ghost" style="color:#b91c1c" onclick="egClearKey(${jsAttr(v)})">清除</button>`:''}</td>`}</tr>`).join('')+'</table>';}
 async function egPost(body){const d=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return null;}EG=d;return d;}
 async function egSwitch(r){if(await egPost({driver:r})){toast('已切换引擎:'+r+'(即刻生效)',true);egLoad();
@@ -1330,24 +1331,22 @@ function egRenderLLM(){
    模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
    <span class="muted" style="font-size:14px">常用端点</span>
-   ${P.map(p=>`<button class="ghost" style="font-size:14px" onclick="egPreset(${jsAttr(p.base)})">${esc(p.name)}</button>`).join('')}</div>
+   ${P.map(p=>`<button class="ghost" style="font-size:14px" onclick="egPreset(${jsAttr(p.base)})"${lk('base')}>${esc(p.name)}</button>`).join('')}</div>
   <table style="width:100%;max-width:925px">
    <tr><td style="width:112px">端点地址</td><td><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
      placeholder="https://…/v1  填写接口前缀，不含 /chat/completions" style="width:100%"></td></tr>
-   <tr><td>API Key</td><td><input id="eg_l_key" type="password"
+   <tr><td>API Key</td><td><input id="eg_l_key" type="password"${lk('key')}
      placeholder="${L.key_set?'已保存 '+esc(L.key||'')+'，留空则不改动':'填写 API Key'}" style="width:100%"></td></tr>
    <tr><td>模型</td><td>
      <select id="eg_l_pick" onchange="egPickModel()"${lk('model')} style="width:240px;display:none"></select>
      <input id="eg_l_model" value="${esc(L.model||'')}"${lk('model')}
-       placeholder="如 glm-4.5" style="width:240px">
+       placeholder="填写服务端提供的模型标识" style="width:240px">
      <button class="ghost" onclick="egFetchModels(this)">拉取可用模型</button>
      <div class="muted" style="font-size:14px;margin-top:3px">端点不提供模型列表时直接手填模型名即可</div>
-     <!-- 拉取结果另起一行：该文案有二十余字，若与下拉框/输入框/按钮挤在同一行,
-          会溢出单元格约 180px 而被截成「已拉到 …」(旧截图 docs/img/07 即此形态)。 -->
      <div class="muted" id="eg_l_ms" style="font-size:14px;margin-top:3px"></div></td></tr>
-   <tr><td>单轮超时</td><td><input id="eg_l_timeout" value="${esc(L.timeout||'')}"${lk('timeout')}
+   <tr><td>请求超时</td><td><input id="eg_l_timeout" value="${esc(L.timeout||'')}"${lk('timeout')}
      placeholder="180" style="width:80px"> 秒
-     <span class="muted" style="font-size:14px;margin-left:8px">单次请求的最长等待时间</span></td></tr>
+     <span class="muted" style="font-size:14px;margin-left:8px">用于生成 SQL 计划和测试连接</span></td></tr>
    <tr><td>回复上限</td><td><input id="eg_l_max" value="${esc(L.max_tokens||'')}"${lk('max_tokens')}
      placeholder="16384" style="width:80px"> tokens
      <span class="muted" style="font-size:14px;margin-left:8px">请按模型支持的范围设置</span></td></tr>
@@ -1398,14 +1397,17 @@ async function egUpdateLLM(btn,llm){
    return result;
  }finally{btn.disabled=false;}}
 async function egLLMSave(btn){
- const r=await egUpdateLLM(btn,egLLMBody());
+ const settings=egLLMBody();
+ if(!settings.key.trim())delete settings.key;
+ for(const field of EG.llm?.env_locked||[])delete settings[field];
+ const r=await egUpdateLLM(btn,settings);
  if(!r)return;
  const ready=!!r.llm?.ready;
  toast(ready?(r.switched_from?`已保存并启用 · 当前运行时已从 ${r.switched_from} 切到 OpenAI 兼容端点`:'已保存并启用')
           :'已保存，但端点或 Key 不全，尚未启用', ready);}
 async function egLLMClear(btn){
  if(await egUpdateLLM(btn,{base:'',key:'',model:'',timeout:'',max_tokens:''}))
-   toast('已清除端点配置',true);}
+   toast('已清除本地端点配置，环境变量仍按部署设置生效',true);}
 
 async function egSaveModel(r){const m=($('#eg_m_'+r)&&$('#eg_m_'+r).value.trim())||'';
  const body=r==='claude-code'?{claude_model:m}:r==='hermes'?{hermes_model:m,hermes_provider:($('#eg_hp')&&$('#eg_hp').value)||''}:{};
@@ -1593,7 +1595,7 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
   (d.results||[]).forEach((r,j)=>{const cols=r.data.columns||[];
-   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据 ${r.data.rows.length} 行 × ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>`;});
+   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据行数：${esc(dqRowSummary(r.data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
   html+=`</div>`;});
  html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
   <div style="margin-top:14px"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
@@ -1605,7 +1607,7 @@ function dqColumn(name){
  return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/^(收入|毛利)_万$/,"$1（万元）");
 }
 function dqTable(data){const cols=data.columns||[];const all=data.rows||[];
- // 长序列取首5+末5(时序时末尾为最新期，与图表、洞察的取数范围一致)，中间省略；短序列全展示
+ // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
  const rows=all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
  return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
@@ -1670,7 +1672,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  (d.results||[]).forEach((r,i)=>{const cols=r.data.columns||[];
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4><div class="chart" id="dqc_${uid}_${i}"></div>
    <div class="dq-overview"><div class="ov-hd">数据概览</div>
-    <div class="ov-row"><span class="ov-l">数据行数：</span>${r.data.total_rows??r.data.rows.length}${r.data.total_rows>r.data.rows.length?`<span class="muted">(回放只保存了前 ${r.data.rows.length} 行)</span>`:''}</div>
+    <div class="ov-row"><span class="ov-l">数据行数：</span>${esc(dqRowSummary(r.data))}</div>
     <div class="ov-row"><span class="ov-l">数据列数：</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">列名：</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
    <details><summary class="muted">数据预览${r.data.rows.length>12?'（首尾各 5 行）':''}</summary>${dqTable(r.data)}</details>
