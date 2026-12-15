@@ -54,6 +54,15 @@ const cases = {
     assert.match(html, /75% 的子键取值/); assert.match(html, /缺少:键名依据/); assert.match(html, /弱重叠/);
     assert.match(html, /看取值样例/);
   },
+  action_bindings_do_not_display_join_statistics() {
+    const f = fixture();
+    const link = {source:'a',target:'table1',status:'candidate',verb:'作用于',evidence_status:'configured'};
+    const html = f.ctx.rvRelationDetail(link,[{id:'a',kind:'action',name:'报修',action_id:'repair'},{id:'table1',name:'设备'}]);
+    assert.match(html,/报修/);assert.match(html,/动作注册表/);assert.match(html,/目标对象　设备/);
+    assert.doesNotMatch(html,/子键|重叠率|关系基数/);
+    assert.match(f.ctx.rvRelationDetail({...link,evidence_status:'verified',overlap_pct:97},[]),/97%/);
+    assert.match(f.ctx.rvEvidenceHTML({evidence:{source:'action_registry'},tn:'设备'}),/动作注册表/);
+  },
   evidence_escapes_text_from_data_and_models() {
     const f = fixture(), attack = '<img src=x onerror=alert(1)>';
     const html = f.ctx.rvEvidenceHTML(row(attack, attack, {note: attack, why_review: attack, child_table: attack,

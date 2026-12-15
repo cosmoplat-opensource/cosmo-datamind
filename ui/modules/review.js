@@ -28,10 +28,35 @@ function rvVisible() {
     (!q || [r.s, r.t, r.sn, r.tn, r.verb, r.role, r.child_table, r.parent_table].some(x => String(x || '').toLowerCase().includes(q))));
 }
 
+function rvRelationDetail(rd, nodes) {
+  const status = `<span class="tag ${rd.status==='verified'?'ok':rd.status==='asserted'?'warn':'evt'}">${esc(RV_STATUS[rd.status]||rd.status)}</span>`;
+  const action = rd.evidence_status === 'configured' && nodes.find(n=>n.id===rd.source && n.kind==='action');
+  if (action) {
+    const target = nodes.find(n=>n.id===rd.target);
+    return `<h3 style="padding-right:28px">${esc(action.name||rd.source)}</h3>
+      <div class="step">${status} 注册动作绑定</div>
+      <div class="step">动作标识　<code>${esc(action.action_id||rd.source)}</code></div>
+      <div class="step">关系类型　${esc(rd.verb)}</div>
+      <div class="step">目标对象　${esc(target?.name||rd.target)}（${esc(rd.target)}）</div>
+      <div class="step">绑定依据　动作注册表</div>`;
+  }
+  const ov=rd.overlap_pct, ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
+  return `<h3 style="padding-right:28px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
+    <div class="step">${status}关系基数 ${esc(rd.card)||'未记录'}</div>
+    <h3 style="margin-top:8px">关系证据</h3>
+    <div class="step">子键 ${esc(rd.child_key)||'-'} → 父键 ${esc(rd.parent_key)||'-'}</div>
+    <div class="step">取值重叠率　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:'<span class=muted>未记录重叠率</span>'}</div>
+    <div class="step">证据来源　${(rd.sources||[]).map(esc).join('、')||'-'}</div>`;
+}
+
 /* 一条关系的评审依据。纯函数:所有来自数据或模型的文本都经 esc。 */
 function rvEvidenceHTML(r) {
   const ev = r.evidence || {}, rows = [];
   const add = (label, html) => rows.push(`<tr><th>${esc(label)}</th><td>${html}</td></tr>`);
+  if (ev.source === 'action_registry') {
+    add('绑定依据', '动作注册表');
+    add('目标对象', esc(r.tn || r.t));
+  }
   if (ev.child_key || ev.parent_key) {
     add('取证的键', `${esc(r.child_table || r.s)}.${esc(ev.child_key || '?')} → ${esc(r.parent_table || r.t)}.${esc(ev.parent_key || '?')}`);
   } else {

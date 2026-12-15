@@ -317,8 +317,9 @@ a{color:var(--acc)}
   <div id="g_evidence" hidden></div>
   <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px"></div>
   <div style="position:relative"><div class="card" style="padding:6px"><div id="g_canvas"></div></div>
-   <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
-   <div class="muted" style="position:absolute;bottom:10px;left:14px;font-size:12px;pointer-events:none;background:rgba(255,255,255,.92);padding:2px 8px;border-radius:4px">大型图谱默认全图 · 点「可读」放大查看 · 点击节点/连线查看详情 · 滚轮缩放 · 拖拽平移</div></div></div>
+   <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
+  </div>
+  <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
 
  <div class="page" id="p_review"><h2>本体评审 <span class="muted">人工确认与数据验证分别记录。可查看评审人及意见，也可撤销操作。</span></h2>
   <div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">图谱 <select id="rv_sel" aria-label="图谱" style="min-width:280px;max-width:440px" onchange="rvLoad()"></select>
@@ -560,6 +561,7 @@ a{color:var(--acc)}
   #cat_tags .tag,.bc-built-info .nm{display:inline-flex;align-items:center}
   .bc-built-info .nm{max-width:100%;overflow-wrap:anywhere;white-space:normal}
   .dq-res h4,.dq-card code{overflow-wrap:anywhere;white-space:normal}
+  #g_detail>[title="关闭"]{display:grid;place-items:center;width:32px;height:32px;top:1px!important;right:1px!important}
   .dq-foot{flex-wrap:wrap}
   .dq-foot a,.dq-foot .dq-react span{white-space:nowrap}
   .dq-foot .dq-react span{color:#52617a}
@@ -574,6 +576,7 @@ a{color:var(--acc)}
    .bc-chip .x,.bc-srow .x,#cat_tags .tag,.bc-built-info .nm,#rt_application [data-history-refresh],#bc_scope summary,.dq-res details summary{min-height:44px;min-width:44px;display:flex;align-items:center}
    #bc_scope summary,.dq-res details summary{display:list-item;line-height:36px}
    #p_qaeval h2 .muted{display:block;margin:5px 0 0;line-height:1.5}
+   #g_detail>[title="关闭"]{width:44px;height:44px}
    #qe_coverage summary{line-height:44px}
    #qe_check,#qe_run,.dq-foot a,.dq-foot .dq-react span{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
    .dq-foot{gap:4px 8px}
@@ -780,7 +783,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/database-scope.js?v=3"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=7"></script>
-<script src="/assets/modules/review.js?v=4"></script>
+<script src="/assets/modules/review.js?v=5"></script>
 <script src="/assets/modules/build-prep.js?v=5"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=8"></script>
@@ -1046,15 +1049,10 @@ async function showEdgeDetail(e){
  if(seq!==graphDetailSequence||k!==GRAPH_CUR.key)return;
  if(rd.error){det.textContent=rd.error;return;}
  const target=rvKey(e),semantic=rd.semantic_status||rd.semantic;
- const ov=rd.overlap_pct;const ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
  det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="关闭">✕</span>
-  <h3 style="padding-right:18px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
-  <div class="step"><span class="tag ${rd.status==='verified'?'ok':rd.status==='asserted'?'warn':'evt'}">${esc(RV_STATUS[rd.status]||rd.status)}</span>关系基数 ${esc(rd.card)||'未记录'}</div>
-  <h3 style="margin-top:8px">关系证据</h3>
-  <div class="step">子键 ${esc(rd.child_key)||'-'} → 父键 ${esc(rd.parent_key)||'-'}</div>
-  <div class="step">取值重叠率　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:'<span class=muted>未记录重叠率</span>'}</div>
-  <div class="step">证据来源　${(rd.sources||[]).map(esc).join('、')||'-'}</div>${rd.note?`<div class="step">说明　${esc(rd.note)}</div>`:''}${rd.grounding_status==='mapped'?`<div class="step" title="已通过官方关系 IRI 与定义域/值域检查">BFO/IOF 映射　<code>${esc(rd.founded_relation)}</code> <span class="muted">${esc(rd.grounding_iri||'')}${rd.temporal?' · '+esc(rd.temporal):''}</span></div>`:`<div class="step">BFO/IOF 映射　<span class="tag warn">未映射</span> <span class="muted">${esc(rd.grounding_reason||'现有信息不足以确定标准关系')}</span></div>`}${semantic&&semantic!=='skipped'?`<div class="step">语义复核 ${rvSemanticStatus(semantic)}</div>`:''}
-  ${rd.usable===false?'<div class="step">当前关系不能作为业务连接依据。</div>':''}
+  ${rvRelationDetail(rd,GRAPH_CUR.nodes)}
+  ${rd.note?`<div class="step">说明　${esc(rd.note)}</div>`:''}${rd.grounding_status==='mapped'?`<div class="step" title="已通过官方关系 IRI 与定义域/值域检查">BFO/IOF 映射　<code>${esc(rd.founded_relation)}</code> <span class="muted">${esc(rd.grounding_iri||'')}${rd.temporal?' · '+esc(rd.temporal):''}</span></div>`:`<div class="step">BFO/IOF 映射　<span class="tag warn">未映射</span> <span class="muted">${esc(rd.grounding_reason||'现有信息不足以确定标准关系')}</span></div>`}${semantic&&semantic!=='skipped'?`<div class="step">语义复核 ${rvSemanticStatus(semantic)}</div>`:''}
+  ${rd.usable===false&&rd.evidence_status!=='configured'?'<div class="step">当前关系不能作为业务连接依据。</div>':''}
   <div class="step" style="margin-top:8px;border-top:1px solid #EEF1F6;padding-top:8px">人工复核
    <button class="ghost" onclick="gEdgeOp('confirm_relation',${jsAttr(target)})">确认业务关系</button>
    <button class="ghost" onclick="gEdgeOp('reject_relation',${jsAttr(target)})">否决</button>

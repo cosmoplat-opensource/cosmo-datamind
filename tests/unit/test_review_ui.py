@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("case", [
+    "action_bindings_do_not_display_join_statistics",
     "evidence_shows_keys_counts_orphans_and_reasons", "evidence_escapes_text_from_data_and_models",
     "incomplete_sample_evidence_is_flagged", "pending_filter_is_default_only_when_something_is_pending",
     "unreviewed_verified_rows_are_not_labelled_pending", "text_and_status_filters_and_paging",
