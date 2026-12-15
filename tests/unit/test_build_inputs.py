@@ -15,6 +15,7 @@ def test_scope_interprets_only_explicit_lists():
     assert inputs.resolve("仅使用工单表", ["工单", "工单表"]) == ["工单表"]
     assert inputs.resolve("Only use the tables Emp and DEPT", tables) == tables[:2]
     assert inputs.resolve("基于以下两张表：Emp、dept", tables) == tables[:2]
+    assert inputs.resolve("仅使用这2张表：emp、DEPT", tables) == tables[:2]
     for q in ("仅使用这两张表：emp", "仅使用以下表", "限于以下三张表：emp、dept、unknown"):
         with pytest.raises(ValueError):
             inputs.resolve(q, tables)
@@ -61,3 +62,14 @@ def test_refuse_unbound_or_unrequested_objects_and_dangling_edges():
             inputs.verify({"objects": [emp, bad]}, ["emp"])
     with pytest.raises(ValueError):
         inputs.verify({"objects": [emp], "relations": [{"source": "employee", "target": "missing"}]}, ["emp"])
+
+
+def test_table_only_dictionary_skips_unrelated_notes_and_continues_after_csv_read_error():
+    import csv
+
+    docs = [
+        ("超长.csv", "表名,表中文名\nemp," + "x" * (csv.field_size_limit() + 1)),
+        ("说明.csv", "表名,表中文名,表说明\nemp,员工,在职员工名录\n"),
+    ]
+    notes = inputs.dictionary({"emp": [("id", "INT")]}, {"dept": "部门"}, {}, docs)
+    assert notes == {("emp", ""): ("员工", "在职员工名录", "说明.csv")}

@@ -307,3 +307,37 @@ def test_ambiguous_industry_reference_retains_only_user_aliases():
     refs.apply_profile(ir, profile("manufacturing", "isa95"))
     assert all(obj["aliases"] == ["保留"] for obj in ir["objects"])
     assert all("industry_reference" in obj for obj in ir["objects"])
+
+
+def test_manufacturing_scope_uses_object_names_instead_of_columns_or_actions():
+    chosen = profile("manufacturing", "isa95")
+    order = {"name": "fact_production_order", "cn": "生产工单", "aliases": ["制造工单", "工单"],
+             "attrs": [{"col": "batch_no"}, {"col": "yield"}, {"col": "line_id"}]}
+    group = {"name": "dim_product_line", "cn": "产品线", "attrs": [{"col": "product_id"}]}
+    action = {"name": "action__dispatch_inspection", "cn": "发起质检检查工单", "kind": "action"}
+    output = {"name": "fact_output", "cn": "产出记录", "attrs": [{"col": "equipment_id"}]}
+    ir = {"objects": [order, group, action, output]}
+    refs.apply_profile(ir, chosen)
+    assert order["aliases"] == ["制造工单", "工单"] and "reference_aliases" not in order
+    assert order["industry_reference"]["concept"] == "work_order"
+    assert order["standard_alignment"]["candidate"] == "WorkOrder"
+    for obj in (group, action, output):
+        assert "industry_reference" not in obj and "standard_alignment" not in obj
+    report = refs.evaluate(ir, chosen)["industry"]
+    assert report["matched_concepts"] == ["生产工单"]
+    assert set(report["missing_required"]) == {"产品", "物料", "设备", "质量检验"}
+    assert "生产批次" in report["missing_optional"]
+
+
+def test_manufacturing_distinguishes_production_line_from_product_line_and_prefers_exact_name():
+    chosen = profile("manufacturing", "isa95")
+    line = {"name": "dim_production_line", "cn": "生产线"}
+    batch = {"name": "fact_production_order_batch", "cn": "生产批次"}
+    inspection = {"name": "fact_quality_inspection", "cn": "质量检验"}
+    ir = {"objects": [line, batch, inspection]}
+    refs.apply_profile(ir, chosen)
+    assert line["industry_reference"]["concept"] == "production_line"
+    assert line["standard_alignment"]["candidate"] == "Equipment"
+    assert batch["industry_reference"]["concept"] == "production_batch"
+    assert inspection["industry_reference"]["concept"] == "quality_inspection"
+    assert inspection["standard_alignment"]["candidate"] == "OperationsEvent"

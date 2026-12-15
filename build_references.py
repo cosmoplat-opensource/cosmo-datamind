@@ -34,7 +34,7 @@ INDUSTRIES = {
         "description": "离散制造常见的工单、产品、物料、设备、产线与质量检验概念。",
         "concepts": [
             {"id": "work_order", "name": "生产工单", "required": True,
-             "aliases": ["生产工单", "制造工单", "工单", "work_order", "work order"]},
+             "aliases": ["生产工单", "制造工单", "工单", "work_order", "work order", "production_order"]},
             {"id": "product", "name": "产品", "required": True,
              "aliases": ["产品", "成品", "product", "finished_good"]},
             {"id": "material", "name": "物料", "required": True,
@@ -222,7 +222,7 @@ ISA95_RULES = [
     ("Material", ("产品", "物料", "原料", "元件", "板", "锡膏", "material", "product", "component", "part")),
     ("Personnel", ("人员", "员工", "操作员", "班组", "person", "employee", "operator", "team")),
     ("ProcessSegment", ("工艺", "工序", "流程", "配方", "process", "routing", "formula", "recipe")),
-    ("WorkOrder", ("工单", "作业单", "work_order", "work order")),
+    ("WorkOrder", ("工单", "作业单", "work_order", "work order", "production_order")),
     ("OperationsEvent", ("事件", "报警", "检验", "检测", "event", "alarm", "inspection")),
     ("OperationsPerformance", ("绩效", "产量", "质量", "能耗", "performance", "yield", "quality")),
 ]
@@ -381,11 +381,6 @@ def prompt_block(profile):
            "本轮显式不选择行业参照或本体标准；仅依据输入证据建立本地业务本体。")
 
 
-def _object_text(obj):
-    attrs = " ".join(str(x.get("col") or "") for x in (obj.get("attrs") or []) if isinstance(x, dict))
-    return " ".join(str(obj.get(key) or "") for key in ("id", "name", "cn", "table")) + " " + attrs
-
-
 def _contains(text, term):
     text_low, term_low = text.lower(), term.lower()
     if not term_low:
@@ -395,17 +390,24 @@ def _contains(text, term):
     return term_low in text_low
 
 
-def _industry_match(obj, industry_id):
-    text = _object_text(obj)
-    candidates = []
-    for concept in INDUSTRIES[industry_id]["concepts"]:
-        hits = [term for term in concept["aliases"] if _contains(text, term)]
-        if hits:
-            candidates.append((max(len(x) for x in hits), concept, sorted(hits, key=len, reverse=True)))
-    if not candidates:
+def _match_reference(obj, rules):
+    """按对象标识匹配。属性和动作名称不能证明对应业务对象已经建模。"""
+    if obj.get("kind") == "action":
         return None
-    _score, concept, hits = max(candidates, key=lambda row: row[0])
-    return concept, hits
+    text = " ".join(str(obj.get(key) or "") for key in ("cn", "name", "id", "table"))
+    # 产品线是产品分组，不能据此推断产品实体或生产设备。
+    text = re.sub(r"产品线|(?<![a-z0-9])product[ _-]?lines?(?![a-z0-9])", " ", text, flags=re.I)
+    candidates = []
+    for target, terms in rules:
+        hits = sorted((term for term in terms if _contains(text, term)), key=len, reverse=True)
+        if hits:
+            candidates.append((target, hits))
+    return max(candidates, key=lambda item: _alias_score(obj, item[1]), default=None)
+
+
+def _industry_match(obj, industry_id):
+    concepts = INDUSTRIES[industry_id]["concepts"]
+    return _match_reference(obj, ((concept, concept["aliases"]) for concept in concepts))
 
 
 def _alias_score(obj, hits):
@@ -416,19 +418,6 @@ def _alias_score(obj, hits):
         hl = h.lower()
         best = max(best, 3 if cn == hl else 2 if cn.endswith(hl) else 1)
     return (best, max((len(h) for h in hits), default=0))
-
-
-def _isa95_match(obj):
-    text = _object_text(obj).lower()
-    matches = []
-    for category, terms in ISA95_RULES:
-        hits = [term for term in terms if _contains(text, term)]
-        if hits:
-            matches.append((max(len(term) for term in hits), category, hits))
-    if not matches:
-        return None
-    _score, category, hits = max(matches, key=lambda row: row[0])
-    return category, sorted(hits, key=len, reverse=True)
 
 
 def apply_profile(ir, profile):
@@ -472,7 +461,7 @@ def apply_profile(ir, profile):
                 "status": "validated_by_kind", "version": standard["version"],
             }
         elif standard["id"] == "isa95":
-            match = _isa95_match(obj)
+            match = _match_reference(obj, ISA95_RULES)
             if match:
                 category, hits = match
                 obj["standard_alignment"] = {
