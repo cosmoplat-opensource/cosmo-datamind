@@ -88,7 +88,7 @@ function dqRenderHist() {
     return `<div class="it ${selected ? 'on' : ''}" onclick="dqOpen(${esc(JSON.stringify(c.id))})">`
       + `<span class="t">${esc(c.title || '(空)')} <small class="muted">· ${esc(dqHistoryTime(c.ts))}</small></span>`
       + `<span class="del" title="删除" onclick="event.stopPropagation();dqDelConv(${esc(JSON.stringify(c.id))})">✕</span></div>`;
-  }).join('') : '<div class="muted" style="padding:8px 6px">暂无历史，新分析完成并离开当前对话后会在这里显示</div>';
+  }).join('') : '<div class="muted" style="padding:8px 6px">完成分析并切换对话后，可在这里查看记录。</div>';
 }
 
 function dqDelConv(id) {

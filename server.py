@@ -3263,13 +3263,21 @@ def fallback_plan(question, ir=None, focus_tables=None):
         return {"analyses": [{"title": "月度销售毛利率", "sql": sql,
                               "chart": {"type": "line", "x": "月", "y": ["毛利率_pct"]}}],
                 "note": note}
-    # 高频的「客户 × 销售订单」不能被宽泛的“销售”词误降成月度收入趋势。
-    # 引擎超时时，降级处理也必须回答原问题，而不是仅仅返回一条能执行的 SQL。
-    if re.search(r"客户|customer|cust", question, re.I) and re.search(r"排名|排行|金额|销售订单", question):
+    # 排名没有日期和客户筛选条件，只能回答全体客户的订单金额排名。
+    compact = re.sub(r"\s+", "", question).strip("。？！?!")
+    if re.fullmatch(r"(?:请问|请|查询|查看|统计)?(?:按|各|每个)?客户的?(?:销售)?订单金额(?:排名|排行|排行榜)?", compact):
         p.append({"title": "客户销售订单金额排名",
                   "sql": "SELECT c.cust_name 客户, round(sum(s.amount),2) 订单金额 FROM fact_sales_order s JOIN dim_customer c ON s.cust_id=c.cust_id GROUP BY c.cust_id,c.cust_name ORDER BY 订单金额 DESC LIMIT 50",
                   "chart": {"type": "bar", "x": "客户", "y": ["订单金额"]}})
         return {"analyses": p, "note": note}
+    # 下列模板只按月汇总全表。若还有时间范围、业务筛选或其他分组，不得用全期数据作答。
+    remaining = re.sub(
+        r"请问|请|查询|查看|统计|展示|分析|计算|对比|比较|趋势|变化|如何|是多少|多少|情况|"
+        r"按月|各月|每月|月度|月份|销售额|销售|订单|金额|收入|营收|实际|毛利额|毛利|利润|margin|生产|产量|"
+        r"的|与|和|及|[，、,]", "", compact)
+    if remaining:
+        return {"analyses": [], "note": note,
+                "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询销售收入、销售毛利率或产量。"}
     if re.search(r"毛利|利润|margin", question):
         p.append({"title": "月度毛利与毛利率", "sql": "SELECT substr(order_date,1,7) 月, round(sum(gross_profit_actual)/10000,1) 毛利_万, round(sum(gross_profit_actual)*100.0/sum(amount),1) 毛利率_pct FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "line", "x": "月", "y": ["毛利_万", "毛利率_pct"]}})
     if re.search(r"收入|销售|营收", question):

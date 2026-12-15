@@ -86,6 +86,24 @@ def test_engine_cannot_confirm_a_margin_from_its_own_label(tutorial, monkeypatch
     assert answer["answer_status"]["state"] == "unconfirmed"
 
 
+@pytest.mark.parametrize("route", ["/api/chat", "/api/chat/stream"])
+def test_full_history_templates_respect_unsupported_scope(tutorial, route):
+    client, _, _ = tutorial
+    for question in ("本月销售收入是多少？", "按月统计已交付订单的收入", "2026年各客户的销售订单金额排名",
+                     "上月产量", "按产品统计毛利额"):
+        response = client.post(route, json={"q": question, "cache_policy": "bypass"})
+        if route.endswith("/stream"):
+            events = [json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines()
+                      if line.startswith("data: ")]
+            assert not any(event["type"] == "result" for event in events)
+            answer = events[-1]
+        else:
+            answer = response.get_json()
+        assert answer["results"] == []
+        assert answer["answer_status"]["state"] == "unanswered"
+        assert "未覆盖" in answer["narrative"]
+
+
 def test_unsupported_time_or_table_never_becomes_an_all_orders_report(tutorial):
     for q in (
         "按月统计2026年5月至2026年4月的销售毛利率",

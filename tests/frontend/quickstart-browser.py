@@ -196,6 +196,23 @@ def test_quickstart():
         page.click(".nav[data-p=enginecfg]")
         settings = page.locator("#eg_llm")
         expect(settings.locator("h3")).to_contain_text("未配置")
+        expect(page.locator("#rt_pill")).to_have_text("本地模式")
+        expect(page.locator("#bc_engine")).to_have_text("本地模式")
+        fetch = settings.get_by_role("button", name="拉取可用模型")
+        for width in (320, 390, 768, 830):
+            page.set_viewport_size({"width": width, "height": 720})
+            expect(fetch).to_be_visible()
+            fetch.click(trial=True, timeout=3000)
+            assert settings.evaluate("""el => {
+                const rect = el.getBoundingClientRect();
+                return rect.right <= innerWidth && rect.left >= 0 &&
+                  [...el.querySelectorAll('button,input,.muted')].every(item => {
+                    const box = item.getBoundingClientRect();
+                    return !box.width || (box.left >= rect.left && box.right <= rect.right &&
+                      item.scrollWidth <= item.clientWidth + 1);
+                  });
+            }"""), f"引擎设置页控件或说明被裁切，视口宽度 {width}px"
+        page.set_viewport_size({"width": 1440, "height": 920})
         proof("06-engine-empty", "#eg_llm")
         page.fill("#eg_l_base", "http://127.0.0.1:8095/v1")
         page.fill("#eg_l_model", "local-demo-model")
@@ -212,6 +229,8 @@ def test_quickstart():
         expect(page.locator("#eg_l_key")).to_have_value("")
         assert "local-config-only" not in settings.inner_html()
         assert "已就绪" not in settings.inner_text()
+        expect(page.locator("#rt_pill")).to_have_text("兼容端点")
+        expect(page.locator("#bc_engine")).to_have_text("兼容端点")
         proof("08-engine-ready", "#eg_llm")
         page.fill("#eg_l_model", "local-demo-updated")
         with page.expect_response(lambda r: r.url.endswith("/api/engine/config") and r.request.method == "POST") as save:

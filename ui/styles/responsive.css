@@ -1,5 +1,17 @@
 /* DR-043：跨页面窄屏布局集中维护，避免每个页面在 index.html 里各自打补丁。 */
 .nav-toggle{display:none}
+/* 配置项的说明和操作都应能换行，不能沿用数据表的省略显示。 */
+#eg_llm{overflow-wrap:anywhere}
+.eg-fields{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:14px 8px;max-width:925px;font-size:14px;padding:8px 0}
+.eg-fields label{font-weight:500}
+.eg-fields .muted{font-size:14px;line-height:1.5}
+.eg-fields div>.muted:not(:empty){margin-top:3px}
+.eg-fields input,.eg-fields select{min-width:0;max-width:100%}
+#eg_l_base,#eg_l_key{width:100%}
+#eg_l_model,#eg_l_pick{width:240px}
+#eg_l_max,#eg_l_timeout{width:80px}
+.eg-options,.eg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.eg-actions{margin-top:12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media (max-width:820px){
  body{height:auto;min-height:100vh;overflow-y:auto}
@@ -26,7 +38,21 @@
  .dq{flex-direction:column;height:auto} .dq-side{width:100%;flex:0 0 auto;box-shadow:none;max-height:none}
  .dq-side.collapsed{display:none} .dq-main{min-height:58vh} .dq-stream{min-height:42vh}
  .dq-usermsg{max-width:88%} .dq-card{max-width:100%}
+ #dq_side{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px}
+ #dq_side.collapsed{display:none}
+ #dq_side .dq-mode{font-size:13px;justify-content:center;padding:10px 0}
+ #dq_side .dq-hist-hd,#dq_hist{grid-column:1/-1}
+ #dq_side .dq-hist-hd{padding-top:6px;margin:4px 2px}
+ #dq_hist{max-height:120px}
+ #dqv_deep.dqv-empty .dq-stream{min-height:0}
  #dqv_deep.dqv-empty .dq-inputbar{max-width:100%}
+ #chat_btn{margin-left:auto}
+ #dqv_deep .dq-hero h1{font-size:24px;margin-bottom:6px}
+ #dqv_deep .dq-hero .egs{margin-top:10px}
+ .eg-fields{grid-template-columns:minmax(0,1fr);gap:6px}
+ .eg-fields label:not(:first-child){margin-top:8px}
+ .eg-fields label{font-weight:600}
+ #eg_l_model,#eg_l_pick{width:100%}
  .dq-modal-box,.dq-modal-box.sm{width:96vw} .ds-grid{grid-template-columns:1fr}
  .dq-report{padding:20px 16px}
  #eg_keys,#claw_audit{overflow-x:auto}
@@ -48,10 +74,10 @@
 @media (max-width:480px){
  /* 320px 宽时顶栏不得撑出横向滚动:快捷入口(菜单里也有)与头像收起,品牌名与引擎状态可截断 */
  .topbar{padding:0 10px;gap:8px}
- .topbar .wm{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+ .topbar .wm{font-size:14px;flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
  .topbar .tools{gap:6px;flex:0 0 auto}
  .topbar .tools .pill:not(.nav-toggle):not(#rt_pill),.topbar .tools .av{display:none}
- .topbar #rt_pill{max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .topbar #rt_pill{padding:5px 9px;max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  #p_build .bc-ref-row{grid-template-columns:minmax(0,1fr)}
  /* 页面里写死宽度的下拉框与按最小列宽排布的卡片网格:窄屏收到容器宽度内,宽表格在自身范围内横向滚动 */
  .page select,.page input:not([type=checkbox]):not([type=radio]),.page textarea{max-width:100%}
