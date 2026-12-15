@@ -89,6 +89,22 @@ def test_governance_journey():
             page.locator("#dq_stream .dq-res:has(.chart)").first.screenshot(
                 animations="disabled", path=str(Path(os.environ["DATAMIND_PROOF_DIR"]) / "by-line.png")
             )
+        # 用与月度查询相同的别名检查单位，不得把金额和比率绘制在同一数轴上。
+        units = page.evaluate("""() => {
+            const el = document.createElement("div");
+            el.style.cssText = "width:300px;height:260px";
+            document.body.append(el);
+            const render = y => {
+                const data = {columns:["月", ...y], rows:[{月:"2026-04", 收入_万:120, 毛利_万:24, 毛利率_pct:20}]};
+                dqChart(el, {chart:{x:"月",y},data});
+                const opt = echarts.getInstanceByDom(el).getOption();
+                return [opt.yAxis.map(a=>a.name),opt.series.map(s=>[s.name,s.yAxisIndex||0,s.data[0]])];
+            };
+            try {return [render(["收入_万"]),render(["毛利_万","毛利率_pct"])];}
+            finally {echarts.dispose(el); el.remove();}
+        }""")
+        assert units[0][1] == [["收入（万元）", 0, 120]]
+        assert units[1] == [["金额（万元）", "毛利率（%）"], [["毛利（万元）", 0, 24], ["毛利率（%）", 1, 20]]]
         page.locator(".nav[data-p=quality]").click()
         page.set_viewport_size({"width": 390, "height": 820})
         expect(page.locator("#gv_total")).to_contain_text("1 项已发布")

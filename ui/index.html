@@ -145,7 +145,7 @@ a{color:var(--acc)}
 /* ── 质感精修：内容标签页 · 折叠 · 柔和阴影 · 聚焦环 · 渐变气泡 · 过渡 ── */
 .dq-tabbar{display:flex;align-items:center;gap:6px;padding:0 2px 8px;flex:0 0 auto}
 .dq-tab{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-bottom:2px solid var(--acc);border-radius:6px 6px 0 0;padding:7px 16px;font-size:13px;color:var(--acc);font-weight:600}
-.dq-tab .c{cursor:pointer;color:#c0c4cc;font-size:14px} .dq-tab .c:hover{color:var(--acc)}
+.dq-tab .c{display:inline-grid;place-items:center;width:28px;height:28px;margin:-5px -6px -5px 0;cursor:pointer;color:var(--sub);font-size:18px} .dq-tab .c:hover{color:var(--acc)}
 .dq-collapse{cursor:pointer;color:var(--sub);font-size:15px;padding:4px 8px;border-radius:6px} .dq-collapse:hover{background:#EEF2FF;color:var(--acc)}
 .dq{height:calc(100vh - 152px)}
 .dq-side{box-shadow:0 1px 6px rgba(31,45,61,.05);transition:width .22s,flex-basis .22s,padding .22s}
@@ -1023,10 +1023,10 @@ async function rvFbLoad(){const d=await J('/api/chat/feedback').catch(()=>null);
  el.style.display='block';
  const OC={same:['ok','一致'],changed:['warn','已变化'],no_answer:['warn','没有答案'],no_baseline:['','无可比对'],unstable:['','结果不稳定'],
   edit_effect:['ok','修改起了作用'],no_effect:['','修改前后相同'],reverse:['warn','修改后更差'],regressed:['warn','修改后退化'],improved:['ok','修改后更好']};
- el.innerHTML=`<h3 style="margin:0 0 8px;display:flex;align-items:center;gap:8px">问数反馈待处理列表<span class="muted" style="font-weight:400;font-size:12px">待处理 ${open.length} · 有用 ${d.useful}</span>
-   <span style="flex:1"></span><button class="ghost" onclick="rvFbRegression(this)" title="按当前本体逐条重新提问,比对答案的数据与反馈时是否一致">回放「有用」的反馈</button>
-   <button class="ghost" onclick="rvFbRegression(this,true)" title="每题在反馈时的本体与当前本体上各问一次,按题配对给出差值和 95% 区间">修改前后配对回放</button></h3>
-   <div class="muted" style="font-size:12px;margin-bottom:6px">回放:按当前本体重新提问,比对答案的数据与反馈时是否一致(比的是数据,不是 SQL 写法)。「待改进」的答案有变化,可能是修改起了作用;「有用」的答案有变化,可能退化。多次回放结论不一致时记为结果不稳定。「修改前后对比」在反馈时的本体和当前本体上用同一个模型交替提问,两边受模型随机性的影响相同,差别才归到本体修改上。</div><div id="rv_fb_reg"></div>`
+ el.innerHTML=`<h3 style="margin:0 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">问数反馈待处理列表<span class="muted" style="font-weight:400;font-size:12px">待处理 ${open.length} · 有用 ${d.useful}</span>
+   <span style="flex:1"></span><button class="ghost" onclick="rvFbRegression(this)" title="用当前本体重新查询，核对结果与反馈时是否一致">回放「有用」的反馈</button>
+   <button class="ghost" onclick="rvFbRegression(this,true)" title="按问题配对比较反馈时和当前的本体版本，给出差值和 95% 区间">修改前后配对回放</button></h3>
+   <div class="muted" style="font-size:12px;margin-bottom:6px">回放时，系统用当前本体重新执行问题，并与提交反馈时的查询结果比较。多次回放结论不一致时标记为“结果不稳定”。配对回放使用同一模型交替查询两个版本，结果差异仍可能受到模型随机性的影响。</div><div id="rv_fb_reg"></div>`
   +(open.length?'<table><tr><th>时间</th><th>问题</th><th>反馈意见</th><th>来源</th><th>最近一次回放</th><th>操作</th></tr>'+open.map(x=>{const rp=(x.replays||[])[0];const oc=rp?OC[rp.outcome]||['',rp.outcome]:null;
    return `<tr style="background:#FFFBEB"><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td>${esc(x.question)}</td>
     <td>${esc(x.comment)||'<span class=muted>-</span>'}</td><td class="muted">${x.mode==='diagnose'?'根因诊断':'深度问数'}</td>
@@ -1623,7 +1623,7 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
- return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/^(收入|毛利)_万$/,"$1（万元）");
+ return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/(^| · )(收入|毛利)_万$/,"$1$2（万元）");
 }
 function dqTable(data){const cols=data.columns||[];const all=data.rows||[];
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
@@ -1632,20 +1632,23 @@ function dqTable(data){const cols=data.columns||[];const all=data.rows||[];
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
- else if(ys.some(y=>/毛利率_pct$/.test(y))&&ys.some(y=>/_元$/.test(y))){
+ else if(ys.some(y=>/毛利率_pct$/.test(y))&&ys.some(y=>/_元$|^(收入|毛利)_万$/.test(y))){
   const cs=chartSeries(r.data,ch);
+  const moneyUnit=ys.some(y=>/_元$/.test(y))?'元':'万元';
   const axis={type:"value",...AX,nameTextStyle:{color:"#475569",fontSize:13}};
-  mk(el,{animation:false,grid:{top:64,left:14,right:42,bottom:12,containLabel:true},
-   legend:{textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis"},
-   xAxis:{type:"category",data:cs.cats,...AX},yAxis:[{...axis,name:"金额（元）"},{...axis,name:"毛利率（%）",splitLine:{show:false}}],
+  mk(el,{animation:false,grid:{top:70,left:14,right:16,bottom:12,containLabel:true},
+   legend:{type:'scroll',textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis",confine:true},
+   xAxis:{type:"category",data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
+   yAxis:[{...axis,name:'金额（'+moneyUnit+'）',nameTextStyle:{...axis.nameTextStyle,align:'left'}},
+          {...axis,name:"毛利率（%）",nameTextStyle:{...axis.nameTextStyle,align:'right'},splitLine:{show:false}}],
    series:cs.series.map(z=>{const rate=/毛利率_pct$/.test(z.name);
-    return {...z,name:z.name.replace(/_pct$/,"（%）").replace(/_元$/,"（元）"),type:rate?"line":"bar",yAxisIndex:rate?1:0,
+    return {...z,name:dqColumn(z.name),type:rate?"line":"bar",yAxisIndex:rate?1:0,
      itemStyle:{color:rate?"#b9500d":"#2362aa"},symbolSize:9,connectNulls:false};})});}
  else if(ys.length===1&&/毛利率_pct$/.test(ys[0])){
   const cs=chartSeries(r.data,ch);
   const labels=cs.series.length===1 && cs.cats.length<=Math.floor(el.clientWidth/100);
   mk(el,{animation:false,grid:{top:62,left:12,right:16,bottom:10,containLabel:true},
-   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',valueFormatter:v=>v==null?'无结果':v+'%'},
+   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',confine:true,valueFormatter:v=>v==null?'无结果':v+'%'},
    xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,fontSize:13,hideOverlap:true}},
    yAxis:{type:'value',...AX,axisLabel:{...AX.axisLabel,fontSize:13,formatter:'{value}%'}},
    series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type==='bar'?'bar':'line',
@@ -1654,9 +1657,11 @@ function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.cha
      {value,label:{position:'bottom'}}:value),
     label:{show:labels,position:'top',fontSize:14,color:'#1e3a67',backgroundColor:'#fff',padding:[2,3],
      formatter:p=>typeof p.value==='number'?p.value.toFixed(2)+'%':''}}))});}
- else{mk(el,{grid:{top:28,left:56,right:20,bottom:30},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
-  ...(cs=>({xAxis:{type:'category',data:cs.cats,...AX},yAxis:{type:'value',...AX},
-  series:cs.series.map(z=>({...z,type:r.chart.type||'line',connectNulls:false}))}))(chartSeries(r.data,ch))});}}
+ else{
+  const cs=chartSeries(r.data,ch);
+  mk(el,{grid:{top:36,left:12,right:18,bottom:12,containLabel:true},legend:{type:'scroll',textStyle:{color:'#475569',fontSize:13}},
+   tooltip:{trigger:'axis',confine:true},xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
+   yAxis:{type:'value',...AX},series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type||'line',connectNulls:false}))});}}
 function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.steps.filter(s=>s.ok).length;const nres=(d.results||[]).length;
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧记录只沿用已保存的读表清单
  const coverage=d.answer_status;
