@@ -115,13 +115,11 @@ def _raw(host,key):
 
 def _hashes(host,key):
     # The canonical effective snapshot is the authority; stat alone never proves equality.
-    if key.startswith('built_'):path=Path(host.WORK)/(key+'.json')
-    elif key.startswith('forged_'):path=Path(host._forged_path(key[7:]))
-    else:
-        paths=host.IR_SOURCES.get(key,{}).get('paths',[])
-        path=next((Path(p) for p in paths if Path(p).is_file()),Path(host.WORK)/'__missing__')
+    require(not host._bad_gkey(key), 'invalid_request')
+    paths = (Path(path) for path in host._graph_files(key))
+    path = next((candidate for candidate in paths if candidate.is_file()), None)
     edit=Path(host._edits_path(key))
-    return {'source_sha256':hashlib.sha256(read_bytes(path)).hexdigest() if path.is_file() else None,
+    return {'source_sha256':hashlib.sha256(read_bytes(path)).hexdigest() if path else None,
             'edits_sha256':hashlib.sha256(read_bytes(edit)).hexdigest() if edit.is_file() else None}
 
 

@@ -16,7 +16,7 @@ class ReadBusy(OSError):
     """The OS still reports a temporary sharing conflict after retries."""
 
 
-def read_with_retry(path: str | Path, read: Callable[[], _T]) -> _T:
+def read_with_retry(read: Callable[[], _T]) -> _T:
     """Retry transient file locks without masking missing files or permission errors."""
     attempt = 0
     while True:
@@ -24,9 +24,12 @@ def read_with_retry(path: str | Path, read: Callable[[], _T]) -> _T:
             return read()
         except OSError as exc:
             if isinstance(exc, FileNotFoundError):
-                if not os.path.exists(path):
+                # Retry a transient rename once without a separate file status lookup.
+                if attempt:
                     raise
-            elif getattr(exc, "winerror", 0) not in (32, 33) and exc.errno not in (
+                attempt += 1
+                continue
+            if getattr(exc, "winerror", 0) not in (32, 33) and exc.errno not in (
                 errno.EBUSY, errno.EAGAIN, errno.EINTR
             ):
                 raise
@@ -37,7 +40,7 @@ def read_with_retry(path: str | Path, read: Callable[[], _T]) -> _T:
 
 
 def read_bytes(path: Path) -> bytes:
-    return read_with_retry(path, path.read_bytes)
+    return read_with_retry(path.read_bytes)
 
 
 @contextmanager

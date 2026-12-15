@@ -9,10 +9,10 @@ import ir_shape
 _LIMIT = re.compile(
     r"(?:仅|只)(?:能|允许|限于|限)?(?:使用|选用|选择|包含|保留|基于|从|用|对|建模|建|取|涉及|考虑)"
     r"|(?:仅限|只限|范围限定|范围限制|范围限)(?:于|在|为)?|(?:限定|限于)(?:在|为)?(?:以下|下列|这些)?"
-    r"|(?:使用|基于|选择|选用|从|对)(?:以下|下列|这|下面)(?=(?:[0-9一二两三四五六七八九十]+张)?表)"
+    r"|(?:使用|基于|选择|选用|从|对)(?:以下|下列|这|下面)(?=(?:[0-9一二两三四五六七八九十]{1,4}张)?表)"
     r"|\b(?:only\s+(?:use|include)|use\s+only|limited\s+to)\b", re.I
 )
-_COUNT = re.compile(r"([0-9]+|[一二两三四五六七八九十]+)\s*张表")
+_COUNT = re.compile(r"([0-9]{1,4}|[一二两三四五六七八九十]{1,4}) ?张表")
 _TOKEN = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 _NUMBERS = dict(zip("一二三四五六七八九十两", [*range(1, 11), 2]))
 
@@ -26,11 +26,19 @@ def _count(text):
     return _NUMBERS.get(text)
 
 
+class ScopeError(ValueError):
+    """输入清单校验错误，只向调用方提供可公开的修正提示。"""
+
+    def __init__(self, message):
+        self.public_message = message
+        super().__init__(message)
+
+
 def validate_tables(supplied):
     if not isinstance(supplied, list) or len(supplied) > 300 or not all(
         isinstance(t, str) and 0 < len(t.strip()) <= 128 for t in supplied
     ):
-        raise ValueError("建模清单须包含有效表名，每次最多选择 300 张表。")
+        raise ScopeError("建模清单须包含有效表名，每次最多选择 300 张表。")
 
 
 def resolve(question, tables, supplied=None):
@@ -40,19 +48,20 @@ def resolve(question, tables, supplied=None):
     validate_tables(supplied)
     names = {name.casefold(): name for name in tables}
     supplied = list(dict.fromkeys(v.strip().casefold() for v in supplied))
+    question = " ".join(question.split())
     marker = _LIMIT.search(question)
     inferred = []
     if marker:
         fragment = question[marker.end():].strip()
         if marker[0].isascii():
-            fragment = re.sub(r"^(?:the\s+)?(?:following\s+)?tables?\b\s*:?", "", fragment, flags=re.I)
-            fragment = re.sub(r"\s+and\s+", ",", fragment, flags=re.I)
-        fragment = re.split(r"[。；;！？]|\s+(?:to|for|where)\s+|不要|不得|不含|排除", fragment, maxsplit=1, flags=re.I)[0]
+            fragment = re.sub(r"^(?:the )?(?:following )?tables?\b ?:?", "", fragment, flags=re.I)
+            fragment = re.sub(r" and ", ",", fragment, flags=re.I)
+        fragment = re.split(r"[。；;！？]| (?:to|for|where) |不要|不得|不含|排除", fragment, maxsplit=1, flags=re.I)[0]
         # 排除“仅使用外键判断关系”等非范围限定。
         non_ascii = [name for name in tables if not _TOKEN.fullmatch(name) and name in fragment]
         if _TOKEN.search(fragment) or non_ascii or "表" in fragment or not fragment:
             # 避免将后续条件中的字段名、DDL 或示例解析为表名。
-            fragment = re.split(r"(?:这些?|以上)?(?:[0-9一二两三四五六七八九十]+张表)?[，,]\s*(?:请|构建|识别|建立|生成|分析|只|仅|不|且|并|按|要求|关系|字段)", fragment, maxsplit=1)[0]
+            fragment = re.split(r"[，,] ?(?:请|构建|识别|建立|生成|分析|只|仅|不|且|并|按|要求|关系|字段)", fragment, maxsplit=1)[0]
             identifiers = _TOKEN
             if non_ascii:
                 others = "|".join(re.escape(name) for name in sorted(non_ascii, key=len, reverse=True))
@@ -60,17 +69,17 @@ def resolve(question, tables, supplied=None):
             inferred = list(dict.fromkeys(t.casefold() for t in identifiers.findall(fragment)))
             count = _COUNT.search(fragment)
             if not inferred and not supplied:
-                raise ValueError("无法确定本轮表名，请填写建模表清单。")
+                raise ScopeError("无法确定本轮表名，请填写建模表清单。")
             if count and _count(count[1]) != len(inferred or supplied):
-                raise ValueError("诉求中的表数与识别结果不一致，请核对建模表清单。")
+                raise ScopeError("诉求中的表数与识别结果不一致，请核对建模表清单。")
     requested = inferred or supplied
     unknown = [n for n in requested + supplied if n not in names]
     if unknown:
-        raise ValueError("当前数据源未找到以下表，请核对名称：" + "、".join(dict.fromkeys(unknown))[:400])
+        raise ScopeError("当前数据源未找到以下表，请核对名称：" + "、".join(dict.fromkeys(unknown))[:400])
     if supplied and inferred and set(supplied) != set(inferred):
-        raise ValueError("建模表清单和诉求限定的范围不一致，请核对后再构建。")
+        raise ScopeError("建模表清单和诉求限定的范围不一致，请核对后再构建。")
     if len(requested) > 300:
-        raise ValueError("本轮最多选择 300 张表，请分轮构建。")
+        raise ScopeError("本轮最多选择 300 张表，请分轮构建。")
     return [names[k] for k in requested]
 
 

@@ -782,7 +782,7 @@ def _read_record(path,label="文件"):
             return fp.read()
 
     try:
-        raw = read_with_retry(path, read)
+        raw = read_with_retry(read)
         if str(path).endswith(".js"):
             match = re.search(r"=\s*(\{.*\})\s*;?\s*$", raw, re.S)
             raw = match.group(1) if match else ""
@@ -3577,7 +3577,11 @@ def graphs():
                 _source_graph_path(load_ir_edited(k) or {}), _active_db()
             ):
                 return
-        except (_ReadProblem, asset_lifecycle.LifecycleError):
+        except (_ReadProblem, asset_lifecycle.LifecycleError) as exc:
+            # 全局目录仍需登记坏文件，供旧本体迁移与清理使用。无法确认来源时不进入分库列表。
+            if cat == "built" and not _active_source():
+                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": str(exc),
+                            "nodes": None, "edges": None})
             return
         if row: seen.add(k); out.append(row)
     for k, v in IR_SOURCES.items():
@@ -8504,7 +8508,11 @@ def build_built():
     for p in sorted(glob.glob(os.path.join(WORK, "built_*.json")), key=os.path.getmtime, reverse=True):
         import asset_lifecycle
         if asset_lifecycle.deleted(_QA_HOST,os.path.basename(p)[:-5]):continue
-        k = os.path.basename(p)[:-5]; ir = load_ir_edited(k)
+        k = os.path.basename(p)[:-5]
+        try:
+            ir = load_ir_edited(k)
+        except (_ReadProblem, asset_lifecycle.LifecycleError):
+            continue
         if not isinstance(ir, dict) or not ir.get("objects"): continue
         if _active_source() and not database_scope.same_path(_source_graph_path(ir), _active_db()): continue
         g = ir_to_graph(k, ir)
@@ -10756,8 +10764,8 @@ def build_scope_preview():
         return jsonify(error="当前数据源没有可用的表"), 400
     try:
         scope = build_inputs.resolve(body["q"], tables, body.get("tables", []))
-    except ValueError as exc:
-        return jsonify(error=str(exc), field="tables"), 400
+    except build_inputs.ScopeError as exc:
+        return jsonify(error=exc.public_message, field="tables"), 400
     return jsonify(tables=scope, available=len(tables))
 
 
@@ -10791,8 +10799,8 @@ def build_inquire():
     requested_tables = body.get("tables", [])
     try:
         build_inputs.validate_tables(requested_tables)
-    except ValueError as exc:
-        return jsonify(error=str(exc), field="tables"), 400
+    except build_inputs.ScopeError as exc:
+        return jsonify(error=exc.public_message, field="tables"), 400
     references_explicit = "references" in body
     try:
         requested_references = build_references.normalize(
@@ -10846,8 +10854,8 @@ def build_inquire():
             yield sse({"type": "error", "error": "数据源为空"}); return
         try:
             scope_tables = build_inputs.resolve(q, available_tables, requested_tables)
-        except ValueError as exc:
-            yield sse({"type": "error", "error": str(exc), "field": "tables"})
+        except build_inputs.ScopeError as exc:
+            yield sse({"type": "error", "error": exc.public_message, "field": "tables"})
             return
         yield push("intake", True, f"接收构建诉求 · 数据源「{sname}」· 编排技能 {len(skills)} 个")
         if cqs:
