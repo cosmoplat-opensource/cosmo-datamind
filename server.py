@@ -1096,12 +1096,7 @@ _REG_CACHE: dict[str, Any] = {"base": {}}
 _WINDOW_CACHE: dict = {}
 
 def _data_window():
-    """M4-a 数据时间窗:显式告知 LLM 业务数据截止到哪天。
-
-    不告知的后果是确定的:LLM 会用 date('now','-3 month') 之类相对区间,而合成/历史库
-    的数据往往早于今天,查询因此命中极少甚至为空(实测本库 214/4190 行),且随时间流逝
-    只会更糟。窗口由确定性 SQL 探测,算不出则返回空串——不臆造。缓存 10 分钟。
-    """
+    """根据明细或汇总表的起止日期说明数据覆盖范围。结果缓存十分钟，不能替代所问期间。"""
     path = _qa_db()
     cache_key = _stat_sig(path, path + '-wal')
     hit = _WINDOW_CACHE.get(cache_key)
@@ -3609,10 +3604,10 @@ def graphs():
                 _source_graph_path(load_ir_edited(k) or {}), _active_db()
             ):
                 return
-        except (_ReadProblem, asset_lifecycle.LifecycleError) as exc:
+        except (_ReadProblem, asset_lifecycle.LifecycleError):
             # 全局目录仍需登记坏文件，供旧本体迁移与清理使用。无法确认来源时不进入分库列表。
             if cat == "built" and not _active_source():
-                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": str(exc),
+                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": "本体暂时无法读取，请检查文件格式及访问权限。",
                             "nodes": None, "edges": None})
             return
         if row: seen.add(k); out.append(row)

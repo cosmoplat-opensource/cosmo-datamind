@@ -278,3 +278,16 @@ def test_forge_uses_the_same_named_snapshot_for_rdf_and_json(graph, tmp_path):
     assert result["validation"]["status"] == "violations"
     assert result["validation"]["violations"] == 2
     assert server._ir_to_turtle("forged_" + result["id"], doc) == base.with_suffix(".ttl").read_text()
+
+
+def test_graph_list_does_not_expose_read_errors(graph, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "IR_SOURCES", {})
+    monkeypatch.setattr(server, "_qa_table_inventory", lambda: (set(), {}))
+    monkeypatch.setattr(server, "_active_source", lambda: None)
+    monkeypatch.setattr(server, "_graph_row", Mock(side_effect=server._ReadProblem("internal-file-name", 503)))
+    (tmp_path / "built_test.json").write_text("{}")
+    response = server.app.test_client().get("/api/graphs")
+    assert response.status_code == 200
+    row, = response.json
+    assert row["id"] == "built_test" and not row["available"]
+    assert "无法读取" in row["error"] and "internal-file-name" not in response.get_data(as_text=True)

@@ -35,10 +35,10 @@ def source(question, ir, columns=None):
     tables = {(o.get("table") or "").lower() for o in (ir or {}).get("objects", [])}
     if OUTPUT.table in tables:
         detail = re.search(r"(?:生产产出|报工|产出|生产实绩)(?:的)?(?:明细|记录)|fact_production_output", q, re.I)
+        plant = re.search(r"全厂|工厂|产线|生产线", q)
         production = re.search(
-            r"生产产出|生产产量|实际产量|总产量|生产了?(?:多少|几)(?:件|吨|台|个|套|批|千克|公斤)|(?:全厂|工厂|产线|生产线).*产量",
-            q,
-        )
+            r"生产产出|生产产量|实际产量|总产量|生产了?(?:多少|几)(?:件|吨|台|个|套|批|千克|公斤)", q
+        ) or (plant and "产量" in q[plant.end() :])
         if detail or (production and not re.search(r"计划|工单|生产订单|日汇总|预测|目标|产能", q)):
             if columns:
                 fields = {c.lower() for c in columns(OUTPUT.table)}

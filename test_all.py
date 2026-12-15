@@ -1161,8 +1161,11 @@ _ctx=_srvmod.build_context("最近几个月毛利率的变化趋势")
 chk("AA1 M5 表名带权威中文名", "fact_sales_order(销售订单事实表)" in _ctx or _re.search(r"表 \w+\([^)]+\):", _ctx) is not None)
 chk("AA2 M5 分层约定已注入", "分层约定:" in _ctx and "dws_* =" in _ctx)
 chk("AA3 M5 缩写锚定已注入", "缩写锚定" in _ctx)
-# M4-a 数据时间窗:防 LLM 用 date('now') 查空
-chk("AA4 M4 数据时间窗已注入", "数据时间窗:" in _ctx and 'date("now")' in _ctx)
+# M4-a 数据覆盖范围不改变用户指定的自然月。
+_window = _srvmod.q("SELECT MIN(order_date) lo, MAX(order_date) hi FROM fact_sales_order")["rows"][0]
+chk("AA4 M4 数据时间窗与销售订单日期一致",
+    f"数据时间窗: fact_sales_order.order_date 从 {_window['lo']} 至 {_window['hi']}" in _ctx
+    and "不得用最新有数据的月份替代用户要求的自然月" in _ctx and "为基准倒推" not in _ctx)
 # M4-b 指标基线:命中指标时给出真实范围
 _ctx2=_srvmod.build_context("计划产量")
 chk("AA5 M4 指标基线含观测区间与单位", "指标基线" in _ctx2 and "观测区间[" in _ctx2 and "单位" in _ctx2)
