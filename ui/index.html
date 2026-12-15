@@ -177,6 +177,10 @@ a{color:var(--acc)}
 .dq-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:center;justify-content:center}
 .dq-modal-box{background:#fff;border-radius:8px;width:920px;max-width:94vw;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.2)}
 .dq-modal-box.sm{width:560px}
+/* 列表异步加载时固定页签和确认按钮的位置，较长的内容在列表内滚动。 */
+#dq_dsmodal .dq-modal-box{height:min(560px,86vh)}
+#dq_dsmodal .ds-card{min-width:0;overflow-wrap:anywhere}
+#ds_tsearch{width:min(260px,100%);margin-bottom:10px}
 .dq-modal-hd{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;font-size:16px;font-weight:600;border-bottom:1px solid var(--line)}
 .dq-modal-hd .x{cursor:pointer;color:#909399;font-size:16px} .dq-modal-hd .x:hover{color:var(--acc)}
 .dq-modal-tabs{display:flex;gap:24px;padding:0 20px;border-bottom:1px solid var(--line)}
@@ -1624,10 +1628,9 @@ let DQ_DS_SEQ=0;async function dqDsTab(t){const seq=++DQ_DS_SEQ;   // 连续切�
  }else{
   if(!DQ_TABLES)DQ_TABLES=await JL('/api/tables');if(seq!==DQ_DS_SEQ)return;
   if(!DQ_TABLES){body.innerHTML='<div class="muted">数据表列表加载失败，请关闭后重试</div>';return;}
-  const sel=new Set(DQ_DS.tables);const groups={};
-  DQ_TABLES.forEach(t=>{const g=(t.name.split('_')[0]||'其他').toUpperCase();(groups[g]=groups[g]||[]).push(t);});
+  const sel=new Set(DQ_DS.tables);
   body.innerHTML=`<label style="display:block;margin-bottom:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_notable" ${DQ_DS.allTables?'checked':''} onchange="dqDsSetAllTables(this.checked)"> 不指定表(分析所有表)</label>
-   <input id="ds_tsearch" placeholder="搜索表名…" style="width:260px;margin-bottom:10px" oninput="dqDsTblFilter()">
+   <input id="ds_tsearch" aria-label="搜索表名" placeholder="搜索表名…" oninput="dqDsTblFilter()">
    <div class="ds-grid" id="ds_tgrid">`+DQ_TABLES.map(t=>`<div class="ds-card ${sel.has(t.name)?'sel':''}" data-t="${esc(t.name)}" role="button" tabindex="0" aria-pressed="${sel.has(t.name)}" onclick="dqDsToggleT(${esc(JSON.stringify(t.name))})"><div class="ck" aria-hidden="true">✓</div><div class="nm">${esc(t.name)}</div><div class="ds">${t.rows??'-'} 行 · ${t.cols??'-'} 列</div></div>`).join('')+`</div>`;
  }}
 function dqDsConfirm(){dqDsCommit();}

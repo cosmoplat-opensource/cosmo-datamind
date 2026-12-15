@@ -92,6 +92,37 @@ def test_action_csv_matches_filtered_rows(page, site, action_ledger, status, key
         "screen": visible, "export": names, "label": label}
 
 
+def test_table_tab_stays_under_pointer_while_sources_load(page, site):
+    page.goto(site + "/#chat", wait_until="networkidle")
+    tab = page.locator("#dstab_table")
+    loading = []
+
+    def before_list(route):
+        loading.append(tab.bounding_box())
+        route.continue_()
+
+    page.route("**/api/graphs", before_list)
+    page.locator("#dq_src_chip").click()
+    expect(page.locator("#dq_ds_body [data-g='demo']")).to_be_visible()
+    assert len(loading) == 1
+    first = loading[0]
+    # 请求返回后，用户仍应能点击开始加载时看到的页签。
+    loaded = tab.bounding_box()
+    for pos in ("x", "y"):
+        assert abs(loaded[pos] - first[pos]) <= 1, (first, loaded)
+    page.mouse.click(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
+    expect(page.locator("#ds_tgrid [data-t='dim_customer']")).to_be_visible()
+    assert abs(tab.bounding_box()["y"] - first["y"]) <= 1
+    page.set_viewport_size({"width": 320, "height": 640})
+    for kind in ("table", "graph"):
+        if kind == "graph":
+            page.locator("#dstab_graph").click()
+            expect(page.locator("#dq_ds_body [data-g='demo']")).to_be_visible()
+        body = page.locator("#dq_ds_body")
+        assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), kind
+        expect(page.locator("#dq_dsmodal").get_by_role("button", name="确定")).to_be_in_viewport()
+
+
 @pytest.mark.parametrize("transaction", ["one", "all", "cancel"])
 def test_question_uses_the_confirmed_table_selection(page, site, transaction):
     page.goto(site + "/#chat")
