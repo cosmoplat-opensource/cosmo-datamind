@@ -1,6 +1,7 @@
 # COSMO DataMind
 
 [![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
 COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
 
@@ -44,7 +45,7 @@ python server.py
 - **数据目录与本体构建。** 浏览表和字段，从数据库结构与取值推断对象关系。可引入业务文档和行业标准辅助建模，由业务人员复核候选关系、名称和定义。
 - **指标与问数。** 定义指标的聚合、过滤条件与时间范围，编译并核验 SQL。问数时按所选本体检查取数范围、连接条件和重复计数风险，在答案中查看计算依据。
 - **评审与维护。** 检查数据源变化，查看关系证据，记录人工判断，管理本体版本。可用同一组问题比较修改前后的查询结果。
-- **标准与系统接入。** 导出 RDF、JSON-LD 等格式，通过 SPARQL 查询图谱。外部智能体可按授权发起构建、查询进度，或提交 SQL 获取执行前的检查结果，见 [在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
+- **标准与系统接入。** 导出 RDF、JSON-LD 等格式，通过 SPARQL 查询图谱。外部智能体可按授权发起构建、查询进度，或提交 SQL 获取执行前的检查结果，见 [在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。MCP 服务已在 [Glama](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind) 收录，可在那里查看工具列表和质量评分。
 - **领域应用。** 制造与能碳建模可选用领域技能。机器人示例从行为树 XML 和节点模型构建 OWL，根据任务生成候选行为树，供离线校验。
 
 ## 两种运行方式

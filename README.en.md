@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
 [中文](README.md) · **English**
 
@@ -61,7 +62,7 @@ claude mcp add datamind -- python3 /absolute/path/to/mcp_action_server.py
 claude mcp add datamind-build -- python3 /absolute/path/to/mcp_build_server.py
 ```
 
-Set `DATAMIND_URL` if the service is not on `http://localhost:8092`. For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
+Set `DATAMIND_URL` if the service is not on `http://localhost:8092`. For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md). The servers are listed on [Glama](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind), where you can browse the tools and their quality score.
 
 ## Development
 
