@@ -5,6 +5,8 @@
 
 [中文](README.md) · **English**
 
+![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo.gif)
+
 COSMO DataMind is a workbench for modelling industrial data as an ontology and asking questions about it. You map business objects (orders, products, production lines) to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
 
 The UI and most docs are in Chinese for now. Help with English is welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -50,15 +52,16 @@ Without a model, you can build ontologies, browse graphs, run read-only SQL, and
 Two stdio MCP servers ship with the repository:
 
 - `mcp_build_server.py` lists data sources, starts ontology builds, follows their progress and reads the review queue.
-- `mcp_action_server.py` lists action types and records proposed decisions; high-risk proposals go to a human approval queue.
+- `mcp_action_server.py` looks up concepts and metric definitions, checks SQL before it runs, and records proposed decisions; high-risk proposals go to a human approval queue.
 
 Agents can propose and read, but not approve. No tool marks a relationship as verified, certifies a metric or approves an action: those come only from replayable data evidence or from a person in the UI.
 
 ```bash
+claude mcp add datamind -- python3 /absolute/path/to/mcp_action_server.py
 claude mcp add datamind-build -- python3 /absolute/path/to/mcp_build_server.py
 ```
 
-Set `DATAMIND_URL` if the service is not on `http://localhost:8092`.
+Set `DATAMIND_URL` if the service is not on `http://localhost:8092`. For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
 
 ## Development
 
