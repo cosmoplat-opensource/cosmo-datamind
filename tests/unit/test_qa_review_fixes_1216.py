@@ -164,6 +164,19 @@ def test_rule_summary_reports_the_top_row_of_a_descending_ranking():
     assert not server._ranked_result({"title": "明细", "sql": "SELECT a FROM (SELECT a FROM t ORDER BY a) LIMIT 3 -- desc"})
 
 
+def test_rule_summary_lists_every_group_of_a_short_contract_result():
+    # 按产品线分组的契约结果：每一行都是答案，只写最后一行会让人以为只有这一条产品线
+    rows = [{"产品线": "甲系列", "销售额_元": 100.0, "毛利率_pct": 10.0},
+            {"产品线": "乙系列", "销售额_元": 50.5, "毛利率_pct": 27.6}]
+    text = server._rule_summary([{"title": "产品线", "sql": "SELECT 1", "data": {"rows": rows}}])
+    assert text == "共 2 行：甲系列 的销售额为 100.00 元，毛利率为 10.00%。乙系列 的销售额为 50.50 元，毛利率为 27.60%。"
+    many = [{"月": f"2026-{m:02d}", "销售额_元": float(m)} for m in range(1, 9)]
+    text = server._rule_summary([{"title": "月度", "sql": "SELECT 1", "data": {"rows": many}}])
+    assert text == "共 8 行，最后一行：2026-08 的销售额为 8.00 元。"
+    one = server._rule_summary([{"title": "合计", "sql": "SELECT 1", "data": {"rows": rows[:1]}}])
+    assert one == "甲系列 的销售额为 100.00 元，毛利率为 10.00%。"
+
+
 def test_column_statistics_cover_numeric_columns_only():
     rows = [{"月": "01", "金额": 2.5, "备注": None, "有效": True, "数量": None}, {"月": "02", "金额": 4, "备注": None, "有效": False, "数量": 3}]
     assert server._column_stats(rows) == {"金额": {"合计": 6.5, "最大": 4, "最小": 2.5, "首行": 2.5, "末行": 4},

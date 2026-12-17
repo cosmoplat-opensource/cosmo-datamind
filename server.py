@@ -2882,9 +2882,10 @@ def _validate_sql_ontology(sql, ir, strict=False):
         shown = args if len(args) <= 60 else args[:57] + "..."
         for parent, aliases in jp.items():
             if qual in aliases:
+                # COUNT(DISTINCT 列) 只能替代计数;SUM/AVG 改成它就成了「不同取值有几个」,意思全变了
+                alt = f",或改用 COUNT(DISTINCT {qual}.{col})" if fn.lower() == "count" else ""
                 return False, (f"扇出风险:{fn.upper()}({shown}) 聚合的是 1:N JOIN 父侧表 {parent} 的列 {col},"
-                               f"结果会按子表行数放大(已拦截);请先在子表按 {parent} 的键聚合再 JOIN,"
-                               f"或改用 COUNT(DISTINCT {qual}.{col})")
+                               f"结果会按子表行数放大(已拦截);请先在子表按 {parent} 的键聚合再 JOIN" + alt)
         hit = multiplied.get(qual)
         if hit:
             t, other, p, m2m = hit
@@ -3970,6 +3971,22 @@ def _unit_suffix(name):
     return next(((suffix, unit) for suffix, unit in _UNIT_SUFFIXES if str(name).endswith(suffix)), None)
 
 
+_LISTED_ROWS = 6        # 规则摘要逐行写出的行数上限,更多的行只在结果表里看
+
+
+def _metric_row_sentence(row):
+    """首列是维度取值、其余列都带单位后缀且是数值时写成一句；不是这种形状返回 None。"""
+    names = list(row)
+    if len(names) < 2 or not row[names[0]] or not all(
+            _unit_suffix(n) and isinstance(row[n], (int, float)) and not isinstance(row[n], bool) for n in names[1:]):
+        return None
+    said = []
+    for n in names[1:]:
+        suffix, unit = _unit_suffix(n)
+        said.append(f"{n[:-len(suffix)]}为 " + (f"{row[n]:.2f}%" if unit == "%" else f"{row[n]:,.2f} {unit}"))
+    return f"{row[names[0]]} 的" + "，".join(said) + "。"
+
+
 def _rule_summary(results):
     """按查询返回的行数和列名生成摘要，不推断趋势或成因。排序只认查询语句里写明的降序。"""
     summaries = []
@@ -3984,15 +4001,17 @@ def _rule_summary(results):
         # 降序排名报第一行;原先一律报最后一行,排名类问题给出的反而是最后一名
         ranked = _ranked_result(result)
         row = rows[0] if ranked else rows[-1]
-        # 期间 + 若干带单位后缀的指标列(契约编译的结果):写成一句,如「2026-05 的销售额为 … 元，毛利率为 14.71%」
-        names = list(row)
-        if len(names) >= 2 and row[names[0]] and all(
-                _unit_suffix(n) and isinstance(row[n], (int, float)) and not isinstance(row[n], bool) for n in names[1:]):
-            said = []
-            for n in names[1:]:
-                suffix, unit = _unit_suffix(n)
-                said.append(f"{n[:-len(suffix)]}为 " + (f"{row[n]:.2f}%" if unit == "%" else f"{row[n]:,.2f} {unit}"))
-            summaries.append(f"{row[names[0]]} 的" + "，".join(said) + "。")
+        # 维度 + 若干带单位后缀的指标列(契约编译的结果):每行写成一句,如「2026-05 的销售额为 … 元，毛利率为 14.71%」。
+        # 行数不多时逐行写出:按产品线等维度分组时每一行都是答案,只写一行会让人以为只有这一组
+        said = _metric_row_sentence(row)
+        if said:
+            listed = [_metric_row_sentence(r) for r in rows] if 1 < len(rows) <= _LISTED_ROWS else None
+            if listed and all(listed):
+                summaries.append(f"共 {len(rows)} 行：" + "".join(listed))
+            elif len(rows) > 1:
+                summaries.append(f"共 {len(rows)} 行，{'按查询的降序排列，第一行' if ranked else '最后一行'}：{said}")
+            else:
+                summaries.append(said)
             continue
         values = []
         for name, value in row.items():

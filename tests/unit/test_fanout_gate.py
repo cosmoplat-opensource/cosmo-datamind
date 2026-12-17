@@ -16,7 +16,15 @@ def _v(sql):
 def test_parent_side_sum_is_blocked_with_actionable_reason():
     ok, why = _v("SELECT c.region, SUM(c.credit_limit) FROM fact_sales_order o "
                  "JOIN dim_customer c ON o.cust_id = c.cust_id GROUP BY 1")
-    assert not ok and "扇出风险" in why and "dim_customer" in why and "COUNT(DISTINCT" in why
+    assert not ok and "扇出风险" in why and "dim_customer" in why and "先在子表" in why
+    # 求和不能改成 COUNT(DISTINCT 列):那是数不同取值的个数,不是合计
+    assert "COUNT(DISTINCT" not in why
+
+
+def test_parent_side_count_suggests_distinct_count():
+    ok, why = _v("SELECT c.region, COUNT(c.credit_limit) FROM fact_sales_order o "
+                 "JOIN dim_customer c ON o.cust_id = c.cust_id GROUP BY 1")
+    assert not ok and "扇出风险" in why and "COUNT(DISTINCT c.credit_limit)" in why
 
 
 def test_child_side_sum_passes():
