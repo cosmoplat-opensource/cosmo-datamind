@@ -73,6 +73,21 @@ def is_contract(m):
     return isinstance(m, dict) and isinstance(m.get("measure"), dict) and bool(m["measure"].get("agg"))
 
 
+def registered(ir):
+    """图谱里可编译、未停用的指标契约,按登记先后返回 (原始登记, 归一化契约)。
+    原始登记里可能还有本模块不归一的附加项(如预警阈值),调用方按需读取。字段不合法的跳过。"""
+    out = []
+    for arr in ((ir or {}).get("metric_layers") or {}).values():
+        for m in arr if isinstance(arr, list) else []:
+            if not is_contract(m) or suspension(m):
+                continue
+            try:
+                out.append((m, normalize(m, ir)))
+            except ValueError:
+                continue
+    return out
+
+
 def model_version(ir):
     """模型中影响指标的来源、定义及复核结果发生变化时，请求必须重新读取。"""
     data = {k: ir.get(k) for k in ("ontology_key", "build_manifest", "metric_layers")}

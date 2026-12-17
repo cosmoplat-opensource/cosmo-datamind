@@ -275,9 +275,18 @@ def _matches_month(node, alias, src, first, single, date_only=True):
             if isinstance(pred, exp.Like) and _day(right) in (first.strftime("%Y-%m-%%"), first.strftime("%Y-%m%%")):
                 lower = upper = True
                 continue
+        month = exp.Literal.string(first.strftime("%Y-%m"))
         if (
             isinstance(pred, exp.EQ)
-            and right == exp.Literal.string(first.strftime("%Y-%m"))
+            and right == month
+            and _bound(_month_column(left), alias, src.date, single)
+        ):
+            lower = upper = True
+            continue
+        # 年月 BETWEEN '2026-05' AND '2026-05':上下界同为所问月份,等同于等号
+        if (
+            isinstance(pred, exp.Between)
+            and pred.args["low"] == month and pred.args["high"] == month
             and _bound(_month_column(left), alias, src.date, single)
         ):
             lower = upper = True

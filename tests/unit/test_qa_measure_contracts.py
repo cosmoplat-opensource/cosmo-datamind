@@ -77,3 +77,11 @@ def test_intent_check_prefers_registered_homes_over_object_aliases():
     assert tables == {"meter_reading", "energy_daily"}
     # 指标的来源表不在图谱对象里时,不凭空补对象
     assert intent_check.declared_intent("上月用电量", graph(ENERGY, objects=[rollup]))["objects"] == []
+
+
+def test_a_year_month_between_the_same_month_is_a_whole_month():
+    import datetime as dt
+    src = measure.source("能耗", graph(ENERGY))
+    sql = "SELECT SUM(kwh) FROM meter_reading WHERE substr(read_at,1,7) BETWEEN '2026-05' AND '2026-05'"
+    assert not measure.problem("2026年5月能耗", sql, src, dt.date(2026, 5, 1))
+    assert measure.problem("2026年5月能耗", sql.replace("AND '2026-05'", "AND '2026-06'"), src, dt.date(2026, 5, 1))

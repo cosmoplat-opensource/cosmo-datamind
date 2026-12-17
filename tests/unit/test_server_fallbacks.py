@@ -172,7 +172,9 @@ def test_invalid_plan_replies_and_readonly_probe(monkeypatch, runtime_queue):
     assert server._plan_once("q", steps) is None
     assert steps[-1]["step"] == "agent_runtime" and not steps[-1]["ok"]
     assert "0 行" in server._probe_runner()("SELECT 1 WHERE 0")
-    assert {"月度毛利与毛利率", "月度产量"} <= {p["title"] for p in server.fallback_plan("利润和产量")["analyses"]}
+    titles = {p["title"] for p in server.fallback_plan("利润和产量", server.load_ir("demo"))["analyses"]}
+    assert titles == {"月度毛利", "月度产量"}
+    assert not server.fallback_plan("利润和产量")["analyses"]            # 没有本体登记的指标就没有模板
 
 
 def test_optional_files_and_missing_tables_return_structured_responses(monkeypatch, tmp_path):

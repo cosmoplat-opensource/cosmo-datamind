@@ -1214,19 +1214,28 @@ def _join_hints(ir, tables, pairs=None):
 _REG_CACHE: dict[str, Any] = {"base": {}}
 _WINDOW_CACHE: dict = {}
 
-def _data_window():
-    """根据明细或汇总表的起止日期说明数据覆盖范围。结果缓存十分钟，不能替代所问期间。"""
+def _data_window(ir=None, tables=()):
+    """根据本体登记的指标时间列说明数据覆盖范围,优先取本次上下文里的表。
+    结果缓存十分钟，不能替代所问期间。图谱没有登记带时间列的指标时不给时间窗。"""
     path = _qa_db()
-    cache_key = _stat_sig(path, path + '-wal')
+    ir = _active_ir() if ir is None else ir
+    wanted = {str(t).lower() for t in tables or ()}
+    candidates: list[tuple[str, str]] = []
+    for _m, c in metric_contract.registered(ir or {}):
+        pair = (str(c.get("table") or "").lower(), str((c.get("time") or {}).get("col") or ""))
+        if all(pair) and pair not in candidates:
+            candidates.append(pair)
+    candidates.sort(key=lambda pair: pair[0] not in wanted)
+    cache_key = (_stat_sig(path, path + '-wal'), tuple(candidates))
     hit = _WINDOW_CACHE.get(cache_key)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
     win = ""
     available, _ = _qa_table_inventory()
-    for tbl, col in (("fact_sales_order", "order_date"), ("dws_production_daily", "date")):
+    for tbl, col in candidates:
         if tbl not in available: continue
         try:
-            r = q(f'SELECT MIN("{col}") a, MAX("{col}") b FROM "{tbl}"', limit=1)
+            r = q(f'SELECT MIN({_quote_ident(col)}) a, MAX({_quote_ident(col)}) b FROM {_quote_ident(tbl)}', limit=1)
             row = (r.get("rows") or [{}])[0]
             if row.get("a") and row.get("b"):
                 latest = str(row["b"])
@@ -2319,7 +2328,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         uploads = _uploads_schema()
         if uploads:
             lines.append("上传数据(作 up.<表> 查询): " + uploads)
-        window = _data_window()
+        window = _data_window(ir, tables)
         if window:
             lines.append(window)
         selected_tables = {t.lower() for t in tables}
@@ -2470,12 +2479,13 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     _hit = [o for s0, o in tabs[:8] if s0 > 0]
     picked = _hit or [o for _, o in tabs[:5]]
     _trace_objs(trace, picked, "关键词命中" if _hit else "无命中·默认候选", hmap)
-    core = {"fact_sales_order", "fact_production_output", "dws_production_daily"}   # 核心事实表始终入上下文
+    # 问题点名的登记指标,其来源表始终入上下文(口径以登记为准,即使关键词打分没选中它)
+    core = {src.table for src in qa_measure.sources(question, ir, _table_cols)}
     have = {o["table"].lower() for o in picked}
     for o in ir.get("objects", []):
         _t = (o.get("table") or "").lower()
         if _t and _t in core and _t not in have:
-            picked.append(o); _trace_objs(trace, [o], "核心事实表", hmap)
+            picked.append(o); _trace_objs(trace, [o], "登记指标来源表", hmap)
     # 沿本体关系召回:命中表的一跳邻居(维表等)拉进上下文,JOIN 才有另一端
     have = {o["table"].lower() for o in picked if o.get("table")}
     rels, sk, tk = _rels(ir)
@@ -3601,29 +3611,40 @@ def fallback_plan(question, ir=None, focus_tables=None):
                   "sql": "SELECT c.cust_name 客户, round(sum(s.amount),2) 订单金额 FROM fact_sales_order s JOIN dim_customer c ON s.cust_id=c.cust_id GROUP BY c.cust_id,c.cust_name ORDER BY 订单金额 DESC LIMIT 50",
                   "chart": {"type": "bar", "x": "客户", "y": ["订单金额"]}})
         return {"analyses": p, "note": note}
-    # 下列模板只按月汇总全表。若还有时间范围、业务筛选或其他分组，不得用全期数据作答。
+    # 下列模板按本体登记的指标契约逐月汇总全表。若还有时间范围、业务筛选或其他分组，不得用全期数据作答。
+    named, remaining = _monthly_contracts(compact, ir, focused)
     # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
     # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
     remaining = re.sub(
         r"请问|请|帮我|查询|查看|查一下|看一下|看看|统计|汇总|合计|展示|列出|分析|计算|对比|比较|趋势|走势|变化|"
         r"如何|怎么样|是多少|有多少|多少|情况|数据|分别|一下|"
-        r"(?:按|各|每)?个?月(?:份|度)?|"
-        r"销售额|销售量|销量|销售|订单|金额|营业收入|收入|营收|实际|毛利率|利润率|毛利额|毛利|利润|margin|"
-        r"生产量|生产|产量|的|与|和|及|[，、,]", "", compact)
-    if remaining:
+        r"(?:按|各|每)?个?月(?:份|度)?|的|与|和|及|[，、,]", "", remaining)
+    if remaining or not named:
         return {"analyses": [], "note": note,
-                "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询销售收入、销售毛利率或产量。"}
-    if re.search(r"毛利|利润|margin", question):
-        p.append({"title": "月度毛利与毛利率", "sql": "SELECT substr(order_date,1,7) 月, round(sum(gross_profit_actual)/10000,1) 毛利_万, round(sum(gross_profit_actual)*100.0/sum(amount),1) 毛利率_pct FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "line", "x": "月", "y": ["毛利_万", "毛利率_pct"]}})
-    if re.search(r"收入|营收|金额|销售(?!量)", question):
-        p.append({"title": "月度收入", "sql": "SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入_万 FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "bar", "x": "月", "y": ["收入_万"]}})
-    # 销量问的是数量,不能拿销售金额顶替
-    if re.search(r"销量|销售量", question):
-        p.append({"title": "月度销量", "sql": "SELECT substr(order_date,1,7) 月, round(sum(quantity),1) 销量 FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "bar", "x": "月", "y": ["销量"]}})
-    if re.search(r"产量|生产", question):
-        p.append({"title": "月度产量", "sql": "SELECT substr(output_date,1,7) 月, round(sum(quantity),0) 产量 FROM fact_production_output GROUP BY 1 ORDER BY 1", "chart": {"type": "line", "x": "月", "y": ["产量"]}})
-    return {"analyses": p, "note": note,
-            "unavailable": "当前内置查询未覆盖这个问题；请明确要查询的表和统计方式，或连接问数引擎后重试。" if not p else ""}
+                "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。"}
+    for c in named:
+        p.append({"title": "月度" + c["name"], "sql": metric_contract.compile_sql(c, grain="month"),
+                  "chart": {"type": "line" if c["measure"]["agg"] == "ratio" else "bar", "x": "期间", "y": [c["name"]]}})
+    return {"analyses": p, "note": note, "unavailable": ""}
+
+
+def _monthly_contracts(question, ir, focused=()):
+    """问题里点到的、可按月计算的登记指标(名称或同义词,长词优先),以及去掉这些词后剩下的文字。
+    指标的来源表不在所选范围内、或列在当前库里不存在时不用。"""
+    db = _qa_db()
+    contracts = [c for _raw, c in metric_contract.registered(ir or {})
+                 if (c.get("time") or {}).get("col") and c["measure"]["agg"] != "period_end"
+                 and (not focused or c["table"].lower() in focused)]
+    terms = sorted(((w, i) for i, c in enumerate(contracts) for w in [c["name"], *c.get("synonyms", [])]
+                    if isinstance(w, str) and len(w) >= 2), key=lambda t: -len(t[0]))
+    rest, hits = question, []
+    for word, i in terms:
+        if word.lower() in rest.lower():
+            rest = re.sub(re.escape(word), "", rest, flags=re.I)
+            if i not in hits:
+                hits.append(i)
+    usable = [contracts[i] for i in hits if not metric_contract.schema_missing(db, contracts[i])]
+    return (usable if len(usable) == len(hits) else []), rest
 
 def _result_limits(data):
     """区分查询返回上限与单元格长度限制。均不能据此推算完整结果。"""
@@ -3893,6 +3914,43 @@ def ui_asset(f):
     response = send_file(path)
     return _uncached_ui(response)
 
+def _overview_charts(ir, db, limit=2, per_chart=3):
+    """首页趋势图:本体登记的、带时间列的指标按月计算;来源表与单位相同的指标画在同一张图。
+    列不存在或执行失败的指标不画;没有可画的指标时返回空列表,由页面改为展示表规模。"""
+    groups: dict[tuple, list] = {}
+    for _raw, c in metric_contract.registered(ir):
+        if (not (c.get("time") or {}).get("col") or c["measure"]["agg"] == "period_end"
+                or metric_contract.schema_missing(db, c)):
+            continue
+        key = (c["table"].lower(), c.get("unit") or "")
+        if key not in groups and len(groups) >= limit * 3:
+            continue
+        groups.setdefault(key, []).append(c)
+    charts = []
+    for (_table, unit), contracts in groups.items():
+        series, rows = [], {}
+        for c in contracts:
+            if len(series) >= per_chart or c["name"] in series:
+                continue
+            try:
+                res = metric_contract.execute(db, metric_contract.compile_sql(c, grain="month"), limit=600)
+            except ValueError:
+                continue
+            data = [r for r in res.get("rows") or [] if len(r) == 2 and r[0] is not None]
+            if res.get("error") or not data:
+                continue
+            series.append(c["name"])
+            for period, value in data:
+                rows.setdefault(str(period), {"m": str(period)})[c["name"]] = (
+                    round(value, 2) if isinstance(value, float) else value)
+        if series:
+            charts.append({"title": "、".join(series) + "月度趋势" + (f"（{unit}）" if unit else ""),
+                           "unit": unit, "series": series, "rows": [rows[k] for k in sorted(rows)]})
+        if len(charts) >= limit:
+            break
+    return charts
+
+
 @app.get("/api/overview")
 def overview():
     ir = _active_ir()
@@ -3902,17 +3960,12 @@ def overview():
     except Exception as e:
         # 优雅降级:库不可用时仍返回零值 KPI 让看板可渲染。用 warning 而非 error——
         # error 在全站约定中表示"请求失败",占用它会让前端守卫误判这次成功的降级响应。
-        return jsonify({"warning": _public_error(e, "数据库不可用"), "kpi": {"tables": 0, "rows": 0, "metrics": 0, "objects": len(ir.get("objects", [])), "links": len(ir.get("links", []))}, "trend": [], "prod": []}), 200
+        return jsonify({"warning": _public_error(e, "数据库不可用"), "kpi": {"tables": 0, "rows": 0, "metrics": 0, "objects": len(ir.get("objects", [])), "links": len(ir.get("links", []))}, "charts": []}), 200
     kpi = {"tables": len(tabs), "rows": sum(t["rows"] for t in tabs),
            "metrics": sum(len(v) for v in ml.values()),
            "objects": len(ir.get("objects", [])),
            "links": sum(1 for l in (ir.get("links") or ir.get("relations") or []) if l.get("status") != "rejected")}
-    def _safe(sql):
-        try: return q(sql)["rows"]
-        except Exception: return []
-    trend = _safe("SELECT substr(order_date,1,7) m, round(sum(amount)/10000,1) rev, round(sum(gross_profit_actual)/10000,1) gp FROM fact_sales_order GROUP BY 1 ORDER BY 1")
-    prod = _safe("SELECT substr(output_date,1,7) m, round(sum(quantity),0) qty FROM fact_production_output GROUP BY 1 ORDER BY 1")
-    return jsonify({"kpi": kpi, "trend": trend, "prod": prod,
+    return jsonify({"kpi": kpi, "charts": _overview_charts(ir, _active_db()),
                     'table_distribution': sorted(tabs, key=lambda t: (-t['rows'], t['name']))[:12]})
 
 @app.get("/api/tables")
@@ -8070,6 +8123,68 @@ def api_routes():
     routes.sort(key=lambda x: (x["group"], x["path"]))
     return jsonify({"routes": routes, "count": len(routes)})
 
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _contract_quality(ir, db):
+    """按本体登记的指标契约做质量检查,不写死表或指标:
+    - alert {"below": x} / {"above": x}:按月计算指标,越界的月份告警;
+    - reconcile [{"sql", "table", "grain"?, "tol"?}]:与汇总层等参照对账,以契约口径为基准;
+      参照带 grain 时按期间逐一比对,只比两边都有数据的期间。任一侧无数据不比较,零值参与对账。"""
+    checks: list[dict] = []
+    flagged: set[str] = set()
+    for raw, c in metric_contract.registered(ir):
+        # 先查列:SQLite 会把不存在的双引号列名当成字符串,照样「算」出结果
+        if metric_contract.schema_missing(db, c):
+            continue
+        name, table, unit = c["name"], c["table"], c.get("unit") or ""
+        alert = raw.get("alert") if isinstance(raw.get("alert"), dict) else {}
+        bounds = [(k, alert[k]) for k in ("below", "above") if _number(alert.get(k)) is not None]
+        if bounds and (c.get("time") or {}).get("col"):
+            try:
+                res = metric_contract.execute(db, metric_contract.compile_sql(c, grain="month"))
+            except ValueError:
+                res = {}
+            for period, value in [r for r in res.get("rows") or [] if len(r) == 2]:
+                for kind, limit in bounds:
+                    if _number(value) is not None and (value < limit if kind == "below" else value > limit):
+                        checks.append({"target": table, "rule": f"{name}预警({'<' if kind == 'below' else '>'}{limit}{unit})",
+                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}"})
+                        flagged.add(table)
+        for ref in (raw.get("reconcile") or [])[:5] if isinstance(raw.get("reconcile"), list) else []:
+            if not isinstance(ref, dict) or not isinstance(ref.get("sql"), str):
+                continue
+            grain = ref.get("grain") if ref.get("grain") in metric_contract.GRAINS else None
+            tol = _number(ref.get("tol"))
+            tol = tol if tol is not None and 0 <= tol < 1 else 0.05
+            target = str(ref.get("table") or table)[:120]
+            try:
+                mine = metric_contract.execute(db, metric_contract.compile_sql(c, grain=grain))
+            except ValueError:
+                continue
+            theirs = metric_contract.execute(db, ref["sql"])
+            if mine.get("error") or theirs.get("error"):
+                continue
+            ours = {(str(r[0]) if grain else ""): r[-1] for r in mine.get("rows") or [] if r}
+            for row in theirs.get("rows") or []:
+                if not row:
+                    continue
+                period = str(row[0]) if grain and len(row) > 1 else ""
+                fv, av = _number(ours.get(period)), _number(row[-1])
+                if fv is None or av is None:
+                    continue
+                difference = abs(fv - av)
+                warn = difference > abs(fv) * tol
+                if warn:
+                    flagged.add(target)
+                detail = f"{period + ' ' if period else ''}汇总层 {av:,}，明细口径 {fv:,}，"
+                detail += (f"差异率 {difference / abs(fv):.2%}" if fv else f"绝对差额 {difference:,}")
+                checks.append({"target": target, "rule": f"分层对账({name})", "level": "warn" if warn else "ok",
+                               "detail": detail})
+    return checks, flagged
+
+
 @app.get("/api/quality")
 def data_quality():
     """数据质量检查(对齐平台『数据治理/告警中心』):空表/行数/关键指标异常,基于真实数据"""
@@ -8083,33 +8198,8 @@ def data_quality():
                 checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段'}); flagged.add(t["name"])
     except Exception as e:
         checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": _public_error(e, "数据库不可用")})
-    # 业务指标异常:毛利率偏低(<12%)的月份
-    try:
-        rows = q("SELECT substr(order_date,1,7) m, round(100.0*sum(gross_profit_actual)/nullif(sum(amount),0),1) mr FROM fact_sales_order GROUP BY 1 HAVING mr < 12 ORDER BY 1")["rows"]
-        for r in rows:
-            checks.append({"target": "fact_sales_order", "rule": "毛利率预警(<12%)", "level": "warn", "detail": f'{r["m"]} 毛利率 {r["mr"]}%'}); flagged.add("fact_sales_order")
-    except Exception: pass
-    # 以事实层为基准。任一层无数据不比较，零值参与对账。
-    for tag, fact_sql, agg_sql, agg_t in [
-        ("产量对账", "SELECT sum(o.quantity) FROM fact_production_output o JOIN fact_production_order po ON o.order_id=po.order_id",
-         "SELECT sum(actual_quantity) FROM DWS_PRODUCTION_DAILY", "DWS_PRODUCTION_DAILY"),
-        ("销售额对账", "SELECT sum(amount) FROM fact_sales_order WHERE substr(order_date,1,4)='2025'",
-         "SELECT sum(sales_amount) FROM agg_metric_monthly WHERE year=2025", "agg_metric_monthly"),
-    ]:
-        try:
-            fv, av = (next(iter(q(sql)["rows"][0].values()), None) for sql in (fact_sql, agg_sql))
-            if fv is None or av is None:
-                continue
-            difference = abs(fv - av)
-            warn = difference > abs(fv) * 0.05
-            if warn:
-                flagged.add(agg_t)
-            detail = f"汇总层 {av:,}，事实层 {fv:,}，"
-            detail += (f"差异率 {difference / abs(fv):.2%}" if fv else f"绝对差额 {difference:,}")
-            checks.append({"target": agg_t, "rule": f"分层对账({tag})",
-                           "level": "warn" if warn else "ok", "detail": detail})
-        except Exception:
-            pass
+    contract_checks, contract_flags = _contract_quality(_active_ir(), _active_db())
+    checks.extend(contract_checks); flagged |= contract_flags
     published=[]
     for item,result in _governance().refresh():
         if item["kind"]=="reference" and result["state"]!="error": continue

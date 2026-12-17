@@ -251,8 +251,8 @@ a{color:var(--acc)}
 </aside>
 <main>
  <div class="page on" id="p_home"><h2>总览驾驶舱</h2><div class="kpis" id="kpis"></div>
-  <div class="grid2"><div class="card"><h3 id="home_trend_title">收入与毛利趋势(万元)</h3><div id="c_trend" class="chart"></div></div>
-  <div class="card"><h3 id="home_prod_title">月度产量</h3><div id="c_prod" class="chart"></div></div></div></div>
+  <div class="grid2"><div class="card"><h3 id="home_trend_title">指标趋势</h3><div id="c_trend" class="chart"></div></div>
+  <div class="card"><h3 id="home_prod_title">指标趋势</h3><div id="c_prod" class="chart"></div></div></div></div>
 
  <div class="page" id="p_catalog"><h2>数据目录</h2>
   <div class="row" style="margin-bottom:10px"><input id="cat_q" placeholder="搜索表名 / 中文注释…" style="width:300px" oninput="catRender()">
@@ -647,7 +647,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
 <script src="/assets/modules/catalog.js?v=3"></script>
-<script src="/assets/modules/database-scope.js?v=3"></script>
+<script src="/assets/modules/database-scope.js?v=4"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
 <script src="/assets/modules/review.js?v=6"></script>
@@ -656,7 +656,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/qa-ontology.js?v=8"></script>
 <script src="/assets/modules/qa-result.js?v=1"></script>
 <script src="/assets/modules/qa-history.js?v=6"></script>
-<script src="/assets/modules/qa-anchor.js?v=8"></script>
+<script src="/assets/modules/qa-anchor.js?v=9"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
@@ -784,13 +784,7 @@ async function home(){const d=await J('/api/overview');
  const k=d.kpi;   // 守卫在前：后端故障时 d.kpi 为空，直接取 k.rows 会抛 TypeError 导致整页空白
  $('#kpis').innerHTML=[['数据表',k.tables],['总行数',k.rows.toLocaleString()],['指标',k.metrics],['本体对象',k.objects],['本体关系',k.links]]
   .map(([l,n])=>`<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
- mk($('#c_trend'),{grid:{top:30,left:50,right:20,bottom:30},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
-  xAxis:{type:'category',data:d.trend.map(r=>r.m),...AX},yAxis:{type:'value',...AX},
-  series:[{name:'收入',type:'bar',data:d.trend.map(r=>r.rev),itemStyle:{color:'#4A5FF3'}},
-      {name:'毛利',type:'line',data:d.trend.map(r=>r.gp),itemStyle:{color:'#4ade80'}}]});
- mk($('#c_prod'),{grid:{top:30,left:50,right:20,bottom:30},tooltip:{trigger:'axis'},
-  xAxis:{type:'category',data:d.prod.map(r=>r.m),...AX},yAxis:{type:'value',...AX},
-  series:[{type:'line',areaStyle:{opacity:.15},data:d.prod.map(r=>r.qty),itemStyle:{color:'#38bdf8'}}]});appOverviewFallback(d);}
+ appOverviewCharts(d);}
 async function objDetail(k,oid){const d=await J('/api/ont/object/'+encodeURIComponent(k)+'/'+encodeURIComponent(oid));
  const w=window.open('','_blank');w.document.write(`<style>body{font-family:sans-serif;padding:20px;background:#f5f7fb}table{border-collapse:collapse}td,th{border:1px solid #dbe4fb;padding:4px 8px}</style>
  <h2>${esc(d.cn||d.name)} <small>${esc(KNM(d.kind))} · ${esc((d.tables||[]).join('、')||d.table||'未绑定表')}</small></h2>`+((d.bfo||d.definition)?`<div style="background:#eef2fb;padding:9px 12px;border-radius:6px;margin:8px 0;line-height:1.7"><b>BFO 范畴</b>: ${esc(d.bfo||'-')} &nbsp;·&nbsp; <b>成熟度</b>: ${esc(d.maturity||'-')}${d.isPrimitive?' &nbsp;·&nbsp; <b>原始概念</b>':''}${d.definition?`<br><b>定义</b>  ${esc(d.definition)}`:''}${d.example?`<br><b>正例</b>: ${esc(d.example)}`:''}${d.counterExample?`<br><b>反例</b>: ${esc(d.counterExample)}`:''}${(d.provenance&&d.provenance.directSource)?`<br><b>来源</b>(directSource): ${esc(d.provenance.directSource)}`:''}</div>`:'')+`<h3>属性(${(d.attrs||[]).length})</h3>
