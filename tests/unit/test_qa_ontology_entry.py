@@ -72,17 +72,17 @@ def test_selected_ontology_strict_gate_rejects_other_catalog_table():
 
 
 def test_fallback_answers_customer_ranking_instead_of_monthly_sales():
-    plan = server.fallback_plan("各客户的销售订单金额排名")
+    # 维度与连接路径取自图谱登记的关系,不在代码里写表名
+    plan = server.fallback_plan("各客户的销售订单金额排名", server.load_ir("demo"))
     assert len(plan["analyses"]) == 1
     analysis = plan["analyses"][0]
-    assert analysis["title"] == "客户销售订单金额排名"
-    assert "JOIN dim_customer" in analysis["sql"]
-    assert "GROUP BY c.cust_id" in analysis["sql"]
+    assert analysis["title"] == "客户销售额排名"
+    assert 'LEFT JOIN "dim_customer"' in analysis["sql"]
+    assert 'GROUP BY 1, "__k0" ORDER BY 2 DESC' in analysis["sql"] and analysis["sql"].endswith("LIMIT 50")
 
 
 def test_selected_built_ontology_executes_correct_fallback_end_to_end(monkeypatch):
-    # 单元测试须自带数据环境:不设 DATAMIND_DB 时 server.DB 指向仓库根的
-    # demo_metrics.db(默认不存在),可执行性画像会判全部绑定表不可用而 422。
+    # 固定使用示例库，避免本机 DATAMIND_DB 指向不包含销售订单表的数据库。
     monkeypatch.setattr(server, "DB", str(ROOT / "examples" / "demo_metrics.db"))
     monkeypatch.setattr(server, "agent_sql_plan", lambda *_a, **_kw: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: None)
@@ -94,9 +94,9 @@ def test_selected_built_ontology_executes_correct_fallback_end_to_end(monkeypatc
     assert response.status_code == 200
     data = response.get_json()
     assert data["anchor"]["ontology"]["keys"] == ["built_qsdemo"]
-    assert data["results"][0]["title"] == "客户销售订单金额排名"
+    assert data["results"][0]["title"] == "客户销售额排名"
     assert data["results"][0]["data"]["rows"]
-    assert set(data["results"][0]["data"]["columns"]) == {"客户", "订单金额"}
+    assert data["results"][0]["data"]["columns"] == ["客户", "销售额_元"]
 
 
 def test_ui_has_direct_entry_dynamic_scope_and_conversation_snapshot():

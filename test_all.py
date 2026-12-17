@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """DataMind 全路由覆盖测试:每个端点 happy path + 边界/错误 + 安全。"""
-import json, os, re, requests, sys, ast, time, sqlite3
+import json, re, requests, sys, ast, time, sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-# 被测服务地址(可用 DATAMIND_URL 覆盖:CI/远端联调时不必改代码)。
-# 只在这里出现一次,下面的 g()/po() 都以它为唯一基址。
-B = (os.environ.get("DATAMIND_URL") or "http://localhost:8092").rstrip("/")
+from runtime_settings import configured_path, service_url
+
+B = service_url()
 _B_HOST = urlsplit(B).netloc
 
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")   # 含 ANSI 转义引导符 \x1b
@@ -79,8 +79,7 @@ def _preflight():
     # 只比较 basename 会把两个不同目录下的 demo_metrics.db 误判为同一个库。
     # 本测试后半段会直接 import server 做确定性断言，所以要比对「表名+行数+列数」指纹，
     # 不能等出现一批空 detail 失败后才猜是环境漂移。
-    _local_db = _o.environ.get("DATAMIND_DB") or _o.path.normpath(
-        _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "demo_metrics.db"))
+    _local_db = configured_path("DATAMIND_DB")
     if not _o.path.isfile(_local_db):
         print("✗ 前置检查:测试进程的数据库不存在(%s)。\n"
               "  显式指定与服务端相同的库:DATAMIND_DB=/absolute/path/demo_metrics.db python3 test_all.py"
@@ -108,14 +107,24 @@ _preflight()
 # ── 回归沙箱图谱(隔离规范)──────────────────────────────────────────
 # 回归会做写操作(改名/人审/删对象/设别名/存规则),此前直接打在 demo 上,
 # 跑完一轮就把运行态本体改脏——曾把生产环境的业务别名冲掉。
-# 故回归自建 built_regress:复制 demo IR 为独立图谱(built_ 前缀由 load_ir 直接从
-# workdir 加载,无需改动服务端代码),跑完清理。demo 从此只读不写。
+# 复制示例图谱供本次回归使用，避免并发检查覆盖已有的图谱和编辑记录。
 import os as _os0, json as _json0, shutil as _sh0, atexit as _at0
-SANDBOX = "built_regress"
-_WD0 = _os0.path.abspath(
-    _os0.environ.get("DATAMIND_WORKDIR")
-    or _os0.path.join(_os0.path.dirname(_os0.path.abspath(__file__)), "workdir")
-)
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from contextlib import closing
+from srv_context import _atomic_json
+
+SANDBOX = "built_regress_" + uuid4().hex[:10]
+_WD0 = configured_path("DATAMIND_WORKDIR")
+_test_db_dir = TemporaryDirectory(prefix="datamind-integration-")
+_at0.register(_test_db_dir.cleanup)
+
+
+def _work_json(name):
+    with open(_os0.path.join(_WD0, name), encoding="utf-8") as stream:
+        return json.load(stream)
+
+
 _SBX_IR = _os0.path.join(_WD0, SANDBOX + ".json")
 _SBX_ED = _os0.path.join(_WD0, "edits_" + SANDBOX + ".json")
 
@@ -284,14 +293,11 @@ H={"Origin":B}   # 同源 Origin,用于通过 CSRF 守卫(基址唯一事实源 
 r=po("/api/chat/save_skill",json={"question":"__t保存__","results":[{"title":"t","sql":"SELECT 1","chart":{}}]},headers=H)
 sid=r.json().get("id"); chk("保存为Skill", r.status_code==200 and sid)
 r=po("/api/chat/save_skill",json={"question":"","results":[]},headers=H); chk("保存内容为空→400", r.status_code==400)
-# 清理保存测试项
-try:
-    import os as _os,json as _json
-    f="workdir/qa_skills.json"
-    if _os.path.exists(f):
-        d=[x for x in _json.load(open(f)) if x.get("question")!="__t保存__"]
-        _json.dump(d,open(f,"w"),ensure_ascii=False)
-except: pass
+# 仅删除本次创建的记录，避免同名技能被误删。
+if sid:
+    _skills_file = _os0.path.join(_WD0, "qa_skills.json")
+    _skills = _work_json("qa_skills.json")
+    _atomic_json(_skills_file, [row for row in _skills if row.get("id") != sid])
 
 print("=== K. 数据连接 + 数据可视化(新增)===")
 H={"Origin":B}   # 同源 Origin,用于通过 CSRF 守卫(基址唯一事实源 B)
@@ -363,7 +369,7 @@ chk("SHACL 形状校验可从覆盖率接口按需取得,与锻造结论一致",
 
 print("=== O. 泛化裁决 v2(DR-011:等值/复合/PK感知/语义层)===")
 import sqlite3 as _sq, importlib.util as _iu, os as _os
-_db="/tmp/_ta_adj.db"; _os.path.exists(_db) and _os.remove(_db)
+_db=_os.path.join(_test_db_dir.name, "adjudication.db")
 _c=_sq.connect(_db)
 _c.executescript("""CREATE TABLE director(id INT PRIMARY KEY, name TEXT);
 CREATE TABLE movie(id INT PRIMARY KEY, director INT);
@@ -377,7 +383,8 @@ for i in range(1,33): _c.execute("INSERT INTO enroll VALUES(?,?,?)",(i,(i%8)+1,(
 _c.commit(); _c.close()
 _sp=_iu.spec_from_file_location("_srv","server.py"); _sv=_iu.module_from_spec(_sp); _sp.loader.exec_module(_sv)
 _sv._llm_semantic_review=lambda *a,**k: None
-_tc={t:[(r2[1],r2[2]) for r2 in _sq.connect(_db).execute(f'PRAGMA table_info("{t}")')] for t in ("director","movie","grade","enroll")}
+with closing(_sq.connect(_db)) as _schema_db:
+    _tc={t:[(r2[1],r2[2]) for r2 in _schema_db.execute(f'PRAGMA table_info("{t}")')] for t in ("director","movie","grade","enroll")}
 _ir=_sv._adjudicate_ir(_db,"t",{"objects":[{"name":n,"cn":n,"kind":"object","table":n} for n in _tc],
   "relations":[{"source":"movie","target":"director","verb":"归属"},{"source":"enroll","target":"grade","verb":"关联"}]},
   {"tab_cols":_tc,"schema":"","n_docs":0,"refs":[]})
@@ -647,7 +654,7 @@ r=g("/api/eval/set"); chk("V11 评测题集 8 题", r.status_code==200 and r.jso
 r=g("/api/eval/status"); chk("V12 评测状态端点", r.status_code==200 and "running" in r.json())
 r=g("/api/eval/results"); chk("V13 评测结果端点", r.status_code==200)
 # V14 C8 API 源:登记→取数→SQL 可查(自指向 /api/overview,零外网依赖)
-r=po("/api/build/connect",json={"kind":"api","name":"test-v14","url":B+"/api/overview","json_path":"prod"})
+r=po("/api/build/connect",json={"kind":"api","name":"test-v14","url":B+"/api/overview","json_path":"table_distribution"})
 _cid=r.json().get("conn",{}).get("id") or (r.json().get("conn") or {}).get("id")
 chk("V14 API 源登记", r.status_code==200 and _cid)
 r=po("/api/conn/api_fetch",json={"id":_cid})
@@ -698,8 +705,7 @@ r=g("/api/ont/drift/a..b"); chk("DF5 键含..→400(处理器拦截)", r.status_
 r=g("/api/ont/drift/forged_../../etc"); chk("DF5b 含斜杠路径→404(路由层不匹配,与 completeness 同)", r.status_code==404)
 r=g("/api/ont/drift/nope"); chk("DF6 图谱不存在→404", r.status_code==404)
 import drift_check as _dfm, sqlite3 as _s3, os as _os3
-_dp="/tmp/_t_drift.db"
-_os3.path.exists(_dp) and _os3.remove(_dp)
+_dp=_os3.path.join(_test_db_dir.name, "drift.db")
 _c=_s3.connect(_dp); _c.execute('CREATE TABLE t_wo(wo_id TEXT, line_id TEXT)'); _c.execute('CREATE TABLE t_line(line_id TEXT)'); _c.commit(); _c.close()
 _tir={"objects":[{"id":"wo","cn":"工单","table":"t_wo","pk":"wo_id","attrs":[{"col":"gone_col","cn":"已删列"}]},
                  {"id":"line","cn":"产线","table":"t_gone","attrs":[]},
@@ -728,8 +734,8 @@ chk("CH7 节点不存在→unanswerable", _cqc.check_chain(["甲","不存在"],_
 chk("CH8 链路断点进入待补清单", len(_cqc.chain_gaps(_cqc.check_chain(["甲","丁"],_cir)))>=1)
 
 print("=== IU. 查询对象核对与使用统计(DR-026)===")
-import intent_check as _icm, json as _j2
-_iir=_j2.load(open("workdir/demo_ir.json"))
+import intent_check as _icm
+_iir=_work_json("demo_ir.json")
 _e=next(o for o in _iir["objects"] if o.get("cn")=="业务员维度表")
 _c=next(o for o in _iir["objects"] if o.get("cn")=="客户维度表")
 chk("IU1 意图一致→aligned", _icm.cross_check(f"{_e['cn']}的情况", f"SELECT * FROM {_e['table']}", _iir)["verdict"]=="aligned")
@@ -790,7 +796,7 @@ chk("AL15 对话提示词含算子清单与证据状态规范", True)
 
 print("=== RL. 规则约束与决策层(DR-028)===")
 import rule_engine as _rl
-_so=next(o for o in json.load(open("workdir/demo_ir.json"))["objects"] if "销售订单" in (o.get("cn") or ""))
+_so=next(o for o in _work_json("demo_ir.json")["objects"] if "销售订单" in (o.get("cn") or ""))
 _R1={"id":"t_big","cn":"大额需总监","on":_so["id"],"when":[{"field":"amount","op":">=","value":100000}],
      "then":{"decision":"需总监审批","action":"escalate","severity":"high"},"note":"手册§3.2"}
 r=po(f"/api/ont/rulebook/{SANDBOX}",json={"rule":_R1,"author":"回归"},headers=H)
@@ -886,14 +892,14 @@ r=g("/api/ont/compat/demo"); _c0=r.json()
 chk("CP1 兼容检查 200 + 判定/摘要", r.status_code==200 and _c0["verdict"] in ("safe","risky","breaking"))
 chk("CP2 纯新增(别名)判 safe(向后兼容)", _c0["verdict"]=="safe")
 chk("CP3 不阻断变更(决策依据非权限)", "不阻断任何变更" in _c0["note"])
-_b=json.load(open("workdir/demo_ir.json")); _n=_cpy.deepcopy(_b)
+_b=_work_json("demo_ir.json"); _n=_cpy.deepcopy(_b)
 _n["objects"]=[o for o in _n["objects"] if o.get("id")!="fact_sales_order"]
 _n["links"]=[l for l in _n["links"] if "fact_sales_order" not in (l.get("source"),l.get("target"))]
 _cu=next(o for o in _n["objects"] if o.get("id")=="dim_customer"); _cu["table"]="dim_customer_v2"
 for _l in _n["links"][:2]: _l["status"]="candidate"
 _rl=[{"id":"r1","cn":"订单审批","on":"fact_sales_order"},{"id":"r2","cn":"客户信用","on":"dim_customer"}]
-_ac=json.load(open("workdir/action_types.json"))
-_cr=_cp.check(_b,_n,_rl,_ac,json.load(open("workdir/qa_skills.json")))
+_ac=_work_json("action_types.json")
+_cr=_cp.check(_b,_n,_rl,_ac,_work_json("qa_skills.json"))
 _bt={x["type"] for x in _cr["breaking"]}; _rt={x["type"] for x in _cr["risky"]}
 chk("CP4 删对象判 breaking", _cr["verdict"]=="breaking" and "object_removed" in _bt)
 chk("CP5 删关系判 breaking", "relation_removed" in _bt)
@@ -962,14 +968,14 @@ chk("W7 绑定表不存在→400", r.status_code==400)
 r=po("/api/action/invoke",json={"action_id":_tid,"operator":"回归/01","params":{"note":"x"}})
 chk("W8 自建低风险直接形成记录", r.json().get("status")=="executed"
     and r.json().get("real_writeback") is False)
-po("/api/action/type/update",json={"id":_tid,"enabled":False})
+po("/api/action/type/update",json={"id":_tid,"enabled":False,"operator":"回归/01"})
 r=po("/api/action/invoke",json={"action_id":_tid,"operator":"回归/01","params":{"note":"x"}})
 chk("W9 停用后发起→400", r.status_code==400)
-r=po("/api/action/type/update",json={"id":"freeze_batch","risk":"low"})
+r=po("/api/action/type/update",json={"id":"freeze_batch","risk":"low","operator":"回归/01"})
 chk("W10 内置改语义→400(受保护)", r.status_code==400)
-r=po("/api/action/type/delete",json={"id":"freeze_batch"})
+r=po("/api/action/type/delete",json={"id":"freeze_batch","operator":"回归/01"})
 chk("W11 内置删除→400", r.status_code==400)
-r=po("/api/action/type/delete",json={"id":_tid})
+r=po("/api/action/type/delete",json={"id":_tid,"operator":"回归/01"})
 chk("W12 自建删除", r.status_code==200)
 r=g("/")
 chk("W13 UI 含类型管理弹窗+日志导出", 'id="act_modal"' in r.text and "acLogCsv" in r.text)
@@ -1052,7 +1058,9 @@ chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "保�
 r=g("/api/quality")
 chk("Y12 分层对账检查上线(评测发现固化)", any("分层对账" in c["rule"] for c in r.json()["checks"]))
 _rc=[c for c in r.json()["checks"] if "分层对账" in c["rule"]]
-chk("Y13 分层对账两项都给出结论(演示库按明细重算,层间一致)", len(_rc)==2 and all(c["level"]=="ok" for c in _rc))
+# 对账来自示例本体登记的指标契约:销售额按年份逐期比对、产量比全期合计,每项都给出结论
+chk("Y13 分层对账逐项给出结论(演示库按明细重算,层间一致)",
+    {c["rule"] for c in _rc} == {"分层对账(销售额)","分层对账(产量)"} and all(c["level"]=="ok" for c in _rc), _rc)
 
 
 print("=== Z. 未覆盖路由补测(写端点守卫 + 上传 + 根页)===")
@@ -1155,8 +1163,11 @@ _ctx=_srvmod.build_context("最近几个月毛利率的变化趋势")
 chk("AA1 M5 表名带权威中文名", "fact_sales_order(销售订单事实表)" in _ctx or _re.search(r"表 \w+\([^)]+\):", _ctx) is not None)
 chk("AA2 M5 分层约定已注入", "分层约定:" in _ctx and "dws_* =" in _ctx)
 chk("AA3 M5 缩写锚定已注入", "缩写锚定" in _ctx)
-# M4-a 数据时间窗:防 LLM 用 date('now') 查空
-chk("AA4 M4 数据时间窗已注入", "数据时间窗:" in _ctx and 'date("now")' in _ctx)
+# M4-a 数据覆盖范围不改变用户指定的自然月。
+_window = _srvmod.q("SELECT MIN(order_date) lo, MAX(order_date) hi FROM fact_sales_order")["rows"][0]
+chk("AA4 M4 数据时间窗与销售订单日期一致",
+    f"数据时间窗: fact_sales_order.order_date 从 {_window['lo']} 至 {_window['hi']}" in _ctx
+    and "不得用最新有数据的月份替代用户要求的自然月" in _ctx and f"以数据最新日期 {_window['hi']} 为基准倒推" in _ctx and "按日历日期计算" in _ctx)
 # M4-b 指标基线:命中指标时给出真实范围
 _ctx2=_srvmod.build_context("计划产量")
 chk("AA5 M4 指标基线含观测区间与单位", "指标基线" in _ctx2 and "观测区间[" in _ctx2 and "单位" in _ctx2)
@@ -1231,7 +1242,7 @@ chk("AC9 诊断空问句仍拒答", po("/api/diagnose/stream",json={"q":""},head
 # 必须用 warning 而非 error,否则前端 44 处 `if(d.error)` 守卫会把一次成功的降级误判为失败。
 _ovsrc=open(_os.path.join(_os.path.dirname(__file__),"server.py"),encoding="utf-8").read()
 chk("Z16 overview 降级用 warning 不占用 error 键",
-    '"warning": f"数据库不可用' in _ovsrc and '"error": f"数据库不可用' not in _ovsrc)
+    '"warning": _public_error(e, "数据库不可用")' in _ovsrc and '"error": _public_error(e, "数据库不可用")' not in _ovsrc)
 # Z17/Z18:核心页在后端故障时必须给提示而非白屏。用 node 复现 J() 返回 {error} 时的取值路径。
 import subprocess as _sp
 _probe = """
@@ -1262,7 +1273,7 @@ _tr={}
 _c=_srvmod.build_context("最近一个月各产线产量趋势", trace=_tr)
 chk("AN1 轨迹记录入选对象与理由", len(_tr.get("objects",[]))>0 and all(o.get("reason") for o in _tr["objects"]))
 chk("AN2 理由取值在已知集合内",
-    set(o["reason"] for o in _tr["objects"]) <= {"关键词命中","核心事实表","沿本体关系召回","数据源限定","无命中·默认候选"})
+    set(o["reason"] for o in _tr["objects"]) <= {"关键词命中","登记指标来源表","沿本体关系召回","数据源限定","无命中·默认候选"})
 chk("AN3 轨迹对象与上下文表名一一对应(带括号定界,避免前缀误判)",
     all(("表 "+o["table"]+"(") in _c for o in _tr["objects"]))
 # 同源:结构化边数必须等于喂给引擎的 ⋈ 提示行数,否则可视化会与真实上下文悄悄漂移

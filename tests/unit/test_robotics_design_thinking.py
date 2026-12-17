@@ -42,7 +42,7 @@ def transport(monkeypatch, model='deepseek-flash', replies=None):
         return Response(json.dumps({'choices': [{'finish_reason': 'stop',
             'message': {'content': pending.pop(0)}}]}).encode())
 
-    monkeypatch.setattr('openai_runtime.urllib.request.urlopen', request)
+    monkeypatch.setattr('openai_runtime.open_endpoint', request)
     return OpenAICompatRuntime(), calls
 
 

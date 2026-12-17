@@ -4,13 +4,22 @@ from copy import deepcopy
 import io
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
 
 from flask import Blueprint, jsonify, request, send_file
 
-from ontology_assets.lifecycle import LifecycleError, LifecycleService, identifier, require
+from file_publication import read_bytes
+from ontology_assets.lifecycle import LifecycleError, LifecycleService, identifier, require, snapshot_errors
+
+
+class LegacyFileUnavailable(LifecycleError):
+    """旧图或编辑文件一时读不了(被占用、无权限)。与生命周期库本身不可用区分开:
+    启动迁移遇到前者只跳过这一张图,遇到后者必须整体中止。"""
+    def __init__(self, message):
+        super().__init__('storage_unavailable', message)
 
 
 def root_for(host):
@@ -31,6 +40,20 @@ def binding(host,key):
         if exc.code=='not_found':
             return None
         raise
+
+
+_LOG = logging.getLogger(__name__)
+# 删除/恢复前的状态对账:各领域登记一个幂等函数,把已无人处理的 running 会话收尾。
+# 读接口不再顺带写库,这里是 running 残留不挡删除的唯一入口;失败只记日志,不影响预览与删除本身。
+RECONCILERS: list = []
+
+
+def reconcile():
+    for fn in list(RECONCILERS):
+        try:
+            fn()
+        except Exception:
+            _LOG.exception('删除前的运行状态对账失败')
 
 
 def enabled(root):
@@ -76,10 +99,11 @@ def base(host, key):
     if isinstance(saved.get('base_ir'), dict):    # 早期版本把基线内联在元数据里
         return deepcopy(saved['base_ir'])
     # Compatibility with schema-9 snapshots created before baseline recording.
-    if _hashes(host, key)['source_sha256'] == saved.get('source_sha256'):
+    if _current_hashes(host, key)['source_sha256'] == saved.get('source_sha256'):
         return _original(host, key)
     if saved.get('edit_count', 0) == 0:
-        return assets.load_data_ir(found['ontology_id'], found['version_id'])
+        with snapshot_errors():
+            return assets.load_data_ir(found['ontology_id'], found['version_id'])
     require(False, 'legacy_changed')
 
 
@@ -90,38 +114,64 @@ def effective(host,key):
     assets, found, version = snapshot
     if getattr(host, '_pinned', lambda k: False)(key):
         saved = version['metadata'].get('provenance', {})
-        ops = saved.get('edit_ops', host._load_edits(key).get('ops', []))
+        # 快照里已有编辑序列时不读编辑文件:它损坏或被占用都不应影响按快照回放
+        ops = saved['edit_ops'] if 'edit_ops' in saved else _edit_ops(host, key)
         return host._replay_ir(key, base(host, key), ops[:host._IR_PIN.get()[key]])
-    return assets.load_data_ir(found['ontology_id'],found['version_id'])
+    with snapshot_errors():
+        return assets.load_data_ir(found['ontology_id'], found['version_id'])
 
 
 def _original(host,key):
-    value = host._load_json(host._forged_path(key[7:])) if key.startswith('forged_') else host._load_ir_original(key)
+    try:
+        value = host._load_ir_original(key)
+    except host._ReadProblem as exc:
+        if exc.code == 503:
+            raise LegacyFileUnavailable(str(exc)) from exc
+        raise LifecycleError('legacy_snapshot_unavailable', str(exc)) from exc
     if not value:
         raise FileNotFoundError('missing legacy graph')
     return deepcopy(value)
 
 
+def _edit_ops(host, key):
+    """编辑文件读不出时按存储问题上报(503 或快照不可用),不让解析异常变成 500。"""
+    try:
+        return host._load_edits(key).get('ops', [])
+    except host._ReadProblem as exc:
+        if exc.code == 503:
+            raise LegacyFileUnavailable(str(exc)) from exc
+        raise LifecycleError('legacy_snapshot_unavailable', str(exc)) from exc
+
+
 def _raw(host,key):
-    return host._replay_ir(key, _original(host, key), host._load_edits(key).get('ops', []))
+    return host._replay_ir(key, _original(host, key), _edit_ops(host, key))
+
+
+def _current_hashes(host, key):
+    """请求路径上取摘要:文件被占用或无权限是存储暂不可用(503),不是服务内部错误。"""
+    try:
+        return _hashes(host, key)
+    except FileNotFoundError:
+        raise                        # 文件缺失由调用方按「快照不可用」处理,不是暂时故障
+    except OSError as exc:
+        raise LegacyFileUnavailable('图谱文件暂时无法读取，请稍后重试') from exc
 
 
 def _hashes(host,key):
     # The canonical effective snapshot is the authority; stat alone never proves equality.
-    if key.startswith('built_'):path=Path(host.WORK)/(key+'.json')
-    elif key.startswith('forged_'):path=Path(host._forged_path(key[7:]))
-    else:
-        paths=host.IR_SOURCES.get(key,{}).get('paths',[])
-        path=next((Path(p) for p in paths if Path(p).is_file()),Path(host.WORK)/'__missing__')
+    require(not host._bad_gkey(key), 'invalid_request')
+    paths = (Path(path) for path in host._graph_files(key))
+    path = next((candidate for candidate in paths if candidate.is_file()), None)
     edit=Path(host._edits_path(key))
-    return {'source_sha256':hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None,
-            'edits_sha256':hashlib.sha256(edit.read_bytes()).hexdigest() if edit.is_file() else None}
+    return {'source_sha256':hashlib.sha256(read_bytes(path)).hexdigest() if path else None,
+            'edits_sha256':hashlib.sha256(read_bytes(edit)).hexdigest() if edit.is_file() else None}
 
 
 def provenance(host,key):
-    return {**_hashes(host,key),
-            'edit_count':len(host._load_edits(key).get('ops',[])),
-            'edit_ops':deepcopy(host._load_edits(key).get('ops', [])),
+    ops = _edit_ops(host, key)       # 只读一次:两次读取之间文件若被改写,条数与内容会对不上
+    return {**_current_hashes(host,key),
+            'edit_count':len(ops),
+            'edit_ops':deepcopy(ops),
             'base_ir':_original(host, key)}
 
 
@@ -205,6 +255,9 @@ def initialize(host):
         bad=set()
         for key in sorted(set(names)|set(ledger['graphs'])):
             if not identifier(key):continue
+            if host._bad_gkey(key):
+                # 名称合乎资产标识、却不是合法图谱键(如含冒号):按坏图跳过,不让整个迁移停在 migrating
+                bad.add(key);continue
             try:
                 try:
                     service.resolve_legacy(key)
@@ -216,6 +269,10 @@ def initialize(host):
                         raise
                 service.bind_legacy(key,name=names.get(key,key),load_effective=lambda k:_raw(host,k),
                     provenance=lambda k:provenance(host,k),deleted=ledger['graphs'].get(key,{}).get('deleted',False))
+            except LegacyFileUnavailable:
+                # 这张图的文件一时被占用或读不了:本次不绑定也不记入跳过名单,下次启动再试;
+                # 不能因一张图的瞬时故障中止全部迁移,也不能把它永久归为无效。
+                continue
             except LifecycleError as exc:
                 # 单张坏图(如缺 objects 列表)记下并跳过,不让整个迁移停在 migrating。
                 if exc.code not in ('legacy_snapshot_unavailable','legacy_changed'):
@@ -250,6 +307,7 @@ def legacy_delete(host,key,body):
     require(known['ontology_id'] is not None,'legacy_snapshot_unavailable')
     args={k:v for k,v in body.items() if k not in ('key','id')}
     validate_body(args)
+    reconcile()
     result=LifecycleService(root_for(host)).delete(known['ontology_id'],**args)
     invalidate(host)
     return {'ok':True,**result}
@@ -270,6 +328,7 @@ def init_app(app, *, root_provider, host=None):
     def capabilities():return jsonify(enabled=enabled(root_provider()),logical_delete=True,physical_erase=False)
     def preview(oid,operation):
         require(request.get_json()=={})
+        reconcile()
         value=LifecycleService(root_provider(),read_only=True).preview(oid,operation)
         value['impact_totals']={k:len(v) for k,v in value['impact'].items()}
         value['has_more']={k:len(v)>100 for k,v in value['impact'].items()}
@@ -281,6 +340,7 @@ def init_app(app, *, root_provider, host=None):
     def restoration_preview(oid):return preview(oid,'restore')
     def change(oid,operation):
         body=request.get_json();validate_body(body)
+        reconcile()
         lock=host._WRITE_LOCK if host is not None else nullcontext()
         with lock:
             result=getattr(LifecycleService(root_provider()),operation)(oid,**body)
@@ -321,7 +381,9 @@ def write_graph(host,path,value,writer):
     with host._WRITE_LOCK:
         found=binding(host,key)
         if found:require(found['lifecycle']['state']=='active','ontology_deleted')
-        original=path.read_bytes() if path.exists() else None
+        try:original=read_bytes(path) if path.exists() else None
+        except OSError as exc:
+            raise LegacyFileUnavailable('图谱文件暂时无法读取，请稍后重试') from exc
         try:
             writer(str(path),value)
             document=None

@@ -8,6 +8,7 @@ JSON 持久化」收敛为一个可测抽象,供 server 增量迁移:
 
 - **原子写**:tempfile + os.replace(与 server._atomic_json 同规范),崩溃不留半截文件;
 - **坏文件优雅恢复**:读到非法 JSON 退回 default(显式记录),不让一处坏档打崩整个端点;
+  但坏档存在时拒绝保存(StoreCorruptError),不让默认值覆盖掉原有内容;
 - **可选 schema 校验**:save 前校验形状,非法抛 ValueError 且不破坏旧值;
 - **可选迁移钩子**:load 时按版本迁移旧结构;
 - **并发安全**:每 path 一把可重入锁,update() 读-改-写全程持锁,无丢更新。
@@ -17,6 +18,7 @@ JSON 持久化」收敛为一个可测抽象,供 server 增量迁移:
 import json
 import logging
 import os
+import secrets
 import threading
 from typing import Any
 
@@ -35,6 +37,10 @@ def _lock_for(path):
         if lk is None:
             lk = _LOCKS[path] = threading.RLock()
         return lk
+
+
+class StoreCorruptError(RuntimeError):
+    """目标文件存在但读不出来。此时拒绝保存:照默认值写回会覆盖原有内容。"""
 
 
 class JsonStore:
@@ -60,14 +66,18 @@ class JsonStore:
         # 返回 default 的独立副本,避免多个 store 共享同一可变对象
         return json.loads(json.dumps(self._default))
 
+    def _read(self):
+        # utf-8-sig:记事本类工具存出来的带 BOM 文件也是合法内容,不能当成损坏
+        with open(self.path, encoding="utf-8-sig") as fp:
+            return json.load(fp)
+
     def load(self):
         with self._lock:
             try:
-                with open(self.path, encoding="utf-8") as fp:
-                    data = json.load(fp)
+                data = self._read()
             except FileNotFoundError:
                 return self._fresh_default()          # 首次使用,非异常
-            except (json.JSONDecodeError, ValueError, OSError) as e:
+            except (ValueError, OSError) as e:
                 # 坏文件/半截写:退回 default 保证不崩,但**必须留痕**——
                 # 静默退回会把「文件损坏」伪装成「本来就是空的」,数据丢失被掩盖。
                 # 只记文件名与异常类型:绝对路径与异常消息可能带出部署目录结构,
@@ -83,13 +93,36 @@ class JsonStore:
     def save(self, data):
         if self._validate is not None and not self._validate(data):
             raise ValueError(f"JsonStore 校验失败,拒绝写入: {self.path}")
+        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
         with self._lock:
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fp:
-                json.dump(data, fp, ensure_ascii=False)
-            if self._mode is not None:
-                os.chmod(tmp, self._mode)    # 替换前定权限:目标文件不存在「短暂可读」的窗口
-            os.replace(tmp, self.path)       # 原子替换,读者绝不会看到半截文件
+            try:
+                self._read()
+            except FileNotFoundError:
+                pass
+            except (ValueError, OSError) as e:
+                # 现有文件读不出来时,刚才 load() 给出的是默认值;照此写回等于用空内容覆盖
+                # 原有配置(含密钥)。停在这里,原文件留给人核查。
+                # 0 字节的文件(预先 touch 出来的占位)里没有可丢的内容,按不存在处理
+                if isinstance(e, OSError) or os.path.getsize(self.path):
+                    raise StoreCorruptError(
+                        f"{os.path.basename(self.path)} 已损坏或无法读取,为避免覆盖原有内容已拒绝保存;"
+                        "请先核查并修复或移走该文件") from e
+            # 临时文件:同目录、名字不可预测、O_EXCL|O_NOFOLLOW 新建(不会写进别人预先放好的
+            # 文件或符号链接)、创建时即为目标权限(不存在先 0644 再收紧的窗口)
+            tmp = f"{self.path}.{secrets.token_hex(8)}.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                         0o666 if self._mode is None else self._mode)
+            try:
+                with os.fdopen(fd, "wb") as fp:
+                    if self._mode is not None:
+                        os.fchmod(fp.fileno(), self._mode)   # umask 只会收紧权限;这里对齐成确切的值
+                    fp.write(payload)
+                    fp.flush()
+                    os.fsync(fp.fileno())    # 先落盘再替换:断电后不会得到一个空的目标文件
+                os.replace(tmp, self.path)   # 原子替换,读者绝不会看到半截文件
+            finally:
+                if os.path.lexists(tmp):
+                    os.unlink(tmp)
         return data
 
     def update(self, fn):

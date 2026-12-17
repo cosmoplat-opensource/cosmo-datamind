@@ -230,14 +230,29 @@ def governed_orders(path):
 def product_line_orders(path):
     """One product line. Unshipped order has no actual margin. One zero denominator."""
     _create(path, {
-        "fact_sales_order": ("order_id INTEGER PRIMARY KEY, prod_id INT, amount REAL, gross_profit_actual REAL, status TEXT",
-                             [(1,1,100,35,"delivered"),(2,1,100,None,"undelivered"),(3,2,0,0,"delivered")]),
+        "fact_sales_order": ("order_id INTEGER PRIMARY KEY, prod_id INT, amount REAL, gross_profit_actual REAL, status TEXT, "
+                             "order_date TEXT",
+                             [(1,1,100,35,"delivered","2025-05-01"),(2,1,100,None,"undelivered","2026-01-01"),
+                              (3,2,0,0,"delivered","2026-01-01")]),
         "dim_product": ("prod_id INTEGER PRIMARY KEY, prod_line_id INT",[(1,10),(2,20)]),
         "dim_product_line": ("prod_line_id INTEGER PRIMARY KEY, prod_line_name TEXT",[(10,"A"),(20,"B")])})
-    ir={"objects":[{"name":t,"id":t,"table":t} for t in ("fact_sales_order","dim_product","dim_product_line")],
+    # 指标与统计范围按本体登记(DR-204):毛利率有实际、标准两种算法,订单范围没有默认项,问题未说清时先确认
+    orders=[{"name":"全部订单","synonyms":["全部"],"filters":[]},
+            {"name":"已交付订单","synonyms":["已交付"],"filters":[{"col":"status","op":"=","value":"delivered"}]}]
+    base={"table":"fact_sales_order","time":{"col":"order_date","grain":"month"}}
+    margin={**base,"unit":"%","family":"毛利率","scopes":orders}
+    ir={"objects":[{"name":t,"id":t,"table":t,**({"cn":"产品线"} if t=="dim_product_line" else {})}
+                   for t in ("fact_sales_order","dim_product","dim_product_line")],
         "links":[{"source":left,"target":right,"status":"verified","evidence":{"child_key":k,"parent_key":k}}
                  for left,right,k in [("fact_sales_order","dim_product","prod_id"),
-                                       ("dim_product","dim_product_line","prod_line_id")]]}
+                                       ("dim_product","dim_product_line","prod_line_id")]],
+        "metric_layers":{"atomic":[
+            {**base,"id":"sales","name":"销售额","unit":"元","measure":{"col":"amount","agg":"sum"},
+             "scopes":[{**orders[0],"default":True},orders[1]]},
+            {**margin,"id":"margin_actual","name":"实际毛利率",
+             "measure":{"col":"gross_profit_actual","agg":"ratio","denominator":"amount","basis":"销售订单"}},
+            {**margin,"id":"margin_standard","name":"标准毛利率",
+             "measure":{"col":"gross_profit_standard","agg":"ratio","denominator":"amount","basis":"销售订单"}}]}}
     return {"db":path,"ir":ir,"all":200,"delivered":100,"margin_pct":35}
 
 

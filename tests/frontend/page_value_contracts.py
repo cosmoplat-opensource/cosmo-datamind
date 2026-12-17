@@ -27,14 +27,17 @@ def read(page, site, endpoint):
 def test_home_chart_periods_and_series_match_overview_rows(page, site):
     visit(page, site, "home")
     data = read(page, site, "overview")
-    for selector, key, columns in [("#c_trend", "trend", ("rev", "gp")), ("#c_prod", "prod", ("qty",))]:
+    # 两张趋势图来自本体登记的指标:期间与各序列逐点等于接口返回的行
+    assert len(data["charts"]) == 2
+    for selector, chart_data in zip(("#c_trend", "#c_prod"), data["charts"], strict=True):
         chart = page.locator(selector)
         expect(chart.locator("canvas").first).to_be_visible()
         result = chart.evaluate("""el => {
             const opt = echarts.getInstanceByDom(el).getOption();
             return [opt.xAxis[0].data, opt.series.map(s=>s.data)];
         }""")
-        assert result == [[r["m"] for r in data[key]], [[r[c] for r in data[key]] for c in columns]]
+        rows = chart_data["rows"]
+        assert result == [[r["m"] for r in rows], [[r.get(name) for r in rows] for name in chart_data["series"]]]
 
 
 @pytest.mark.parametrize("key,selector", [("build", "#bc_src_n"), ("conn", "#cn_n")])

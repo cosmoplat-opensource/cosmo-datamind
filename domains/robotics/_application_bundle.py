@@ -12,6 +12,9 @@ from .task_knowledge import inspect_structure
 from .modeling.common import digest, canonical
 from .modeling import abox
 from ._application_rdf import parse_rdf
+from ._validation_cache import ContentCache
+from . import artifact_contract
+from .artifact_contract import VALIDATION_SHAPES_SHA256, graph_validation
 
 CONTRACT={'id':'robotics-application-design','version':2}
 
@@ -84,10 +87,18 @@ def export_bundle(product, *, output_asset_ref, parent_version_id):
     except (ValueError,KeyError,TypeError):raise AdaptationError() from None
 
 
+# 应用 JSON 自带载荷、模式与当前事实,校验结论只取决于这些字节和规则摘要:按内容摘要缓存已通过的结果。
+# 键里带上实际执行校验的函数对象,校验逻辑被替换(如测试打桩)时不会误用旧结论。
+_RESTORED=ContentCache(max_entries=128,max_bytes=64*1024*1024)
+
+
 def restore_bundle(json_bytes):
     try:
         if not isinstance(json_bytes,bytes) or len(json_bytes)>32*1024*1024:
             raise ValueError('size')
+        key=(hashlib.sha256(json_bytes).hexdigest(),VALIDATION_SHAPES_SHA256,inspect_structure,parse_rdf,isomorphic,graph_validation,artifact_contract.validate)
+        cached=_RESTORED.get(key)
+        if cached is not None:return cached
         d=json.loads(json_bytes)
         if d['contract']!=CONTRACT or digest(d['current'])!=d['current_sha256']:raise ValueError('current')
         raw=base64.b64decode(d['payload_base64'],validate=True)
@@ -102,5 +113,6 @@ def restore_bundle(json_bytes):
         if not isomorphic(stored,current) or list(stored.triples((None,OWL.imports,None))):
             raise ValueError('graph')
         inspect_structure(stored,d['validation']['mode'])
+        _RESTORED.put(key,raw,len(raw))
         return raw
     except Exception:raise AdaptationError() from None

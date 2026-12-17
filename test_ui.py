@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""COSMO DataMind 全 UI 走查(可选,需 playwright):
-     pip install playwright && playwright install chromium
-     python3 server.py &   # 先起服务(DATAMIND_URL 可覆盖地址)
-     python3 test_ui.py
-   覆盖:18 页逐页渲染(激活可见/内容非空/零 pageerror)+ 子 UI 交互
-   (弹窗开合/表单执行/详情点击/筛选过滤/图表渲染/技能复用问数)。"""
+"""检查工作台各页面、表单、图表和已保存查询。推荐用 scripts/check.py --suite ui 启动隔离服务。"""
 import asyncio, json, sys
-from tests.browser_runtime import browser_executable, close_browser, managed_playwright
+from tests.browser_runtime import close_browser, launch_chromium, managed_playwright
 
 import os
-# 被测地址:优先 DATAMIND_URL,否则由服务端同一套 DATAMIND_HOST/PORT 组合而来
-# ——不写死 IP 字面量,免得它与 server 的实际监听配置各自漂移。
-BASE = os.environ.get("DATAMIND_URL") or "http://%s:%s" % (
-    os.environ.get("DATAMIND_HOST") or "localhost", os.environ.get("DATAMIND_PORT") or "8092")
+from runtime_settings import configured_path, service_url
+
+BASE = service_url()
 PAGES = ["home","graph","metrics","catalog","quality","glossary","sqldev","sparql",
          "chat","review","build","actioncenter","qaeval",
          "enginecfg","conn","viz",
@@ -25,14 +19,9 @@ def ok(name, _extra=""):  R["pass"].append(name); print(f"  ✓ {name}")
 def bad(name, why=""): R["fail"].append(f"{name} :: {why}"); print(f"  ✗ {name} :: {why}")
 
 
-async def launch_browser(pw):
-    """优先复用本机浏览器；未找到时回落 Playwright 自带 Chromium。"""
-    executable = browser_executable()
-    return await pw.chromium.launch(executable_path=executable) if executable else await pw.chromium.launch()
-
 async def main():
     async with managed_playwright() as pw:
-        b = await launch_browser(pw)
+        b = await launch_chromium(pw)
         pg = await (await b.new_context(viewport={"width":1440,"height":950})).new_page()
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)[:160]))
@@ -148,7 +137,8 @@ async def main():
         (ok if ("http" in t or "结果" in t) else bad)("sparql 执行", t[:60])
         # chat:命中已保存技能(不出网,秒回)
         await go("chat")
-        q = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "workdir", "qa_skills.json")))[0]["question"]
+        with open(os.path.join(configured_path("DATAMIND_WORKDIR"), "qa_skills.json"), encoding="utf-8") as skills:
+            q = json.load(skills)[0]["question"]
         await pg.fill("#p_chat textarea, #p_chat input[type=text]", q)
         await pg.click("#p_chat button:has-text('发送'), #p_chat button:has-text('提问')")
         try:

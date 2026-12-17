@@ -156,7 +156,8 @@ def test_warm_seed_keeps_full_semantic_validation_and_rejects_corruption(tmp_pat
     for _ in range(2):
         result = assets.load_robotics_application(version['ontology_id'], version['version_id'])
         assert result['validation']['shacl_conforms'] is True
-    assert len(checks) == 3
+    # 同样的字节已完整校验过:进程内按内容摘要复用通过的结论;改过的字节(下方)仍会重新校验并被拒绝。
+    assert len(checks) == 1
     graph = Graph().parse(data=assets.read_payload(version['ontology_id'], version['version_id']), format='xml')
     # Valid XML with invalid ontology semantics must fail the unchanged consumer gate.
     graph.remove((None, RDF.type, URIRef('https://example.org/ur-skill#SkillInvocation')))
@@ -164,7 +165,7 @@ def test_warm_seed_keeps_full_semantic_validation_and_rejects_corruption(tmp_pat
                                  payload_kind='robotics_rdf')
     with pytest.raises(ValueError):
         assets.load_robotics_application(damaged['ontology_id'], damaged['version_id'])
-    assert len(checks) == 4
+    assert len(checks) == 2  # 损坏的新字节没有缓存可用,必然重新校验
 
 
 def test_ready_mutations_are_isolated_and_existing_roots_keep_real_build(tmp_path, monkeypatch):

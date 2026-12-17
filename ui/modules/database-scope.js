@@ -144,20 +144,27 @@ async function appSourceInit() {
   }
 }
 
-function appOverviewFallback(data) {
-  const rows = data.table_distribution || [];
-  if (!(data.trend || []).length) {
-    document.getElementById('home_trend_title').textContent = '各表记录数（前 12 表）';
-    mk($('#c_trend'), {grid:{top:20,left:70,right:20,bottom:90},tooltip:{trigger:'axis'},
+// 首页两张趋势图来自本体登记的指标(服务端按来源表与单位分组、按月计算);
+// 图谱没有可计算的指标时,改为展示各表记录数与字段数。
+function appOverviewCharts(data) {
+  const charts = data.charts || [], rows = data.table_distribution || [];
+  const colors = ['#4A5FF3', '#4ade80', '#f59e0b'];
+  [['#c_trend', 'home_trend_title'], ['#c_prod', 'home_prod_title']].forEach(([selector, title], i) => {
+    const chart = charts[i];
+    if (chart && (chart.rows || []).length) {
+      document.getElementById(title).textContent = chart.title;
+      mk($(selector), {grid:{top:30,left:60,right:20,bottom:30},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
+        xAxis:{type:'category',data:chart.rows.map(r=>r.m),...AX},yAxis:{type:'value',...AX},
+        series:chart.series.map((name, j) => ({name, type:j ? 'line' : (i ? 'line' : 'bar'), areaStyle:i && !j ? {opacity:.15} : undefined,
+          data:chart.rows.map(r=>r[name] ?? null), itemStyle:{color:colors[(i + j) % colors.length]}}))});
+      return;
+    }
+    const field = i ? 'cols' : 'rows';
+    document.getElementById(title).textContent = i ? '各表字段数（同组表）' : '各表记录数（前 12 表）';
+    mk($(selector), {grid:{top:20,left:i ? 50 : 70,right:20,bottom:90},tooltip:{trigger:'axis'},
       xAxis:{type:'category',data:rows.map(r=>r.cn||r.name),axisLabel:{rotate:35,fontSize:11}},
-      yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r.rows),itemStyle:{color:'#4A5FF3'}}]});
-  }
-  if (!(data.prod || []).length) {
-    document.getElementById('home_prod_title').textContent = '各表字段数（同组表）';
-    mk($('#c_prod'), {grid:{top:20,left:50,right:20,bottom:90},tooltip:{trigger:'axis'},
-      xAxis:{type:'category',data:rows.map(r=>r.cn||r.name),axisLabel:{rotate:35,fontSize:11}},
-      yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r.cols),itemStyle:{color:'#38bdf8'}}]});
-  }
+      yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
+  });
 }
 
 function appMetricChart(el, data) {

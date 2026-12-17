@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""共享上下文 —— DR-043 蓝图化的前置基座。
-
-把 server.py 里**无路由/无 app 依赖**的基础原语抽到此处,供 server 与后续各
-Flask blueprint **共同 import**(避免 blueprint↔server 循环导入)。只含 stdlib 依赖、
-不引用任何路由态/业务全局,故抽取零风险、可独立测试。
-
-首批:只读连接、只读 SQL 判定、写锁、JSON/文本原子写——各 blueprint 落盘/取数都要用。
-路径(DB/WORK 等)与引擎自举仍留在 server.py(与 sys.path 装配耦合),按需再迁。
-"""
+"""服务共享的路径、只读连接、SQL 校验、写锁和文件存储。"""
 import json
+import logging
 import os
 import re
 import sqlite3
 import tempfile
 import threading
 from pathlib import Path
+
+from runtime_settings import configured_path
 
 
 def confine(base, *parts):
@@ -32,14 +27,9 @@ def confine(base, *parts):
         raise ValueError("路径越界,拒绝访问:%s" % p)
     return p
 
-# ── 基础路径(env 可覆盖):只读数据源 / 上传库 / 工作目录。与 server 同目录,值与旧定义逐字一致。
-#    PLATFORM/OUTPUTS 与 sys.path 引擎自举仍留 server(与装配耦合),此处只收无副作用的路径。
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-DB = os.environ.get("DATAMIND_DB", os.path.join(ROOT, "demo_metrics.db"))
-WORK = os.path.abspath(
-    os.environ.get("DATAMIND_WORKDIR") or os.path.join(HERE, "workdir")
-)
+DB = configured_path("DATAMIND_DB")
+WORK = configured_path("DATAMIND_WORKDIR")
 UPLOAD_DB = os.path.join(WORK, "uploads.db")
 os.makedirs(WORK, exist_ok=True)
 
@@ -51,7 +41,9 @@ def ro_connect(path):
     SQLite URI can select a different database or inject mode=rw parameters.
     """
     if not os.path.exists(path):
-        raise FileNotFoundError(f"数据库不存在: {path}")
+        # 路径只进日志:这条异常的文字会被多个接口原样返回给页面,不能带出服务器上的目录结构
+        logging.getLogger(__name__).warning("数据库文件不存在: %s", path)
+        raise FileNotFoundError("数据库文件不存在")
     return sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
 
 
@@ -104,14 +96,29 @@ def sql_code(sql):
     return "".join(out)
 
 
+# replace(...) 是字符串函数,不是 REPLACE 写语句(后者的 REPLACE 后面跟的是 INTO 或表名)
+_SQL_REPLACE_FN = re.compile(r"\breplace\s*\(", re.I)
+# pragma_xxx(...) 表值函数等同于执行 PRAGMA,能读出库文件路径等信息
+_SQL_PRAGMA_FN = re.compile(r"\bpragma_\w+", re.I)
+_SQL_QUOTED_PRAGMA = re.compile(r"[\"`\[]\s*pragma_\w+", re.I)
+
+
 def sql_is_readonly(sql):
-    if not isinstance(sql, str) or not SAFE_SQL.match(sql):
-        return False
+    # 先去掉注释和字面量再判断:以注释开头的合法查询不应被拒,注释和字符串里的关键字也不应误伤
     s = sql_code(sql)
-    if s is None or re.search(r"\binto\b", s, re.I):
+    # sql_code 会把 "…"、[…]、`…` 也遮掉,带引号的 "pragma_database_list" 要在原文里另查(宁可误拒字符串里的同名文字)
+    if s is None or re.search(r"\binto\b", s, re.I) or _SQL_PRAGMA_FN.search(s) or _SQL_QUOTED_PRAGMA.search(sql):
         return False  # SELECT INTO / INTO OUTFILE / INTO DUMPFILE are writes too
-    # WITH 开头需排除内嵌写语句(WITH cte AS(...) DELETE ...)
-    return not (re.match(r"^\s*with\b", s, re.I) and _SQL_WRITE.search(s))
+    statements = [part for part in s.split(";") if part.strip()]
+    if not statements:
+        return False
+    for part in statements:        # 分号后面跟着的每一句都要是查询,不能只看第一句
+        if not SAFE_SQL.match(part):
+            return False
+        # WITH 开头需排除内嵌写语句(WITH cte AS(...) DELETE ...)
+        if re.match(r"^\s*with\b", part, re.I) and _SQL_WRITE.search(_SQL_REPLACE_FN.sub("(", part)):
+            return False
+    return True
 
 
 # 保护 json 文件读-改-写(edits/chats),防并发丢更新/损坏。server 与各 blueprint 共用同一把锁。

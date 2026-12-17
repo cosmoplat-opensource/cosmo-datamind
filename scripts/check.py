@@ -20,7 +20,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 GOVERNANCE_MODULES = ("bp_governance.py,data_governance.py,governance_worker.py,governance_model.py,"
-                      "governance_reports.py,monthly_metrics.py,query_evidence.py,sales_by_line.py")
+                      "governance_reports.py,query_evidence.py,metric_choice.py")
 ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
                "asset_lifecycle.py,bp_robotics.py,bp_robotics_application.py,bp_robotics_review.py,"
                "bp_robotics_task.py,bp_application_contracts.py")
@@ -110,7 +110,7 @@ def main():
     mode.add_argument("--unit-shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
                       help="Run a partition of the unit suite and save its branch coverage for CI.")
     mode.add_argument("--combine-unit", nargs="+", type=Path, metavar="COVERAGE_FILE",
-                      help="Check lint, types and coverage using all successful unit partitions.")
+                      help="Combine coverage from all successful unit partitions and enforce the floors.")
     args = ap.parse_args()
     if (args.unit_shard or args.combine_unit) and args.suite != "unit":
         ap.error("partition options require --suite unit")
@@ -127,13 +127,15 @@ def main():
         py = sys.executable
         if args.unit_shard:
             env["COVERAGE_FILE"] = str(reports / "coverage-data")
-            command = [*unit_command(py, reports, 1), "--ci-shard", *map(str, args.unit_shard)]
+            # 分组内同样并行：xdist 各进程独立收集并按相同规则筛选本组用例，pytest-cov 合并覆盖率。
+            command = [*unit_command(py, reports, args.workers), "--ci-shard", *map(str, args.unit_shard)]
             return int(not run_check("unit-shard", command, env, reports, results))
         if args.suite in ("unit", "all"):
-            run_check("lint", [py, "-m", "ruff", "check", "."], env, reports, results)
-            run_check("types", [py, "-m", "mypy", "."], env, reports, results)
             inputs = args.combine_unit
             if not inputs:
+                # CI 的汇总入口只合并覆盖率；lint 与类型检查由独立的 static 任务承担，不被单测失败遮住。
+                run_check("lint", [py, "-m", "ruff", "check", "."], env, reports, results)
+                run_check("types", [py, "-m", "mypy", "."], env, reports, results)
                 unit_data = reports / "unit-data"
                 unit_env = dict(env, COVERAGE_FILE=str(unit_data))
                 run_check("unit", unit_command(py, reports, args.workers), unit_env, reports, results)
@@ -147,10 +149,11 @@ def main():
             for name, command in (
                 ("coverage-combine", [py, "-m", "coverage", "combine", "--keep", *map(str, inputs)]),
                 ("coverage", [py, "-m", "coverage", "report"]),
-                # 分层下限(DR-106):确定性模块与路由层各自不得低于基线,避免高覆盖的小模块掩盖 server.py
+                # 分层下限(DR-106):确定性模块与路由层各自不得低于基线,避免高覆盖的小模块掩盖 server.py。
+                # 下限取略低于实测值(DR-200);原先的 87/61 远低于全局 99%,任何情况下都不会先于全局下限触发。
                 ("coverage-core", [py, "-m", "coverage", "report", "--omit=" + ROUTE_LAYER + ",tests/*,ath_adapter/e2e/*",
-                                   "--fail-under=87"]),
-                ("coverage-routes", [py, "-m", "coverage", "report", "--include=" + ROUTE_LAYER, "--fail-under=61"]),
+                                   "--fail-under=99"]),
+                ("coverage-routes", [py, "-m", "coverage", "report", "--include=" + ROUTE_LAYER, "--fail-under=98.5"]),
                 ("coverage-governance", [py, "-m", "coverage", "report", "--include=" + GOVERNANCE_MODULES,
                                          "--fail-under=99"]),
             ):
@@ -196,6 +199,9 @@ def main():
                                   "--graph", "built_2d74f0", "--report", str(reports / "strict10.json")],
                                   env, reports, results)
                     if args.suite in ("ui", "all"):
+                        # 浏览器路径只传给验收客户端，不注入已启动的应用服务。
+                        if os.environ.get("DATAMIND_BROWSER_EXECUTABLE"):
+                            env["DATAMIND_BROWSER_EXECUTABLE"] = os.environ["DATAMIND_BROWSER_EXECUTABLE"]
                         for name in ("governance-cycle", "governance-journey", "governance-candidates", "governance-register", "quickstart-browser"):
                             run_check(name, [py, f"tests/frontend/{name}.py"], env, reports, results)
                         for name, file in (("master-workflows-browser", "master_workflows_browser.py"),

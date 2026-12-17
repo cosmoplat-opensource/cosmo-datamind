@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """深度问数实时会话与历史回放必须显式分离。"""
+import re
 from pathlib import Path
 
 
@@ -10,10 +11,10 @@ HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8"
 
 
 def test_history_module_loads_before_main_chat_script():
-    assert UI.index('/assets/modules/qa-stream.js?v=2') < UI.index("<script>const $=")
+    entry = UI[:UI.index("<script>const $=")]
+    for module in ("qa-stream", "qa-history"):
+        assert re.search(rf'<script src="/assets/modules/{module}\.js\?v=\d+"></script>', entry)
     assert "async function ask()" in STREAM and "async function ask()" not in UI
-    assert '/assets/modules/qa-history.js?v=2' in UI
-    assert UI.index('/assets/modules/qa-history.js?v=2') < UI.index("<script>const $=")
 
 
 def test_live_conversation_is_not_presented_as_history():

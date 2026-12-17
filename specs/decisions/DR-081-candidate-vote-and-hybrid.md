@@ -3,6 +3,7 @@
 - **状态**　accepted
 - **日期**　2026-10-05
 - **关联**　[DR-080](DR-080-qa-probe-verify-and-role-keys.md);实证=`tests/unit/test_qa_vote.py`;实验=`../08_对比实验/结果报告.md` 第 10 节
+- **后续**　设计决定第 1 项被 [DR-199](DR-199-streaming-exact-answers-and-partial-candidates.md) 部分取代,见该记录
 
 ## 背景
 

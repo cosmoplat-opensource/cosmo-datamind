@@ -150,10 +150,7 @@ def apply_answers(graph, task, answers, *, mode, revocations=()):
                 raise ValueError('请填写实际参数，不能填写变量或占位符。')
             changed = authoring.apply_operations(changed, [{'op': 'set_field', 'iri': str(subject),
                 'field': field, 'value': answer['value'], 'basis': ORIGIN}])
-            # A pose/joint edit changes its profile's declared configuration as well.
-            for relation in ('hasCaptureJoints', 'hasTargetPose'):
-                for parent in changed.subjects(S[relation], subject):
-                    changed.set((parent, S.confirmationStatus, Literal('needs_review', datatype=XSD.string)))
+            # A pose/joint edit resets its profile's confirmation inside authoring._apply (all edit paths).
         elif kind == 'confirmation':
             if keys != {'confirmed'} or type(answer['confirmed']) is not bool:
                 raise ValueError('知识确认必须是明确的勾选。')
@@ -162,8 +159,13 @@ def apply_answers(graph, task, answers, *, mode, revocations=()):
                 # An upstream mapping changed the scope: do not confirm its former dependency.
                 continue
             if answer['confirmed']:
-                changed.set((subject, S.confirmationStatus, Literal(
-                    'simulated' if mode == 'demo' else 'confirmed', datatype=XSD.string)))
+                status = Literal('simulated' if mode == 'demo' else 'confirmed', datatype=XSD.string)
+                changed.set((subject, S.confirmationStatus, status))
+                # 确认配置时一并确认它引用的、因改值而待复核的位姿/关节值(用户核对的正是这组数值)。
+                for relation in ('hasCaptureJoints', 'hasTargetPose'):
+                    for target in list(changed.objects(subject, S[relation])):
+                        if str(changed.value(target, S.confirmationStatus)) == 'needs_review':
+                            changed.set((target, S.confirmationStatus, status))
                 authoring.provenance(changed, subject, 'confirmation', ORIGIN + '；用户已核对当前任务知识')
         else:
             if not {'reference', 'valid_until', 'confirmed'} <= keys or keys - {

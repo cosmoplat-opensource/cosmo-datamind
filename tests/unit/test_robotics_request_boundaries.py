@@ -42,6 +42,8 @@ def test_empty_store_is_read_only_when_disabled(tmp_path):
 
 def test_adaptation_routes_forward_revisions_and_normalize_errors(tmp_path, monkeypatch):
     from domain_runs.robotics_application_service import ApplicationService
+    # 登记记录不存在用 NotFound(KeyError 子类);裸 KeyError 属于程序缺陷,按 500 处理。
+    from ontology_assets.storage import NotFound
 
     with http_app(tmp_path) as (_, client, _, _):
         assert (
@@ -49,8 +51,8 @@ def test_adaptation_routes_forward_revisions_and_normalize_errors(tmp_path, monk
             == 400
         )
         for op, method, extra, err, status in [
-            ("confirm-roles", "confirm_roles", {"bindings": []}, KeyError, 404),
-            ("rebase", "rebase", {"asset_ref": {}}, ValueError, 409),
+            ("confirm-roles", "confirm_roles", {"bindings": []}, NotFound, 404),
+            ("rebase", "rebase", {"asset_ref": {"ontology_id": "ont_x", "version_id": "ver_x"}}, ValueError, 409),
             ("resume-task", "resume_task", {"expected_task_revision": 2}, OSError, 503),
         ]:
             action = Mock(side_effect=err("internal"))

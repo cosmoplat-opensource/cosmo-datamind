@@ -145,7 +145,7 @@ def test_ci_unit_job_installs_dependencies_required_by_all_collected_tests(ci_jo
     assert '--suite unit --unit-shard' in checks['run']
     assert checks['env']['SHARD'] == '${{ matrix.shard }}'
     assert checks['env']['COUNT'] == '${{ strategy.job-total }}'
-    assert job['strategy']['matrix']['shard'] == list(range(1, 9))
+    assert job['strategy']['matrix']['shard'] == list(range(1, 5))
     assert job['strategy']['fail-fast'] is False
     upload = next(step for step in steps if step.get('uses', '').startswith('actions/upload-artifact@'))
     assert 'always()' in upload['if']
@@ -212,8 +212,8 @@ def test_normal_unit_entry_honors_workers_and_keeps_failure_and_coverage_gates(
         assert '--suite' in calls[3][1] and 'integration' in calls[3][1]
         assert str(reports / 'unit-data') in calls[4][1]
         assert str(reports / 'http' / 'coverage-data') in calls[4][1]
-        assert '--fail-under=87' in calls[6][1]
-        assert '--fail-under=61' in calls[7][1]
+        assert '--fail-under=99' in calls[6][1]
+        assert '--fail-under=98.5' in calls[7][1]
         assert '--fail-under=99' in calls[8][1]
         assert '--include=' + module.GOVERNANCE_MODULES in calls[8][1]
 
@@ -232,13 +232,15 @@ def test_ci_partition_entry_runs_only_its_tests_and_propagates_failure(
     module, calls, exit_codes = check_stage_calls
     reports = tmp_path / 'reports'
     exit_codes['unit-shard'] = exit_code
-    monkeypatch.setattr(sys, 'argv', ['check.py', '--suite', 'unit', '--unit-shard', '2', '8',
-                                    '--report-dir', str(reports)])
+    monkeypatch.setattr(sys, 'argv', ['check.py', '--suite', 'unit', '--unit-shard', '2', '4',
+                                    '--workers', '4', '--report-dir', str(reports)])
     assert module.main() == exit_code
     assert len(calls) == 1
     name, command, env = calls[0]
     assert name == 'unit-shard'
-    assert command == [*module.unit_command(sys.executable, reports, 1), '--ci-shard', '2', '8']
+    # 分组内沿用有界并行命令,覆盖率仍写入该分组自己的数据文件。
+    assert command == [*module.unit_command(sys.executable, reports, 4), '--ci-shard', '2', '4']
+    assert command[command.index('-n') + 1] == '4' and '--cov' in command
     assert env['COVERAGE_FILE'] == str(reports / 'coverage-data')
 
 
@@ -251,16 +253,17 @@ def test_ci_aggregate_merges_coverage_without_rerunning_tests_and_keeps_gates(
     monkeypatch.setattr(sys, 'argv', ['check.py', '--suite', 'unit', '--report-dir', str(tmp_path / 'reports'),
                                     '--combine-unit', *map(str, inputs)])
     assert module.main() == exit_code
-    expected = ['lint', 'types', 'coverage-combine']
+    # lint 与类型检查在 CI 的 static 任务中运行,汇总入口不重复执行。
+    expected = ['coverage-combine']
     if not exit_code:
         expected += ['coverage', 'coverage-core', 'coverage-routes', 'coverage-governance']
     assert [name for name, _, _ in calls] == expected
-    assert calls[2][1] == [sys.executable, '-m', 'coverage', 'combine', '--keep', *map(str, inputs)]
+    assert calls[0][1] == [sys.executable, '-m', 'coverage', 'combine', '--keep', *map(str, inputs)]
     if not exit_code:
-        assert '--fail-under=87' in calls[4][1]
-        assert '--fail-under=61' in calls[5][1]
-        assert '--fail-under=99' in calls[6][1]
-        assert '--include=' + module.GOVERNANCE_MODULES in calls[6][1]
+        assert '--fail-under=99' in calls[2][1]
+        assert '--fail-under=98.5' in calls[3][1]
+        assert '--fail-under=99' in calls[4][1]
+        assert '--include=' + module.GOVERNANCE_MODULES in calls[4][1]
 
 
 def test_child_coverage_keeps_the_repository_root_outside_the_checkout(tmp_path):
@@ -286,3 +289,63 @@ def test_child_coverage_keeps_the_repository_root_outside_the_checkout(tmp_path)
     assert data.lines(str(check.ROOT / 'llm_json.py'))
     assert str(entry) not in data.measured_files()
     assert str(check.ROOT / 'scripts/check.py') not in data.measured_files()
+
+
+def test_ci_runs_each_branch_commit_once_and_reports_static_checks_independently(ci_jobs):
+    module = import_module('scripts.check')
+    workflow = yaml.safe_load((module.ROOT / '.github/workflows/ci.yml').read_text())
+    triggers = workflow[True] if True in workflow else workflow['on']   # YAML 1.1 把键 on 读成布尔值
+    assert triggers['push'] == {'branches': ['master']} and 'pull_request' in triggers
+    assert 'github.event.pull_request.number' in workflow['concurrency']['group']
+    static = ci_jobs['static']
+    assert 'needs' not in static
+    commands = ' ; '.join(step.get('run', '') for step in static['steps'])
+    assert 'ruff check .' in commands and 'mypy .' in commands and 'pytest tests/meta' in commands
+    aggregate = ' ; '.join(step.get('run', '') for step in ci_jobs['unit']['steps'])
+    assert 'ruff' not in aggregate and 'mypy' not in aggregate
+    for name in ('static', 'unit_tests', 'unit', 'integration', 'deployment_smoke', 'browser'):
+        setup = next(step for step in ci_jobs[name]['steps'] if step.get('uses', '').startswith('actions/setup-python@'))
+        assert setup['with']['cache'] == 'pip', name
+    for name in ('unit_tests', 'browser'):
+        cache = next(step for step in ci_jobs[name]['steps'] if step.get('uses', '').startswith('actions/cache@'))
+        assert cache['with']['path'] == '~/.cache/ms-playwright'
+        assert 'steps.playwright.outputs.version' in cache['with']['key'], name
+
+
+def test_ci_partitions_are_disjoint_and_complete_inside_parallel_workers(tmp_path):
+    """分组筛选在 xdist 各进程内执行,两个分组合起来恰好是全部用例,且各自留下覆盖率数据。"""
+    module = import_module('scripts.check')
+    tests = tmp_path / 'tests'; tests.mkdir()
+    # 复用仓库 conftest 中真实的分组钩子,不复制其实现。
+    (tests / 'conftest.py').write_text(
+        'import importlib.util\n'
+        f'spec = importlib.util.spec_from_file_location("repo_conftest", {str(module.ROOT / "tests/conftest.py")!r})\n'
+        'repo = importlib.util.module_from_spec(spec); spec.loader.exec_module(repo)\n'
+        'pytest_addoption = repo.pytest_addoption\n'
+        'pytest_collection_modifyitems = repo.pytest_collection_modifyitems\n')
+    (tmp_path / 'lib.py').write_text('def value(i):\n    return i\n')
+    (tmp_path / 'pyproject.toml').write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    (tests / 'test_parts.py').write_text(
+        'from pathlib import Path\nimport pytest\n'
+        '@pytest.mark.parametrize("index", range(12))\n'
+        'def test_value(index, request):\n'
+        '    import lib\n'
+        '    Path(request.config.rootpath, "ran-%d-%d" % (request.config.getoption("--ci-shard")[0], index)).write_text("")\n'
+        '    assert lib.value(index) == index\n')
+    config = tmp_path / 'coverage.ini'
+    config.write_text('[run]\nbranch = True\nsource = lib\n')
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(('COV_CORE_', 'COVERAGE_')) and k != 'PYTEST_ADDOPTS'}
+    from coverage import CoverageData
+    for shard in (1, 2):
+        reports = tmp_path / f'reports-{shard}'; reports.mkdir()
+        env['COVERAGE_FILE'] = str(reports / 'coverage-data')
+        command = [('--cov-config=' + str(config)) if arg.startswith('--cov-config=') else arg
+                   for arg in module.unit_command(sys.executable, reports, 2)] + ['--ci-shard', str(shard), '2']
+        result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stdout + result.stderr
+        data = CoverageData(basename=str(reports / 'coverage-data')); data.read()
+        assert 2 in data.lines(str(tmp_path / 'lib.py')), result.stdout + result.stderr
+    ran = sorted(tuple(map(int, path.name.split('-')[1:])) for path in tmp_path.glob('ran-*'))
+    assert sorted(index for _, index in ran) == list(range(12))
+    assert {shard for shard, _ in ran} == {1, 2}

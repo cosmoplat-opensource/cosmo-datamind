@@ -14,12 +14,23 @@ from tests.robotics_modeling_support import no_network
 from tests.robotics_support import S, config, trees
 from tests.robotics_task_support import assert_generated, model, fixture as legacy_fixture, message as legacy_message, start as legacy_start
 from tests.robotics_application_integration_support import (
-    service, adapted, current_bundle, archive_xml, fill_task, answers, begin, confirm, submit, finish, expect_error,
-    restore_task_record,
+    service, current_bundle, archive_xml, fill_task, answers, begin, confirm, submit, finish, expect_error,
+    restore_task_record, build_adapted_prefix, build_filled_prefix, clone_prefix,
 )
 
 __all__ = ['no_network']
 pytestmark = pytest.mark.usefixtures('no_network')
+
+
+@pytest.fixture(scope='module')
+def adapted_prefix(tmp_path_factory):
+    # The design → adaptation prefix is identical for every test: build once, copy per test.
+    return build_adapted_prefix(tmp_path_factory.mktemp('adapted-prefix'))
+
+
+@pytest.fixture(scope='module')
+def filled_prefix(adapted_prefix, tmp_path_factory):
+    return build_filled_prefix(adapted_prefix, tmp_path_factory.mktemp('filled-prefix'))
 
 
 def checkpoint(root, state, snapshots):
@@ -32,12 +43,12 @@ def checkpoint(root, state, snapshots):
         assert state['candidate'] is None and state['run_id'] is None
 
 
-def test_real_business_choices_and_confirmations_generate_without_recreating_old_examples(tmp_path):
-    service(tmp_path); h, original, completed = adapted(tmp_path)
+def test_real_business_choices_and_confirmations_generate_without_recreating_old_examples(tmp_path, adapted_prefix):
+    prefix = clone_prefix(adapted_prefix, tmp_path); original, completed = prefix['original'], prefix['completed']
     ref = completed['output_asset_ref']; snapshots = {}
     state, transport = fill_task(tmp_path, ref, check_each=lambda s: checkpoint(tmp_path, s, snapshots))
     assert_generated(tmp_path, state)
-    assert len(transport.calls) == 1 and len(h.runtime.calls) == 2
+    assert len(transport.calls) == 1 and prefix['design_calls'] == 2
     assert len(snapshots) > 1 and state['version_id'] != ref['version_id']
     graph = Graph().parse(data=AssetStore(tmp_path).read_payload(state['ontology_id'], state['version_id']), format='xml')
     for field, kind in [('part', 'Workpiece'), ('station', 'Workstation'), ('carrier', 'Carrier'), ('slot', 'PlacementSlot')]:
@@ -49,9 +60,8 @@ def test_real_business_choices_and_confirmations_generate_without_recreating_old
     assert AssetStore(tmp_path).get_version(**original['output_asset_ref'])['publication_state'] == 'candidate'
 
 
-def test_replacing_perception_configuration_updates_total_json_and_xml_with_original_compiler(tmp_path):
-    service(tmp_path); _, _, completed = adapted(tmp_path); ref = completed['output_asset_ref']
-    initial, _ = fill_task(tmp_path, ref); original = current_bundle(tmp_path, {k: initial[k] for k in ('ontology_id', 'version_id')})
+def test_replacing_perception_configuration_updates_total_json_and_xml_with_original_compiler(tmp_path, filled_prefix):
+    initial = deepcopy(clone_prefix(filled_prefix, tmp_path)['state']); original = current_bundle(tmp_path, {k: initial[k] for k in ('ontology_id', 'version_id')})
     tasks = TaskService(tmp_path, generation_policy='offline')
     state = tasks.configure(initial['session_id'], field='hasPerceptionProfile',
         create={'kind': 'PerceptionProfile', 'label': '合成测试新感知配置'},
@@ -85,10 +95,15 @@ def test_replacing_perception_configuration_updates_total_json_and_xml_with_orig
 
 
 @pytest.mark.parametrize('phase', ['before_task', 'after_completion'])
-def test_archived_original_xml_is_not_needed_for_prepare_complete_generate_or_history(tmp_path, phase):
-    service(tmp_path); _, original, completed = adapted(tmp_path); ref = completed['output_asset_ref']
-    if phase == 'before_task': archive_xml(tmp_path, original['output_asset_ref'])
-    state, transport = fill_task(tmp_path, ref)
+def test_archived_original_xml_is_not_needed_for_prepare_complete_generate_or_history(tmp_path, phase, request):
+    if phase == 'before_task':
+        prefix = clone_prefix(request.getfixturevalue('adapted_prefix'), tmp_path)
+        archive_xml(tmp_path, prefix['original']['output_asset_ref'])
+        state, transport = fill_task(tmp_path, prefix['completed']['output_asset_ref']); calls = len(transport.calls)
+    else:
+        prefix = clone_prefix(request.getfixturevalue('filled_prefix'), tmp_path)
+        state, calls = deepcopy(prefix['state']), prefix['model_calls']
+    original = prefix['original']
     expected = assert_generated(tmp_path, state)
     if phase == 'after_completion': archive_xml(tmp_path, original['output_asset_ref'])
     task_service = TaskService(tmp_path, generation_policy='offline')
@@ -96,15 +111,15 @@ def test_archived_original_xml_is_not_needed_for_prepare_complete_generate_or_hi
     continued = task_service.generate(state['session_id'], expected_revision=state['revision'], request_id='generate-again')
     assert assert_generated(tmp_path, continued) == expected
     raw, _ = current_bundle(tmp_path, {k: continued[k] for k in ('ontology_id', 'version_id')})
-    assert raw and len(transport.calls) == 1
+    assert raw and calls == 1
     from domain_runs.robotics_task_history import TaskHistory
     history = TaskHistory(tmp_path).get(state['session_id'], state['run_id'])
     assert history['run_id'] == state['run_id']
     assert TaskHistory(tmp_path).candidate(state['session_id'], state['run_id']) == expected
 
 
-def test_strict_mode_remains_blocked_without_applicability_evidence(tmp_path):
-    service(tmp_path); _, _, completed = adapted(tmp_path)
+def test_strict_mode_remains_blocked_without_applicability_evidence(tmp_path, adapted_prefix):
+    completed = clone_prefix(adapted_prefix, tmp_path)['completed']
     state, _ = fill_task(tmp_path, completed['output_asset_ref'], policy='strict', supply_evidence=False)
     assert state['status'] == 'needs_information' and any(g['kind'] == 'applicability' for g in state['gaps'])
     assert state['candidate'] is None
@@ -114,8 +129,8 @@ def test_strict_mode_remains_blocked_without_applicability_evidence(tmp_path):
     current_bundle(tmp_path, {k: result[k] for k in ('ontology_id', 'version_id')})
 
 
-def test_explicit_synthetic_evidence_can_complete_strict_software_flow_without_claiming_field_execution(tmp_path):
-    service(tmp_path); _, _, completed = adapted(tmp_path)
+def test_explicit_synthetic_evidence_can_complete_strict_software_flow_without_claiming_field_execution(tmp_path, adapted_prefix):
+    completed = clone_prefix(adapted_prefix, tmp_path)['completed']
     state, transport = fill_task(tmp_path, completed['output_asset_ref'], policy='strict', supply_evidence=True)
     assert_generated(tmp_path, state)
     assert state['execution_readiness'] == 'not_verified' and len(transport.calls) == 1
@@ -123,9 +138,8 @@ def test_explicit_synthetic_evidence_can_complete_strict_software_flow_without_c
     assert document['execution_readiness'] == 'not_verified'
 
 
-def test_return_to_original_task_uses_cas_and_explicit_new_version_binding(tmp_path):
-    service(tmp_path); _, original, completed = adapted(tmp_path)
-    current, _ = fill_task(tmp_path, completed['output_asset_ref'])
+def test_return_to_original_task_uses_cas_and_explicit_new_version_binding(tmp_path, filled_prefix):
+    prefix = clone_prefix(filled_prefix, tmp_path); original, current = prefix['original'], deepcopy(prefix['state'])
     tasks = TaskService(tmp_path, generation_policy='offline'); before = deepcopy(tasks.get(current['session_id']))
     # Explicitly adapt the original design as a new branch, preserving the requesting task.
     flow = begin(tmp_path, original['output_asset_ref'], request_id='re-adapt-for-task',
@@ -143,9 +157,8 @@ def test_return_to_original_task_uses_cas_and_explicit_new_version_binding(tmp_p
     assert replay == resumed and db_rows(tmp_path) == before_replay
 
 
-def test_original_task_revision_change_blocks_late_return(tmp_path):
-    service(tmp_path); _, original, completed = adapted(tmp_path)
-    current, _ = fill_task(tmp_path, completed['output_asset_ref'])
+def test_original_task_revision_change_blocks_late_return(tmp_path, filled_prefix):
+    prefix = clone_prefix(filled_prefix, tmp_path); original, current = prefix['original'], deepcopy(prefix['state'])
     flow = begin(tmp_path, original['output_asset_ref'], request_id='prepare-new-branch', task_ref={'session_id': current['session_id']})
     after = finish(tmp_path, submit(tmp_path, confirm(tmp_path, flow), request_id='new-branch-run'))
     task_service = TaskService(tmp_path, generation_policy='offline')
@@ -157,9 +170,8 @@ def test_original_task_revision_change_blocks_late_return(tmp_path):
     assert restore_task_record(tmp_path, newer) == newer
 
 
-def test_failed_completion_does_not_leave_new_version_or_half_json(tmp_path):
-    service(tmp_path); _, _, completed = adapted(tmp_path)
-    current, _ = fill_task(tmp_path, completed['output_asset_ref'])
+def test_failed_completion_does_not_leave_new_version_or_half_json(tmp_path, filled_prefix):
+    current = deepcopy(clone_prefix(filled_prefix, tmp_path)['state'])
     tasks = TaskService(tmp_path, generation_policy='offline')
     state = tasks.configure(current['session_id'], field='hasPerceptionProfile',
         create={'kind': 'PerceptionProfile', 'label': '合成测试待填配置'}, expected_revision=current['revision'], request_id='new-empty-profile')
@@ -193,10 +205,9 @@ def test_existing_legacy_demo_rejects_real_task_without_model_calls(tmp_path):
     assert allowed['status'] == 'idle' and allowed['mode'] == 'demo' and transport.calls == []
 
 
-def test_application_task_switch_back_keeps_unfinished_draft_and_synchronized_bundle(tmp_path):
+def test_application_task_switch_back_keeps_unfinished_draft_and_synchronized_bundle(tmp_path, filled_prefix):
     """DR-175: scope also applies to application-origin immutable JSON/OWL versions."""
-    service(tmp_path); _, _, completed = adapted(tmp_path)
-    initial, transport = fill_task(tmp_path, completed['output_asset_ref'])
+    prefix = clone_prefix(filled_prefix, tmp_path); initial = deepcopy(prefix['state'])
     original_profile = next(c['profile_iri'] for c in initial['configurations'] if c['field'] == 'hasPerceptionProfile')
     original_bundle = current_bundle(tmp_path, {k: initial[k] for k in ('ontology_id', 'version_id')})
     tasks = TaskService(tmp_path)
@@ -227,4 +238,4 @@ def test_application_task_switch_back_keeps_unfinished_draft_and_synchronized_bu
     assert graph.value(URIRef(draft), S.exposureTime) is None
     assert current_bundle(tmp_path, partial_ref) == partial_bundle
     assert current_bundle(tmp_path, {k: initial[k] for k in ('ontology_id', 'version_id')}) == original_bundle
-    assert document['origin'] == original_bundle[1]['origin'] and len(transport.calls) == 1
+    assert document['origin'] == original_bundle[1]['origin'] and prefix['model_calls'] == 1

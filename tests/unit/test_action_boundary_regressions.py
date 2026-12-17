@@ -184,7 +184,12 @@ def test_custom_action_fields_validate_before_save(action_client, monkeypatch):
     types = []
     monkeypatch.setattr(actions, "load_action_types", lambda: copy.deepcopy(types))
 
+    audit = []
+
     def store(path, items):
+        if path == actions.ACTION_LOG_F:
+            audit[:] = items
+            return
         assert path == actions.ACTION_TYPES_F
         types[:] = items
 
@@ -217,7 +222,12 @@ def test_custom_action_fields_validate_before_save(action_client, monkeypatch):
         "object_table": "returns",
         "params": [],
     }
-    updated = edit("/update", id=ident, effects_note="已受理", **fields).json["type"]
+    refused = edit("/update", id=ident, effects_note="已受理", **fields)
+    assert refused.status_code == 400 and refused.json["code"] == "operator_required"
+    assert types == [created] and audit == []
+    updated = edit("/update", id=ident, effects_note="已受理", operator="登记员", **fields).json["type"]
+    assert audit[0]["kind"] == "definition_change" and audit[0]["operator"] == "登记员"
+    assert audit[0]["effects"] == ["风险等级:高风险→低风险(已记录)"]
     assert all(updated[k] == v for k, v in fields.items())
     assert updated["effects"] == [{"type": "append_event", "event": "已受理"}]
     assert types == [updated]

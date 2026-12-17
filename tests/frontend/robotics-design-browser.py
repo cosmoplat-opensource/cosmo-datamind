@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 import threading
+import time
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1338,6 +1339,15 @@ def test_back_from_each_repair_refreshes_check_without_repair_loop_and_allows_re
     done(site)
 
 
+def wait_for_repair_route(page, pending):
+    # Playwright can emit "request" before the route handler has run.
+    deadline = time.monotonic() + 5
+    while not pending and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert len(pending) == 1
+    return pending[0]
+
+
 @pytest.mark.parametrize('live', [{'prepare': prepare_incomplete_tbox}], indirect=True)
 @pytest.mark.parametrize('malformed', [False, True])
 def test_repair_controls_unlock_after_failure_and_reject_duplicate_inflight_actions(live, malformed):
@@ -1350,8 +1360,7 @@ def test_repair_controls_unlock_after_failure_and_reject_duplicate_inflight_acti
     button.click(); expect(button).to_be_disabled()
     expect(panel.get_by_role('button', name='重新检查', exact=True)).to_be_disabled()
     button.evaluate('b=>{b.click();b.click();}')
-    assert len(pending) == 1
-    pending[0].fulfill(status=200 if malformed else 503, content_type='application/json',
+    wait_for_repair_route(page, pending).fulfill(status=200 if malformed else 503, content_type='application/json',
         body=json.dumps({'kind': 'unexpected'} if malformed else {'error': {'message': '服务暂不可用'}}))
     expect(page.locator('#rt_task').get_by_role('alert')).not_to_be_empty()
     expect(button).to_be_enabled()
@@ -1366,13 +1375,12 @@ def test_late_repair_response_cannot_navigate_away_and_back_restores_working_con
     assess_candidate(page, site, site.prepared['output_asset_ref'])
     pending = []
     page.route('**/api/application-checks/*/repairs', lambda route: pending.append(route))
-    with page.expect_request('**/api/application-checks/*/repairs'):
-        page.get_by_role('button', name='完善本体', exact=True).click()
-    assert len(pending) == 1
+    page.get_by_role('button', name='完善本体', exact=True).click()
+    route = wait_for_repair_route(page, pending)
     page.goto(site.url + '/#library')
     expect(page.get_by_test_id('ontology-catalog')).to_be_visible()
-    pending[0].fulfill(response=pending[0].fetch())
-    page.wait_for_timeout(300)
+    with page.expect_response('**/api/application-checks/*/repairs'):
+        route.fulfill(response=route.fetch())
     assert page.url.endswith('#library') and calls == []
     page.go_back()
     expect(page.get_by_role('button', name='完善本体', exact=True)).to_be_enabled()
@@ -1405,8 +1413,8 @@ def test_repair_request_timeout_unlocks_controls_without_automatic_retry(live):
     pending = []
     page.route('**/api/application-checks/*/repairs', lambda route: pending.append(route))
     button = page.get_by_role('button', name='完善本体', exact=True)
-    with page.expect_request('**/api/application-checks/*/repairs'):
-        button.click()
+    button.click()
+    wait_for_repair_route(page, pending)
     expect(button).to_be_disabled()
     page.clock.fast_forward(30001)
     expect(page.locator('#rt_task').get_by_role('alert')).to_contain_text('超时')

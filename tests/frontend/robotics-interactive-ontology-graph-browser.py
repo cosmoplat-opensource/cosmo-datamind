@@ -50,10 +50,17 @@ def test_reopening_fixed_graph_revalidates_with_etag(live):
         page.goto(url)
     assert first.value.status == 200 and first.value.headers['etag']
     expect(interactive_graph_panel(page)).to_have_attribute('data-kind', 'version')
-    page.goto(site.url + '/#library')
-    with page.expect_response(lambda r: view_path in r.url) as second:
-        page.goto(url)
-    sent = second.value.request.all_headers()
+    # Chromium writes its HTTP cache asynchronously; on a loaded machine the first reopen can race ahead of it.
+    sent = {}
+    for _ in range(4):
+        page.goto(site.url + '/#library')
+        with page.expect_response(lambda r: view_path in r.url) as second:
+            page.goto(url)
+        expect(interactive_graph_panel(page)).to_have_attribute('data-kind', 'version')
+        sent = second.value.request.all_headers()
+        if sent.get('if-none-match'):
+            break
+        page.wait_for_timeout(500)
     assert sent.get('if-none-match') == first.value.headers['etag'], 'the browser must revalidate its cached graph'
     # Chromium reports a revalidated cache hit with the cached 200, so confirm the server reply directly.
     from urllib.request import Request, urlopen

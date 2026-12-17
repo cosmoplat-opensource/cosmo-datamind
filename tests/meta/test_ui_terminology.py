@@ -52,16 +52,29 @@ _MAPPING = re.compile(r"(?:const\s+\w+\s*=\s*)?\{[^{}]*?['\"]?\w+['\"]?\s*:\s*(?
                       r"(?:\s*,\s*['\"]?\w+['\"]?\s*:\s*(?:\[[^\]]*\]|['\"][^'\"]*['\"]))+\s*\}")
 
 
+# 页面文案不只在 index.html:拆出去的模块(含子目录)同样渲染文字,一并检查。
+SOURCES = [UI, *sorted((UI.parent / "modules").rglob("*.js"))]
+_JS_COMMENT = re.compile(r"/\*.*?\*/|(?<![:'\"`\\])//[^\n]*", re.S)
+
+
 def _rendered_texts():
-    src = UI.read_text(encoding="utf-8")
     out = []
-    for pat in (_TEXT, _ATTR):
-        for m in pat.finditer(src):
-            t = _TPL.sub(" ", m.group(1))          # 去掉模板变量再判
-            t = _MAPPING.sub(" ", t)               # 去掉状态译名表
-            if _CJK.search(t):                     # 只查中文语境下的夹带
-                out.append(t)
+    for path in SOURCES:
+        src = path.read_text(encoding="utf-8")
+        if path.suffix == ".js":
+            src = _JS_COMMENT.sub(" ", src)        # 模块里的注释不是页面文案
+        for pat in (_TEXT, _ATTR):
+            for m in pat.finditer(src):
+                t = _TPL.sub(" ", m.group(1))          # 去掉模板变量再判
+                t = _MAPPING.sub(" ", t)               # 去掉状态译名表
+                if _CJK.search(t):                     # 只查中文语境下的夹带
+                    out.append(t)
     return out
+
+
+def test_module_files_are_part_of_the_terminology_scan():
+    assert any(p.suffix == ".js" and p.parent.name != "modules" for p in SOURCES)
+    assert len(SOURCES) > 30
 
 
 @pytest.mark.parametrize("term,zh", sorted(MUST_TRANSLATE.items()))

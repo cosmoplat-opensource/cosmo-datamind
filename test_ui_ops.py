@@ -1,26 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""UI 逐步实操(可选,需 playwright):像人一样点按钮、填表单、切引擎。
+"""验证引擎切换、本体构建、审计和问数流程。推荐用 scripts/check.py --suite ui 启动隔离服务。
 
-与 test_ui.py 的分工:
-  test_ui.py    广度——26 页渲染 + 子 UI 交互,快
-  test_ui_ops.py 深度——单条业务动线走到底(切引擎→建/看本体→对话改本体→审计→问数)
-
-    pip install playwright && playwright install chromium
-    python3 server.py &
-    python3 test_ui_ops.py            # DATAMIND_URL 可覆盖地址
-
-重点覆盖引擎互换:在引擎设置页点「设为当前」，在已配置的运行时之间
-往返，验证后端 current 真正变更、UI 标记随之转移，并在结束时恢复测试前的运行时。
+仅在已配置的运行时之间切换，结束后恢复原有选择。
 """
-# 等待上限按引擎实测时延取(GLM 单轮问数 ~70s,含推理开销),而非按理想值
 import asyncio, os, sys
-from tests.browser_runtime import browser_executable, close_browser, managed_playwright
+from tests.browser_runtime import close_browser, launch_chromium, managed_playwright
 
-# 被测地址:优先 DATAMIND_URL,否则由服务端同一套 DATAMIND_HOST/PORT 组合而来
-# ——不写死 IP 字面量,免得它与 server 的实际监听配置各自漂移。
-B = os.environ.get("DATAMIND_URL") or "http://%s:%s" % (
-    os.environ.get("DATAMIND_HOST") or "localhost", os.environ.get("DATAMIND_PORT") or "8092")
+from runtime_settings import service_url
+
+B = service_url()
 R = {"p": [], "f": [], "s": []}
 def ok(n, extra=""):  R["p"].append(n); print(f"  ✓ {n}" + (f"  {extra}" if extra else ""))
 def bad(n, why=""):   R["f"].append(f"{n} :: {why}"); print(f"  ✗ {n} :: {why}")
@@ -29,14 +18,9 @@ def bad(n, why=""):   R["f"].append(f"{n} :: {why}"); print(f"  ✗ {n} :: {why}
 def skip(n, why=""):  R["s"].append(f"{n} :: {why}"); print(f"  ⊘ {n} :: {why}(环境未配,跳过)")
 
 
-async def launch_browser(pw):
-    """优先复用本机浏览器；未找到时回落 Playwright 自带 Chromium。"""
-    executable = browser_executable()
-    return await pw.chromium.launch(executable_path=executable) if executable else await pw.chromium.launch()
-
 async def main():
     async with managed_playwright() as pw:
-        br = await launch_browser(pw)
+        br = await launch_chromium(pw)
         pg = await (await br.new_context(viewport={"width": 1500, "height": 1000})).new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)[:120]))

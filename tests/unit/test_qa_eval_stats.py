@@ -112,7 +112,8 @@ def test_the_run_endpoint_accepts_a_bounded_number_of_repeats(monkeypatch):
     started = {}
     monkeypatch.setattr(server, "_eval_items", lambda: [{"id": "q", "q": "x", "gold": 1}])
     monkeypatch.setattr(server, "_run_eval_thread", lambda **kw: started.update(kw))
-    server.EVAL_JOB["running"] = False
+    monkeypatch.setattr(server, "_eval_drivers", lambda model=None: ("test",))
+    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
     r = server.app.test_client().post("/api/eval/run", json={"repeats": 9})
     assert r.status_code == 400
     r = server.app.test_client().post("/api/eval/run", json={"repeats": 3})

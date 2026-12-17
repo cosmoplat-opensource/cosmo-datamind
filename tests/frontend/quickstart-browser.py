@@ -1,6 +1,7 @@
 """按快速入门建库、问数并核对图表和读表范围。可选保存浏览器原图。"""
 
 import os
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -118,7 +119,7 @@ def test_quickstart():
         bar.locator(".qa-link").first.click()
         expect(bar.locator(".qa-object")).to_have_count(1)
         expect(bar.locator(".qa-object")).to_contain_text("fact_sales_order")
-        expect(bar.locator(".qa-proof-flow")).to_contain_text("6 张候选表")
+        expect(bar.locator(".qa-proof-flow")).to_contain_text("3 张候选表")
         expect(bar.locator(".qa-proof-flow")).to_contain_text("0 个 JOIN")
         expect(bar.locator(".qa-object")).to_contain_text("销售 → sales")
         expect(bar.locator(".qa-object")).to_contain_text("订单 → order")
@@ -143,8 +144,8 @@ def test_quickstart():
         proof("04-anchor-chain", "#dq_ancbar .qa-proof")
         bar.get_by_text("查看关系图（技术证据）", exact=True).click()
         diagram = bar.locator(".qa-graph-wrap svg")
-        expect(diagram.locator("rect")).to_have_count(6)
-        expect(diagram.locator("path")).to_have_count(4)
+        expect(diagram.locator("rect")).to_have_count(3)
+        expect(diagram.locator("path")).to_have_count(2)
         diagram.evaluate("""svg => {
           const boxes = Array.from(svg.querySelectorAll('rect'), rect => rect.getBBox());
           for (const text of svg.querySelectorAll('text')) {
@@ -168,6 +169,11 @@ def test_quickstart():
           if (!html.includes('未核实') || html.includes('0 个 JOIN') || html.includes('未用于查询的候选表'))
             throw Error('历史记录凭空补出了连接次数或用表结论');
           if (dqAnchorModel(legacy).all.length !== 2) throw Error('候选表没有按物理名称去重');
+          const empty = {...anchor, explanation:{phase:'complete',result_sql_count:0,used_tables:[]}};
+          const preview = dqAnchorHTML(dqAnchorWithResults(empty, []));
+          if (!preview.includes('无查询结果') || /未核实|不完整|JOIN|生成中/.test(preview))
+            throw Error('未返回结果集时，取数说明误报记录缺失');
+          if (!dqAnchorHTML(dqAnchorWithResults(empty, [{}])).includes('未核实')) throw Error('返回记录缺少 SQL 时应显示未核实');
           const result = {objects:[{key:'upload',table:'up.orders'}],used:['stale'],
             explanation:{phase:'complete',usage_complete:true,result_sql_count:1,
                          used_tables:['orders','b','B'],sql_join_count:1}};
@@ -191,14 +197,36 @@ def test_quickstart():
         expect(page.locator("#g_hlbar")).to_contain_text("1 个对应 SQL 使用的表")
         graph("05-graph-highlight", highlight=True)
         # 仅验证本机配置流程。缺少密钥时在本地返回错误，不调用模型。
+        page.set_viewport_size({"width": 1440, "height": 920})
         page.click(".nav[data-p=enginecfg]")
         settings = page.locator("#eg_llm")
         expect(settings.locator("h3")).to_contain_text("未配置")
+        expect(page.locator("#rt_pill")).to_have_text("本地模式")
+        expect(page.locator("#bc_engine")).to_have_text("本地模式")
+        fetch = settings.get_by_role("button", name="拉取可用模型")
+        for width in (320, 390, 768, 830):
+            page.set_viewport_size({"width": width, "height": 720})
+            expect(fetch).to_be_visible()
+            fetch.click(trial=True, timeout=3000)
+            assert settings.evaluate("""el => {
+                const rect = el.getBoundingClientRect();
+                return rect.right <= innerWidth && rect.left >= 0 &&
+                  [...el.querySelectorAll('button,input,.muted')].every(item => {
+                    const box = item.getBoundingClientRect();
+                    return !box.width || (box.left >= rect.left && box.right <= rect.right &&
+                      item.scrollWidth <= item.clientWidth + 1);
+                  });
+            }"""), f"引擎设置页控件或说明被裁切，视口宽度 {width}px"
+        page.set_viewport_size({"width": 1440, "height": 920})
         proof("06-engine-empty", "#eg_llm")
         page.fill("#eg_l_base", "http://127.0.0.1:8095/v1")
         page.fill("#eg_l_model", "local-demo-model")
         settings.get_by_role("button", name="测试连接", exact=True).click()
         expect(page.locator("#eg_l_out")).to_contain_text("端点地址与 API Key 缺一不可")
+        assert settings.evaluate("""item => {
+          const rect = item.getBoundingClientRect();
+          return rect.top >= 0 && rect.bottom <= innerHeight;
+        }"""), "连接测试反馈超出了截图范围"
         proof("07-engine-test", "#eg_llm")
         page.fill("#eg_l_key", "local-config-only-DEMO")
         settings.get_by_role("button", name="保存并启用", exact=True).click()
@@ -206,7 +234,16 @@ def test_quickstart():
         expect(page.locator("#eg_l_key")).to_have_value("")
         assert "local-config-only" not in settings.inner_html()
         assert "已就绪" not in settings.inner_text()
+        expect(page.locator("#rt_pill")).to_have_text("兼容端点")
+        expect(page.locator("#bc_engine")).to_have_text("兼容端点")
         proof("08-engine-ready", "#eg_llm")
+        page.fill("#eg_l_model", "local-demo-updated")
+        with page.expect_response(lambda r: r.url.endswith("/api/engine/config") and r.request.method == "POST") as save:
+            settings.get_by_role("button", name="保存并启用", exact=True).click()
+        assert save.value.json()["llm"]["key_set"]
+        expect(page.locator("#eg_l_model")).to_have_value("local-demo-updated")
+        expect(page.locator("#eg_l_key")).to_have_attribute("placeholder", re.compile("已保存"))
+        expect(settings.locator("h3")).to_contain_text("已配置")
         # 同一对节点可有多个角色。两条关系的证据和评审目标必须一一对应。
         import json
         import server

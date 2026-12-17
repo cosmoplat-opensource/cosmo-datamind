@@ -6,9 +6,10 @@ import re
 import sqlite3
 
 from flask import Blueprint, jsonify, request, send_file, url_for
-from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
+import bp_robotics_common as common
 from domain_runs.build_service import BuildRequestError
+from ontology_assets.storage import NotFound
 from ontology_assets.governance import GovernanceError, GovernanceService
 from ontology_assets.payloads import json_text
 
@@ -19,8 +20,7 @@ REFERENCE = {'ontology_id', 'version_id', 'payload_sha256'}
 EVIDENCE = {'iri', 'kind', 'implementation', 'part_type', 'slot', 'reference', 'source_asset_ids', 'valid_until'}
 
 
-def invalid():
-    return BuildRequestError('invalid_request', '请求字段或格式不符合契约。', 400)
+invalid = common.invalid  # 输入校验与错误映射由四个机器人蓝图共用。
 
 
 def text_field(value, limit=4096, *, empty=False):
@@ -94,7 +94,7 @@ def get_service(runtime, *, write=False):
     if write:
         runtime.writer()  # Feature gate precedes body parsing and storage access.
     if not (runtime.root / 'domain.sqlite3').exists():
-        raise KeyError('missing storage')
+        raise NotFound('missing storage')
     try:
         guards = getattr(runtime, 'guards', None) or {}
         options = {'max_triples': guards['max_triples']} if 'max_triples' in guards else {}
@@ -148,13 +148,12 @@ def init_app(app, runtime):
     bp = Blueprint('robotics_review', __name__)
     prefix = '/api/ontology-assets/<ontology_id>'
 
-    @bp.errorhandler(BuildRequestError)
-    def request_error(exc):
-        return jsonify(error={'code': exc.code, 'message': str(exc)}), exc.status_code
+    request_error = common.install(bp, not_found_message='指定资产、版本或记录不存在。')
 
     @bp.errorhandler(GovernanceError)
     def governance_error(exc):
-        if exc.code == 'not_found': return not_found(exc)
+        if exc.code == 'not_found':
+            return request_error(BuildRequestError('not_found', '指定资产、版本或记录不存在。', 404))
         if exc.code == 'view_unavailable':
             return request_error(BuildRequestError(exc.code, str(exc), 422))
         if exc.code in ('quota_exceeded', 'ontology_too_large'):
@@ -170,23 +169,6 @@ def init_app(app, runtime):
                     'integrity_conflict': '登记内容缺失、损坏或与固定摘要不一致。',
                     'self_review': '版本作者不能评审自己的版本，请由其他人评审。'}
         return request_error(BuildRequestError(exc.code, messages.get(exc.code, '治理请求发生冲突。'), 409))
-
-    @bp.errorhandler(KeyError)
-    def not_found(exc):
-        return request_error(BuildRequestError('not_found', '指定资产、版本或记录不存在。', 404))
-
-    @bp.errorhandler(OSError)
-    @bp.errorhandler(sqlite3.Error)
-    def unavailable(exc):
-        return request_error(BuildRequestError('storage_unavailable', '存储暂不可用，请稍后重试。', 503))
-
-    @bp.errorhandler(BadRequest)
-    def malformed(exc):
-        return request_error(invalid())
-
-    @bp.errorhandler(RequestEntityTooLarge)
-    def too_large(exc):
-        return request_error(BuildRequestError('file_too_large', '上传请求超过大小限制。', 413))
 
     def service(oid, *, write=False):
         result = get_service(runtime, write=write)
@@ -339,7 +321,7 @@ def init_app(app, runtime):
         item = version
         if artifact_id is not None:
             records = [a for a in store.artifacts(ontology_id, version_id) if a['artifact_id'] == artifact_id]
-            if not records: raise KeyError(artifact_id)
+            if not records: raise NotFound(artifact_id)
             item = records[0]
         try:
             checked_path(runtime.root, item['path'])

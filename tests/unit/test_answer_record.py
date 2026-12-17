@@ -216,3 +216,36 @@ def test_numeric_strings_and_zero_totals_do_not_duplicate_comparisons(monkeypatc
     monkeypatch.setattr(ar, "MAX_LABELS", 1)
     assert list(ar._labels(results)) == ["华北"]
     assert ar._near_col({"clause": "1200 元收入，50 元利润"}, {"收入": "revenue", "利润": "profit"}) == "revenue"
+
+
+def test_named_result_row_count_takes_precedence_over_a_matching_cell():
+    results = [{"title": "产量趋势", "data": {"rows": [{"产量": 216, "占比": 0.5}] * 216}},
+               {"title": "产量占比", "data": {"rows": [{"占比": 216}] * 12}}]
+    valid = ar.check_narrative("“产量趋势”216行，另有产量占比。", results)
+    assert valid["matched"] == [{"token": "216", "source": "产量趋势的行数"}]
+    assert not valid["unverified"]
+    wrong = ar.check_narrative("“产量占比”共返回 216 行数据。", results)
+    assert wrong["unverified"] == ["216"] and "12" in wrong["issues"][0]["detail"]
+    assert not ar.check_narrative("本页列出前 216 行。", results)["issues"]
+
+
+def test_production_share_must_belong_to_the_named_line_id():
+    data = [{"title": "产线产量占比", "data": {"rows": [
+        {"产线ID": 1, "实际产量": 15740.55, "产量占比": 13.53},
+        {"产线ID": 7, "实际产量": 15552.83, "产量占比": 13.37},
+    ]}}]
+    assert not ar.check_narrative("产线ID 1 为 13.53%、产线ID 7 为 13.37%。", data)["issues"]
+    wrong = ar.check_narrative("产线ID 1 为 13.37%、产线ID 7 为 13.53%。", data)
+    assert wrong["unverified"] == ["13.37%", "13.53%"]
+    assert all(i["kind"] == "other_row" for i in wrong["issues"])
+    assert ar.check_narrative("产线ID 13.53%。", data)["issues"]
+    assert ar.check_narrative("产线ID 9 为 13.53%。", data)["issues"]
+
+
+def test_number_spans_keep_the_longest_prefix_not_followed_by_letters_or_digits():
+    import answer_record as ar
+    assert [t for *_s, t in ar._num_spans("12,34abc 1.5abc 100%x 5%3 2026-x 7")] == ["12", "1", "100", "5", "3", "7"]
+    assert ar._num_spans("123abc -x") == []
+    # 长串数字或空白不会让扫描变慢(此前的写法在失败时反复回溯)
+    assert ar._num_spans("0" * 20000 + "x") == []
+    assert ar._numbers("从1" + "\t" * 20000) == []

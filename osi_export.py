@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 import ir_shape
 import cq_check
@@ -47,8 +48,13 @@ def _scalar(v):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return repr(v)
-    s = str(v)
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+    return '"' + "".join(_YAML_ESCAPE.get(ch) or (f"\\x{ord(ch):02x}" if ord(ch) < 0x20 or ord(ch) == 0x7f else ch)
+                         for ch in str(v)) + '"'
+
+
+# 双引号 YAML 标量:反斜杠、引号和全部控制字符都要转义,否则回车、制表符会让读回的值变样或解析失败
+_YAML_ESCAPE = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t",
+                "\x85": "\\N", "\u2028": "\\L", "\u2029": "\\P"}
 
 
 def emit(value, indent=0):
@@ -112,10 +118,21 @@ def _key(o, idx):
 
 
 def _datatype(t):
-    t = str(t or "").upper()
-    for k, v in _DATATYPE.items():
-        if k in t:
-            return v
+    # 去掉长度/精度括号后按整词匹配,长的词优先:子串匹配会把 DATETIME 认成 Date、POINT 认成 Integer
+    words = set(re.findall(r"[A-Z][A-Z0-9]*", re.sub(r"\([^)]*\)", " ", str(t or "").upper())))
+    for k in sorted(_DATATYPE, key=lambda name: (-len(name), name)):
+        if k in words:
+            return _DATATYPE[k]
+    # 方言变体按前后缀兜底:NVARCHAR/LONGTEXT/BPCHAR/CHARACTER、MEDIUMINT/UINT、TIMESTAMPTZ/SMALLDATETIME、FLOAT8
+    for w in sorted(words):
+        if w.endswith(("TEXT", "CHAR")) or w.startswith("CHARACTER"):
+            return "String"
+        if (w.endswith("INT") and not w.endswith("POINT")) or re.fullmatch(r"U?INT\d*", w):
+            return "Integer"
+        if w.startswith("TIMESTAMP") or w.endswith("DATETIME"):
+            return "DateTime"
+        if w.startswith("FLOAT"):
+            return "Float"
     return None
 
 
@@ -134,8 +151,16 @@ def _sql_lit(v):
     return "'" + str(v).replace("'", "''") + "'"
 
 
+def _name(identifier):
+    """纯英文标识符原样输出;含中文等字符的加双引号(ANSI SQL 的带引号标识符)。"""
+    text = str(identifier)
+    return text if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", text) else '"' + text.replace('"', '""') + '"'
+
+
 def _cond(table, f):
-    c, op, v = f"{table}.{f['col']}", f["op"], f.get("value")
+    c, op, v = f"{_name(table)}.{_name(f['col'])}", f["op"], f.get("value")
+    if op not in ("is_null", "not_null") and (v is None or (isinstance(v, (list, tuple)) and None in v)):
+        raise ValueError(f"过滤条件「{f['col']}」的取值不能为空；判断是否为空请使用 is_null 或 not_null")
     if op == "is_null":
         return f"{c} IS NULL"
     if op == "not_null":
@@ -149,11 +174,12 @@ def _metric_expression(m):
     """契约 → 单条 ANSI SQL 聚合表达式(过滤条件折进 CASE WHEN,不依赖 WHERE 子句)。"""
     table, ms = m["table"], m["measure"]
     agg, col = ms["agg"], ms.get("col")
-    ref = f"{table}.{col}" if col else None
     conds = " AND ".join(_cond(table, f) for f in (m.get("filters") or []))
+    table = _name(table)
+    ref = f"{table}.{_name(col)}" if col else None
     if agg == "ratio":
         def component(column):
-            term = f"{table}.{column}"
+            term = f"{table}.{_name(column)}"
             return f"CASE WHEN {conds} THEN {term} END" if conds else term
         return MC.ratio_expression(m, component(col), component(ms["denominator"]),
                                    f"CASE WHEN {conds} THEN 1 END" if conds else "*")
@@ -255,8 +281,8 @@ def semantic_model(ir, model_name=None):
                 "description": m.get("desc") or MC.describe(m),
                 "datatype": "Integer" if m["measure"]["agg"] in ("count", "count_distinct") else (coltype or "Decimal"),
                 "ai_context": {"synonyms": list(m.get("synonyms") or []) or None,
-                               "instructions": f"状态 {status};" + (f"单位 {m['unit']};" if m.get("unit") else "")
-                                               + "按时间列 " + (m.get("time") or {}).get("col", "") if (m.get("time") or {}).get("col") else f"状态 {status}"},
+                               "instructions": f"状态 {status}" + (f";单位 {m['unit']}" if m.get("unit") else "")
+                                               + (f";按时间列 {m['time']['col']}" if (m.get("time") or {}).get("col") else "")},
                 "custom_extensions": _ext({"id": m.get("id"), "measure": m.get("measure"), "status": status, "layer": layer, "entity": m.get("entity"),
                                            "time": m.get("time"), "filters": m.get("filters"),
                                            "dimensions": m.get("dimensions"), "unit": m.get("unit"),

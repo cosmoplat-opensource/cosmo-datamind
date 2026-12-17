@@ -5,6 +5,7 @@
 - **关联**　[DR-077](DR-077-in-db-dictionary-and-comment-veto.md)、[DR-062](DR-062-cross-check-and-cleaning-as-skills.md);
   实证=`tests/unit/test_exact_answer.py`、`tests/unit/test_dao_core.py`、`tests/unit/test_cross_check_skill.py`;
   实验记录=`../08_对比实验/README.md`
+- **后续**　设计决定第 1 项中流式接口的限制被 [DR-199](DR-199-streaming-exact-answers-and-partial-candidates.md) 部分取代,见该记录
 
 ## 背景
 

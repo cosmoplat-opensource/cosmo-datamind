@@ -10,7 +10,7 @@
 
 ## 数据治理与取数口径
 
-[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 207，历史版本的计数见下文。
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 209，历史版本的计数见下文。
 
 [DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
 
@@ -65,6 +65,13 @@
 
 ### 设计决定
 
+- [DR-201 · 口径核对、首页趋势、质量检查与离线模板改由本体登记的指标契约驱动](decisions/DR-201-contract-driven-measure-checks.md)（proposed；部分取代 DR-022、DR-076 中分层对账的写法）
+- [DR-202 · 组合指标契约：快速入门的月度毛利率改由登记公式计算](decisions/DR-202-composite-metric-contracts.md)（proposed；取代 DR-195 中的月度固定 SQL）
+- [DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译](decisions/DR-203-contract-dimensions.md)（proposed）
+- [DR-204 · 口径确认：可选口径与统计范围改由本体登记，取代产品线专用流程](decisions/DR-204-metric-choice.md)（proposed；取代 DR-195 中的分产品线流程）
+- [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
+- [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
+- [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）
 - [DR-195 · 字段标准、适用范围和关系分类](decisions/DR-195-field-governance.md)
 - [DR-194 · 公开文档不以本地文件作为证据](decisions/DR-194-local-evidence-citations.md)
 - [DR-193 · 决策记录交付状态只写状态值](decisions/DR-193-decision-status-format.md)
@@ -312,7 +319,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 207 个路由声明和 546 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 209 个路由声明和 546 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 

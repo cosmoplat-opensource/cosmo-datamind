@@ -1,52 +1,122 @@
 /* 业务题同时报告题设判分和取数范围。旧记录没有参考查询时沿用题设判分。 */
 let QE_TIMER=null;
-let qeVersion=0;
+// qeVersion 管页面装载与进度轮询;qeViewVersion 只管「未完成评测」视图的请求,两者互不作废。
+let qeVersion=0,qeCheckVersion=0,qeViewVersion=0;
+const QE_RETRY_DELAYS=[4000,8000,16000,30000];
 
+async function qeCheck(){
+ const version=++qeCheckVersion,out=$('#qe_coverage');
+ out.hidden=false;
+ out.textContent='正在核对每道题的参考表和字段…';
+ $('#qe_check').disabled=true;
+ const data=await J('/api/eval/coverage').catch(()=>({error:'无法核对参考表列，请稍后重试。'}));
+ if(version!==qeCheckVersion)return;
+ $('#qe_check').disabled=false;
+ if(data.error||!data.n){out.textContent=data.error||'没有可检查的题目。';return;}
+ const keys=['A','B','C'];
+ const summary=keys.map(k=>'<b>'+k+' 组 '+esc(data.counts[k])+'/'+esc(data.n)+'</b>').join('');
+ const rows=data.items.map(it=>'<tr><td>'+esc(it.q)+'</td>'+
+  keys.map(k=>'<td>'+(it.covered[k]?'完整':'缺失')+'</td>').join('')+'</tr>').join('');
+ out.innerHTML='<strong>当前参考表列覆盖情况</strong><div class="qe-counts">'+summary+'</div>'+
+  '<div class="muted">按题核对检索结果，不调用模型，不计入问数成绩。</div>'+
+  '<details><summary>逐题查看</summary><table><thead><tr><th>题目</th><th>A 组</th><th>B 组</th><th>C 组</th></tr></thead><tbody>'+rows+'</tbody></table></details>';
+}
+// 「查看未完成的评测」按钮的文字只由 dataset.open 决定,所有改动状态的地方都经这里刷新。
+function qeAttemptLabel(){
+ const button=$('#qe_attempt');
+ button.textContent=button.dataset.open==='true'?'返回上次完整结果':'查看未完成的评测';
+}
 async function qeLoad(){
+ ++qeCheckVersion;
+ $('#qe_coverage').hidden=true;
+ $('#qe_check').disabled=false;
+ $('#qe_run').disabled=true;
  const version=++qeVersion;
+ ++qeViewVersion;
  clearTimeout(QE_TIMER);
+ $('#qe_attempt').dataset.open='';
+ qeAttemptLabel();
  const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
  if(version!==qeVersion)return;
  qeRender(data);
  qePoll(version);
 }
-async function qePoll(version=qeVersion, refresh=false){
+async function qePoll(version=qeVersion, refresh=false, failures=0){
  clearTimeout(QE_TIMER);
  const st=await J('/api/eval/status').catch(()=>({error:'无法读取评测状态'}));
  if(version!==qeVersion)return;
- $('#qe_run').disabled=!!st.running;
- $('#qe_status').textContent=st.error||st.notice||(st.running
+ if(st.error){
+  // 状态读不到时不知道是否仍在评测:按钮保持原样,隔一会儿自动重读(4→8→16→30 秒),恢复后照常更新。
+  const wait=QE_RETRY_DELAYS[Math.min(failures,QE_RETRY_DELAYS.length-1)];
+  $('#qe_status').textContent=`${st.error}，${wait/1000} 秒后自动重试。`;
+  QE_TIMER=setTimeout(()=>qePoll(version,refresh,failures+1),wait);
+  return;
+ }
+ $('#qe_run').disabled=!!st.running||st.ready===false;
+ const toggle=$('#qe_attempt');
+ toggle.hidden=!st.incomplete;
+ if(!st.incomplete)toggle.dataset.open='';
+ qeAttemptLabel();
+ $('#qe_status').textContent=st.notice||(st.ready===false?'当前没有可用模型，请先在引擎设置中配置。':st.running
   ?`运行中 · ${st.done}/${st.total} · ${st.progress}`
   :st.progress==='完成'?'上轮开始时间　'+(st.started||''):st.progress||'');
- if(st.running||refresh){
+ if(refresh&&!st.running){
   const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
   if(version!==qeVersion)return;
+  ++qeViewVersion;
+  toggle.dataset.open='';
+  qeAttemptLabel();
   qeRender(data);
  }
  if(st.running)QE_TIMER=setTimeout(()=>qePoll(version,true),4000);
+}
+async function qeAttempt(){
+ const button=$('#qe_attempt');
+ if(button.dataset.open==='true'){button.dataset.open='';return qeLoad();}
+ // 查看未完成记录只换下方的表格,不能动 qeVersion:否则正在进行的进度轮询会被判为过期而停住。
+ const page=qeVersion,view=++qeViewVersion;
+ const data=await J('/api/eval/results?attempt=incomplete').catch(()=>({error:'无法读取评测记录'}));
+ if(page!==qeVersion||view!==qeViewVersion)return;
+ button.dataset.open='true';
+ qeAttemptLabel();
+ qeRender(data);
 }
 async function qeRun(){
  const model=$('#qe_model').value.trim();
  const repeats=+$('#qe_repeats').value||1;
  const version=++qeVersion;
+ ++qeViewVersion;
  clearTimeout(QE_TIMER);
  $('#qe_run').disabled=true;
+ $('#qe_attempt').hidden=true;
+ $('#qe_attempt').dataset.open='';
+ qeAttemptLabel();
  const data=await J('/api/eval/run',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(model?{model,repeats}:{repeats})}).catch(e=>({error:String(e)}));
  if(version!==qeVersion)return;
  if(data.error){
-  $('#qe_run').disabled=false;
   toast(data.error,false);
+  // 已有评测在跑:接着跟踪那一轮;其他错误(如模型标识不对)改正后可以直接重试
+  if(data.job?.running)return qePoll(version,true);
+  $('#qe_run').disabled=false;
+  $('#qe_status').textContent=data.error;
   return;
  }
- toast('评测已启动，系统将逐题保存结果。',true);
+ toast('已开始评测，完成后更新结果。',true);
  qePoll(version,true);
 }
 function qeRuns(record){
  return record.runs?.length?record.runs:[record];
 }
+function qeMissing(x){
+ return x.state==='not_run'||(!x.sql&&x.err&&!x.exec&&x.correct!==true);
+}
 function qeCell(r){
- const runs=qeRuns(r), n=runs.length;
+ const all=qeRuns(r);
+ const missing=all.filter(qeMissing);
+ if(missing.length===all.length)return '<td><strong>未执行 '+missing.length+'/'+all.length+'</strong><div>'+esc(missing[0].err||'未生成 SQL')+'</div></td>';
+ // 部分运行未执行:其余各次照常显示,未执行的次数单独注明(服务端同样不把它们计入分母)
+ const runs=all.filter(x=>!qeMissing(x)), n=runs.length;
  const count=key=>runs.filter(x=>x[key]===true).length;
  const ok=count('correct');
  const scoped=runs.some(x=>x.reference||x.scope_match!=null);
@@ -63,6 +133,7 @@ function qeCell(r){
   if(r.scope_match!=null)flags.push(r.scope_match?'范围一致':'取数范围有差异');
   if(!r.cite)flags.push('未引用全部参考表');
  }
+ if(missing.length)flags.push(`未执行 ${missing.length}/${all.length}`);
  const label=mismatch?'范围待核对':ok===n?'符合题设':ok?'部分符合':r.gate_block?'已拦截':'不符合题设';
  const detail=n>1?'':`<div>${esc(value)}</div>`;
  return `<td title="${esc(r.sql||r.err||'')}"><strong style="color:${!mismatch&&ok===n?'#08735d':'#a44305'}">${label}</strong>
@@ -83,20 +154,27 @@ function qeRender(d){
  const repeats=d.repeats||1;
  kpis.innerHTML=Object.entries(groups).map(([k,title])=>{
   const a=d.arms?.[k]||{},s=d.summary?.arms?.[k]||{};
-  const runs=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
-  const scoped=runs.some(list=>list.some(x=>x.reference||x.scope_match!=null));
+  const all=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
+  const scoped=all.some(list=>list.some(x=>x.reference||x.scope_match!=null));
+  if(d.incomplete)
+   return '<div class="kpi"><div class="n">未计分</div><div class="l">'+k+' 组 · '+title+'<br>本轮评测未完成</div></div>';
+  // 服务端只在未执行次数很少时出分,且不把它们计入分母;这里按同样口径计算
+  const notRun=all.reduce((v,list)=>v+list.filter(qeMissing).length,0);
+  const runs=all.map(list=>list.filter(x=>!qeMissing(x))).filter(list=>list.length);
+  const scoredN=runs.length;
   // 先对每题的各次运行求平均，再按题求平均。不要用四舍五入后的题数计算比例。
   const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true)).length/list.length,0);
-  const score=repeats===1?`${match}/${n}`:pct(match/n);
+  const score=!scoredN?'—':repeats===1?`${match}/${scoredN}`:pct(match/scoredN);
   return `<div class="kpi"><div class="n" style="color:#1d5286">${score}</div>
    <div class="l">${k} 组 · ${title} · ${scoped?'答案与取数范围均相符':'符合题设'}<br>
    符合题设 ${pct(s.accuracy)} · 结果集一致 ${pct(s.strict)}<br>
    参考表列覆盖率 ${pct(s.ceiling)} · 覆盖时答对 ${pct(s.accuracy_given_ceiling)}<br>
-   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}</div></div>`;
+   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}</div></div>`;
  }).join('');
- const pairs=n<2?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<span style="margin-right:14px">${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）</span>`).join('');
+ const pairs=n<2||d.incomplete?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<span style="margin-right:14px">${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）</span>`).join('');
  const method=d.model==='offline'?'固定 SQL 测试（未调用模型）':d.model||'未记录';
  body.innerHTML=`<div class="muted" style="font-size:13px;margin-bottom:6px">题集　${d.dataset_type==='source_count_smoke'?'当前库简单计数检查':'业务参考题集'} · 运行方式　${esc(method)} · 每题 ${esc(repeats)} 次 · ${esc(d.ts||'')}</div>`
+  +(d.incomplete?'<p role="status">本轮评测未完成，仅列出逐题记录，不计入成绩。</p>':'')
   +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>　${pairs}</div>`:'')
   +'<div class="muted" style="font-size:13px;margin-bottom:8px">答案按题设的数值容差或文本规则判断。取数范围按参考查询的结构核对，等价写法也可能提示差异。</div>'
   +'<table style="table-layout:fixed"><tr><th>题目</th><th>参考答案</th><th>A 表结构</th><th>B 图谱增强</th><th>C 本体约束</th></tr>'

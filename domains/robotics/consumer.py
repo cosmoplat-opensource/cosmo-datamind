@@ -3,6 +3,7 @@
 Publication validity does not confirm business mappings or execution readiness.
 """
 import hashlib
+import json
 from copy import deepcopy
 from pathlib import Path
 from xml.sax import SAXException
@@ -11,10 +12,15 @@ from rdflib import Graph, RDF
 from rdflib.compare import to_isomorphic
 from rdflib.exceptions import Error as RDFError
 
+from . import artifact_contract
 from .artifact_contract import ARTIFACT_CONTRACT, VALIDATION_SHAPES_SHA256, CONDITIONS, graph_validation
+from ._validation_cache import ContentCache
 from .graph import S, ONTOLOGY, value
 from .semantics import xml_from_graph, node_models_from_graph, configuration_paths
 from .validator import validate_tree
+
+
+_VALIDATED = ContentCache(max_entries=128, max_bytes=64 * 1024 * 1024)
 
 
 def check_mode(graph, mode):
@@ -121,10 +127,22 @@ def load_ontology_bytes(content, *, mode="real", task=None):
         graph = Graph().parse(data=text, format="xml")
     except (SAXException, RDFError) as exc:
         raise ValueError(f"无法解析本体 RDF/XML：{exc}") from exc
-    validation, report = validate_graph(graph, mode=mode, task=task)
-    validation["ontology_sha256"] = hashlib.sha256(content).hexdigest()
-    context = {"graph": graph, "graph_digest": to_isomorphic(graph).graph_digest(),
-            "validation": validation, "shacl_report": report.serialize(format="turtle")}
-    if 'validation_scope' in validation:
+    sha = hashlib.sha256(content).hexdigest()
+    # 同样的字节、模式和任务范围得到同样的校验结论:只缓存通过的结果,图每次重新解析(调用方可能修改它)。
+    key = (sha, mode, json.dumps(task, sort_keys=True, ensure_ascii=False, default=repr), VALIDATION_SHAPES_SHA256,
+           validate_graph, graph_validation, artifact_contract.validate, validate_tree)
+    try:
+        cached = _VALIDATED.get(key)
+    except TypeError:
+        key = cached = None  # 非法的 mode 等不可哈希输入:交给下面的校验按原样报错。
+    if cached is None:
+        validation, report = validate_graph(graph, mode=mode, task=task)
+        validation["ontology_sha256"] = sha
+        cached = (validation, to_isomorphic(graph).graph_digest(), report.serialize(format="turtle"))
+        if key is not None:
+            _VALIDATED.put(key, cached, len(content) + len(cached[2]))
+    context = {"graph": graph, "graph_digest": cached[1],
+            "validation": deepcopy(cached[0]), "shacl_report": cached[2]}
+    if 'validation_scope' in context["validation"]:
         context['task_scope'] = deepcopy(task)
     return context

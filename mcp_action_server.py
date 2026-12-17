@@ -7,8 +7,10 @@
   - invoke_action      写(唯一):保存决策记录 —— 低风险直接登记,高风险进入人工审批队列
   - get_action_status  读:跟踪动作记录及人工审批结果
 
-当前接口采用 decision_capture 模式,不写回业务系统。executed 是兼容历史的
-记录状态值,表示决策已登记,不表示设备动作或业务修改已执行。
+没有配置执行器的动作只保存决策记录(decision_capture),不写回业务系统;此时 executed
+表示决策已登记,不表示设备动作或业务修改已执行。部署方为动作配置了执行器时,低风险动作
+在发起时、高风险动作在批准后调用执行器;是否写回一律以服务端返回的 real_writeback 为准,
+本文件的说明文字按每次返回的实际字段生成,不写死。
 
 治理语义全部保留在 DataMind 服务端(单一实现):参数校验、风险分级、审批队列、
 决策捕获审计。审批(approve/deny)**故意不暴露**为工具 —— 批准是人的专属入口
@@ -19,15 +21,50 @@
 环境变量:DATAMIND_URL;未设时由 DATAMIND_HOST/DATAMIND_PORT 组合(缺省 localhost:8092)
 """
 import json
-import os
 import urllib as urllib
 
-from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _default_base, _log, request_json, serve
+from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _log, request_json, serve
+from runtime_settings import _default_base as _default_base, service_url
 
-BASE = (os.environ.get("DATAMIND_URL") or _default_base()).rstrip("/")
+BASE = service_url()
 _SERVICE = "datamind-actions"
 
 _DECISION_CAPTURE_NOTE = "当前接口仅保存决策记录，未写回业务系统（decision_capture，real_writeback=False）。"
+_STATUS_CN = {"pending": "待人工审批", "executing": "已发出调用，尚无回执", "executed": "已登记", "denied": "已驳回",
+              "failed": "执行失败", "unknown": "结果未知"}
+
+
+def _writeback_note(record):
+    """按服务端返回的实际字段说明这条记录有没有写回业务系统,不预设「一定没写回」。"""
+    mode, written = record.get("execution_mode"), record.get("real_writeback")
+    if mode == "simulate":
+        return "本次为只读试算，未写回业务系统（real_writeback=False）。" if written is False \
+            else "本次为只读试算，但执行器的回执与此不符，是否写回需人工核对业务系统。"
+    if mode == "executor":
+        if written is True:
+            return "执行器回执：已写回业务系统（real_writeback=True）。"
+        if written is False:
+            return "已调用执行器，回执显示未写回业务系统（real_writeback=False）。"
+        return "已调用执行器，但没有拿到明确回执，无法确定是否已写回业务系统，需人工核对。"
+    if written is False:
+        return _DECISION_CAPTURE_NOTE
+    return "是否写回业务系统不明确，请以动作中心的记录为准。"
+
+
+def _catalog_note(execution):
+    """动作目录的总体说明:有执行器时如实说哪些动作会调用执行器。"""
+    execution = execution if isinstance(execution, dict) else {}
+    executors = [str(x) for x in execution.get("executors") or []]
+    if not executors:
+        return _DECISION_CAPTURE_NOTE
+    trial = {str(x) for x in execution.get("simulate_only") or []}
+    writers = [x for x in executors if x not in trial]
+    note = "以下动作配置了执行器，低风险在发起时、高风险在人工批准后调用："
+    if writers:
+        note += "可写回业务系统的 " + "、".join(writers) + "；"
+    if trial:
+        note += "只做试算、不写回的 " + "、".join(sorted(trial)) + "；"
+    return note + "其余动作只保存决策记录，不写回业务系统。"
 
 # annotations(MCP 2025-03-26 起):向客户端声明行为提示,便于其做审批分流与
 # 并发调度。按规范这些只是 hint、不构成安全边界——真正的治理(风险分级/人审
@@ -36,7 +73,7 @@ TOOLS = [
     {
         "name": "list_actions",
         "title": "列出动作类型",
-        "description": "列出本体动作类型目录:每个动作的 id、名称、作用对象、风险级(low=直接登记/high=须人审批)、参数 schema 与记录内容说明。当前只保存决策记录,不写回业务系统;executed 表示已登记。发起动作前先查询准确的参数名。",
+        "description": "列出本体动作类型目录:每个动作的 id、名称、作用对象、风险级(low=直接登记/high=须人审批)、参数 schema 与记录内容说明。没有配置执行器的动作只保存决策记录,不写回业务系统;配置了执行器的动作会在返回里列出,是否写回以每条记录的 real_writeback 为准。发起动作前先查询准确的参数名。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
@@ -45,7 +82,8 @@ TOOLS = [
         "title": "发起动作",
         "description": ("发起动作并保存决策记录,这是本服务器唯一的写路径。低风险直接登记;"
                         "高风险进入人工审批队列(pending),由人在 DataMind 动作中心批准或驳回,"
-                        "Agent 无法审批。当前不写回业务系统,批准仅形成决策记录。"
+                        "Agent 无法审批。没有配置执行器的动作只形成决策记录,不写回业务系统;"
+                        "配置了执行器的动作会调用执行器,是否写回以返回的 real_writeback 为准。"
                         "operator 必填(发起人姓名或工号,写入审计)。"),
         "inputSchema": {
             "type": "object",
@@ -64,7 +102,7 @@ TOOLS = [
     {
         "name": "get_action_status",
         "title": "查询动作状态",
-        "description": "查询动作决策记录:pending(待人批)/ executed(已登记)/ denied(被驳回),并返回审批意见及记录内容。当前不写回业务系统;executed 不表示业务修改或设备动作已经执行。",
+        "description": "查询动作决策记录:pending(待人批)/ executing(已发出调用,尚无回执)/ executed(已登记)/ failed(执行失败)/ unknown(结果未知,需人工核对)/ denied(被驳回),并返回审批意见及记录内容。是否写回业务系统以记录的 real_writeback 为准;没有配置执行器时 executed 只表示决策已登记。",
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "string", "description": "invoke_action 返回的动作记录 id"}},
@@ -128,7 +166,7 @@ def call_tool(name, args):
         d, err = _http("GET", "/api/actions")
         if err: return err, True
         out = [f"动作类型 {len(d.get('types', []))} 个 · 待人批 {d.get('pending', 0)} · 已登记 {d.get('executed', 0)}",
-               _DECISION_CAPTURE_NOTE, ""]
+               _catalog_note(d.get("execution")), ""]
         for t in d.get("types", []):
             ps = "; ".join(f"{p['name']}({p['cn']}{',必填' if p.get('required') else ''}"
                            + (f",可选值:{'/'.join(p['options'])}" if p.get("options") else "") + ")"
@@ -144,25 +182,45 @@ def call_tool(name, args):
                    "operator": args.get("operator")}
         d, err = _http("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
-        if d.get("status") == "pending":
+        status = d.get("status", "unknown")
+        if status == "pending":
             return (f"已提交,记录 id={d['id']},状态=pending:该动作为高风险,已进入人工审批队列,"
                     f"须由人在 DataMind 动作中心批准或驳回。可用 get_action_status 跟踪。"
-                    + _DECISION_CAPTURE_NOTE), False
-        return (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={d.get('status', 'unknown')}。"
-                + _DECISION_CAPTURE_NOTE), False
+                    "批准之前只保存了决策记录，未写回业务系统。"), False
+        result = d.get("result") if isinstance(d.get("result"), dict) else {}
+        detail = str(result.get("summary") or result.get("violation") or result.get("error") or "")[:300]
+        if d.get("ok") is False or status in ("failed", "unknown", "executing"):
+            # 服务端说没有成功:不能回一句「已保存」了事,要让调用方知道这次动作没有办成
+            return (f"动作没有成功,记录 id={d.get('id')},状态={status}({_STATUS_CN.get(status, '未知状态')})。"
+                    + (f"说明:{detail}。" if detail else "") + _writeback_note(d)
+                    + ("结果未知时请勿重复发起,先由人核对业务系统。" if status != "failed" else "")), True
+        return (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
+                + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(d)), False
     if name == "get_action_status":
         d, err = _http("GET", "/api/action/log")
         if err: return err, True
         it = next((x for x in d.get("items", []) if x.get("id") == args.get("id")), None)
         if not it: return f"未找到动作记录 {args.get('id')}", True
-        lines = [f"动作「{it['action_cn']}」 状态:{it['status']} 发起人:{it['operator']} 时间:{it['ts']}",
-                 _DECISION_CAPTURE_NOTE]
+        status = it.get("status") or "unknown"
+        lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
+                 f"发起人:{it.get('operator')} 时间:{it.get('ts')}",
+                 "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(it)]
         if it.get("approver"):
             lines.append(f"审批人:{it['approver']}" + (f" 意见:{it['approve_comment']}" if it.get("approve_comment") else ""))
         if it.get("effects"):
             lines.append("记录内容:" + " / ".join(it["effects"]))
-        if it["status"] == "pending":
+        result = it.get("result") if isinstance(it.get("result"), dict) else {}
+        detail = str(result.get("summary") or result.get("violation") or result.get("error") or "")[:300]
+        if detail:
+            lines.append("执行器说明:" + detail)
+        if status == "pending":
             lines.append("仍在等待人工审批(Agent 无法批准,请等待或提醒审批人)。")
+        elif status == "executing":
+            lines.append("调用已发出、回执未到,请稍后再查;不要重复发起。")
+        elif status == "unknown":
+            lines.append("无法确定是否已执行,须由人核对业务系统后在动作中心处置;不要重复发起。")
+        elif status == "failed":
+            lines.append("这次动作没有成功。")
         return "\n".join(lines), False
     if name == "search_concept":
         from urllib.parse import quote

@@ -371,3 +371,21 @@ def test_profile_recommends_cde_from_local_evidence_and_etl_offers_editable_cali
     # A complex expression must not be mislabelled as the first nested aggregate.
     line = post(client, "lineage", sql="SELECT SUM(amount)/SUM(margin) AS ratio FROM orders").get_json()
     assert "求和" not in line["calibers"]["ratio"]["definition"]
+
+
+def test_offline_domain_followup_and_listing_limits(shop, monkeypatch):
+    client, _ = shop
+    approve(client, name="销售单号", column="id", aliases=["单号"], domain="销售")
+    approve(client, name="工单号", table="production", column="id", aliases=["单号"], domain="生产")
+    monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **kw: None)
+    monkeypatch.setattr(server, "_drv_order", lambda: [])
+    for domain, label, table in [("销售", "销售单号", "orders"), ("生产", "工单号", "production")]:
+        data = client.post("/api/chat", json={"q": domain, "history": [{"q": "查单号"}], "nocache": True}).get_json()
+        result = data["results"][0]
+        assert result["data"]["rows"] == [{label: 1}, {label: 2}]
+        assert table in result["title"] and "50" in result["title"]
+    record = dict(name="单号", table="orders", column="id", scope_column="state", scope_value="done")
+    sql = server._term_listing("查询单号", {"items": [record]})["analyses"][0]["sql"]
+    assert "done" in sql and "DISTINCT" in sql and sql.endswith(" LIMIT 50")
+    assert server._term_listing("上月的单号", {"items": [record]}) is None
+    assert server._term_listing("查单号", {"items": [dict(record, expression="sum(id)")]}) is None

@@ -27,7 +27,27 @@ import time
 MAX_ROWS = 2000              # 参与核对的行数上限
 MAX_PAIR_ROWS = 60           # 计算差与增长率时每列最多取的行数
 _DATE = re.compile(r"(?<!\d)\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?|(?<!\d)\d{1,2}月\d{1,2}[日号]?|(?<!\d)\d{1,2}:\d{2}(?::\d{2})?")
-_NUM = re.compile(r"(?<![A-Za-z0-9_.\-/])-?\d[\d,]*(?:\.\d+)?%?(?![A-Za-z0-9_/\-])")
+# 数字串先整段取出(匹配一旦从数字开始就不会失败,不回溯),再在 _num_spans 里按「后面不能紧跟字母、数字、
+# 下划线、斜杠或连字符」取最长的合法前缀。等价于在正则末尾加否定前瞻,但不会因前瞻失败而反复回溯。
+_NUM_RUN = re.compile(r"(?<![A-Za-z0-9_.\-/])-?\d[\d,]*(?:\.\d+)?%?")
+_NUM_BAD_NEXT = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_/-")
+
+
+def _num_spans(text):
+    """文字里的数字片段 [(起点, 终点, 原文)]。"""
+    out, pos = [], 0
+    while (m := _NUM_RUN.search(text, pos)):
+        tok, start = m.group(0), m.start()
+        cut = next((k for k in range(len(tok), 0, -1)
+                    if tok[:k] != "-" and tok[k - 1] not in ".-" and (k == len(tok) or tok[k] in ",.%")
+                    and (k == len(tok) or tok[k - 1] != "%")
+                    and text[start + k:start + k + 1] not in _NUM_BAD_NEXT), 0)
+        if cut:
+            out.append((start, start + cut, tok[:cut]))
+            pos = start + cut
+        else:
+            pos = start + 1
+    return out
 _UNITS = {"万": 1e4, "亿": 1e8}
 _DOWN = re.compile(r"下降|减少|降低|下滑|下跌|回落|缩减|亏损|提前|不足|缺口|负|跌|降|少|低|早|欠|缺")
 _CLAUSE = re.compile(r"[，。；;\n！？!?]|,(?!\d)")
@@ -78,11 +98,10 @@ def numbers_in(text, ignore=""):
 def _numbers(text, ignore=""):
     """同 numbers_in,另带:紧跟的单位(万 / 亿)、是否写了负号、前后有没有表示减少的词、所在的那一句。"""
     cleaned = _DATE.sub(lambda m: " " * len(m.group(0)), str(text or ""))
-    skip = {m.group(0).rstrip("%").replace(",", "") for m in _NUM.finditer(_DATE.sub(" ", str(ignore or "")))}
+    skip = {tok.rstrip("%").replace(",", "") for _s, _e, tok in _num_spans(_DATE.sub(" ", str(ignore or "")))}
     bounds = [0] + [m.end() for m in _CLAUSE.finditer(cleaned)] + [len(cleaned)]
     out, seen = [], set()
-    for m in _NUM.finditer(cleaned):
-        tok = m.group(0)
+    for m_start, m_end, tok in _num_spans(cleaned):
         val = _num(tok)
         body = tok.rstrip("%").replace(",", "")
         if val is None or body in skip or tok in seen:
@@ -90,17 +109,17 @@ def _numbers(text, ignore=""):
         if not ("." in body or tok.endswith("%") or "," in tok or abs(val) >= 100):
             continue
         seen.add(tok)
-        after = cleaned[m.end():m.end() + 3].lstrip()
+        after = cleaned[m_end:m_end + 3].lstrip()
         unit = next((u for u in _UNITS if after.startswith(u)), "") if not tok.endswith("%") else ""
-        start = max(x for x in bounds if x <= m.start())
-        end = min(x for x in bounds if x >= m.end())
+        start = max(x for x in bounds if x <= m_start)
+        end = min(x for x in bounds if x >= m_end)
         out.append({"token": tok, "value": val, "decimals": _decimals(tok), "percent": tok.endswith("%"), "unit": unit,
                     "negative": tok.startswith("-"),
-                    "down": bool(_DOWN.search(cleaned[max(start, m.start() - 10):m.start()] + cleaned[m.end():min(end, m.end() + 5)])),
-                    "range": not re.search(r"[从由自]\s*-?\d[\d,.]*%?\s*\S{0,3}?\s*(?:到|至)", cleaned[start:end])
-                             and bool(re.search(r"\d%?\s*(?:[–—~～-]|至|到)\s*$", cleaned[max(start, m.start() - 4):m.start()])
-                                  or re.match(r"\s*(?:[–—~～-]|至|到)\s*-?\d", cleaned[m.end():m.end() + 4])),
-                    "clause": str(text or "")[start:end], "pos": m.start() - start})
+                    "down": bool(_DOWN.search(cleaned[max(start, m_start - 10):m_start] + cleaned[m_end:min(end, m_end + 5)])),
+                    "range": not re.search(r"[从由自]\s{0,3}-?\d[\d,.]{0,30}%?\s{0,3}\S{0,3}?\s{0,3}(?:到|至)", cleaned[start:end])
+                             and bool(re.search(r"\d%?\s{0,3}(?:[–—~～-]|至|到)$", cleaned[max(start, m_start - 4):m_start].rstrip())
+                                  or re.match(r"(?:[–—~～-]|至|到)\s{0,3}-?\d", cleaned[m_end:m_end + 4].lstrip())),
+                    "clause": str(text or "")[start:end], "pos": m_start - start})
     return out
 
 
@@ -273,6 +292,28 @@ def _other_column(n, pool, derived, names):
     return near, hit_cols[0]
 
 
+def _share_by_id(n, prefix, names, results):
+    """“产线ID 1 为 13.53%”中，编号定位记录，百分数须与该记录的占比列一致。"""
+    if not n["percent"]:
+        return None
+    column = _near_col(n, names)
+    if not column or not column.lower().endswith(("id", "编号")):
+        return None
+    key = re.fullmatch(r"\s*(\d+)\s*(?:为|占|是)", prefix.rpartition(column)[2])
+    if not key:
+        return None
+    candidates = []
+    for result in results or []:
+        rows = (result.get("data") or {}).get("rows") or []
+        for i, row in enumerate(rows[:MAX_ROWS], 1):
+            if not isinstance(row, dict) or str(row.get(column)) != key[1]:
+                continue
+            for field, val in row.items():
+                if str(field).endswith(("占比", "百分比")) and (num := _cell_num(val)) is not None:
+                    candidates.append((num, None, f"{result.get('title', '')} 第 {i} 行「{field}」"))
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def check_narrative(narrative, results, question="", extra=()):
     """文字说明里的数字逐个找对应的数值。返回
     {"checked": 检查了几个, "unverified": [没通过的原文片段], "issues": [{"token", "kind", "detail"}], "matched": [{"token", "source"}]}。
@@ -282,10 +323,45 @@ def check_narrative(narrative, results, question="", extra=()):
     if not nums:
         return {"checked": 0, "unverified": []}
     cells, derived = _known(results, extra)
+    single = _known([r for r in results or [] if len((r.get("data") or {}).get("rows") or []) == 1])[0]
     labels = _labels(results)
     names = _col_names(results)
     issues, matched = [], []
     for n in nums:
+        # “月度产量趋势”216行指该结果的行数。产量列即使也有216，仍不能据此核实行数。
+        prefix = n["clause"][:n["pos"]].rstrip()
+        suffix = n["clause"][n["pos"] + len(n["token"]):].lstrip()
+        # “共 1200 条”既可能是结果行数，也可能是 COUNT(*) 查出的条数：说“条”且某个单元格正是这个数时按单元格核对。
+        # 只认单行结果(COUNT 类)：多行结果里某列恰好等于这个数，不能用来核实“共 N 条”。
+        counted = suffix.startswith("条") and _find(n, single)[0]
+        if not counted and n["token"].replace(",", "").isdigit() and re.match(r"[行条](?:$|数据|记录|明细|[，,。；;、\s])", suffix):
+            label = re.sub(r"(?:共计|共有|共|返回|共返回|查询返回)?\s*$", "", prefix).rstrip(" ”」】")
+            every = [d for d in derived if d[2].endswith("的行数")]
+            counts = [d for d in every if label.endswith(d[2][:-3])]
+            if len(counts) == 1:
+                expected, _, source = counts[0]
+                if n["value"] == expected:
+                    matched.append({"token": n["token"], "source": source})
+                else:
+                    issues.append({"token": n["token"], "kind": "no_source", "detail": f"{source}为 {int(expected)}，与说明不符"})
+                continue
+            # “共 216 行”说的是行数，只能与实际行数核对，不能因为某个单元格恰好是 216 就算对上。
+            # “前 216 行”“超过 216 条”不是在报行数，仍按普通数值处理。
+            if every and not re.search(r"(?:前|后|头|末|第|每|首|超过|不足|至少|最多|大?约|近)\s*$", prefix):
+                same = [d for d in every if d[0] == n["value"]]
+                if same:
+                    matched.append({"token": n["token"], "source": same[0][2]})
+                else:
+                    actual = "、".join(f"{d[2]}为 {int(d[0])}" for d in every[:3])
+                    issues.append({"token": n["token"], "kind": "no_source", "detail": f"{actual}，与说明的 {n['token']} 不符"})
+                continue
+        share = _share_by_id(n, prefix, names, results)
+        if share:
+            if _find(n, [share])[0]:
+                matched.append({"token": n["token"], "source": share[2]})
+            else:
+                issues.append({"token": n["token"], "kind": "other_row", "detail": f"{n['token']} 与{share[2]}不符"})
+            continue
         named = _named(n["clause"], labels) if labels else []
         src, why = None, ""
         pool = cells

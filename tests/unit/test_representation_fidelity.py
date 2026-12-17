@@ -12,6 +12,13 @@ from rdflib import Graph, OWL, RDF, RDFS
 import server
 
 
+@pytest.fixture(autouse=True)
+def _sqlite_sources_under_pytest_tmp(monkeypatch, tmp_path_factory):
+    # 登记 SQLite 数据源只接受允许目录内的文件;用例的临时库都建在 pytest 的临时根目录下
+    monkeypatch.setenv("DATAMIND_SQLITE_DIRS", str(tmp_path_factory.getbasetemp()))
+
+
+
 @pytest.fixture
 def client():
     return server.app.test_client()

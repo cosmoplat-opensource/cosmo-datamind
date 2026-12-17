@@ -2,6 +2,7 @@
 
 状态：已实现。日期：2026-11-14。
 关联：GATE-01、IR-007；来源为 2026-11-12 代码审查。
+后续：分层下限的数值被 [DR-200](DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md) 部分取代,见该记录。
 
 ## 问题
 

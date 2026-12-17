@@ -370,3 +370,38 @@ def test_build_summary_preserves_role_and_distinguishes_semantic_review(runtime_
 def test_build_summary_rejects_empty_internal_or_truncated_text(runtime_queue, reply):
     runtime_queue(reply)
     assert server._build_summary("人事", "人事", PROPOSAL) is None
+
+
+@pytest.mark.parametrize("use_actions", [False, True])
+def test_scope_preview_and_final_artifact(catalog, tmp_path, runtime_queue, monkeypatch, use_actions):
+    q = "请仅使用 EMP、dept 这两张表，识别部门与员工关系。"
+    client = server.app.test_client()
+    args = {"q": q, "source": "demo"}
+    endpoint = "/api/build/scope"
+    assert client.post(endpoint, json=args).get_json() == {"tables": ["emp", "dept"], "available": 3}
+    for bad in ({"tables": ["post"]}, {"tables": "post"}, {"q": "仅使用emp和unknown"}, {"q": []}):
+        assert client.post(endpoint, json={**args, **bad}).status_code == 400
+    assert inquiry(include_actions="false").status_code == 400
+    assert inquiry(q=1).status_code == 400
+    assert events(q=q, tables=["post"])[-1]["type"] == "error"
+    assert not list(tmp_path.glob("built_*.json"))
+    actions = [
+        {"id": "notify", "object_table": "dept"},
+        {"id": "out", "object_table": "post", "object": "dept"},
+        {"id": "unbound"},
+    ]
+    monkeypatch.setattr(server, "_load_ats", lambda: actions)
+    runtime_queue({"name": "人事"}, {"objects": [*PROPOSAL["objects"], {"table": "post", "name": "post"}],
+                                  "relations": PROPOSAL["relations"]}, {"0": True}, "核对部门。")
+    last = events(q=q, include_actions=use_actions)[-1]
+    assert last["type"] == "done", last
+    ir = json.loads((tmp_path / (last["graph_key"] + ".json")).read_text())
+    assert {x["table"] for x in ir["objects"] if x.get("table")} == {"emp", "dept"}
+    assert [x["action_id"] for x in ir["objects"] if x.get("kind") == "action"] == (["notify"] if use_actions else [])
+    bindings = [r for r in ir["relations"] if r.get("evidence", {}).get("source") == "action_registry"]
+    assert len(bindings) == int(use_actions)
+    if use_actions:
+        assert bindings[0]["status"] == "candidate" and "review" in bindings[0]
+    assert ir["build_manifest"]["scope"] == {"tables": ["emp", "dept"], "include_actions": use_actions}
+    assert ir["scenario"]["relation_count"] == len(ir["relations"])
+    assert not list(tmp_path.glob("pending_*.json"))

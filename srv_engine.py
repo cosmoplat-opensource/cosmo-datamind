@@ -18,6 +18,7 @@ deepqa 就得反向 import blueprint —— 循环导入。故先抽为共享层
 import logging
 import os
 import re
+import urllib.parse
 
 import store
 from srv_context import WORK
@@ -58,26 +59,29 @@ def _drv_order(cands=("openai", "hermes", "claude-code", "openclaw")):
     return tuple(cands)   # 未知取值:按原序尝试,不因拼错而全盘停摆
 
 
+def effective_driver(registered=None):
+    """实际会被调用的引擎:尝试顺序里第一个已注册的。CLAW_DRIVER 没设时默认值是 hermes,
+    但只配了 OpenAI 兼容端点的部署实际用的是 openai —— 界面要显示后者。都没注册时返回首选项。"""
+    if registered is None:
+        from agent_runtime import available
+        registered = available()
+    order = _drv_order()
+    return next((name for name in order if name in registered), order[0])
+
+
 # ── 引擎设置(DR-017):运行时/模型/API Key 实时切换;Key 只写不回读(掩码),文件 0600 ──
 ENGINE_CFG_F = os.path.join(WORK, "engine_config.json")
 # OpenAI 兼容端点:本仓自带驱动的全部配置项。此前仅可经环境变量注入,界面上无处可填 ——
 # 而这恰是「不接上游引擎也能用」的唯一通路,配不了等于这条路只对读过源码的人开放。
 LLM_ENV = {"base": "DATAMIND_LLM_BASE", "key": "DATAMIND_LLM_KEY", "model": "DATAMIND_LLM_MODEL",
            "timeout": "DATAMIND_LLM_TIMEOUT", "max_tokens": "DATAMIND_LLM_MAX_TOKENS"}
-# 启动时就存在的 LLM 环境变量:这些由部署方注入,界面一律不覆盖。
-# 必须在进程启动、尚未应用本地配置之前快照 —— 之后 _apply_engine_cfg 会把配置写进
-# os.environ,那时再判断就分不清「运维注入」与「界面保存」了。
-_ENV_LOCKED_AT_BOOT = {v for v in ("DATAMIND_LLM_BASE", "DATAMIND_LLM_KEY", "DATAMIND_LLM_MODEL",
-                                   "DATAMIND_LLM_TIMEOUT", "DATAMIND_LLM_MAX_TOKENS")
-                       if os.environ.get(v)}
-
 # 本地自建端点的默认前缀:不写死 IP —— 各家 vLLM/Ollama 的监听地址与端口并不一致,
 # 部署方用 DATAMIND_LOCAL_LLM_BASE 覆盖即可,界面上的「一键填入」随之跟着变。
 LOCAL_LLM_BASE = os.environ.get("DATAMIND_LOCAL_LLM_BASE") or "http://localhost:8000/v1"
 
 LLM_PRESETS = [   # 常见服务商的端点前缀,供界面一键填入;模型名随各家版本变动,故只给端点
     {"id": "zhipu", "name": "智谱 GLM", "base": "https://open.bigmodel.cn/api/coding/paas/v4"},
-    {"id": "deepseek", "name": "DeepSeek", "base": "https://api.deepseek.com/v1"},
+    {"id": "deepseek", "name": "DeepSeek", "base": "https://api.deepseek.com"},
     {"id": "moonshot", "name": "Moonshot Kimi", "base": "https://api.moonshot.cn/v1"},
     {"id": "dashscope", "name": "阿里百炼", "base": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
     {"id": "openai", "name": "OpenAI", "base": "https://api.openai.com/v1"},
@@ -85,6 +89,8 @@ LLM_PRESETS = [   # 常见服务商的端点前缀,供界面一键填入;模型�
 ]
 ENGINE_KEY_VARS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
                    "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "DASHSCOPE_API_KEY"]
+# 应用本地配置前记录部署方指定的字段。后续界面保存的值也会写入进程环境。
+_ENV_LOCKED_AT_BOOT = {v for v in (*LLM_ENV.values(), *ENGINE_KEY_VARS) if os.environ.get(v)}
 ENGINE_MODEL_OPTS = {
     # 以下是界面候选项。实际可用的模型和别名取决于本机运行时、账号和服务端配置。
     "claude-code": ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-fable-5",
@@ -97,6 +103,65 @@ ENGINE_HERMES_PROVIDERS = ["", "openai-codex", "zai", "deepseek", "moonshot", "q
 ENGINE_TASKS = ["plan", "narrative", "diagnose", "bt_extract"]
 ENGINE_TASK_CN = {"plan": "SQL 计划生成", "narrative": "洞察叙述", "diagnose": "根因诊断",
                   "bt_extract": "行为树任务抽取"}
+
+
+def endpoint_id(url):
+    """端点地址的规范形式,用于判断「是不是同一个端点」。全仓的比较都走这里:
+    协议和主机名不分大小写、默认端口可省、末尾斜杠可有可无,这些写法指向的是同一个服务。
+    路径区分大小写,原样保留。解析不了的地址只去掉首尾空白和末尾斜杠。"""
+    raw = str(url or "").strip()
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return raw.rstrip("/")
+    if not parts.scheme or not host:
+        return raw.rstrip("/")
+    scheme = parts.scheme.lower()
+    netloc = f"[{host}]" if ":" in host else host
+    if port is not None and port != {"http": 80, "https": 443}.get(scheme):
+        netloc += f":{port}"
+    if "@" in parts.netloc:
+        netloc = parts.netloc.rsplit("@", 1)[0] + "@" + netloc
+    return urllib.parse.urlunsplit((scheme, netloc, parts.path.rstrip("/"), parts.query, ""))
+
+
+def same_endpoint(a, b):
+    return endpoint_id(a) == endpoint_id(b)
+
+
+def _host_only(url):
+    try:
+        return urllib.parse.urlsplit(str(url or "")).hostname or "(未设置)"
+    except ValueError:
+        return "(无法识别)"
+
+
+def legacy_key_base(llm):
+    """旧版本的配置文件只存了 Key、没存端点(端点当时只能由部署环境给)。升级后这把 Key
+    仍属于部署环境指定的那个端点:返回该端点;不属于这种情况时返回空串。"""
+    llm = llm or {}
+    if str(llm.get("key") or "").strip() and not str(llm.get("base") or "").strip() \
+            and LLM_ENV["base"] in _ENV_LOCKED_AT_BOOT:
+        return os.environ.get(LLM_ENV["base"], "").strip()
+    return ""
+
+
+def unused_key_reason(cfg):
+    """界面保存过 Key 但当前没有用它时,给出一句能看懂的原因;正常情况返回空串。"""
+    llm = (cfg or {}).get("llm") or {}
+    if not str(llm.get("key") or "").strip():
+        return ""
+    if LLM_ENV["key"] in _ENV_LOCKED_AT_BOOT:
+        return "部署环境已指定 API Key，界面里保存的 Key 没有被使用。"
+    saved = str(llm.get("base") or "").strip() or legacy_key_base(llm)
+    active = os.environ.get(LLM_ENV["base"], "").strip()
+    if saved and same_endpoint(saved, active):
+        return ""
+    if not saved:
+        return "已保存的 API Key 没有对应的端点地址，因此没有被使用；请填写端点地址后重新保存。"
+    return (f"已保存的 API Key 属于端点 {_host_only(saved)}，当前生效的端点是 {_host_only(active)}，"
+            "为避免把 Key 发给别的服务，没有使用它；请为当前端点重新填写 API Key，或把端点改回原地址。")
 
 
 # 该文件含 API Key:0600 在替换前打到临时文件上,不留「短暂可读」的窗口;
@@ -123,13 +188,17 @@ def _apply_engine_cfg(cfg):
     _llm = cfg.get("llm") or {}
     for fld, var in LLM_ENV.items():
         v = str(_llm.get(fld) or "").strip()
-        # 「环境变量优先」只对启动时由部署方注入的变量成立(DR-096)。此前按「变量当前有值」判断,
-        # 而上一次应用配置时写入的值也算「有值」:换服务商后地址与模型不更新,只有 Key 更新,
-        # 新 Key 被发往旧端点。Key 一直允许配置补位,这里保持不变。
-        if var in _ENV_LOCKED_AT_BOOT and fld != "key":
+        if var in _ENV_LOCKED_AT_BOOT:
             continue
-        if v: os.environ[var] = v
-        elif var not in _ENV_LOCKED_AT_BOOT: os.environ.pop(var, None)
+        if fld == "key" and v:
+            # Key 跟着它的端点走:端点对不上就不用。旧配置只有 Key 时,它属于部署环境指定的端点
+            configured = str(_llm.get("base") or "").strip() or legacy_key_base(_llm)
+            if not configured or not same_endpoint(configured, os.environ.get(LLM_ENV["base"], "")):
+                v = ""
+        if v:
+            os.environ[var] = v
+        else:
+            os.environ.pop(var, None)
     try:                                            # 端点变了要重新注册,否则改完仍用旧实例
         import agent_runtime as _arx, openai_runtime as _orx
         _orx.register(_arx)
@@ -143,6 +212,8 @@ def _apply_engine_cfg(cfg):
         if val: os.environ[var] = val
         else: os.environ.pop(var, None)
     _RT_CACHE.clear()
+    if reason := unused_key_reason(cfg):
+        logging.getLogger(__name__).warning("OpenAI 兼容端点的 Key 未生效:%s", reason)
 
 
 def _mask_key(v):

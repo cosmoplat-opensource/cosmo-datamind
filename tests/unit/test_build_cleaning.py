@@ -162,3 +162,24 @@ def test_build_runs_cross_check_only_when_the_skill_is_selected(make_sqlite, con
 def test_ui_selects_cross_check_by_default():
     html = open(os.path.join(server.HERE, "ui", "index.html"), encoding="utf-8").read()
     assert "skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check'])" in html
+
+
+def test_action_binding_is_reviewed_without_a_database_join(make_sqlite):
+    import action_ontology
+    import relation_triage
+
+    db = _fixture(make_sqlite)
+    ir = _ir()
+    obj = ir["objects"][0]
+    obj["id"] = "physical-target"
+    action_ontology.project_registered_actions(ir, [{"id": "prepare", "object": obj["name"]}], bound_only=True)
+    link = ir["relations"][-1]
+    assert link["target_concept"] == obj["id"]
+    build_cleaning.run_after_build(ir, db, SKILL)
+    assert "cross_check" not in link["evidence"]
+    relation_triage.triage(ir)
+    assert link in ir["relations"] and link["status"] == "candidate"
+    assert link in relation_triage.review_queue(ir)
+    link["evidence"]["action_id"] = "stale"
+    relation_triage.triage(ir)
+    assert link not in ir["relations"] and link in ir["rejected_relations"]

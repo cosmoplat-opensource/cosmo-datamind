@@ -73,7 +73,8 @@ def _literal_problem(tag, port, value, port_type):
                     raise ValueError()
                 if port in ("vel", "acc", "radius") and any(n < 0 for n in row):
                     raise ValueError()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
+            # 超大整数字面量(如 10^400)在 isfinite/isclose 转浮点时溢出,按普通校验问题报告。
             return f"Invalid finite numeric array for {port_type or tag + '.' + port}"
     elif port in ("timeout_s", "exposure_time", "threshold", "acc", "force", "width", "vel"):
         try:

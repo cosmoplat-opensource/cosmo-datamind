@@ -1,38 +1,33 @@
 """Explicit robotics application preparation and confirmation HTTP boundary — DR-154."""
-from flask import Blueprint, jsonify, request
-import sqlite3
-from werkzeug.exceptions import BadRequest
+from flask import Blueprint, jsonify
+
+import bp_robotics_common as common
 from domain_runs.robotics_application_service import ApplicationService, ApplicationError, require
+
+APPLICATION_STATUS = {'not_found':404,'storage_unavailable':503,'request_conflict':409,'revision_conflict':409,
+    'head_conflict':409,'confirmation_required':409,'session_conflict':409,'role_conflict':409,'mode_conflict':409}
 
 
 def init_app(app,runtime):
     bp=Blueprint('robotics_application',__name__)
     from ontology_assets.lifecycle import LifecycleError
     from asset_lifecycle import failure as lifecycle_failure
+    # 输入校验与错误映射由四个机器人蓝图共用;这里只声明本入口的领域错误码与提示。
+    common.install(bp,domain_errors=((ApplicationError,APPLICATION_STATUS,400),),
+        not_found_message='指定版本或适配记录不存在。',storage_message='适配存储暂不可用。',
+        integrity_message='设计来源或应用工件无效。',malformed_message='请求格式不正确。')
     bp.register_error_handler(LifecycleError,lifecycle_failure)
     def service(write=False):
         if write: runtime.writer()
         return ApplicationService(runtime.root,read_only=not write)
     def body(fields,optional=()):
-        data=request.get_json();require(isinstance(data,dict) and set(fields)<=set(data)<=set(fields)|set(optional))
-        if 'expected_revision' in data:require(type(data['expected_revision']) is int and data['expected_revision']>=0)
+        data=common.json_object(fields,optional)
+        # 标识符与引用先核对类型:list/int 不会进入服务后才以 TypeError 失败。
+        for key in ('ontology_id','version_id','request_id'):
+            if key in data:common.identifier(data[key])
+        if 'asset_ref' in data:common.reference(data['asset_ref'])
+        if data.get('task_ref') is not None:common.reference(data['task_ref'],('session_id',))
         return data
-    @bp.errorhandler(ApplicationError)
-    def failure(exc):
-        status={'not_found':404,'storage_unavailable':503,'request_conflict':409,'revision_conflict':409,
-            'head_conflict':409,'confirmation_required':409,'session_conflict':409,'role_conflict':409,'mode_conflict':409}.get(exc.code,400)
-        detail={'code':exc.code,'message':str(exc)}
-        if exc.issues is not None:detail['issues']=exc.issues
-        return jsonify(error=detail),status
-    @bp.errorhandler(BadRequest)
-    def bad(exc):return failure(ApplicationError('invalid_request','请求格式不正确。'))
-    @bp.errorhandler(KeyError)
-    def absent(exc):return failure(ApplicationError('not_found','指定版本或适配记录不存在。'))
-    @bp.errorhandler(ValueError)
-    def integrity(exc):return jsonify(error={'code':'artifact_integrity','message':'设计来源或应用工件无效。'}),409
-    @bp.errorhandler(OSError)
-    @bp.errorhandler(sqlite3.Error)
-    def storage(exc):return failure(ApplicationError('storage_unavailable','适配存储暂不可用。'))
     prefix='/api/robotics/application-adaptations'
     @bp.post(prefix)
     def prepare():
@@ -58,8 +53,4 @@ def init_app(app,runtime):
     def resume(aid):
         data=body(('expected_revision','expected_task_revision','request_id'))
         return jsonify(service(True).resume_task(aid,**data))
-    # Blueprint-local BuildRequestError guard is shared without widening any host permission.
-    from domain_runs.build_service import BuildRequestError
-    @bp.errorhandler(BuildRequestError)
-    def rejected(exc):return jsonify(error={'code':exc.code,'message':str(exc)}),exc.status_code
     app.register_blueprint(bp)

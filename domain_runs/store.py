@@ -4,7 +4,7 @@ import json
 import uuid
 
 from ontology_assets.payloads import json_text
-from ontology_assets.storage import Storage, digest
+from ontology_assets.storage import NotFound, Storage, digest
 from ontology_assets.store import AssetStore, _required, _version
 
 from . import build_contracts, contracts
@@ -29,7 +29,7 @@ def _decode(row):
 def _run(conn, run_id):
     row = conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
     if row is None:
-        raise KeyError("运行记录不存在。")
+        raise NotFound("运行记录不存在。")
     return _decode(row)
 
 
@@ -209,6 +209,18 @@ class RunStore:
                 self._state(conn, run_id, "interrupted")
             return ids
 
+    def _abandon(self, conn, run_id):
+        """把未结束的运行标为中断:只做收尾修复,不做生命周期准入检查。"""
+        if _run(conn, run_id)["status"] not in ("queued", "running"):
+            return False
+        conn.execute("UPDATE runs SET status='interrupted', updated_at=? WHERE run_id=?", (_now(), run_id))
+        self._event(conn, run_id, "state", {"status": "interrupted"})
+        return True
+
+    def abandon(self, run_id):
+        with self.storage.transaction(write=True) as conn:
+            return self._abandon(conn, run_id)
+
     def claim_build(self):
         """DR-146: only an exclusive executor calls this atomic FIFO claim.
 
@@ -277,7 +289,9 @@ class RunStore:
             conn.execute("""INSERT INTO run_artifacts VALUES (:artifact_id,:run_id,:name,:kind,:media_type,
                 :sha256,:byte_size,:path,:created_at)""", record)
         # Recheck sources immediately before exposing success, including post-write damage.
-        if outcome["status"] != "error" or (run["build_input"] is None and run.get("design_input") is None):
+        # 适配失败常因来源损坏:失败记录不能再被同一来源校验挡住,否则运行永远停在 running。
+        if outcome["status"] != "error" or (run["build_input"] is None and run.get("design_input") is None
+                                            and run["operation"] != "adapt_execution"):
             self._verify_snapshot(conn, run)
         conn.execute("UPDATE runs SET status=?,result=?,updated_at=?,output_asset_ref=? WHERE run_id=?",
                      (run["status"], json_text(outcome), run["updated_at"],

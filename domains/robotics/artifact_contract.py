@@ -4,6 +4,7 @@ Validation migrated from the hash-verified agent of the robotics source project;
 """
 import hashlib
 from pathlib import Path
+import threading
 from rdflib import BNode, Graph, Literal, Namespace, RDF, OWL, XSD
 from rdflib.collection import Collection
 from rdflib.plugins.sparql import prepareQuery
@@ -48,32 +49,14 @@ def trusted_shapes():
     return content.decode("utf-8")
 
 
-def graph_validation(g, *, configuration_focus=None):
-    if any(g.triples((None, OWL.imports, None))):
-        raise ValueError("本体输入必须自包含，不能声明 owl:imports 或依赖外部文件。")
-    for prop in ("artifactContract", "validationShapes"):
-        items = list(g.objects(ONTOLOGY, S[prop]))
-        if len(items) != 1 or not isinstance(items[0], Literal) or items[0].language or items[0].datatype not in (None, XSD.string):
-            raise ValueError(f"本体缺少唯一的字符串 {prop}，请由 ontology 项目重新导出 .owl。")
-    if value(g, ONTOLOGY, "artifactContract") != ARTIFACT_CONTRACT:
-        raise ValueError(f"不支持的本体输入协议；需要 {ARTIFACT_CONTRACT}，请重新导出 .owl。")
-    snapshot = value(g, ONTOLOGY, "validationShapes")
-    if hashlib.sha256(snapshot.encode("utf-8")).hexdigest() != VALIDATION_SHAPES_SHA256:
-        raise ValueError("本体内嵌校验规则不在 agent 支持的白名单中；请匹配导出与 agent 版本。")
+SH = Namespace("http://www.w3.org/ns/shacl#")
+_SHAPE_TRIPLES: dict = {}
+_SHAPE_LOCK = threading.Lock()
+
+
+def _build_shapes(snapshot):
     shapes = Graph().parse(data=snapshot, format="turtle")
-    sh = Namespace("http://www.w3.org/ns/shacl#")
-    if configuration_focus is not None:
-        # DR-175: preserve every trusted constraint; only configuration targets are task scoped.
-        for name, kinds in (
-            ('ProfileShape', ('PerceptionProfile', 'PlacementProfile')),
-            ('PerceptionProfileShape', ('PerceptionProfile',)),
-            ('PlacementProfileShape', ('PlacementProfile',)),
-            ('SpatialValueShape', ('JointConfiguration', 'CartesianPose')),
-        ):
-            shapes.remove((S[name], sh.targetClass, None))
-            for kind in kinds:
-                for node in configuration_focus.get(kind, ()):
-                    shapes.add((S[name], sh.targetNode, node))
+    sh = SH
     registered = BNode()
     shapes.add((registered, RDF.type, sh.NodeShape))
     shapes.add((registered, sh.targetClass, S.SkillCondition))
@@ -104,6 +87,51 @@ def graph_validation(g, *, configuration_focus=None):
             shapes.add((constraint, sh["in"], allowed))
             shapes.add((constraint, sh.minCount, Literal(len(skills))))
             shapes.add((constraint, sh.maxCount, Literal(len(skills))))
+    return shapes
+
+
+def _shapes(snapshot):
+    """规则快照只有白名单内的固定内容:解析并补全条件约束一次,之后每次校验拿一份私有副本。"""
+    key = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+    with _SHAPE_LOCK:
+        cached = _SHAPE_TRIPLES.get(key)
+        if cached is None:
+            built = _build_shapes(snapshot)
+            cached = _SHAPE_TRIPLES[key] = (tuple(built), tuple(built.namespaces()))
+    shapes = Graph()
+    for prefix, namespace in cached[1]:
+        shapes.bind(prefix, namespace)
+    for triple in cached[0]:
+        shapes.add(triple)
+    return shapes
+
+
+def graph_validation(g, *, configuration_focus=None):
+    if any(g.triples((None, OWL.imports, None))):
+        raise ValueError("本体输入必须自包含，不能声明 owl:imports 或依赖外部文件。")
+    for prop in ("artifactContract", "validationShapes"):
+        items = list(g.objects(ONTOLOGY, S[prop]))
+        if len(items) != 1 or not isinstance(items[0], Literal) or items[0].language or items[0].datatype not in (None, XSD.string):
+            raise ValueError(f"本体缺少唯一的字符串 {prop}，请由 ontology 项目重新导出 .owl。")
+    if value(g, ONTOLOGY, "artifactContract") != ARTIFACT_CONTRACT:
+        raise ValueError(f"不支持的本体输入协议；需要 {ARTIFACT_CONTRACT}，请重新导出 .owl。")
+    snapshot = value(g, ONTOLOGY, "validationShapes")
+    if hashlib.sha256(snapshot.encode("utf-8")).hexdigest() != VALIDATION_SHAPES_SHA256:
+        raise ValueError("本体内嵌校验规则不在 agent 支持的白名单中；请匹配导出与 agent 版本。")
+    shapes = _shapes(snapshot)
+    sh = SH
+    if configuration_focus is not None:
+        # DR-175: preserve every trusted constraint; only configuration targets are task scoped.
+        for name, kinds in (
+            ('ProfileShape', ('PerceptionProfile', 'PlacementProfile')),
+            ('PerceptionProfileShape', ('PerceptionProfile',)),
+            ('PlacementProfileShape', ('PlacementProfile',)),
+            ('SpatialValueShape', ('JointConfiguration', 'CartesianPose')),
+        ):
+            shapes.remove((S[name], sh.targetClass, None))
+            for kind in kinds:
+                for node in configuration_focus.get(kind, ()):
+                    shapes.add((S[name], sh.targetNode, node))
     # Preserve caller RDF exactly: only this private copy receives RDFS inference.
     working = _ValidationGraph()
     for prefix, namespace in g.namespaces(): working.bind(prefix, namespace)

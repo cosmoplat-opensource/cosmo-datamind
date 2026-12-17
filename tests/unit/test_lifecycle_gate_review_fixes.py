@@ -226,7 +226,12 @@ def test_business_row_write_during_planning_is_not_stale(qa_http, route, monkeyp
 def test_bad_legacy_graph_is_skipped_and_migration_finishes(qa_http):
     client, work, *_ = qa_http
     (work / 'built_bad.json').write_text(json.dumps({'scenario': {'name': '坏图'}}))   # 缺 objects 列表
-    assert 'built_bad' in [g['id'] for g in client.get('/api/graphs').json]
+    unavailable = next(g for g in client.get('/api/graphs').json if g['id'] == 'built_bad')
+    assert unavailable['available'] is False and '结构' in unavailable['error']
+    assert client.get('/api/graph/built_bad').status_code == 422
+    headers = {'X-DataMind-Source': 'demo'}
+    assert 'built_bad' not in [g['id'] for g in client.get('/api/graphs', headers=headers).json]
+    assert client.get('/api/build/built', headers=headers).status_code == 200
     server.init_asset_lifecycle()
     with sqlite3.connect(work / 'domain_assets' / 'domain.sqlite3') as conn:
         names = {r[0] for r in conn.execute('SELECT name FROM asset_lifecycle_settings')}
@@ -236,6 +241,17 @@ def test_bad_legacy_graph_is_skipped_and_migration_finishes(qa_http):
     response = client.post('/api/build/delete', json={'key': 'built_bad'})
     assert response.status_code == 200, response.json
     assert not (work / 'built_bad.json').exists()
+
+
+def test_a_graph_file_whose_name_is_not_a_valid_graph_key_does_not_stop_the_migration(qa_http, monkeypatch):
+    client, work, *_ = qa_http
+    original = server._robotics_legacy_catalog
+    monkeypatch.setattr(server, '_robotics_legacy_catalog',
+                        lambda: [*original(), {'key': 'built_a:b', 'name': '冒号图'}])
+    server.init_asset_lifecycle()
+    with sqlite3.connect(work / 'domain_assets' / 'domain.sqlite3') as conn:
+        names = {r[0] for r in conn.execute('SELECT name FROM asset_lifecycle_settings')}
+    assert 'ready' in names and 'migrating' not in names
 
 
 def test_interrupted_migration_does_not_enable_versioned_delete(qa_http):

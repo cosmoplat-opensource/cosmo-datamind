@@ -2,6 +2,7 @@
 
 状态：已实现。日期：2026-11-13。
 关联：ENG-CRED-01、DR-017、DR-006；来源为 2026-11-12 代码审查。
+后续：第二条决定中「Key 可由配置补位」被 [DR-198](DR-198-deployment-specified-endpoint-credentials.md) 部分取代,见该记录。
 
 ## 问题
 

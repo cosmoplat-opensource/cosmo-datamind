@@ -2,7 +2,7 @@
 """COSMO-DataMind as an ATH-protected service provider (gateway deployment mode).
 
 The ATH gateway acts as an OAuth 2.0 client of this provider.  This process adds, in front of an
-unmodified DataMind (default http://127.0.0.1:8092):
+unmodified DataMind (DATAMIND_URL, else DATAMIND_HOST/DATAMIND_PORT; default http://localhost:8092):
 
   * an OAuth 2.0 authorization server for the user-side half of the ATH trusted handshake
       GET  /authorize            consent page: the DataMind user signs in and approves (or narrows) scopes
@@ -44,6 +44,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -53,11 +54,15 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, redirect, request
 
+from runtime_settings import configured_path, service_url
+
 ROOT = Path(__file__).resolve().parents[1]
-STATE = Path(os.environ.get("DATAMIND_ATH_STATE") or
-             Path(os.environ.get("DATAMIND_WORKDIR") or ROOT / "workdir") / "ath_state")
+
+# Same rules as the DataMind server: a relative DATAMIND_WORKDIR is resolved against the repository
+# root (not the current directory), and the default address follows DATAMIND_HOST / DATAMIND_PORT.
+STATE = Path(os.environ.get("DATAMIND_ATH_STATE") or Path(configured_path("DATAMIND_WORKDIR")) / "ath_state")
 STATE.mkdir(parents=True, exist_ok=True)
-DATAMIND = os.environ.get("DATAMIND_URL", "http://127.0.0.1:8092").rstrip("/")
+DATAMIND = service_url()
 MCP_SERVER = os.environ.get("DATAMIND_MCP_SERVER", str(ROOT / "mcp_build_server.py"))
 ORGANIZATION = os.environ.get("DATAMIND_ATH_ORGANIZATION", "COSMO DataMind")
 PROJECT_URL = os.environ.get("DATAMIND_ATH_PROJECT_URL", "https://github.com/cosmoplat-opensource/cosmo-datamind")
@@ -106,9 +111,18 @@ def _load(name, default):
 
 
 def _save(name, data):
+    """Publish atomically; the file holds secrets and is 0600 from the moment it exists."""
     f = STATE / name
-    f.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-    os.chmod(f, 0o600)
+    fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".tmp", dir=STATE)  # created 0600, unique name
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(data, ensure_ascii=False, indent=1))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, f)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def _hash(password, salt):

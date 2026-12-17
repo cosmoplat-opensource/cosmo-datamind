@@ -2,10 +2,13 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 import re
 import sqlite3
 import uuid
 
+from file_publication import ReadBusy
+from srv_context import confine
 from .payloads import json_text, validate_payload
 from .storage import Storage, digest
 from .store import AssetStore
@@ -26,6 +29,23 @@ class LifecycleError(ValueError):
             'legacy_changed': '读取期间旧本体或编辑已变化，请重新预览。',
             'legacy_snapshot_unavailable': '旧本体快照不可用，需要从备份恢复。',
         }.get(code, '本体生命周期检查未通过。'))
+
+
+@contextmanager
+def snapshot_errors():
+    """Keep retryable read failures separate from missing or corrupted snapshots."""
+    try:
+        yield
+    except LifecycleError:
+        raise
+    except ReadBusy as exc:
+        raise LifecycleError('storage_unavailable', '本体快照暂时被占用，请稍后重试。') from exc
+    except FileNotFoundError as exc:
+        raise LifecycleError('legacy_snapshot_unavailable', '本体快照文件缺失，请从备份恢复。') from exc
+    except OSError as exc:
+        raise LifecycleError('storage_unavailable', '本体快照读取失败，请检查存储和文件权限。') from exc
+    except (ValueError, TypeError, KeyError) as exc:
+        raise LifecycleError('legacy_snapshot_unavailable', '本体快照格式或摘要校验失败，请核对备份。') from exc
 
 
 def base_path(sha):
@@ -198,22 +218,36 @@ class LifecycleService:
         args = {'operation':operation,'expected_revision':expected_revision,'impact_sha256':impact_sha256,
                 'request_id':request_id,'confirmed':confirmed,'reason':reason}
         fingerprint = digest(json_text(args).encode())
-        with self._atomic(write=True) as conn:
+
+        def admit(conn):
             current = state_in(conn, oid)
             old = conn.execute('SELECT * FROM asset_lifecycle_requests WHERE ontology_id=? AND request_id=?',(oid,request_id)).fetchone()
             if old:
                 require(old['fingerprint']==fingerprint, 'request_conflict')
-                return {'operation':decode(old['operation']), 'lifecycle':current, 'replayed':True}
+                return current, {'operation':decode(old['operation']), 'lifecycle':current, 'replayed':True}, None
             require(not current['protected'], 'protected_asset')
             require(current['state']==('active' if operation=='delete' else 'deleted'), 'state_conflict')
             require(current['revision']==expected_revision, 'revision_conflict')
             preview = self._preview(conn, oid, operation)
             require(not any(b['code']=='asset_busy' for b in preview['blockers']), 'asset_busy')
             require(preview['impact_sha256']==impact_sha256, 'impact_changed')
-            if operation == 'restore':
-                for row in conn.execute('SELECT path,payload_sha256 FROM versions WHERE ontology_id=?',(oid,)):
-                    try: self.storage.read_bytes(row['path'],row['payload_sha256'])
-                    except (OSError,ValueError): raise LifecycleError('legacy_snapshot_unavailable') from None
+            return current, None, [(r['path'], r['payload_sha256']) for r in conn.execute(
+                'SELECT path,payload_sha256 FROM versions WHERE ontology_id=? ORDER BY rowid',(oid,))]
+
+        verified = None
+        if operation == 'restore':
+            # 恢复前要读遍该本体所有版本文件:放在写事务之外做,不在持有写锁时做磁盘读取。
+            with self._atomic() as conn:
+                _, replay, verified = admit(conn)
+            for path, sha in ([] if replay is not None else verified):
+                with snapshot_errors():
+                    self.storage.read_bytes(path, sha)
+        with self._atomic(write=True) as conn:
+            current, replay, versions = admit(conn)
+            if replay is not None:
+                return replay
+            # 写事务内重新核对状态与修订号(admit);校验期间版本集合若变了,让调用方重新预览。
+            require(operation != 'restore' or versions == verified, 'impact_changed')
             new = {**current,'state':'deleted' if operation=='delete' else 'active','revision':current['revision']+1}
             conn.execute('INSERT INTO asset_lifecycle VALUES (?,?,?,?) ON CONFLICT(ontology_id) DO UPDATE SET '
                          'state=excluded.state,revision=excluded.revision,protected=excluded.protected',
@@ -248,14 +282,22 @@ class LifecycleService:
         raw = json_text(value).encode()
         sha = digest(raw)
         relative = base_path(sha)
-        try: self.storage.read_bytes(relative, sha)
-        except FileNotFoundError: self.storage.write_bytes(relative, raw)
+        try:
+            try: self.storage.read_bytes(relative, sha)
+            except FileNotFoundError: self.storage.write_bytes(relative, raw)
+            except ValueError:
+                # 内容寻址的基线文件已损坏:改名隔离后按正确内容重写,而不是让每次登记都失败。
+                target = Path(confine(self.storage.root, relative))
+                target.rename(target.with_name(target.name + '.corrupt-' + uuid.uuid4().hex[:8]))
+                self.storage.write_bytes(relative, raw)
+        except (OSError, ValueError):
+            raise LifecycleError('storage_unavailable', '旧本体基线文件无法读取或写入，请检查存储后重试。') from None
         return sha
 
     def load_base(self, sha):
         require(isinstance(sha, str) and bool(re.fullmatch('[a-f0-9]{64}', sha)), 'legacy_snapshot_unavailable')
-        try: return json.loads(self.storage.read_bytes(base_path(sha), sha))
-        except (OSError, ValueError): raise LifecycleError('legacy_snapshot_unavailable') from None
+        with snapshot_errors():
+            return json.loads(self.storage.read_bytes(base_path(sha), sha))
 
     def resolve_legacy(self, key):
         with self._atomic() as conn: return self._legacy(conn,key)
@@ -269,15 +311,14 @@ class LifecycleService:
             if old and old['lifecycle']['state'] == 'deleted':
                 return old
         missing = False
-        try:
-            before = json_text(provenance(key))
-            content = json_text(load_effective(key)).encode()
-            validate_payload('data','datamind_ir',content)
-            require(before==json_text(provenance(key)), 'legacy_changed')
-        except FileNotFoundError:
-            require(deleted,'legacy_snapshot_unavailable'); missing = True
-        except LifecycleError: raise
-        except (OSError,ValueError,TypeError,KeyError): raise LifecycleError('legacy_snapshot_unavailable') from None
+        with snapshot_errors():
+            try:
+                before = json_text(provenance(key))
+                content = json_text(load_effective(key)).encode()
+                validate_payload('data','datamind_ir',content)
+                require(before==json_text(provenance(key)), 'legacy_changed')
+            except FileNotFoundError:
+                require(deleted,'legacy_snapshot_unavailable'); missing = True
         with self._atomic(write=True) as conn:
             old = self._find_legacy(conn, key)
             if old and old['lifecycle']['state'] == 'deleted':

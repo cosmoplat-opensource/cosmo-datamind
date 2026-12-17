@@ -13,6 +13,7 @@ from sqlglot.optimizer.scope import Scope, build_scope
 
 from cq_check import anchor_objects, object_key, relation_is_strong
 import query_evidence
+import qa_measure
 from governance_model import GovernanceInputError
 from ir_shape import bound_relations, table_bindings
 
@@ -28,11 +29,46 @@ def declared_intent(question, ir):
     tables = {object_key(o, i): (o.get("table") or "").lower()
               for i, o in enumerate(ir.get("objects", []))}
     objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
+    # 指标登记了来源表时,同一个词(「产量」)若又是别的对象(如日汇总表)的别名,以指标登记的来源表为准;
+    # 问题直接点名的对象(「和月销售汇总对比」)保留。不按表名前缀猜哪张是汇总表。
+    measures = qa_measure.sources(q, ir)
+    words = [w.lower() for src in measures for w in src.words]
+    # 问题用对象自己的名称、表名或别名点到了它,且这个词不是登记指标名的一部分(「生产日报」「月销售汇总」):
+    # 视为点名,保留;只靠指标名(「产量」)碰上的别名不算
+    named = set()
+    for i, o in enumerate(ir.get("objects", [])):
+        names = [o.get("cn"), o.get("name"), o.get("table"), *(o.get("aliases") or [])]
+        if any(len(str(n)) >= 2 and str(n).lower() in q and not any(str(n).lower() in w for w in words)
+               for n in names if n):
+            named.add(object_key(o, i))
+    homes = {src.table for src in measures}
+    if measures:
+        objs = [o for o in objs if o["key"] in named or o["table"] in homes
+                or not any(str(o.get("matched") or "").lower() in w for w in words)]
+        several = len(homes) > 1
+        for src in measures:
+            hit = next((o for o in objs if o["table"] == src.table), None)
+            if hit is None:
+                key = next((k for k, t in tables.items() if t == src.table), None)
+                if key is not None:
+                    hit = {"key": key, "cn": src.label, "table": src.table, "matched": src.label}
+                    objs.append(hit)
+            if hit is not None and several:
+                hit["measure"] = True      # 多指标问题里的一项指标:各条查询分别负责其中一项
     metrics = []
-    for o in ir.get("objects", []):
+    seen = {o["key"] for o in objs}
+    for i, o in enumerate(ir.get("objects", [])):
         for m in (o.get("supported_metrics") or []):
-            if m and len(m) >= 2 and m.lower() in q and m not in metrics:
-                metrics.append(m)
+            if m and len(m) >= 2 and m.lower() in q:
+                if m not in metrics:
+                    metrics.append(m)
+                # 问题点名了对象登记的指标(如「销售额」),该对象就是所问对象之一,不必另登同义词
+                key, table = object_key(o, i), (o.get("table") or "").lower()
+                if measures and key not in named and table not in homes and any(m.lower() in w for w in words):
+                    continue               # 这个指标名已登记在别的来源表上,以登记为准
+                if key not in seen:
+                    seen.add(key)
+                    objs.append({"key": key, "cn": o.get("cn") or o.get("name") or key, "table": table, "matched": m})
     return {"objects": objs, "metrics": metrics}
 
 
@@ -138,6 +174,12 @@ def cross_check(question, sql, ir):
                 "reason": "SQL 未引用问题所指对象对应的表。",
                 "advice": "请先澄清要统计的业务对象，再核对数据表。"}
     cov = round(len(inter) * 100.0 / len(ka), 1)
+    measures = {o["key"] for o in a["objects"] if o.get("measure")}
+    if missed and inter & measures and all(o["key"] in measures for o in missed):
+        # 「总产量和销售额分别是多少」:每条查询只算其中一项指标,没查另一项的明细表不算遗漏
+        covered = [o["cn"] for o in a["objects"] if o["key"] in inter]
+        return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
+                "reason": "问题同时问了多项指标，此查询负责其中的「%s」" % "、".join(covered)}
     if missed:
         return {"verdict": "partial", "declared": a, "actual": b,
                 "overlap": cov, "missed": missed,

@@ -4,10 +4,8 @@ import io
 import math
 import os
 from pathlib import Path
-import sqlite3
 
 from flask import Blueprint, jsonify, request, send_file, url_for
-from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 from domain_runs import RunStore
 from domain_runs.build_service import BuildRequestError, BuildService, ROLES
@@ -17,6 +15,8 @@ from ontology_assets.robotics_design import DesignAssets
 from domain_runs.design_executor import DesignExecutor
 from domain_runs.store import _decode
 from ontology_assets import AssetStore
+from ontology_assets.storage import NotFound
+import bp_robotics_common as common
 import bp_robotics_review
 from domain_runs.robotics_build_routing import resolve_route
 
@@ -45,11 +45,22 @@ class Runtime:
     def writer(self):
         if not self.enabled:
             raise BuildRequestError('feature_disabled', '机器人构建功能未启用。', 503)
+        # 后台线程意外退出时在下一次写请求前拉起,避免提交被受理后永远排队。
+        for executor in (self.executor, self.design_executor):
+            if executor is not None:
+                executor.ensure()
         return self.service
+
+    def executor_issue(self):
+        """后台执行线程已启动却不再存活时如实报告;未启用后台执行的宿主不算故障。"""
+        if any(executor is not None and (not executor.alive or getattr(executor, 'stalled', False))
+               for executor in (self.executor, self.design_executor)):
+            return {'code': 'executor_unavailable', 'message': '后台构建服务未在运行，已提交的任务暂时不会执行，请重启服务。'}
+        return None
 
     def runs(self):
         if not (self.root / 'domain.sqlite3').exists():
-            raise KeyError('尚无运行记录。')
+            raise NotFound('尚无运行记录。')
         return self._reader(RunStore)
 
     def assets(self):
@@ -125,23 +136,8 @@ def _guards(app):
     return result
 
 
-def _invalid(message='请求字段或格式不符合契约。'):
-    return BuildRequestError('invalid_request', message)
-
-
-def _integer_arg(name, default, low, high=None):
-    raw = request.args.get(name, str(default))
-    if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
-        raise _invalid()
-    value = int(raw)
-    if value < low or (high is not None and value > high):
-        raise _invalid()
-    return value
-
-
-def _query_fields(allowed):
-    if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args):
-        raise _invalid()
+# 输入校验与错误映射由四个机器人蓝图共用,见 bp_robotics_common。
+_invalid, _integer_arg, _query_fields = common.invalid, common.integer_arg, common.query_fields
 
 
 def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=None):
@@ -154,29 +150,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
     runtime.guards = guards
     bp = Blueprint('robotics', __name__)
 
-    @bp.errorhandler(BuildRequestError)
-    def request_error(exc):
-        error = {'code': exc.code, 'message': str(exc)}
-        if exc.issues is not None:
-            error['issues'] = exc.issues
-        return jsonify(error=error), exc.status_code
-
-    @bp.errorhandler(KeyError)
-    def not_found(exc):
-        return jsonify(error={'code': 'not_found', 'message': '指定的资产、版本、运行或工件不存在。'}), 404
-
-    @bp.errorhandler(OSError)
-    @bp.errorhandler(sqlite3.Error)
-    def storage_error(exc):
-        return jsonify(error={'code': 'storage_unavailable', 'message': '存储暂不可用，请稍后重试。'}), 503
-
-    @bp.errorhandler(BadRequest)
-    def malformed(exc):
-        return request_error(_invalid())
-
-    @bp.errorhandler(RequestEntityTooLarge)
-    def too_large(exc):
-        return request_error(BuildRequestError('file_too_large', '上传请求超过大小限制。', 413))
+    common.install(bp)
 
     @bp.get('/api/robotics/capabilities')
     def capabilities():
@@ -188,6 +162,9 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
                              build_ready=True)
             except BuildRequestError as exc:
                 state['configuration_issue'] = {'code': exc.code, 'message': str(exc)}
+            stopped = runtime.executor_issue()
+            if stopped is not None:
+                state.update(build_ready=False, configuration_issue=stopped)
         return jsonify(enabled=enabled, recipes=[{'id': 'bt_xml', 'profiles': ['ur_pick_place'],
                         'input_roles': list(ROLES)}], limits=limits, **state)
 
@@ -211,7 +188,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
     def run_row(runs, run_id):
         row = runs.get_run(run_id)
         if row['operation'] not in ('build_ontology', 'design_tbox', 'extract_abox', 'adapt_execution'):
-            raise KeyError(run_id)
+            raise NotFound(run_id)
         return row
 
     def artifact_items(runs, run_id):
@@ -255,6 +232,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
         body = request.get_json()
         if not isinstance(body, dict) or set(body) != {'request_id'}:
             raise _invalid()
+        common.identifier(body['request_id'])
         return jsonify(runtime.public(service.retry(run_id, request_id=body['request_id']))), 202
 
     @bp.get('/api/domain-runs/<run_id>/artifacts/<artifact_id>')
@@ -263,7 +241,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
         row = run_row(runs, run_id)
         records = [a for a in runs.artifacts(run_id) if a['artifact_id'] == artifact_id]
         if not records:
-            raise KeyError(artifact_id)
+            raise NotFound(artifact_id)
         record = records[0]
         try:
             if row['operation']=='adapt_execution' and row['output_asset_ref']:
@@ -281,7 +259,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
             runtime.writer()
             return DesignService(root, max_pending=limits['pending'])
         if not (root / 'domain.sqlite3').exists():
-            raise KeyError('missing')
+            raise NotFound('missing')
         return runtime._reader(DesignService)
 
     def design_read(call):
@@ -324,10 +302,11 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
     @bp.get('/api/robotics/design-sessions/<sid>/revisions/<revision>/exports/<format>')
     def design_revision(sid, revision, format=None):
         _query_fields(set())
-        if not revision.isascii() or not revision.isdigit() or len(revision)>10 or format not in (None, 'json', 'owl'):
+        if format not in (None, 'json', 'owl'):
             raise _invalid()
+        number = common.digits(revision)
         service = designs()
-        raw = design_read(lambda: service.export_revision(sid, int(revision), format=format or 'json'))
+        raw = design_read(lambda: service.export_revision(sid, number, format=format or 'json'))
         if format is None:
             document = __import__('json').loads(raw)
             document = design_display(document, operation='read',
@@ -349,9 +328,11 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
         body = request.get_json() if request.is_json else None
         if operation not in fields or not isinstance(body,dict) or set(body)!=fields[operation]:
             raise _invalid()
-        rev = body['expected_revision']
-        if type(rev) is not int or rev<0:
-            raise _invalid()
+        common.revision(body['expected_revision'])
+        # 其余字段都是文字:先核对类型,dict/list 不会被当作运行编号绑定进查询。
+        for key, value in body.items():
+            if key != 'expected_revision' and not isinstance(value, str):
+                raise _invalid()
         function = getattr(service, 'message' if operation=='messages' else operation.replace('-', '_'))
         receipt = function(sid, **body)
         # DR-177: only the optional projection runs inside this boundary, after commit or replay.
@@ -433,7 +414,7 @@ def init_app(app, *, workdir, legacy_catalog, start_executor=True, data_host=Non
         from asset_lifecycle import root_for
         version_root=root_for(data_host) if data_host is not None else root
         if not (version_root / 'domain.sqlite3').exists():
-            raise KeyError(version_id)
+            raise NotFound(version_id)
         assets = AssetStore(version_root,read_only=True)
         row = assets.get_version(ontology_id, version_id)
         rid = row['metadata'].get('build_run_id')

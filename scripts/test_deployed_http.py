@@ -145,10 +145,12 @@ class Audit:
         self.probe("build_references_no_store", "GET", "/api/build/references", validate=_no_store)
         self.probe("vendor_local_echarts", "GET", "/vendor/echarts.min.js",
                    validate=lambda r: len(r.body) > 1000 and "javascript" in r.headers.get("content-type", ""))
+        self.probe("graph_panel_no_store", "GET", "/assets/modules/interactive-ontology-graph/panel.js",
+                   validate=lambda r: _no_store(r) and len(r.body) > 0)
         # Extract only known self-hosted asset paths. Never follow server-supplied
         # URLs, arbitrary hrefs, or remote scripts.
         assets = sorted(set(re.findall(rb'/assets/(?:modules|styles)/[A-Za-z0-9_.-]+\.(?:js|css)',
-                                       root.body if root else b"")))[:16]
+                                       root.body if root else b"")))[:64]
         for asset in assets:
             path = asset.decode("ascii")
             self.probe("asset_" + path.rsplit("/", 1)[-1], "GET", path,

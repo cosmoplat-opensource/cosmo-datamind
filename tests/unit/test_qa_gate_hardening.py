@@ -128,7 +128,8 @@ def test_eval_job_is_released_when_the_run_raises(monkeypatch):
     monkeypatch.setattr(server, "_active_ir", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     server.EVAL_JOB.update(running=True, progress="")
     server._run_eval_thread()
-    assert server.EVAL_JOB["running"] is False and "boom" in server.EVAL_JOB["progress"]
+    assert server.EVAL_JOB["running"] is False and "boom" not in server.EVAL_JOB["progress"]
+    assert "评测中断" in server.EVAL_JOB["progress"] and "记录编号" in server.EVAL_JOB["progress"]
 
 
 def test_skill_compare_job_is_released_when_the_run_raises(monkeypatch):

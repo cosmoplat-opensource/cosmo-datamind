@@ -12,7 +12,7 @@ __all__ = ['qa_http']
 
 @pytest.mark.parametrize('route',['/api/chat','/api/chat/stream'])
 def test_invalid_first_sql_can_be_repaired_before_contract_execution(qa_http,monkeypatch,route):
-    monkeypatch.setattr(server,'_data_window',lambda:'')
+    monkeypatch.setattr(server,'_data_window',lambda *a:'')
     monkeypatch.setattr(server,'agent_sql_plan',lambda *a,**k:{'analyses':[{'sql':'SELECT missing FROM customers'}]})
     repaired=[]
     def repair(*args):

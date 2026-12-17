@@ -418,8 +418,10 @@ def relation_keys(child, parent, evidence):
             yield (parent, y, child, x), reverse
 
 
-def join_problem(sql, allowed, companions, scopes, parents, *, matched=None):
-    """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING."""
+def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None):
+    """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING.
+    ``unverifiable(table)`` marks inputs that can never carry relation evidence (uploaded tables in
+    compatibility mode): a join touching one still needs an explicit key, but not an evidenced one."""
     if not re.search(r"\bjoin\b|\bfrom\b[^;]*,", sql, re.I):
         return ""
     try:
@@ -485,6 +487,10 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None):
                         bound_parents[right if aliases[right] == parent else a] = parent
                     if matched is not None:
                         matched.add(pair)
+                    valid = True
+                if not valid and keys and unverifiable and (
+                    unverifiable(aliases[right]) or all(unverifiable(aliases[a]) for a, _x, _y in keys)
+                ):
                     valid = True
                 if not valid:
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"

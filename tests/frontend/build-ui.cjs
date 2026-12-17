@@ -291,6 +291,7 @@ const cases = {
     await f.ctx.egLLMSave(button);
     assert.equal(button.disabled,false);
     assert.equal(calls[0].model,'local');
+    assert.equal(Object.hasOwn(calls[0],'key'),false);
     assert.equal(f.run('EG.llm.ready'),true);
     await f.ctx.egLLMClear(button);
     assert.equal(button.disabled,false);
@@ -302,6 +303,12 @@ const cases = {
     assert.deepEqual(calls[2],{base:'',key:'',model:'',timeout:'',max_tokens:''});
     assert.equal(f.run('EG.llm.ready'),false);
     assert.equal(refreshes,2);
+    f.run("EG.llm.env_locked=['model','base']");
+    f.$('#eg_l_key').value='explicit-local-test';
+    await f.ctx.egLLMSave(button);
+    assert.equal(calls[3].key,'explicit-local-test');
+    assert.equal(Object.hasOwn(calls[3],'model'),false);
+    assert.equal(Object.hasOwn(calls[3],'base'),false);
   },
   async engine_empty_registry() {
     const f=fixture();f.ctx.egRenderLLM=()=>{};
@@ -311,6 +318,24 @@ const cases = {
     assert.match(f.$('#eg_runtimes').innerHTML,/没有已注册的运行时/);
     assert.ok(!f.$('#eg_runtimes').innerHTML.includes('仅 OpenAI 兼容端点一种运行时'));
     assert.match(f.$('#eg_runtimes').innerHTML,/未注册.*所有大模型环节会退回内置模板/s);
+  },
+  async engine_shows_effective_driver_and_unused_key_reason() {
+    const f=fixture();
+    f.ctx.J=async()=>({driver:'hermes',effective_driver:'openai',runtimes:['openai'],models:{},model_options:{},task_models:{},keys:{},
+      llm:{ready:true,key_unused_reason:'已保存的 API Key 属于端点 <a.example>',env_locked:[]},llm_presets:[]});
+    vm.runInContext(ui.slice(ui.indexOf('let EG=null;'),ui.indexOf('async function egPost')),f.ctx);
+    vm.runInContext(ui.slice(ui.indexOf('function egRenderLLM(){'),ui.indexOf('function egPreset(')),f.ctx);
+    await f.ctx.egLoad();
+    const runtimes=f.$('#eg_runtimes').innerHTML, llm=f.$('#eg_llm').innerHTML;
+    assert.match(runtimes,/当前:hermes — 未注册 · 实际调用:openai/);
+    assert.match(runtimes,/实际调用<\/span>/);
+    assert.match(llm,/role="alert">已保存的 API Key 属于端点 &lt;a\.example&gt;/);
+    // 没有原因、实际引擎与当前一致时不多显示
+    f.ctx.J=async()=>({driver:'openai',effective_driver:'openai',runtimes:['openai'],models:{},model_options:{},task_models:{},keys:{},
+      llm:{ready:true,key_unused_reason:'',env_locked:[]},llm_presets:[]});
+    await f.ctx.egLoad();
+    assert.ok(!f.$('#eg_runtimes').innerHTML.includes('实际调用'));
+    assert.ok(!f.$('#eg_llm').innerHTML.includes('role="alert"'));
   },
 };
 if (!cases[process.argv[2]]) throw new Error('unknown case');

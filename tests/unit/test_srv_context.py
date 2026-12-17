@@ -50,12 +50,60 @@ class TestSqlIsReadonly:
         assert sc.sql_is_readonly(sql) is False
 
 
+@pytest.mark.parametrize("sql,expected", [
+    # 以注释开头的合法查询
+    ("-- 月度汇总\nSELECT 1", True),
+    ("/* report */ SELECT a FROM t", True),
+    ("/* a */ -- b\n WITH x AS (SELECT 1) SELECT * FROM x", True),
+    ("SELECT 1 -- trailing", True),
+    # replace() 是函数
+    ("WITH x AS (SELECT replace(name, 'a', 'b') AS n FROM t) SELECT * FROM x", True),
+    ("WITH x AS (SELECT REPLACE (name, 'a', 'b') AS n FROM t) SELECT n FROM x", True),
+    ("SELECT replace(a, 'x', 'y') FROM t", True),
+    ("WITH x AS (SELECT 'drop' AS word) SELECT * FROM x;", True),
+    ("SELECT 1; SELECT 2", True),                       # 多条查询由单句检查另行拦截
+    # REPLACE 写语句
+    ("REPLACE INTO t VALUES(1)", False),
+    ("WITH c AS (SELECT 1) REPLACE INTO t SELECT * FROM c", False),
+    ("WITH c AS (SELECT 1) REPLACE t VALUES (1)", False),
+    ("WITH c AS (SELECT replace(a,'x','y') FROM t) DELETE FROM t", False),
+    # 堆叠语句
+    ("SELECT 1; DROP TABLE t", False),
+    ("SELECT 1;\n-- note\nDELETE FROM t", False),
+    ("SELECT 'x'; UPDATE t SET a=1", False),
+    ("WITH x AS (SELECT 1) SELECT * FROM x; ATTACH DATABASE 'f' AS y", False),
+    ("/* c */ SELECT 1; PRAGMA writable_schema=ON", False),
+    # PRAGMA / ATTACH 及表值函数
+    ("PRAGMA database_list", False),
+    ("-- c\nPRAGMA table_info(t)", False),
+    ("ATTACH DATABASE 'x' AS y", False),
+    ("WITH x AS (SELECT 1) ATTACH DATABASE 'f' AS y", False),
+    ("SELECT * FROM pragma_database_list", False),
+    ("SELECT file FROM PRAGMA_DATABASE_LIST()", False),
+    ("WITH x AS (SELECT name FROM pragma_table_info('t')) SELECT * FROM x", False),
+    ("SELECT 'pragma_database_list' AS label", True),   # 字面量不算
+    # 只有注释、只有分号、无法判定的写法
+    ("-- SELECT 1", False),
+    ("/* SELECT 1 */", False),
+    (";", False),
+    (" ; ; ", False),
+    ("--SELECT 1\nSELECT 2", False),
+    ("/* unterminated SELECT 1", False),
+    ("/*! SELECT 1 */ SELECT 1", False),
+    (b"SELECT 1", False),
+])
+def test_readonly_guard_table(sql, expected):
+    assert sc.sql_is_readonly(sql) is expected
+
+
 class TestRoConnect:
     def test_missing_db_fails_loudly(self, tmp_path):
         # 缺库必须显式报错,不得静默新建空库(否则「库没了」被伪装成「库是空的」)
         missing = str(tmp_path / "nope.db")
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(FileNotFoundError) as exc:
             sc.ro_connect(missing)
+        # 这条异常的文字会被接口原样返回:不得带出服务器上的路径
+        assert str(exc.value) == "数据库文件不存在" and str(tmp_path) not in str(exc.value)
         assert not (tmp_path / "nope.db").exists()      # 且未被创建
 
     def test_readonly_connection_blocks_write(self, tmp_path):

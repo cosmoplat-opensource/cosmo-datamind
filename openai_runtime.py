@@ -1,34 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""OpenAI 兼容运行时 —— DR-029。
+"""OpenAI 兼容的 Chat Completions 运行时（DR-029）。
 
-本系统的深度问数与本体构建都经 `agent_runtime` 调 LLM,而该抽象由上游引擎提供,
-内置驱动是 claude-code / hermes / openclaw —— 都依赖本机装好特定 CLI。
-开源用户拿到仓库后,若手上只有一个 OpenAI 兼容的 API(GLM、DeepSeek、Qwen、
-Moonshot、vLLM 自建……),就无从接入:这与"开箱可用"相悖,也把系统绑死在少数几家。
-
-本模块在 **DataMind 侧**补一个通用驱动:任何 OpenAI 兼容的 `/chat/completions`
-端点都能接,配置全走环境变量,不改任何上游代码。
-
-  DATAMIND_LLM_BASE   端点前缀,如 https://open.bigmodel.cn/api/coding/paas/v4
-  DATAMIND_LLM_KEY    API Key
-  DATAMIND_LLM_MODEL  模型名,如 glm-4.5
-  DATAMIND_LLM_MAX_TOKENS  单次回复上限,默认 16384。推理型模型务必留足:
-                      思考占用计入该额度,给小了会出现「返回几十字」的静默失败
-  CLAW_DRIVER=openai  选用本驱动
-
-设计要点:
-- **不注册就不出现**。未配置端点时 `available()` 返回空,系统按既有逻辑降级到
-  降级为模板,不会因为"多了一个驱动"而误以为 LLM 可用。
-- **推理模型的空 content 要当失败**。GLM-5 一类会把预算耗在 reasoning_content 上,
-  返回 content="" ——若当成功回传,上游会拿空串去解析 SQL 计划,产生难查的静默失败。
-- **不打印 Key**。异常信息里剔除鉴权头,避免 Key 随日志外泄。
+驱动使用 DATAMIND_LLM_BASE 和 DATAMIND_LLM_KEY 注册，不依赖上游引擎。
+模型和回复长度分别由 DATAMIND_LLM_MODEL、DATAMIND_LLM_MAX_TOKENS 控制。
+服务未返回正文时，调用方会收到失败状态及诊断信息。
 """
 import json
 import os
 import time
 import logging
 import re
+import urllib.error
 import urllib.request
 from llm_diagnostics import safe_diagnostic, transport_diagnostic, describe
 
@@ -42,6 +25,38 @@ DEFAULT_MODEL = 'gpt-4o-mini'
 _TBOX_THINKING_MODELS = frozenset(('deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'))
 
 
+MAX_CHAT_BYTES = 2 * 1024 * 1024        # 非流式回复的读取上限
+MAX_STREAM_BYTES = 16 * 1024 * 1024     # 流式回复(含思考增量)累计读取上限
+MAX_MODELS_BYTES = 256 * 1024           # 模型列表的读取上限
+
+
+class ResponseTooLarge(ValueError):
+    """端点返回的内容超过读取上限。"""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """不跟随重定向:请求带着 Authorization 头,跟过去就把 Key 交给了另一个地址。3xx 一律按失败处理。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+# 只替换重定向处理;代理等其余行为与 urllib 默认一致(访问公网模型服务可能要走环境代理)
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+def open_endpoint(req, timeout=None):
+    """向模型端点发请求的唯一出口(对话、连接测试、模型列表共用)。"""
+    return _OPENER.open(req, timeout=timeout)
+
+
+def read_limited(response, limit):
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ResponseTooLarge("response exceeds %d bytes" % limit)
+    return data
+
+
 class ThinkingConfigurationError(ValueError):
     """Invalid backend TBox policy; fail before sending a model request."""
 
@@ -52,14 +67,10 @@ def _int_env(name, default):
 
 
 def _extra_body():
-    """DATAMIND_LLM_EXTRA_BODY：合并进 chat/completions 请求体的 JSON 片段。
+    """读取服务商扩展参数，忽略无法解析的 JSON 和非对象值。
 
-    用途是不改代码就能传服务商特有参数——典型是推理型模型的思考开关：
-    DeepSeek/GLM 系列 `{"thinking":{"type":"disabled"}}`、Qwen `{"enable_thinking":false}`。
-    背景：本体抽取的长提示词会让推理型模型把 max_tokens 全花在思考上，正文为空
-    （实测 deepseek-v4-flash 思考 246s 后返回空 content），关闭思考可降低预算耗尽风险。
-    机器人 TBox 的独立策略会在该调用中覆盖思考字段，其它调用仍沿用此全局透传。
-    解析失败时忽略并回空，不让一处配置笔误拖垮所有调用。"""
+    机器人 TBox 的推理设置在对应请求中优先于此处的全局参数。
+    """
     raw = (os.environ.get("DATAMIND_LLM_EXTRA_BODY") or "").strip()
     if not raw:
         return {}
@@ -124,9 +135,10 @@ class OpenAICompatRuntime:
             headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json'})
         status=None
         try:
-            with urllib.request.urlopen(req,timeout=timeout) as response:
+            with open_endpoint(req,timeout=timeout) as response:
                 status=getattr(response,'status',200)
-                raw=response.read()
+                raw=read_limited(response,MAX_CHAT_BYTES)
+        except ResponseTooLarge:return outcome(False,'',{'code':'model_invalid_response','http_status':status})
         except Exception as exc:return outcome(False,'',transport_diagnostic(exc))
         try:
             data=json.loads(raw)
@@ -174,16 +186,24 @@ class OpenAICompatRuntime:
                      "Content-Type": "application/json", "Accept": "text/event-stream"})
         parts = []
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with open_endpoint(req, timeout=timeout) as r:
                 ctype = (r.headers.get("Content-Type") or "").lower()
+                received = 0
                 if "text/event-stream" not in ctype:
-                    data = json.loads(r.read())
+                    data = json.loads(read_limited(r, MAX_CHAT_BYTES))
                     txt = (data["choices"][0]["message"].get("content") or "").strip()
                     if txt:
                         parts.append(txt)
                         _notify(on_delta, txt)
                 else:
-                    for raw in r:
+                    while True:
+                        # 每次最多读到剩余额度+1 字节:一条没有换行的超长行也不会被整行读进内存。
+                        raw = r.readline(MAX_STREAM_BYTES - received + 1)
+                        if not raw:
+                            break
+                        received += len(raw)
+                        if received > MAX_STREAM_BYTES:
+                            raise ResponseTooLarge("stream exceeds %d bytes" % MAX_STREAM_BYTES)
                         line = raw.decode("utf-8", "replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -203,6 +223,8 @@ class OpenAICompatRuntime:
                             _notify(on_delta, piece)
                         elif delta.get("reasoning_content"):
                             _notify(on_reasoning, delta["reasoning_content"])
+        except ResponseTooLarge:
+            return False, describe({"code": "model_invalid_response"})
         except Exception as exc:
             return False, describe(transport_diagnostic(exc))
         txt = "".join(parts).strip()

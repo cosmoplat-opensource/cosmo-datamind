@@ -72,6 +72,18 @@ def _header_detail(rel, o2t, pt, ck, pk):
 def classify(rel, objs_by_name, o2t, catalogs=None):
     """返回 (类别, 理由, 优先级):类别为 reject / defer / review。"""
     ev = rel.get("evidence") or {}
+    if ev.get("source") == "action_registry":
+        source, target, _ = ir_shape.rel_id(rel)
+        action = objs_by_name.get(source) or {}
+        spec = action.get("action_spec") or {}
+        # 迭代合并后对象可能由名称改用标识指代:配置里的目标与关系端点只要指向同一个对象就算一致。
+        bound = objs_by_name.get(target)
+        if (action.get("kind") == "action" and ev.get("action_id")
+                and action.get("action_id") == ev["action_id"] == spec.get("action_id")
+                and spec.get("binding_status") == "configured" and bound is not None
+                and any(objs_by_name.get(t) is bound for t in spec.get("target_objects") or [] if isinstance(t, str))):
+            return "review", "注册动作已绑定目标对象，请核对业务适用范围", 0.0
+        return "reject", "动作标识或目标对象与注册配置不一致", 0.0
     note = str(rel.get("note") or "")
     ov = _num(ev.get("overlap"))
     if ov is None:
@@ -162,7 +174,12 @@ def triage(ir, keep=None):
     keep = keep or ()
     rels_key = "relations" if "relations" in ir else "links"
     rels = ir.get(rels_key) or []
-    objs_by_name = {o.get("name"): o for o in ir.get("objects") or [] if isinstance(o, dict)}
+    # 对象可用标识或名称指代,标识优先;多个对象重名时这个名称不指向任何一个,不猜。
+    objects = [o for o in ir.get("objects") or [] if isinstance(o, dict)]
+    aliases = ir_shape.object_aliases(objects)
+    by_key = {o.get("id") or o.get("name"): o for o in objects}
+    objs_by_name = {alias: by_key[key] for alias, key in aliases.items() if key is not None}
+    unclear = {alias for alias, key in aliases.items() if key is None}
     o2t = {k: (v or {}).get("table") for k, v in objs_by_name.items()}
     catalogs = {key_links.table_core(t): t for t in o2t.values() if t and key_links._is_catalog(t)}
     kept, rejected, deferred = [], list(ir.get("rejected_relations") or []), list(ir.get("deferred_relations") or [])
@@ -172,7 +189,10 @@ def triage(ir, keep=None):
                 or ir_shape.rel_id(r) in keep or ir_shape.rel_id(r)[:2] in keep:
             kept.append(r)
             continue
-        kind, why, score = classify(r, objs_by_name, o2t, catalogs)
+        if unclear.intersection(e for e in ir_shape.rel_id(r)[:2] if isinstance(e, str)):
+            kind, why, score = "review", "关系一端的对象存在重名,无法确定指向哪一个,请人工确认", 0.0
+        else:
+            kind, why, score = classify(r, objs_by_name, o2t, catalogs)
         if kind == "review":
             r["review"] = {"priority": score, "reason": why}
             kept.append(r)

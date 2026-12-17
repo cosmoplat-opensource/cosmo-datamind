@@ -460,3 +460,36 @@ def test_impact_records_only_references_to_the_requested_asset(sample):
         assert [s["id"] for s in impact["sessions"]] == [oid]
         for name in ("application_checks", "governance_events"):
             assert len(basis["records"][name]) == 1 and oid in str(basis["records"][name][0])
+
+
+def test_snapshot_reads_classify_busy_denied_missing_and_corrupt(sample, monkeypatch):
+    import errno
+    from pathlib import Path
+    from ontology_assets.lifecycle import LifecycleError, base_path
+
+    service = lifecycle(sample["root"])
+    sha = service._put_base(json.loads(DATA))
+    path = Path(sample["root"]) / base_path(sha)
+    read = Path.read_bytes
+    failures = []
+
+    def flaky(file):
+        if file == path and failures:
+            raise failures.pop()
+        return read(file)
+
+    monkeypatch.setattr(Path, "read_bytes", flaky)
+    failures.extend([OSError(errno.EAGAIN, "locked"), OSError(errno.EBUSY, "locked")])
+    assert service.load_base(sha) == json.loads(DATA)
+    for errors, message in (([PermissionError()], "权限"), ([OSError(errno.EBUSY, "busy")] * 3, "占用")):
+        failures.extend(errors)
+        with pytest.raises(LifecycleError, match=message) as error:
+            service.load_base(sha)
+        assert error.value.code == "storage_unavailable" and not failures
+    path.write_bytes(b"{}")
+    with pytest.raises(LifecycleError, match="校验") as error:
+        service.load_base(sha)
+    assert error.value.code == "legacy_snapshot_unavailable"
+    path.unlink()
+    with pytest.raises(LifecycleError, match="缺失"):
+        service.load_base(sha)

@@ -120,8 +120,15 @@ def test_audit_and_rule_deletion(graph, monkeypatch, tmp_path):
         "then": {"decision": "延迟", "severity": "high"},
     }
     assert post("rulebook/missing", rule=rule).status_code == 404
+    # 规则文件损坏时拒绝保存并保持原样:把读失败当成空再写回,会清掉其余图谱的规则
     (tmp_path / "rules.json").write_text("{")
+    blocked = post("rulebook/draft", rule=rule, author="评审人")
+    assert blocked.status_code == 503 and "未做任何修改" in blocked.json["error"]
+    assert (tmp_path / "rules.json").read_text() == "{"
+    # 带 BOM 的文件照常读写,其余图谱的规则保留
+    (tmp_path / "rules.json").write_text('\ufeff{"other": [{"id": "kept"}]}', encoding="utf-8")
     assert post("rulebook/draft", rule=rule, author="评审人").json["total"] == 1
+    assert json.loads((tmp_path / "rules.json").read_text(encoding="utf-8"))["other"] == [{"id": "kept"}]
     assert post("rulebook/draft/delete", id="late").json["total"] == 0
     monkeypatch.setattr(server, "_load_rules", lambda key: [{"id": str(i)} for i in range(500)])
     assert post("rulebook/draft", rule=rule).status_code == 400
@@ -192,8 +199,9 @@ def test_sparql_limits_result_rows_and_handles_optional_bindings(graph, monkeypa
     assert result["truncated"] and len(result["rows"]) == 1 and result["rows"][0]["note"] == ""
     assert query("ASK { ?s ?p ?o }")["boolean"]
     assert query("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }")["truncated"]
-    monkeypatch.setattr(server, "_bounded_ex", lambda *a, **kw: (None, None, True))
-    assert "error" in query("ASK { ?s ?p ?o }")
+    # 时限为零:子进程来不及返回即被终止,接口如实报超时
+    monkeypatch.setattr(server, "SPARQL_SECONDS", 0)
+    assert "超时" in query("ASK { ?s ?p ?o }")["error"]
 
 
 def test_workspace_copy_is_visible_to_catalog_and_query_cache(tmp_path, monkeypatch, ir_healthy):
@@ -278,3 +286,16 @@ def test_forge_uses_the_same_named_snapshot_for_rdf_and_json(graph, tmp_path):
     assert result["validation"]["status"] == "violations"
     assert result["validation"]["violations"] == 2
     assert server._ir_to_turtle("forged_" + result["id"], doc) == base.with_suffix(".ttl").read_text()
+
+
+def test_graph_list_does_not_expose_read_errors(graph, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "IR_SOURCES", {})
+    monkeypatch.setattr(server, "_qa_table_inventory", lambda: (set(), {}))
+    monkeypatch.setattr(server, "_active_source", lambda: None)
+    monkeypatch.setattr(server, "_graph_row", Mock(side_effect=server._ReadProblem("internal-file-name", 503)))
+    (tmp_path / "built_test.json").write_text("{}")
+    response = server.app.test_client().get("/api/graphs")
+    assert response.status_code == 200
+    row, = response.json
+    assert row["id"] == "built_test" and not row["available"]
+    assert "无法读取" in row["error"] and "internal-file-name" not in response.get_data(as_text=True)

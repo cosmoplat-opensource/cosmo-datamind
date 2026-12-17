@@ -2,8 +2,10 @@
 from contextlib import contextmanager
 from copy import deepcopy
 import json
+import logging
 from pathlib import Path
 import sqlite3
+import time
 import uuid
 
 from domains.robotics.application_adaptation import resolve_roles, adapt, export_bundle
@@ -15,6 +17,10 @@ from ontology_assets.robotics_design import DesignAssets
 from ontology_assets.robotics_application import CONTRACT, save
 from srv_context import _RDF_LOCK
 from .store import RunStore, _run, _now
+
+
+_LOG = logging.getLogger(__name__)
+FAILURE_MESSAGE = '适配未完成，请检查来源、保存状态或当前修订后显式重试。'
 
 
 class ApplicationError(ValueError):
@@ -94,8 +100,30 @@ class ApplicationService:
     def _put(self, conn, state):
         from ontology_assets.lifecycle_guard import session_put
         session_put(conn,'robotics_adaptations','adaptation_id',state)
+        self._store(conn,state)
+
+    def _store(self, conn, state):
         conn.execute('INSERT INTO robotics_adaptations VALUES (?,?) ON CONFLICT(adaptation_id) DO UPDATE SET record=excluded.record',
                      (state['adaptation_id'],json_text(state)))
+
+    def recover_interrupted(self):
+        """只由独占执行权的宿主调用。运行与适配记录在同一事务内一起收尾,并修复两者不一致的旧状态。"""
+        with self._atomic(write=True) as conn:
+            ids=[r[0] for r in conn.execute("SELECT run_id FROM runs WHERE operation='adapt_execution' AND status='running' ORDER BY rowid").fetchall()]
+            for rid in ids:self.runs._abandon(conn,rid)
+            for row in conn.execute('SELECT record FROM robotics_adaptations ORDER BY rowid').fetchall():
+                state=json.loads(row[0])
+                if state.get('status') not in ('queued','running') or not state.get('run_id'):continue
+                found=conn.execute('SELECT status,result FROM runs WHERE run_id=?',(state['run_id'],)).fetchone()
+                status=found['status'] if found else 'interrupted'
+                if status in ('queued','running','completed'):continue
+                # 运行已中断/失败而记录仍显示排队:否则既不能重新提交,也不能改选版本。
+                state.update(status=status,output_asset_ref=None,revision=state['revision']+1)
+                if status=='failed':
+                    state['issues']=(json.loads(found['result'] or '{}').get('issues')
+                        or [{'code':'execution.source_integrity','message':FAILURE_MESSAGE}])
+                self._store(conn,state)
+            return ids
 
     def _request(self, conn, scope, rid, operation, args):
         require(text(rid)); fingerprint = json_digest({'operation':operation,**args})
@@ -277,21 +305,32 @@ class ApplicationService:
                 state.update(status='completed',output_asset_ref=ref,revision=state['revision']+1,issues=[])
                 self._put(conn,state)
                 return _run(conn,run_id)
-        except (ValueError,OSError,KeyError,sqlite3.Error) as exc:
+        except Exception as exc:
             code=getattr(exc,'code','execution.source_integrity')
             if code=='source_integrity':code='execution.source_integrity'
-            if isinstance(exc,sqlite3.Error):code='system.save_failed'
-            with self._atomic(write=True) as conn:
-                run=_run(conn,run_id)
-                if run['status']=='completed':
-                    return run
-                state=self._get(conn,run['session_ref']['id'])
-                problems=getattr(exc,'issues',None) or [{'code':code,'message':'适配未完成，请检查来源、保存状态或当前修订后显式重试。'}]
-                outcome={'status':'error','issues':deepcopy(problems)}
-                conn.execute("UPDATE runs SET status='failed',result=?,updated_at=? WHERE run_id=?",(json_text(outcome),_now(),run_id))
-                runs._event(conn,run_id,'state',{'status':'failed'})
-                state.update(status='failed',issues=outcome['issues'],output_asset_ref=None,revision=state['revision']+1)
-                self._put(conn,state);return _run(conn,run_id)
+            if isinstance(exc,(OSError,sqlite3.Error)):code='system.save_failed'
+            if not isinstance(exc,(ValueError,OSError,KeyError,sqlite3.Error)):
+                _LOG.exception('适配运行出现未预期的错误 run=%s',run_id);code='system.internal_error'
+            problems=getattr(exc,'issues',None) or [{'code':code,'message':FAILURE_MESSAGE}]
+            return self._fail(runs,run_id,{'status':'error','issues':deepcopy(problems)})
+
+    def _fail(self, runs, run_id, outcome, *, attempts=3, delay=.2):
+        """失败也走正常完成路径(带失败清单),存储抖动时有限次重试;仍写不进去则上抛,由宿主对账。"""
+        for attempt in range(attempts):
+            try:
+                with self._atomic(write=True) as conn:
+                    run=_run(conn,run_id)
+                    if run['status'] not in ('queued','running'):
+                        return run
+                    state=self._get(conn,run['session_ref']['id'])
+                    runs._complete(conn,run,outcome,[{'name':'failure.json','kind':'validation',
+                        'media_type':'application/json','content':json_text(outcome).encode()}])
+                    state.update(status='failed',issues=deepcopy(outcome['issues']),output_asset_ref=None,revision=state['revision']+1)
+                    self._put(conn,state);return _run(conn,run_id)
+            except (OSError,sqlite3.Error,ApplicationError) as exc:
+                # _atomic 把打不开存储包装成 storage_unavailable;其余业务错误不重试。
+                if attempt==attempts-1 or (isinstance(exc,ApplicationError) and exc.code!='storage_unavailable'):raise
+                time.sleep(delay*(attempt+1))
 
     def rebase(self, adaptation_id, *, asset_ref, expected_revision, request_id):
         with self._atomic(write=True) as conn:
@@ -301,7 +340,8 @@ class ApplicationService:
                 return replay
             self._revision(state,expected_revision)
             require(state['status'] not in ('queued','running'))
-            require(set(asset_ref)=={'ontology_id','version_id'} and asset_ref['ontology_id']==state['asset_ref']['ontology_id'])
+            require(isinstance(asset_ref,dict) and set(asset_ref)=={'ontology_id','version_id'} and all(text(v) for v in asset_ref.values())
+                and asset_ref['ontology_id']==state['asset_ref']['ontology_id'])
             _,doc,core=design(self.root,asset_ref);suggested=proposal(core['tbox']);issues=diagnosis(core['tbox'],suggested)
             state.update(asset_ref=asset_ref,head=self._head(conn,asset_ref['ontology_id']),role_proposal=suggested,
                 role_map=None,run_id=None,output_asset_ref=None,issues=issues,revision=state['revision']+1,

@@ -9,8 +9,15 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INDEX = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
-MODULES = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "ui" / "modules").glob("*.js")}
+# 递归收集:子目录里的模块(如 interactive-ontology-graph/)同样要过这些检查;顶层模块仍按文件名取用。
+_MODULE_DIR = ROOT / "ui" / "modules"
+MODULES = {(p.name if p.parent == _MODULE_DIR else p.relative_to(_MODULE_DIR).as_posix()): p.read_text(encoding="utf-8")
+           for p in sorted(_MODULE_DIR.rglob("*.js"))}
 ALL = {"index.html": INDEX, **MODULES}
+
+
+def test_nested_modules_are_scanned_too():
+    assert any("/" in name for name in MODULES), "子目录模块未被纳入扫描"
 
 
 def test_inline_handlers_do_not_put_html_escaped_text_inside_js_strings():
@@ -21,10 +28,13 @@ def test_inline_handlers_do_not_put_html_escaped_text_inside_js_strings():
 
 def test_server_strings_are_escaped_before_reaching_innerhtml():
     assert "<h3>${esc(n)} · 字段</h3>" in MODULES["catalog.js"]
-    assert "(rd.sources||[]).map(esc).join('、')" in INDEX
-    assert "esc(RV_STATUS[rd.status]||rd.status)" in INDEX
-    assert "esc(RV_STATUS[r.status] || r.status" in MODULES["review.js"]
-    assert "jsAttr(target)" in INDEX and "esc(rd.role)" in INDEX
+    review = MODULES["review.js"]
+    assert "(rd.sources||[]).map(esc).join('、')" in review
+    assert "esc(RV_STATUS[rd.status]||rd.status)" in review
+    assert "esc(RV_STATUS[r.status] || r.status" in review
+    assert "jsAttr(target)" in INDEX and "esc(rd.role)" in review
+    for value in ("action.name||rd.source", "action.action_id||rd.source", "target?.name||rd.target"):
+        assert "esc(" + value + ")" in review
     assert ".map(([v,n])=>esc(v)+'×'+n)" in INDEX and ".map(([k,n])=>esc(KNM(k))+':'+n)" in INDEX
 
 
@@ -171,11 +181,23 @@ def test_robotics_graph_kinds_are_not_told_apart_by_colour_alone():
     assert "lineDash" in views and "fontSize:10" not in views
 
 
-def test_every_browser_test_finds_the_local_browser_the_same_way():
+def test_every_browser_test_finds_the_local_browser_the_same_way(tmp_path, monkeypatch):
     """浏览器测试统一经 tests/browser_runtime.browser_executable() 找本机浏览器(含 macOS 的 Chrome),
     各自维护一份候选清单时,新加的测试漏了 macOS 路径,只能在装了 Playwright 自带 Chromium 的机器上跑。"""
     import tests.browser_runtime as rt
     assert "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" in rt.BROWSER_CANDIDATES
+    system = tmp_path / "system"
+    explicit = tmp_path / "explicit"
+    system.touch()
+    explicit.touch()
+    monkeypatch.setattr(rt, "BROWSER_CANDIDATES", (str(system),))
+    for name in ("GITHUB_ACTIONS", "PLAYWRIGHT_BROWSERS_PATH", "DATAMIND_BROWSER_EXECUTABLE"):
+        monkeypatch.delenv(name, raising=False)
+    assert rt.browser_executable() == str(system)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path))
+    assert rt.browser_executable() is None
+    monkeypatch.setenv("DATAMIND_BROWSER_EXECUTABLE", str(explicit))
+    assert rt.browser_executable() == str(explicit)
     files = [*(ROOT / "tests").rglob("*.py"), ROOT / "test_ui.py", ROOT / "test_ui_ops.py"]
     own_lists = [str(p.relative_to(ROOT)) for p in files
                  if p.name not in ("browser_runtime.py", "test_ui_safety.py") and "chromium.launch" in p.read_text(encoding="utf-8")

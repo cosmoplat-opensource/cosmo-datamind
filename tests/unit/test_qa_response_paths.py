@@ -299,3 +299,41 @@ def test_plan_progress_precedes_the_result(planned, monkeypatch):
     stream = events()
     assert any(x["type"] == "status" and "5 秒" in x["text"] for x in stream)
     assert stream[-1]["results"]
+
+
+@pytest.mark.parametrize("count", [1, "2", 3])
+def test_exact_stream_emits_only_selected_results(planned, monkeypatch, count):
+    planned("SELECT COUNT(*) AS n FROM fact_sales_order")
+    monkeypatch.setattr(server, "_verify_answer", lambda *args: "")
+    monkeypatch.setattr(server, "narrative_llm", lambda *args, **kwargs: pytest.fail("unexpected narrative"))
+    request = dict(answer_style="exact", candidates=count, cache_policy="default")
+    reply = chat(**request)
+    assert reply.status_code == 200 and reply.json["results"]
+    stream = events(**request)
+    done = stream[-1]
+    assert done["type"] == "done" and not done.get("cached")
+    assert not server._ANSWER_STYLE.get()
+    assert [event["result"] for event in stream if event["type"] == "result"] == done["results"]
+    assert [step["step"] for step in stream if step["type"] == "step"] == [s["step"] for s in done["steps"]]
+    assert done["results"][0]["data"] == reply.json["results"][0]["data"]
+    for key in ("narrative", "summary", "candidates"):
+        assert done.get(key) == reply.json.get(key)
+    if int(count) > 1:
+        assert len(done["candidates"]) == int(count)
+
+
+@pytest.mark.parametrize("value", [None, 0, 4, 1.5, True, "invalid"])
+def test_exact_candidate_errors_match_across_transports(value):
+    request = dict(answer_style="exact", candidates=value)
+    reply = chat(**request)
+    assert reply.status_code == 400
+    assert events(**request) == [dict(type="error", **reply.json)]
+    assert not server._ANSWER_STYLE.get()
+
+
+@pytest.mark.parametrize("body", [{"q": None}, {"q": []}, {"history": "wrong"}, {"history": [None]},
+                                  {"history": [{"summary": 123}]}, {"history": [{"q": []}]}])
+def test_malformed_qa_input_is_rejected_before_starting_stream(body):
+    for stream in (False, True):
+        reply = chat(stream, **body)
+        assert reply.status_code == 400 and reply.json["field"] in body

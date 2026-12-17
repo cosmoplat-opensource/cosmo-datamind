@@ -4,7 +4,7 @@
 
 COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
 
-[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [项目获奖](docs/awards/README.md)
+[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md)
 
 [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
 
@@ -18,7 +18,7 @@ cd cosmo-datamind
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
+python server.py
 ```
 
 打开 [本地工作台](http://127.0.0.1:8092)，在“本体图谱”中选择对象查看绑定的数据表，点击连线查看连接键与验证依据。示例库含 108 张合成数据表，覆盖销售、采购、生产、质量和能耗等业务。本机后台运行可用 `./start.sh`，用 `./status.sh` 查看状态，`./stop.sh` 停止服务。向其他用户开放访问时，需在反向代理上配置身份认证和 TLS。[示例数据说明](examples/README-demo.md) · [部署指南](INSTALL.md) · [安全说明](SECURITY.md)
@@ -45,11 +45,11 @@ DATAMIND_DB="$PWD/examples/demo_metrics.db" python server.py
 
 本地模式可构建本体、浏览图谱、执行只读 SQL，并按内置模板查询结构匹配的数据。需要按其他业务问题生成 SQL 时，可在“引擎设置”中配置 OpenAI 兼容端点。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
 
-## 项目获奖
+## 软件入选与相关项目获奖
 
 **2026 OSCAR“人工智能+软件”尖峰实践**入选项目为“COSMO DataMind：面向工业数据的本体智能体软件”，类别为“人工智能原生软件”，奖牌署名卡奥斯工业智能研究院（青岛）有限公司。
 
-<a href="docs/img/awards/oscar_prize.jpeg"><img src="docs/img/awards/oscar_prize.jpeg" width="330" alt="COSMO DataMind 的 2026 OSCAR 尖峰实践奖牌，底座刻有中国信息通信研究院名称"></a>
+<a href="docs/img/awards/oscar_prize.jpeg"><img src="docs/img/awards/oscar_prize.jpeg" width="510" alt="COSMO DataMind 的 2026 OSCAR 尖峰实践奖牌，底座刻有中国信息通信研究院名称"></a>
 
 卡奥斯工业智能研究院（青岛）有限公司参与的“面向高价值工业场景的智能体集群研发与应用”项目获 2026 年“数据要素×”大赛全国总决赛工业制造赛道二等奖。[获奖名单与现场照片](docs/awards/README.md)
 

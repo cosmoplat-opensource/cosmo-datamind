@@ -36,8 +36,12 @@ def test_coverage_counts_the_route_layer_and_has_layered_floors():
     assert CONFIG["tool"]["coverage"]["run"]["branch"] is True
     assert CONFIG["tool"]["coverage"]["report"]["precision"] >= 3
     check = (ROOT / "scripts/check.py").read_text(encoding="utf-8")
-    floors = {name: int(v) for name, v in re.findall(r'\("(coverage-(?:core|routes))".*?--fail-under=(\d+)', check, re.S)}
-    assert floors.get("coverage-core", 0) >= 87 and floors.get("coverage-routes", 0) >= 61, floors
+    floors = {name: float(v) for name, v in re.findall(
+        r'\("(coverage-(?:core|routes|governance))".*?--fail-under=(\d+(?:\.\d+)?)', check, re.S)}
+    # 分层下限须接近实测值(DR-200)。远低于全局 99% 的分层下限不会先于全局下限触发,等于没有。
+    assert floors.get("coverage-core", 0) >= 99, floors
+    assert floors.get("coverage-routes", 0) >= 98.5, floors
+    assert floors.get("coverage-governance", 0) >= 99, floors
     assert all(m + ".py" in check for m in ROUTE_LAYER)
 
 

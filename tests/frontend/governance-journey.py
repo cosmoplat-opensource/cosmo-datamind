@@ -45,6 +45,8 @@ def test_governance_journey():
         expect(page.locator("#gl_list")).to_contain_text("销单金额")
         page.locator(".nav[data-p=qaeval]").click()
         page.select_option("#qe_repeats", "1")
+        page.click("#qe_check")
+        expect(page.locator("#qe_coverage")).to_contain_text("当前参考表列覆盖情况")
         expect(page.locator("#qe_body")).to_contain_text("范围待核对")
         assert page.locator("#qe_body td").count() == 5
         expect(page.locator("#qe_kpis .n").last).to_have_text("0/1")
@@ -83,12 +85,52 @@ def test_governance_journey():
             const options = echarts.getInstanceByDom(e).getOption();
             return [options.yAxis.map(y=>y.name),options.series.map(s=>[s.yAxisIndex,s.data.length])];
         }""")
-        assert axes == [["金额（元）", "毛利率（%）"], [[0, 4], [1, 4]]], axes
+        assert axes == [["金额（元）", "实际毛利率（%）"], [[0, 4], [1, 4]]], axes
+        original_size = page.viewport_size
+        page.set_viewport_size({"width": 320, "height": 720})
+        chart.evaluate("""e=>{
+            const c=echarts.getInstanceByDom(e);
+            c.resize({animation:{duration:0}});
+            c.getZr().flush();
+        }""")
+        labels = chart.evaluate("""e=>{
+            const c=echarts.getInstanceByDom(e), o=c.getOption();
+            const bounds=c.getZr().storage.getDisplayList().filter(t=>t.type==='tspan').map(t=>{
+                const r=t.getBoundingRect().clone();
+                if(t.transform)r.applyTransform(t.transform);
+                return [t.style.text,r.x,r.x+r.width];
+            });
+            return [o.xAxis[0].data,bounds,c.getWidth()];
+        }""")
+        lines, bounds, width = labels
+        spans: dict = {}
+        for name, start, end in bounds:  # 坐标轴名先于同名图例绘制,取先出现的一个
+            spans.setdefault(name, (start, end))
+        assert all(line in spans for line in lines) and len(lines) == 4, labels
+        left, right = (spans[title] for title in axes[0])
+        assert 0 <= left[0] < left[1] < right[0] < right[1] <= width, labels
+        page.set_viewport_size(original_size)
         chart.evaluate("e=>e.scrollIntoView({block:'center'})")
         if os.environ.get("DATAMIND_PROOF_DIR"):
             page.locator("#dq_stream .dq-res:has(.chart)").first.screenshot(
                 animations="disabled", path=str(Path(os.environ["DATAMIND_PROOF_DIR"]) / "by-line.png")
             )
+        # 按列名单位后缀分轴（含历史记录中的「_万」写法），不得把金额和比率绘制在同一数轴上。
+        units = page.evaluate("""() => {
+            const el = document.createElement("div");
+            el.style.cssText = "width:300px;height:260px";
+            document.body.append(el);
+            const render = y => {
+                const data = {columns:["月", ...y], rows:[{月:"2026-04", 收入_万:120, 毛利_万:24, 毛利率_pct:20}]};
+                dqChart(el, {chart:{x:"月",y},data});
+                const opt = echarts.getInstanceByDom(el).getOption();
+                return [opt.yAxis.map(a=>a.name),opt.series.map(s=>[s.name,s.yAxisIndex||0,s.data[0]])];
+            };
+            try {return [render(["收入_万"]),render(["毛利_万","毛利率_pct"])];}
+            finally {echarts.dispose(el); el.remove();}
+        }""")
+        assert units[0][1] == [["收入（万元）", 0, 120]]
+        assert units[1] == [["金额（万元）", "毛利率（%）"], [["毛利（万元）", 0, 24], ["毛利率（%）", 1, 20]]]
         page.locator(".nav[data-p=quality]").click()
         page.set_viewport_size({"width": 390, "height": 820})
         expect(page.locator("#gv_total")).to_contain_text("1 项已发布")

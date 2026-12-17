@@ -2,6 +2,7 @@
 
 状态：accepted。
 实现交付状态：delivered。
+后续：CI 分组结构和 lint、类型检查所在任务被 [DR-200](DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md) 部分取代,见该记录。
 
 ## 验证目的
 

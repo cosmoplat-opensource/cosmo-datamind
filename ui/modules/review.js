@@ -28,10 +28,35 @@ function rvVisible() {
     (!q || [r.s, r.t, r.sn, r.tn, r.verb, r.role, r.child_table, r.parent_table].some(x => String(x || '').toLowerCase().includes(q))));
 }
 
+function rvRelationDetail(rd, nodes) {
+  const status = `<span class="tag ${rd.status==='verified'?'ok':rd.status==='asserted'?'warn':'evt'}">${esc(RV_STATUS[rd.status]||rd.status)}</span>`;
+  const action = rd.evidence_status === 'configured' && nodes.find(n=>n.id===rd.source && n.kind==='action');
+  if (action) {
+    const target = nodes.find(n=>n.id===rd.target);
+    return `<h3 style="padding-right:28px">${esc(action.name||rd.source)}</h3>
+      <div class="step">${status} 注册动作绑定</div>
+      <div class="step">动作标识　<code>${esc(action.action_id||rd.source)}</code></div>
+      <div class="step">关系类型　${esc(rd.verb)}</div>
+      <div class="step">目标对象　${esc(target?.name||rd.target)}（${esc(rd.target)}）</div>
+      <div class="step">绑定依据　动作注册表</div>`;
+  }
+  const ov=rd.overlap_pct, ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
+  return `<h3 style="padding-right:28px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
+    <div class="step">${status}关系基数 ${esc(rd.card)||'未记录'}</div>
+    <h3 style="margin-top:8px">关系证据</h3>
+    <div class="step">子键 ${esc(rd.child_key)||'-'} → 父键 ${esc(rd.parent_key)||'-'}</div>
+    <div class="step">取值重叠率　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:'<span class=muted>未记录重叠率</span>'}</div>
+    <div class="step">证据来源　${(rd.sources||[]).map(esc).join('、')||'-'}</div>`;
+}
+
 /* 一条关系的评审依据。纯函数:所有来自数据或模型的文本都经 esc。 */
 function rvEvidenceHTML(r) {
   const ev = r.evidence || {}, rows = [];
   const add = (label, html) => rows.push(`<tr><th>${esc(label)}</th><td>${html}</td></tr>`);
+  if (ev.source === 'action_registry') {
+    add('绑定依据', '动作注册表');
+    add('目标对象', esc(r.tn || r.t));
+  }
   if (ev.child_key || ev.parent_key) {
     add('取证的键', `${esc(r.child_table || r.s)}.${esc(ev.child_key || '?')} → ${esc(r.parent_table || r.t)}.${esc(ev.parent_key || '?')}`);
   } else {
@@ -72,18 +97,18 @@ function rvRowHTML(r) {
   const ops = r.status !== 'rejected'
     ? `<button class="ghost" onclick="rvOp('confirm_relation',${jsAttr(key)})">通过</button>
        <button class="ghost" onclick="rvOp('reject_relation',${jsAttr(key)})">否决</button>
-       <button class="ghost" onclick="rvVerb(${jsAttr(key)},${jsAttr(r.verb)})">改动词</button>
-       <button class="ghost" style="color:#b91c1c" onclick="rvDelRel(${jsAttr(key)})">删除</button>`
+       <button class="ghost rv-quiet" onclick="rvVerb(${jsAttr(key)},${jsAttr(r.verb)})">改动词</button>
+       <button class="ghost rv-del" onclick="rvDelRel(${jsAttr(key)})">删除</button>`
     : `<button class="ghost" onclick="rvOp('confirm_relation',${jsAttr(key)})">重新确认</button>`;
   const open = RV.open.has(key);
   return `<tr class="${r.pending ? 'rv-pending' : ''}">
-    <td><input type="checkbox" aria-label="选择这条关系" ${RV.picked.has(key) ? 'checked' : ''} onchange="rvPick(${jsAttr(key)},this.checked)"></td>
+    <td><input type="checkbox" aria-label="选择这条关系" data-rv-pick="${esc(key)}" ${RV.picked.has(key) ? 'checked' : ''} onchange="rvPick(${jsAttr(key)},this.checked)"></td>
     <td>${esc(r.sn)} → ${esc(r.tn)}<div class="muted rv-ids">${esc(r.s)} → ${esc(r.t)}</div></td>
     <td>${esc(r.verb)}${r.role ? ` <span class="muted">· ${esc(r.role)}</span>` : ''}</td><td><span class="tag ${tag}">${esc(RV_STATUS[r.status] || r.status || '-')}</span></td>
     <td>${r.overlap != null ? esc(r.overlap) + '%' : '<span class="muted">-</span>'}</td>
     <td>${rvSemanticStatus(r.semantic)}</td>
     <td>${human}</td>
-    <td><button class="ghost" aria-expanded="${open}" onclick="rvToggle(${jsAttr(key)})">${open ? '收起依据' : '查看依据'}</button> ${ops}</td></tr>`
+    <td class="rv-ops"><button class="ghost" aria-expanded="${open}" onclick="rvToggle(${jsAttr(key)})">${open ? '收起依据' : '查看依据'}</button> ${ops}</td></tr>`
     + (open ? `<tr class="rv-evrow"><td></td><td colspan="7">${rvEvidenceHTML(r)}</td></tr>` : '');
 }
 
@@ -120,6 +145,12 @@ function rvDraw() {
     + (rows.length > shown.length ? `<div style="margin:10px 0"><button class="ghost" onclick="rvMore()">再显示 ${Math.min(RV_PAGE, rows.length - shown.length)} 条</button></div>` : '')
     + rvAsideHTML(d.set_aside);
   // 输入框重绘后保持焦点与光标,否则每敲一个字就失焦
+  // 勾选一行会重绘整张表:把焦点还给刚操作的勾选框,键盘用户才能接着往下选
+  if (RV._focusPick != null) {
+    const box = [...body.querySelectorAll('input[data-rv-pick]')].find(x => x.dataset.rvPick === RV._focusPick);
+    if (box) box.focus();
+    RV._focusPick = null;
+  }
   if (RV._focusQ) { const q = body.querySelector('.rv-bar input[placeholder]'); if (q && q.focus) { q.focus(); if (q.setSelectionRange) q.setSelectionRange(f.q.length, f.q.length); } RV._focusQ = false; }
 }
 
@@ -134,7 +165,7 @@ function rvRender(d) {
 function rvSetFilter(name, value) { RV.filter[name] = value; RV.shown = RV_PAGE; RV._focusQ = name === 'q'; rvDraw(); }
 function rvMore() { RV.shown += RV_PAGE; rvDraw(); }
 function rvToggle(key) { if (RV.open.has(key)) RV.open.delete(key); else RV.open.add(key); rvDraw(); }
-function rvPick(key, on) { if (on) RV.picked.add(key); else RV.picked.delete(key); rvDraw(); }
+function rvPick(key, on) { if (on) RV.picked.add(key); else RV.picked.delete(key); RV._focusPick = key; rvDraw(); }
 function rvPickAll(on) {
   const page = rvVisible().slice(0, RV.shown).map(rvKey);
   if (on) { RV.picked.clear(); page.forEach(k => RV.picked.add(k)); } else page.forEach(k => RV.picked.delete(k));

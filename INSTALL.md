@@ -37,14 +37,17 @@ pip install -r requirements.txt
 
 ## 配置
 
-启动脚本 `./start.sh` 会读取仓库根目录的 `.env`。在界面上保存的引擎配置写入工作目录下的 `engine_config.json`，默认为 `workdir/engine_config.json`。
-完整清单见 [`.env.example`](.env.example)。
+`python server.py` 和直接运行的 Gunicorn 从进程环境读取配置。本机后台脚本 `./start.sh` 还会读取仓库根目录的 `.env`。需要自定义时，可复制[常用配置示例](.env.example)。文件内的赋值覆盖同名环境变量，包括空值。命令行的 `--host` 和 `--port` 优先于文件。含空格或 `#` 的值要加引号，脚本不会展开 `$PWD` 等变量。
 
-### 必填（按需）
+### 数据源与工作目录
+
+以下路径均以仓库根目录为基准，也可使用绝对路径。**升级前请核对数据源。** 原先依赖仓库上一级目录中 `demo_metrics.db` 的部署，需显式设置 `DATAMIND_DB` 指向原库。曾按启动目录填写相对路径的部署，也需核对解析后的路径。
 
 | 变量 | 作用 | 缺省行为 |
 |---|---|---|
-| `DATAMIND_DB` | 只读 SQLite 数据源路径 | `python3 server.py` 默认指向仓库上一级目录的 `demo_metrics.db`,`./start.sh` 默认指向仓库内的 `examples/demo_metrics.db`;文件不存在时,相关接口标明"数据库不可用" |
+| `DATAMIND_DB` | 只读 SQLite 数据源 | 默认使用 `examples/demo_metrics.db`。显式指定的库不可读时，后台脚本拒绝启动，前台服务的数据库检查接口报告错误 |
+| `DATAMIND_WORKDIR` | 保存本体、上传库、引擎配置和审计记录 | 默认使用 `workdir`。正式部署建议设置独立的可写目录 |
+| `DATAMIND_OUTPUTS_DIR` | 成果库目录 | 默认使用 `../outputs` |
 | `DATAMIND_ROBOTICS_ENABLED` | 机器人构建与应用功能开关 | 默认开启；设为 `0` 或 `false` 可关闭，修改后重启服务 |
 
 ### 接入模型服务（可选）
@@ -55,7 +58,7 @@ pip install -r requirements.txt
 | `DATAMIND_LLM_KEY` | API Key |
 | `DATAMIND_LLM_MODEL` | 模型名 |
 | `CLAW_DRIVER` | 设为 `openai` 表示优先使用上述端点 |
-| `DATAMIND_LLM_TIMEOUT` | 单轮超时秒数，默认 180 |
+| `DATAMIND_LLM_TIMEOUT` | 生成 SQL 计划的请求超时，默认 180 秒，最低 10 秒 |
 | `DATAMIND_LLM_MAX_TOKENS` | 单次回复上限，默认 16384 |
 
 六表示例的本体构建和月度毛利率查询可离线执行。需要模型生成分析计划时，为 OpenAI 兼容驱动提供端点地址和密钥，建议同时指定账号可用的模型名。界面操作见[模型配置与问数核对](docs/TUTORIAL-llm-build-qa.md)。
@@ -66,50 +69,51 @@ pip install -r requirements.txt
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `DATAMIND_HOST` | `127.0.0.1` | 仅监听本机 |
-| `DATAMIND_PORT` | `8092` | |
+| `DATAMIND_HOST` | `127.0.0.1` | 本机后台脚本只接受 `127.0.0.1` 或 `localhost` |
+| `DATAMIND_PORT` | `8092` | 监听端口，取值为 1 至 65535 |
 | `DATAMIND_ENGINE_DIR` | 上一级目录的 `ontology-engine` | 上游本体引擎目录,可选,见下文 |
 
 ## 启动
 
+前台开发和本机后台部署任选一种。同一端口只能由一个服务监听。
+
 ```bash
-python3 server.py          # 本地开发：Flask 开发服务器,前台运行
-./start.sh                 # 本机部署：读取 .env,以 Gunicorn 在后台常驻运行,日志在 .deploy/
+python server.py           # 前台开发
 ```
 
-查看状态:`./status.sh`;停止:`./stop.sh`。
+本机后台脚本使用仓库内的 `.venv`，Gunicorn 日志位于 `.deploy/`。
+
+```bash
+./start.sh
+./status.sh
+```
+
+修改配置后运行 `.venv/bin/python scripts/service.py restart`。如果初次启动时指定了 `--port` 或 `--env-file`，重启时请传入相同参数。停止服务用 `./stop.sh`。
 
 ## 部署后自检
 
 ```bash
-curl -s http://127.0.0.1:8092/api/overview      # 数据源状态与本体规模
-curl -s http://127.0.0.1:8092/api/ont/runtimes  # 已注册的模型运行时
+curl -s http://127.0.0.1:8092/api/db/check
+curl -s http://127.0.0.1:8092/api/overview
+curl -s http://127.0.0.1:8092/api/ont/runtimes
 ```
 
-如果 `current_ready` 为 `false`，先按响应中的 `hint` 检查运行时配置。为 `true` 时，表示 `current` 在已注册的 `runtimes` 列表中。可在“引擎设置”中点击“测试连接”验证端点、密钥和模型名。
+先核对 `db` 和 `tables`。随仓制造运营示例库有 108 张业务表。再查看本体规模及运行时状态。`current_ready` 仅表示当前驱动已注册。如需验证模型地址、密钥和访问权限，请在“引擎设置”中点击“测试连接”。
 
-运行系统级检查前，请确认服务和测试使用同一份示例数据库。
+### 隔离回归测试
 
-完整回归:
+从 Git 工作区执行下列命令。检查脚本从当前提交读取示例文件，在临时目录启动独立服务。测试会改动本体、技能等记录，避免将测试脚本直接指向日常使用的服务。
 
 ```bash
-python3 test_all.py        # 服务启动后运行，源码共设 546 个集成检查点
-python3 test_ui.py         # 全页面走查,需 playwright
-python3 test_ui_ops.py     # 浏览器逐步实操,含真实问数;外部端点未配置时显式跳过相关项
+python -m pip install -r requirements-dev.txt -r requirements-ui.txt
+python scripts/check.py --suite integration
+python -m playwright install chromium firefox webkit
+python scripts/check.py --suite ui
 ```
 
-**测试进程要和服务使用同一个库。** 部分检查在测试进程内直接导入 `server` 求值,
-读取的是测试进程自己的 `DATAMIND_DB`。只给服务设了这个变量时,这些检查的失败原因不容易看出来。
-`test_all.py` 启动时会核对两边,不一致时退出并给出正确的命令,例如:
+若设置了 `PLAYWRIGHT_BROWSERS_PATH`，安装和运行时应指向同一目录。需要使用指定版本的本机浏览器时，可设置 `DATAMIND_BROWSER_EXECUTABLE` 为其可执行文件的完整路径。
 
-```bash
-DATAMIND_DB=$PWD/examples/demo_metrics.db python3 test_all.py
-```
-
-`test_ui_ops.py` 的执行数受数据与外部运行时配置影响。小本体可能被整图召回，
-未配置 OpenAI 兼容端点时相关检查会标记为跳过；两种情况都会在测试输出中说明。
-
-安装 playwright:`pip install -r requirements-ui.txt && python -m playwright install chromium`。
+`test_all.py` 源码中设有 546 个集成检查点。运行时按数据和可用组件选择分支，实测通过数与跳过数见 `.check-results/` 中的日志。单独执行客户端脚本时，`DATAMIND_URL` 可指定目标服务。请确保测试进程与服务使用同一份示例库和工作目录。
 
 ## 生产部署
 
@@ -124,6 +128,14 @@ gunicorn -c gunicorn.conf.py wsgi:application
 自身，单线程同步 worker 会等待自己而超时。长构建与 SSE 的 worker 超时默认为 1800 秒，可通过
 `DATAMIND_GUNICORN_THREADS` 与 `DATAMIND_GUNICORN_TIMEOUT` 在受限范围内调整。
 若需横向扩展,应在反向代理层做会话保持,或将状态外置——后者尚未实现。
+
+`DATAMIND_GUNICORN_MAX_REQUESTS` 默认为 `0`，即不按请求数回收 worker。构建、评测等后台任务
+运行在 worker 进程内，worker 被回收时这些任务会立刻中断；只有确认没有长任务在跑的部署才
+应设为正数（例如 `5000`，配合 `DATAMIND_GUNICORN_MAX_REQUESTS_JITTER`）。
+
+`DATAMIND_HOST` 为 IPv6 地址时可直接写 `::1`，配置会自动补上方括号。监听地址不是本机
+（如 `0.0.0.0`）时，Gunicorn 启动日志会给出一条警告：本服务的接口没有身份认证，必须放在
+带身份认证的反向代理之后。
 
 Nginx 示例见 [`deploy/nginx/cosmo-datamind.conf`](deploy/nginx/cosmo-datamind.conf)：它把 Gunicorn
 留在 `127.0.0.1:8092`，保留原始 Host/转发头，关闭代理缓冲以支持 SSE，并把上传上限对齐为
@@ -165,23 +177,22 @@ OpenClaw 连接哪个网关（`wss://…` 与 Token）在 OpenClaw 客户端内�
 
 ## 升级
 
-```bash
-git pull && pip install -r requirements.txt
-```
+先检查 `git status`，停止本机服务，备份工作目录和本地配置。仓库跟踪了 `workdir/` 下的部分示例文件，若修改过这些文件，应在更新前保存改动。更新前请一并核对上文的数据源路径。
 
-`workdir/` 不随代码更新,已建本体会保留。若某次升级改变了 IR 结构,
-决策记录(`specs/decisions/`)中会写明迁移方式。
+```bash
+git pull --ff-only
+.venv/bin/python -m pip install -r requirements.txt
+./start.sh
+./status.sh
+```
 
 ## 常见问题
 
-**端口被占用** — `lsof -ti :8092` 查出占用进程,或改用 `DATAMIND_PORT`。
+**端口被占用**。用 `lsof -i :8092` 查出占用进程，或修改 `DATAMIND_PORT`。
 
-**`/api/overview` 返回 `warning: 数据库不可用`** — `DATAMIND_DB` 路径不存在。
-图谱浏览等不依赖数据库的功能不受影响。
+**数据库检查失败**。核对 `DATAMIND_DB` 指向的文件、读取权限和 SQLite 格式。后台服务已运行时，`./status.sh` 可查看启动时配置的路径。
 
-**`current_ready` 为 false** — `CLAW_DRIVER` 指定的运行时未注册。
-接 OpenAI 兼容端点时,`DATAMIND_LLM_BASE` 与 `DATAMIND_LLM_KEY` 缺一不可,
-端点前缀写到 `/v1` 或 `/v4` 为止。具体缺什么见响应里的 `hint`。
+**`current_ready` 为 false**。检查响应中的 `hint`。使用 OpenAI 兼容端点时，需同时提供 `DATAMIND_LLM_BASE` 和 `DATAMIND_LLM_KEY`。接口前缀以服务方文档为准，省略 `/chat/completions`。
 
-**页面内容与刚做的修改不一致** — 页面每 60 秒检查一次版本,发现服务端文件已更新时提示刷新。
+**页面内容与刚做的修改不一致**。页面每 60 秒检查一次版本，发现服务端文件已更新时提示刷新。
 长时间打开的标签页请手动刷新。

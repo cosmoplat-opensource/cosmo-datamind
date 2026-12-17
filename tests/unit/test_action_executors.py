@@ -123,9 +123,9 @@ def test_a_caller_cannot_name_an_executor(actions, monkeypatch):
 
 def test_malformed_config_means_no_executors(actions, monkeypatch):
     monkeypatch.setenv("DATAMIND_ACTION_EXECUTORS", "{not json")
-    assert bp_actions._executor_url("act_trial") is None
+    assert bp_actions._executor_spec("act_trial") is None
     monkeypatch.setenv("DATAMIND_ACTION_EXECUTORS", '["act_trial"]')
-    assert bp_actions._executor_url("act_trial") is None
+    assert bp_actions._executor_spec("act_trial") is None
 
 
 def test_the_action_list_says_which_types_have_executors_and_counts_failures(actions):
@@ -298,3 +298,10 @@ def test_no_registered_executor_keeps_item_untouched(actions):
     item = {"action_id": "unregistered"}
     assert bp_actions._run_executor(item) == {"action_id": "unregistered"}
     assert not actions["calls"]
+
+
+def test_a_network_failure_keeps_the_executor_address_out_of_the_record(actions):
+    actions["configure"](error=ConnectionResetError("reset by 10.20.30.40:8443 /srv/executor"))
+    d = _invoke(actions).get_json()
+    text = json.dumps([d, actions["log"]()], ensure_ascii=False)
+    assert d["result"]["error"].startswith("ConnectionResetError") and "10.20.30.40" not in text and "/srv" not in text

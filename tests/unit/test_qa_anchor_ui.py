@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import server
+from ui_source_limits import INDEX_HTML_MAX_LINES
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,9 +50,9 @@ def test_backend_explanation_counts_real_join_keywords_and_deduplicates_tables()
 
 
 def test_ui_module_load_order_and_plain_language_information_architecture():
-    assert '/assets/styles/qa-anchor.css?v=4' in UI
-    assert '/assets/modules/qa-anchor.js?v=7' in UI
-    assert UI.index('/assets/modules/qa-anchor.js?v=7') < UI.index('<script>const $=')
+    assert re.search(r'/assets/styles/qa-anchor\.css\?v=\d+"', UI)
+    entry = UI[:UI.index("<script>const $=")]
+    assert re.search(r'<script src="/assets/modules/qa-anchor\.js\?v=\d+"></script>', entry)
     for text in ("查询使用的数据表", "候选表的选择依据", "按匹配方式分组",
                  "查询未使用 JOIN 子句", "查看关系图（技术证据）"):
         assert text in MODULE
@@ -62,7 +63,7 @@ def test_ui_module_load_order_and_plain_language_information_architecture():
 
 def test_index_keeps_anchor_module_out_of_monolith():
     assert "function dqAnchorHTML" not in UI
-    assert len(UI.splitlines()) < 2500
+    assert len(UI.splitlines()) < INDEX_HTML_MAX_LINES
 
 
 def test_relation_diagram_stays_readable_and_routes_around_boxes():

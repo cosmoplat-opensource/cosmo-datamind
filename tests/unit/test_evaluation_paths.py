@@ -15,8 +15,9 @@ def test_eval_sql_engine_responses(runtime_queue, monkeypatch):
     )
     assert server._eval_sql_gen("q", "ctx", "m") == ("SELECT 1", "")
     assert calls[-1][1]["model"] == "m"
+    # 旧运行时不接受 model 参数:退回不带模型的调用,不把这道题记成引擎失败
     assert server._eval_sql_gen("q", "ctx", "m") == ("SELECT 2", "")
-    assert "model" not in calls[-1][1]
+    assert calls[-2][1]["model"] == "m" and "model" not in calls[-1][1]
     for _ in range(5):
         sql, error = server._eval_sql_gen("q", "ctx")
         assert not sql and error
@@ -52,12 +53,16 @@ def test_evaluation_outputs_distinguish_null_error_and_rejection(tmp_path, monke
     monkeypatch.setattr(server, "_validate_sql_ontology", lambda *a: (False, "out of scope"))
     for name in ("build_context", "_ctx_naive", "_ctx_graph"):
         monkeypatch.setattr(server, name, lambda *a: "context")
-    runtime_queue(*([{"sql": "SELECT n FROM missing"}, (False, "invalid"), {"sql": "SELECT 1"}] * 3))
+    # 没拿到 SQL 的那一组会重试一次,两次都失败才记为未运行
+    runtime_queue(*([{"sql": "SELECT n FROM missing"}, (False, "invalid"), (False, "invalid"), {"sql": "SELECT 1"}] * 3))
     server._run_eval(model="m")
-    report = json.loads(path.read_text())
+    assert not path.exists()
+    report = json.loads(path.with_name(path.name + ".incomplete").read_text())
+    assert report["incomplete"] and report["unexecuted"] == 3 and "summary" not in report
+    assert report["scoring_version"] == server.EVAL_SCORING_VERSION and report["not_run_allowed"] == 0
     row = report["items"][0]["arms"]
     assert not row["A"]["exec"] and row["A"]["err"] and row["A"]["strict"] is False
-    assert not row["B"]["exec"] and row["B"]["columns"] is False
+    assert not row["B"]["exec"] and row["B"]["columns"] is None and row["B"]["correct"] is None
     assert row["C"]["gate_block"] and not row["C"]["exec"]
     assert server.EVAL_JOB["done"] == 9
 
@@ -82,7 +87,9 @@ def test_job_errors_and_invalid_run_counts(monkeypatch):
     monkeypatch.setattr(server, "_feedback_regression", Mock(side_effect=ValueError("offline")))
     monkeypatch.setattr(server.threading.Thread, "start", lambda self: self.run())
     assert client.post(url).status_code == 202
-    assert not job["running"] and "offline" in job["result"]["error"]
+    # 异常原文只进日志;任务结果里是固定说明加可对照日志的编号
+    assert not job["running"] and "offline" not in job["result"]["error"]
+    assert "反馈回放中断" in job["result"]["error"] and "记录编号" in job["result"]["error"]
     monkeypatch.setattr(server, "_active_source", lambda: {"id": "other"})
     monkeypatch.setattr(server, "_source_record_matches", lambda event: False)
     job["source_path_fp"] = "old"
@@ -170,3 +177,47 @@ def test_sql_baseline_quotes_odd_table_names_and_releases_invalid_databases(make
     assert 'up.part"list(part_id)' in server._uploads_schema()
     monkeypatch.setattr(server, "_active_db", lambda: str(tmp_path / "missing"))
     assert server._ctx_naive() == ""
+
+
+def test_unavailable_engine_preserves_last_completed_evaluation(tmp_path, monkeypatch):
+    client = server.app.test_client()
+    path = tmp_path / "last.json"
+    original = b'{"summary":{"A":42}}'
+    path.write_bytes(original)
+    monkeypatch.setattr(server, "_eval_result_file", lambda: str(path))
+    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
+    monkeypatch.setattr(server, "_eval_items", lambda: [{"id": "q", "q": "总数", "gold": 1}])
+    monkeypatch.setattr(server, "_eval_drivers", lambda model=None: ())
+    assert not client.get("/api/eval/status").get_json()["ready"]
+    blocked = client.post("/api/eval/run", json={})
+    assert blocked.status_code == 503 and blocked.get_json()["code"] == "evaluation_unavailable"
+    assert not server.EVAL_JOB["running"] and not path.with_suffix(".json.incomplete").exists()
+    for name in ("build_context", "_ctx_naive", "_ctx_graph"):
+        monkeypatch.setattr(server, name, lambda *a: "context")
+    monkeypatch.setattr(server, "_eval_sql_gen", lambda *a, **kw: (None, "连接中断"))
+    server._run_eval_thread(model="m", repeats=2)
+    assert path.read_bytes() == original
+    assert client.get("/api/eval/results").get_json()["summary"] == {"A": 42}
+    failed = client.get("/api/eval/results?attempt=incomplete").get_json()
+    assert failed["unexecuted"] == 6 and "summary" not in failed
+    assert server.EVAL_JOB["incomplete"] and not server.EVAL_JOB["running"]
+
+
+def test_retrieval_coverage_is_independent_of_model_and_scoring(tmp_path, monkeypatch):
+    client = server.app.test_client()
+    file = tmp_path / "items.json"
+    monkeypatch.setattr(server, "_EVAL_SET_F", str(file))
+    file.write_text('{"items":[null]}')
+    assert client.get("/api/eval/coverage").status_code == 422
+    file.write_text(json.dumps({"items": [
+        {"id": "q1", "q": "金额", "gold_sql": "SELECT a.amount FROM orders a", "gold_tables": ["orders"]},
+        {"id": "q2", "q": "行数", "gold_tables": ["orders"]},
+    ]}), encoding="utf-8-sig")
+    monkeypatch.setattr(server, "_ctx_naive", lambda: "orders(id)")
+    monkeypatch.setattr(server, "_ctx_graph", lambda q: "orders(id,amount)")
+    monkeypatch.setattr(server, "build_context", lambda q: "products(amount)")
+    for method in ("_eval_sql_gen", "_eval_reference"):
+        monkeypatch.setattr(server, method, Mock(side_effect=AssertionError("unexpected execution")))
+    data = client.get("/api/eval/coverage").get_json()
+    assert data["counts"] == {"A": 1, "B": 2, "C": 0}
+    assert data["items"][0]["covered"] == {"A": False, "B": True, "C": False}

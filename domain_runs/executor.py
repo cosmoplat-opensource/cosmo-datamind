@@ -57,6 +57,19 @@ class BuildExecutor:
     def is_owner(self):
         return self._owner.is_set()
 
+    @property
+    def alive(self):
+        """线程是否仍在调度;供能力/健康检查如实反映后台是否可用。"""
+        thread = self._thread
+        return thread is not None and thread.is_alive()
+
+    def ensure(self):
+        """线程意外退出且未被要求停止时重新拉起,避免提交后永远排队。"""
+        thread = self._thread
+        if thread is not None and not thread.is_alive() and not self._stop.is_set():
+            _LOG.error('机器人构建线程已退出，正在重新启动')
+            self.start()
+
     def start(self):
         with self._lifecycle:
             if self._thread is not None and self._thread.is_alive():
@@ -77,23 +90,40 @@ class BuildExecutor:
 
     def _serve(self):
         lock = None
-        active = None
+        active, closing_failures = None, 0
+        # 抢锁、启动恢复和失败后的收尾都在循环内重试:一次存储抖动不会让调度线程退出。
+        recovered = False
         try:
-            path = confine(self.root, '.build-executor.lock')
-            lock = os.open(path, os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
             while not self._stop.is_set():
                 try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    self._stop.wait(self.poll_interval)
-            if self._stop.is_set():
-                return
-            # DR-146: recovery only after acquiring ownership, scoped to our operation.
-            self.runs.recover_interrupted(operation='build_ontology')
-            self._owner.set()
-            while not self._stop.is_set():
-                try:
+                    if lock is None:
+                        path = confine(self.root, '.build-executor.lock')
+                        lock = os.open(path, os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+                    if not self._owner.is_set():
+                        try:
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            self._stop.wait(self.poll_interval)
+                            continue
+                        # DR-146: recovery only after acquiring ownership, scoped to our operation.
+                        self.runs.recover_interrupted(operation='build_ontology')
+                        recovered = True
+                        self._owner.set()
+                    if active is not None:
+                        # 上一轮失败后没能标记中断的运行:先收尾,再领取新任务。收尾反复失败(如运行记录已不存在)时
+                        # 放弃这一条、交给中断对账兜底,不能因为它永远不再领取新任务。
+                        try:
+                            self.runs.interrupt_build(active)
+                        except Exception:
+                            closing_failures += 1
+                            if closing_failures < 5:
+                                raise
+                            _LOG.error('构建运行 %s 多次无法标记为中断，已放弃收尾，交由中断对账处理', active)
+                            recovered = False
+                        active, closing_failures = None, 0
+                    if not recovered:
+                        self.runs.recover_interrupted(operation='build_ontology')
+                        recovered = True
                     row = self.runs.claim_build()
                     if row is None:
                         self._stop.wait(self.poll_interval)
@@ -105,12 +135,16 @@ class BuildExecutor:
                     else:
                         self._commit(active, output)
                     active = None
-                except Exception:
+                except Exception as exc:
+                    if lock is None and isinstance(exc, PermissionError):
+                        # 锁文件被拒绝访问不会自己好转:退出线程,由 ensure() 在下次提交时重新拉起。
+                        raise
                     _LOG.exception('机器人构建调度或持久提交失败')
-                    if active is not None:
-                        self.runs.interrupt_build(active)
-                        active = None
-                    self._stop.wait(self.poll_interval)
+                    recovered = False
+                    # 故障期间放慢重试,避免每个轮询周期都写一条异常日志。
+                    self._stop.wait(max(self.poll_interval, .5))
+            if active is not None:
+                self.runs.interrupt_build(active)
         except Exception:
             _LOG.exception('机器人构建宿主停止，等待后续宿主恢复')
         finally:

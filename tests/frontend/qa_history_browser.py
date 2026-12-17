@@ -205,3 +205,33 @@ def test_stream_without_completion_does_not_claim_success(page, diagnose):
     expect(card).to_contain_text("未返回完整结果" if diagnose else "问数请求失败")
     expect(page.locator("#chat_btn")).to_be_enabled()
     expect(card.locator(".dq-res")).to_have_count(0)
+
+
+def test_partial_result_and_quality_check_scope_survive_reload_and_report(page):
+    ask(page, CUSTOMERS)
+    saved = page.evaluate("""() => {
+        const results = DQ_CONV.turns[0].d.results;
+        const first = results[0];
+        const rows = Array.from({length: 2001}, () => first.data.rows[0]);
+        results[0] = dqStoredResult({
+          ...first, result_id: 'test-scope',
+          data: {...first.data, rows, truncated: true, truncated_cells: 3},
+          quality_checks: [
+            {name: '客户编码', field: 'id', rows: 2001, state: 'passed', raw: 'private'},
+            {name: '客户名称', field: 'name', state: 'unknown'},
+          ],
+        });
+        dqSaveConv(DQ_CONV);
+        return dqAllConv()[0].turns[0].d.results[0];
+    }""")
+    assert saved["result_id"] == "test-scope" and len(saved["data"]["rows"]) == 2000
+    assert "raw" not in saved["quality_checks"][0]
+    page.reload()
+    history_entry(page, CUSTOMERS).click(timeout=5000)
+    for container in ("#dq_stream .dq-res", "#dq_report"):
+        if container == "#dq_report":
+            page.locator("#mode_report").click()
+        result = page.locator(container).first
+        for text in ("仅返回前 2001 行", "回放仅保留前 2000 行", "3 个单元格", "2 条检查记录，确认通过 1 条"):
+            expect(result).to_contain_text(text)
+        expect(result).not_to_contain_text("undefined")

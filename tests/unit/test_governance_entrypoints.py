@@ -11,7 +11,6 @@ import bp_actions
 import cq_check
 import data_governance as gov
 import governance_worker
-import sales_by_line
 import server
 from tests.unit import test_governance as base
 from tests.unit.test_governance_cycle import approve
@@ -43,7 +42,8 @@ def test_busy_and_invalid_records_have_distinct_errors(tmp_path, monkeypatch):
     with pytest.raises(server._ReadProblem) as problem:
         server._read_record(target)
     assert problem.value.code == 503 and "暂时被占用" in str(problem.value)
-    assert attempts == [target] * 3
+    # 文件缺失与被占用分开计数：一次缺失重试之后，占用仍有完整的三次机会
+    assert attempts == [target] * 4
 
 
 def test_broken_registry_prevents_query_without_disclosing_source(shop):
@@ -57,16 +57,13 @@ def test_broken_registry_prevents_query_without_disclosing_source(shop):
 
 def test_table_focus_and_unavailable_source_restrict_plans(shop, monkeypatch):
     _, db = shop
-    ir = {"objects": [{"table": t} for t in sorted(sales_by_line.TABLES)]}
+    ir = {"objects": [{"table": t} for t in ("dim_product", "dim_product_line", "fact_sales_order")]}
     q = "按产品线看已交付订单销售额和实际毛利率"
     assert server._direct_plan(q, ir, ["fact_sales_order"]) is None
     assert server._checked_plan_sql("金额", "SELECT amount FROM orders", base.sales_ir())[0]
     broken = base.sales_ir()
     broken["metric_layers"]["atomic"][0]["measure"]["agg"] = "unsupported"
     assert "无法唯一确定" in server._direct_plan("已交付金额", broken)["unavailable"]
-    monkeypatch.setattr(server, "_qa_db", lambda: db + ".absent")
-    assert "检查数据源" in server._direct_plan(q, ir)["unavailable"]
-    assert server._monthly_sql(db + ".absent") == ""
 
 
 def test_quick_metrics_apply_the_same_quality_restrictions(shop):
@@ -91,13 +88,14 @@ def test_quick_metrics_apply_the_same_quality_restrictions(shop):
 
 def test_graph_snapshot_failure_and_empty_projection(shop, monkeypatch):
     client, db = shop
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: None)
     url = "/api/graph/built_9abcde"
     assert client.get(url).status_code == 404
     snapshot = Path(server.WORK, "built_9abcde.json")
     snapshot.write_text("invalid")
     assert client.get(url).status_code == 422
     snapshot.write_text("{}")
+    assert client.get(url).status_code == 422
+    snapshot.write_text('{"objects": []}', encoding="utf-8-sig")
     monkeypatch.setattr(server, "ir_to_graph", lambda *_: {"nodes": [], "edges": []})
     assert client.get(url).get_json() == {"nodes": [], "edges": []}
     approve(client, kind="required")
@@ -227,3 +225,29 @@ def test_skipped_standard_from_an_unselected_table(shop, monkeypatch):
     monkeypatch.setattr(gov.Registry, "terms", lambda *_: [published])
     summary = server.build_context("列出产品", focus_tables=["products"])
     assert "限定说明" not in str(summary)
+
+
+def test_temporary_snapshot_lock_and_invalid_json(shop, monkeypatch):
+    client, db = shop
+    key = "built_3ed662"
+    path = Path(server.WORK, key + ".json")
+    path.write_text('{"objects":[]}', encoding="utf-8-sig")
+    monkeypatch.setattr(server, "_source_graph_path", lambda ir: db)
+    url = "/api/graph/" + key
+    reads = []
+
+    def locked(filename, *args, **kwargs):
+        if str(filename) == str(path):
+            reads.append(filename)
+            if len(reads) < 3:
+                exc = PermissionError()
+                exc.winerror = 32
+                raise exc
+        return open(filename, *args, **kwargs)
+
+    monkeypatch.setattr(server, "open", locked, raising=False)
+    assert client.get(url, headers={"X-DataMind-Source": "demo"}).status_code == 200
+    assert len(reads) == 3
+    path.write_bytes(b"\xff\xfe")
+    assert client.get(url).status_code == 422
+    assert client.get("/api/graphs").status_code == 200

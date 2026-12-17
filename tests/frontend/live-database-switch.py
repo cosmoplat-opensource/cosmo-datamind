@@ -2,14 +2,13 @@
 import argparse
 import asyncio
 import json
-import os
 from pathlib import Path
 import sys
 import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-from tests.browser_runtime import close_browser, managed_playwright
+from tests.browser_runtime import close_browser, launch_chromium, managed_playwright
 
 
 async def test_database_switch(args):
@@ -19,8 +18,7 @@ async def test_database_switch(args):
         checks.append({'name':name,'passed':bool(condition)})
         if not condition: raise AssertionError(name)
     async with managed_playwright() as pw:
-        binary=next((p for p in [os.environ.get('DATAMIND_BROWSER_EXECUTABLE'),'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'] if p and Path(p).is_file()),None)
-        browser=await pw.chromium.launch(executable_path=binary)
+        browser = await launch_chromium(pw)
         context=await browser.new_context(viewport={'width':1440,'height':1000})
         page=await context.new_page(); page.on('pageerror',lambda e:errors.append(str(e)))
         model_paths={'/api/chat','/api/chat/stream','/api/diagnose/stream','/api/ont/chat',

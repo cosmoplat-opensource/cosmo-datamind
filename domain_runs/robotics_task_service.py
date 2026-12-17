@@ -5,7 +5,13 @@ requests are idempotent, and immutable versions/runs remain the source of truth.
 """
 from contextlib import contextmanager
 from copy import deepcopy
+from datetime import datetime, timezone
+import fcntl
 import json
+import logging
+import os
+from pathlib import Path
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from xml.sax import SAXException
@@ -28,6 +34,14 @@ from srv_context import _RDF_LOCK
 from . import RunStore
 from .store import _now
 from .robotics import generate_application
+
+_LOG = logging.getLogger(__name__)
+# 持锁者活着时,只有远超任何合法处理时长才判为卡死:模型解析最多 2 次 × 300 秒,生成前还可能排队等
+# 全局 RDF 锁(其他会话的 SHACL/生成)。900 秒会在正常但较慢的生成中途把运行标成中断,故放宽到 45 分钟。
+# 处理者进程退出(锁无人持有)仍会立即判为中断,不受此值影响。
+RUNNING_LEASE_SECONDS = 2700
+INTERNAL_MESSAGE = '处理任务时出现内部错误，本次未完成。请稍后重试。'
+INTERRUPTED_MESSAGE = '上次处理被中断，没有生成结果。请重新发送任务或重试生成。'
 
 SCHEMA = (
     'CREATE TABLE IF NOT EXISTS robotics_task_sessions (session_id TEXT PRIMARY KEY, record TEXT NOT NULL)',
@@ -94,6 +108,34 @@ def checked_owl_bytes(graph):
     return data
 
 
+def lease_path(root, sid):
+    return Path(root) / ('.task-' + digest(sid.encode())[:32] + '.lock')
+
+
+def lock_owned(root, sid):
+    """是否有进程正持有该任务的处理锁(flock 随进程退出自动释放)。"""
+    try:
+        fd = os.open(lease_path(root, sid), os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def orphaned(root, state, lease_seconds=RUNNING_LEASE_SECONDS):
+    """running 的会话已无人处理:没有人持锁,或处理时长超过租约。详情页与历史列表共用此判断。"""
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(state.get('running_since'))).total_seconds()
+    except (TypeError, ValueError):
+        age = None  # 旧记录没有起始时间,只看是否有人持锁。
+    return (age is not None and age > lease_seconds) or not lock_owned(root, state['session_id'])
+
+
 class TaskService:
     def __init__(self, root, model_client=None, *, generation_policy='strict', max_triples=MAX_TRIPLES):
         if generation_policy not in ('strict', 'offline'):
@@ -105,10 +147,17 @@ class TaskService:
         self.root = self.storage.root
         self.governance = GovernanceService(root, max_triples=max_triples)
         self.model = model_client if model_client is not None else ModelClient.from_datamind()
+        self.lease_seconds = RUNNING_LEASE_SECONDS
+        self.runs = RunStore(root)
         # DR-146: additive application tables; the shared asset schema/version stays compatible.
-        with self.storage.transaction(write=True) as conn:
-            for statement in SCHEMA:
-                conn.execute(statement)
+        # 每个请求都会构造本服务:表已存在时只读核对,不为建表语句去排写锁。
+        with self.storage.transaction() as conn:
+            present = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
+                                   "('robotics_task_sessions','robotics_task_requests')").fetchone()[0]
+        if present < 2:
+            with self.storage.transaction(write=True) as conn:
+                for statement in SCHEMA:
+                    conn.execute(statement)
 
     @contextmanager
     def _atomic(self):
@@ -126,7 +175,91 @@ class TaskService:
         except (ValueError, TypeError) as exc:
             raise TaskError('invalid_answer', str(exc)) from exc
 
-    def _get(self, conn, sid):
+    # ---- 处理权与中断恢复 ----
+    # 任务在 running 期间由一个线程持有文件锁;锁随线程收尾或进程退出而释放。
+    # 因此“DB 里是 running 但锁没人拿着”就是无人处理,可以安全地标为中断。
+    def _lease_path(self, sid):
+        return lease_path(self.root, sid)
+
+    def _hold(self, sid, holder):
+        path, deadline = self._lease_path(sid), time.monotonic() + 1
+        while True:
+            fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # 上一位持有者收尾时会删除文件:确认锁住的仍是当前路径上的文件。
+                if os.fstat(fd).st_ino == os.stat(path).st_ino:
+                    holder.append((fd, path))
+                    return
+            except (BlockingIOError, FileNotFoundError):
+                pass
+            os.close(fd)
+            if time.monotonic() >= deadline:
+                raise TaskError('task_busy', '此任务正在处理，可等待或新建任务。')
+            time.sleep(.02)
+
+    def _release(self, holder):
+        while holder:
+            fd, path = holder.pop()
+            try:
+                path.unlink(missing_ok=True)
+            finally:
+                os.close(fd)
+
+    def _owned(self, sid):
+        return lock_owned(self.root, sid)
+
+    def _orphaned(self, state):
+        return orphaned(self.root, state, self.lease_seconds)
+
+    def _close_runs(self, conn, sid):
+        """本任务名下未结束的生成运行已无人接手:标为中断,不留在排队/运行中。"""
+        ref = json_text({'namespace': 'robotics_task', 'id': sid})
+        for row in conn.execute("SELECT run_id FROM runs WHERE operation='generate_bt' AND session_ref=? "
+                                "AND status IN ('queued','running') ORDER BY rowid", (ref,)).fetchall():
+            self.runs._abandon(conn, row[0])
+
+    def _store(self, conn, state):
+        conn.execute('INSERT INTO robotics_task_sessions VALUES (?,?) ON CONFLICT(session_id) '
+                     'DO UPDATE SET record=excluded.record', (state['session_id'], json_text(state)))
+
+    @staticmethod
+    def _mark_interrupted(state, message=INTERRUPTED_MESSAGE):
+        """中断后的会话内容。写入(_interrupt)与只读展示(get)共用,两处看到的结果一致。"""
+        state.pop('running_since', None)
+        state.update(status='error', candidate=None, tree=None, updated_at=_now(),
+                     error={'code': 'generation_error', 'message': message})
+        state['messages'].append({'role': 'assistant', 'content': '本次任务未完成，请查看错误提示。'})
+
+    def _interrupt(self, conn, state, message=INTERRUPTED_MESSAGE):
+        """只修复状态,不做新的准入检查;修订号不变,迟到的真实结果仍可覆盖。"""
+        self._mark_interrupted(state, message)
+        self._close_runs(conn, state['session_id'])
+        self._store(conn, state)
+        # 同一请求编号的重放应看到结果,而不是一直提示“正在处理”。
+        conn.execute('UPDATE robotics_task_requests SET response=? WHERE scope=? AND response IS NULL',
+                     (json_text(state), state['session_id']))
+        _LOG.warning('机器人任务处理中断，已标记为未完成 session=%s', state['session_id'])
+
+    def recover_interrupted(self):
+        """服务启动时、删除或恢复本体前调用:无人处理的 running 任务与悬空的生成运行标为中断。
+        只修复没有人持锁的会话:仍在处理中的(哪怕超过租约时长)不在这里打断,否则删除前的对账会把
+        正在生成的任务标成中断、放行删除,生成结果回来时本体已不在。"""
+        with self._atomic() as conn:
+            healed = []
+            for row in conn.execute('SELECT record FROM robotics_task_sessions ORDER BY rowid').fetchall():
+                state = json.loads(row[0])
+                if state.get('status') == 'running' and not self._owned(state['session_id']):
+                    self._interrupt(conn, state)
+                    healed.append(state['session_id'])
+            for row in conn.execute("SELECT run_id,session_ref FROM runs WHERE operation='generate_bt' "
+                                    "AND status IN ('queued','running') ORDER BY rowid").fetchall():
+                ref = json.loads(row['session_ref'])
+                if ref.get('namespace') == 'robotics_task' and not self._owned(ref['id']):
+                    self.runs._abandon(conn, row['run_id'])
+            return healed
+
+    def _get(self, conn, sid, *, heal=True):
         _text(sid, 'session_id', 128)
         row = conn.execute('SELECT record FROM robotics_task_sessions WHERE session_id=?', (sid,)).fetchone()
         if row is None:
@@ -134,6 +267,8 @@ class TaskService:
         state = json.loads(row[0])
         from ontology_assets.lifecycle_guard import session_get
         session_get(conn,state)
+        if heal and getattr(conn, 'write_intent', False) and state['status'] == 'running' and self._orphaned(state):
+            self._interrupt(conn, state)
         state.setdefault('generation_policy', self.generation_policy)
         state.setdefault('adaptation_notes', [])
         state['version_number'] = self.assets._version_number(conn, state['ontology_id'], state['version_id'])
@@ -146,23 +281,33 @@ class TaskService:
         now = _now()
         state.setdefault('created_at', now)
         state['updated_at'] = now
-        conn.execute('INSERT INTO robotics_task_sessions VALUES (?,?) ON CONFLICT(session_id) '
-                     'DO UPDATE SET record=excluded.record', (state['session_id'], json_text(state)))
+        self._store(conn, state)
+
+    def _begin(self, state, holder):
+        self._hold(state['session_id'], holder)
+        state.update(status='running', running_since=_now())
 
     def get(self, session_id):
+        """只读:不写库。无人处理的 running 按中断后的样子展示(修订号不变);
+        真正落库由下一次写操作(_get 在写事务里修复)或宿主启动时的 recover_interrupted 完成。"""
         with _RDF_LOCK, self.storage.transaction() as conn:
             state = self._get(conn, session_id)
-            if state['generation_policy'] == 'offline' and state.get('task'):
-                validation_issues = state['issues'] if (state.get('error') or {}).get('code') == 'ontology_validation_failed' else None
-                self._project(state, self._graph(state, conn, inspect_structure=False),
-                              self.governance._revocations(conn, state['ontology_id']))
-                if validation_issues is not None:
-                    state['issues'] = validation_issues
-            if 'configurations' not in state:
-                state['configurations'] = (inspect_gaps(self._graph(state, conn, inspect_structure=False),
-                    state['task'], mode=state['mode'])['configurations'] if state.get('task') else [])
-            from ontology_assets.lifecycle_guard import project
-            return project(conn,state)
+            if state['status'] == 'running' and self._orphaned(state):
+                self._mark_interrupted(state)
+            return self._read(conn, state)
+
+    def _read(self, conn, state):
+        if state['generation_policy'] == 'offline' and state.get('task'):
+            validation_issues = state['issues'] if (state.get('error') or {}).get('code') == 'ontology_validation_failed' else None
+            self._project(state, self._graph(state, conn, inspect_structure=False),
+                          self.governance._revocations(conn, state['ontology_id']))
+            if validation_issues is not None:
+                state['issues'] = validation_issues
+        if 'configurations' not in state:
+            state['configurations'] = (inspect_gaps(self._graph(state, conn, inspect_structure=False),
+                state['task'], mode=state['mode'])['configurations'] if state.get('task') else [])
+        from ontology_assets.lifecycle_guard import project
+        return project(conn,state)
 
     def _request(self, conn, scope, request_id, operation, args):
         from ontology_assets.lifecycle_guard import guard_record
@@ -232,6 +377,13 @@ class TaskService:
 
     def message(self, session_id, *, text, expected_revision, request_id):
         _text(text, '任务描述')
+        holder = []
+        try:
+            return self._message(session_id, text, expected_revision, request_id, holder)
+        finally:
+            self._release(holder)
+
+    def _message(self, session_id, text, expected_revision, request_id, holder):
         with self._atomic() as conn:
             state = self._get(conn, session_id)
             replay = self._request(conn, session_id, request_id, 'message',
@@ -244,10 +396,10 @@ class TaskService:
                 raise TaskError('invalid_request', '该任务对话已达到上限，请开始新任务。')
             _clear(state)
             state['revision'] += 1
-            state['status'] = 'running'
             state['task_description'] = text
             state['messages'].append({'role': 'user', 'content': text})
             state['model_status'] = self.model.status()
+            self._begin(state, holder)
             self._put(conn, state)
         try:
             catalog = catalog_from_graph(graph)
@@ -265,7 +417,32 @@ class TaskService:
         except (TaskError, ValueError, OSError) as exc:
             state.update(status='error', error={'code': getattr(exc, 'code', 'generation_error'),
                 'message': '无法完成本次任务，请检查本体和连接后重试。'})
-        return self._finish(state, request_id)
+        except Exception:
+            self._unexpected(state)
+        return self._conclude(state, request_id)
+
+    def _unexpected(self, state):
+        """任何未预期的异常都落成可见的错误状态;细节只写服务端日志。"""
+        _LOG.exception('机器人任务处理出现未预期的错误 session=%s', state['session_id'])
+        state.update(status='error', candidate=None, tree=None,
+                     error={'code': 'generation_error', 'message': INTERNAL_MESSAGE})
+
+    def _conclude(self, state, request_id):
+        try:
+            return self._finish(state, request_id)
+        except TaskError as exc:
+            if exc.code == 'session_conflict':
+                raise
+            _LOG.exception('机器人任务结果保存失败 session=%s', state['session_id'])
+        except Exception:
+            _LOG.exception('机器人任务结果保存失败 session=%s', state['session_id'])
+        # 完整结果写不进去:退而只把已保存的记录标为未完成,不让任务停在 running。
+        with self._atomic() as conn:
+            current = self._get(conn, state['session_id'], heal=False)
+            if current['revision'] != state['revision'] or current['status'] != 'running':
+                raise TaskError('session_conflict', '任务已变化，本次迟到结果不再生效。')
+            self._interrupt(conn, current, INTERNAL_MESSAGE)
+            return current
 
     def _project(self, state, graph, revocations):
         """DR-149: split optional applicability from required knowledge, without writes."""
@@ -338,10 +515,12 @@ class TaskService:
                  'unsupported': '该任务超出当前固定抓移放模板的能力。', 'error': '本次任务未完成，请查看错误提示。'}
         text = texts.get(state['status']) or '；'.join(i['message'] for i in state['issues']) or '请明确当前任务的对象和目标。'
         state['messages'].append({'role': 'assistant', 'content': text})
+        state.pop('running_since', None)
         with self._atomic() as conn:
-            current = self._get(conn, state['session_id'])
+            current = self._get(conn, state['session_id'], heal=False)
             if current['revision'] != state['revision']:
                 raise TaskError('session_conflict', '任务已变化，本次迟到结果不再生效。')
+            self._close_runs(conn, state['session_id'])
             self._put(conn, state)
             return self._reply(conn, state['session_id'], request_id, state)
 
@@ -415,6 +594,13 @@ class TaskService:
                           expected_revision, request_id)
 
     def _edit(self, sid, operation, args, revision, request_id):
+        holder = []
+        try:
+            return self._edit_held(sid, operation, args, revision, request_id, holder)
+        finally:
+            self._release(holder)
+
+    def _edit_held(self, sid, operation, args, revision, request_id, holder):
         with self._atomic() as conn:
             state = self._get(conn, sid)
             replay = self._request(conn, sid, request_id, operation, {**args, 'revision': revision})
@@ -460,7 +646,7 @@ class TaskService:
                 state['messages'].append({'role': 'user', 'content': '明确选择' + ENTITY_FIELDS[field][1] + '：' + str(selected)})
             _clear(state)
             state['revision'] += 1
-            state['status'] = 'running'
+            self._begin(state, holder)
             self._put(conn, state)
         try:
             self._evaluate(state)
@@ -475,7 +661,9 @@ class TaskService:
                 'message': '信息已保存，但当前本体尚未满足行为树应用要求，请重新检查后继续。'
                     if code == 'application_not_ready' else
                     '信息已保存，但暂时无法生成行为树。请检查本体内容后重试。'})
-        return self._finish(state, request_id)
+        except Exception:
+            self._unexpected(state)
+        return self._conclude(state, request_id)
 
     def read_candidate(self, session_id, *, expected_revision, run_id=None, artifact_id=None):
         state = self.get(session_id)

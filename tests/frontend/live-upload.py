@@ -8,7 +8,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tests.browser_runtime import browser_executable, close_browser, managed_playwright  # noqa: E402
+from tests.browser_runtime import close_browser, launch_chromium, managed_playwright  # noqa: E402
 
 
 async def run(args):
@@ -24,8 +24,7 @@ async def run(args):
             raise AssertionError(label)
 
     async with managed_playwright() as pw:
-        executable = browser_executable()
-        browser = await pw.chromium.launch(executable_path=executable)
+        browser = await launch_chromium(pw)
         context = await browser.new_context(viewport={"width": 1440, "height": 1000})
         page = await context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))

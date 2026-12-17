@@ -1,5 +1,6 @@
 """Read-only RDF instance and executable structure projections — DR-150."""
 from rdflib import Literal, OWL, RDF, RDFS, URIRef
+from rdflib.exceptions import UniquenessError
 
 from .graph import CLASSES, S
 from .semantics import xml_from_graph
@@ -50,7 +51,8 @@ def behavior_tree(graph):
         raise ValueError('行为树规模超过视图上限。')
     try:
         root = xml_from_graph(graph)
-    except (TypeError, ValueError, AttributeError) as exc:
+    except (TypeError, ValueError, AttributeError, UniquenessError) as exc:
+        # 同一属性出现多个值时 rdflib 抛 UniquenessError(不是 ValueError),同样属于绑定不完整。
         raise ValueError('当前本体的流程或参数绑定不完整，无法显示行为树。') from exc
     count = 0
 

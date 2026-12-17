@@ -25,9 +25,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -419,12 +421,49 @@ def declared_channel(db, ct, ck, pt, pk):
     return {'state': 'none'}
 
 
+def _object_index(ir):
+    """关系端点可能写对象标识,也可能写名称:标识优先;多个对象重名时这个名称不指向任何一个。
+    对象的表取 table,没有时取 tables 的第一张(本脚本独立运行,不依赖服务端模块)。"""
+    objects = [o for o in ir.get("objects") or [] if isinstance(o, dict)]
+    objs, repeated = {}, set()
+    for o in objects:
+        name = o.get("name")
+        if name in objs:
+            repeated.add(name)
+        elif name:
+            objs[name] = o
+    for name in repeated:
+        del objs[name]
+    objs.update({o["id"]: o for o in objects if o.get("id")})
+
+    def table(n):
+        o = objs.get(n) or {}
+        tables = o.get("tables") or []
+        tables = [tables] if isinstance(tables, str) else tables
+        return o.get("table") or next((t for t in tables if isinstance(t, str) and t), None) or n
+    return objs, table
+
+
+def _write_json(path, value):
+    """先写同目录临时文件再替换:中途失败不会留下半截文件,原文件保持不变。"""
+    target = Path(path).resolve()
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                         prefix=".cross_check-", suffix=".json", delete=False) as fh:
+            tmp = fh.name
+            json.dump(value, fh, ensure_ascii=False, indent=1, default=str)
+        os.replace(tmp, target)
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def check(ir, db):
     scenario = ir.get("scenario")
     contracts = scenario.get("code_contracts") if isinstance(scenario, dict) else None
     scopes = (contracts or {}).get("codebooks") or []
-    objs = {o.get("name"): o for o in ir.get("objects") or []}
-    table = lambda n: (objs.get(n) or {}).get("table") or n
+    objs, table = _object_index(ir)
     rels = ir.get("relations") or []
     hubs = hub_keys(db)
     verified_pairs = {(table(r.get("source_concept")), table(r.get("target_concept")))
@@ -432,6 +471,9 @@ def check(ir, db):
     out = []
     for i, r in enumerate(rels):
         ev = r.get("evidence") or {}
+        # 注册动作绑定由配置和目标对象核对，没有可按数据行复核的连接键。
+        if ev.get("source") == "action_registry" and (objs.get(r.get("source_concept")) or {}).get("kind") == "action":
+            continue
         ct, pt = table(r.get("source_concept")), table(r.get("target_concept"))
         ck, pk = ev.get("child_key") or "", ev.get("parent_key") or ""
         if not ck or not pk:
@@ -527,8 +569,7 @@ def apply(ir, rows):
 
 def usable_relations(ir, rows, db):
     """清洗沿用的关系:已验证且未被推翻的,以及按判别条件成立的候选。"""
-    objs = {o.get("name"): o for o in ir.get("objects") or []}
-    table = lambda n: (objs.get(n) or {}).get("table") or n
+    objs, table = _object_index(ir)
     rels = ir.get("relations") or []
     out = []
     for row in rows:
@@ -578,7 +619,7 @@ def main(argv=None):
     ap.add_argument("--clean", action="store_true", help="同时生成数据清洗规则(编码冲突、异常编码值、孤儿记录、迁移遗留空表、注释编码)")
     ap.add_argument("--comments", help="含 _dm_columns 字段注释的 SQLite(缺省用 --db 本身)")
     a = ap.parse_args(argv)
-    with open(a.ir, encoding="utf-8") as fh:
+    with open(a.ir, encoding="utf-8-sig") as fh:          # 记事本等工具保存的文件带 BOM
         ir = json.load(fh)
     db = Db(a.db)
     ccon = None
@@ -598,14 +639,12 @@ def main(argv=None):
             ccon.close()
         db.con.close()
     if a.report:
-        with open(a.report, "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=1, default=str)
+        _write_json(a.report, report)
     if a.apply:
         out = apply(ir, rows)
         if a.clean:
             out = apply_cleaning(out, report["cleaning"])
-        with open(a.apply, "w", encoding="utf-8") as fh:
-            json.dump(out, fh, ensure_ascii=False, indent=1, default=str)
+        _write_json(a.apply, out)
     print(json.dumps(summary, ensure_ascii=False, indent=1, default=str))
     return 0
 

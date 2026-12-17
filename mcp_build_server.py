@@ -32,9 +32,10 @@ import re
 import time
 import urllib.parse
 
-from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _default_base, _log, request_json, serve
+from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _log, request_json, serve
+from runtime_settings import _default_base as _default_base, service_url
 
-BASE = (os.environ.get("DATAMIND_URL") or _default_base()).rstrip("/")
+BASE = service_url()
 _SERVICE = "datamind-build"
 
 
