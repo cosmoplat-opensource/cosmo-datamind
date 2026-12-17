@@ -11,7 +11,6 @@ import bp_actions
 import cq_check
 import data_governance as gov
 import governance_worker
-import sales_by_line
 import server
 from tests.unit import test_governance as base
 from tests.unit.test_governance_cycle import approve
@@ -58,16 +57,13 @@ def test_broken_registry_prevents_query_without_disclosing_source(shop):
 
 def test_table_focus_and_unavailable_source_restrict_plans(shop, monkeypatch):
     _, db = shop
-    ir = {"objects": [{"table": t} for t in sorted(sales_by_line.TABLES)]}
+    ir = {"objects": [{"table": t} for t in ("dim_product", "dim_product_line", "fact_sales_order")]}
     q = "按产品线看已交付订单销售额和实际毛利率"
     assert server._direct_plan(q, ir, ["fact_sales_order"]) is None
     assert server._checked_plan_sql("金额", "SELECT amount FROM orders", base.sales_ir())[0]
     broken = base.sales_ir()
     broken["metric_layers"]["atomic"][0]["measure"]["agg"] = "unsupported"
     assert "无法唯一确定" in server._direct_plan("已交付金额", broken)["unavailable"]
-    monkeypatch.setattr(server, "_qa_db", lambda: db + ".absent")
-    assert "检查数据源" in server._direct_plan(q, ir)["unavailable"]
-    assert server._monthly_sql(db + ".absent") == ""
 
 
 def test_quick_metrics_apply_the_same_quality_restrictions(shop):

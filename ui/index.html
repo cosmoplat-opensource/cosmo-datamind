@@ -1536,7 +1536,7 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;disposeCharts($('#dq_stream'));$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
- return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/(^| · )(收入|毛利)_万$/,"$1$2（万元）");
+ return String(name).replace(/_pct$/,"（%）").replace(/_万元?$/,"（万元）").replace(/_元$/,"（元）");
 }
 function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.rows||[];
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
@@ -1545,17 +1545,17 @@ function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(r)};const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
- else if(ys.some(y=>/毛利率_pct$/.test(y))&&ys.some(y=>/_元$|^(收入|毛利)_万$/.test(y))){
+ else if(ys.some(y=>/_pct$/.test(y))&&ys.some(y=>/_元$|_万元?$/.test(y))){
   const cs=chartSeries(r.data,ch);
-  const moneyUnit=ys.some(y=>/_元$/.test(y))?'元':'万元';
+  const moneyUnit=ys.some(y=>/_万元?$/.test(y))?'万元':'元';
   const axis={type:"value",...AX,nameTextStyle:{color:"#475569",fontSize:13}};
   const compact=cs.cats.length<=5;
   mk(el,{baseOption:{animation:false,grid:{top:70,left:14,right:16,bottom:12,containLabel:true},
    legend:{type:'scroll',textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis",confine:true},
    xAxis:{type:"category",data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
    yAxis:[{...axis,name:'金额（'+moneyUnit+'）',nameTextStyle:{...axis.nameTextStyle,align:'left'}},
-          {...axis,name:"毛利率（%）",nameTextStyle:{...axis.nameTextStyle,align:'right'},splitLine:{show:false}}],
-   series:cs.series.map(z=>{const rate=/毛利率_pct$/.test(z.name);
+          {...axis,name:dqColumn(ys.find(y=>/_pct$/.test(y))),nameTextStyle:{...axis.nameTextStyle,align:'right'},splitLine:{show:false}}],
+   series:cs.series.map(z=>{const rate=/_pct$/.test(z.name);
     return {...z,name:dqColumn(z.name),type:rate?"line":"bar",yAxisIndex:rate?1:0,
      itemStyle:{color:rate?"#b9500d":"#2362aa"},symbolSize:9,connectNulls:false};})},
    media:[{query:{maxWidth:470},option:{
@@ -1569,7 +1569,7 @@ function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(
     yAxis:[{nameTextStyle:{align:'left',fontSize:13}},{nameTextStyle:{align:'right',fontSize:13}}],
     xAxis:{axisLabel:{interval:'auto',rotate:0,hideOverlap:true}}
    }}]});}
- else if(ys.length===1&&/毛利率_pct$/.test(ys[0])){
+ else if(ys.length===1&&/_pct$/.test(ys[0])){
   const cs=chartSeries(r.data,ch);
   const labels=cs.series.length===1 && cs.cats.length<=Math.floor(el.clientWidth/100);
   mk(el,{animation:false,grid:{top:62,left:12,right:16,bottom:10,containLabel:true},

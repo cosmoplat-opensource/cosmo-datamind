@@ -1,6 +1,7 @@
 """Run directly in an isolated workdir. No online model and no production data."""
 
 from contextlib import ExitStack, closing, contextmanager
+import json
 import os
 from pathlib import Path
 import shutil
@@ -39,7 +40,8 @@ def governance_page(evaluate=False, *, tutorial=False):
         if tutorial:
             import quick_build
 
-            ir = quick_build.build(str(db), str(work / "built_myfirst.json"), "我的第一张本体")
+            metrics = json.loads((ROOT / "examples/sample_metrics.json").read_text(encoding="utf-8"))
+            ir = quick_build.build(str(db), str(work / "built_myfirst.json"), "我的第一张本体", metrics=metrics)
             assert len(ir["objects"]) == len(ir["relations"]) == 6
             assert sum(r["status"] == "verified" for r in ir["relations"]) == 4
         import server

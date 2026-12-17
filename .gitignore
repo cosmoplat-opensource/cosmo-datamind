@@ -35,6 +35,8 @@ workdir/edits_*.json
 # 编辑栈留底(server.py rebuild 时改名而非删除),属运行期产物
 workdir/*.discarded
 workdir/viz_boards.json
+# 领域资产库(导入 server 时在工作目录下建立),运行期产物
+workdir/domain_assets/
 
 # ── 用户上传与派生库 ────────────────────────────────────
 workdir/uploads.db

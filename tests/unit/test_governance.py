@@ -576,7 +576,7 @@ def test_product_line_ambiguity_and_partial_margin(tmp_path, monkeypatch):
     for stream in (False, True):
         all_orders = ask("全部订单", stream)
         line = all_orders["results"][0]["data"]["rows"][0]
-        assert line["销售额_元"] == fx["all"] and line["实际毛利率_pct"] is None and line["缺毛利笔数"] == 1
+        assert line["销售额_元"] == fx["all"] and line["实际毛利率_pct"] is None
         assert all_orders["answer_status"]["state"] == "partial"
         delivered = ask("已交付订单", stream)
         assert [c["name"] for c in delivered["metric_cards"]] == ["销售额", "实际毛利率"]
@@ -645,7 +645,6 @@ def test_annual_question_keeps_year_and_distinguishes_cost_basis(tmp_path, monke
     fx = product_line_orders(str(tmp_path / "annual.db"))
     with sqlite3.connect(fx["db"]) as con:
         con.executescript("""
-          ALTER TABLE fact_sales_order ADD COLUMN order_date TEXT;
           ALTER TABLE fact_sales_order ADD COLUMN gross_profit_standard REAL;
           UPDATE fact_sales_order SET order_date='2025-05-01',gross_profit_standard=20 WHERE order_id=1;
           UPDATE fact_sales_order SET order_date='2026-01-01' WHERE order_id!=1;

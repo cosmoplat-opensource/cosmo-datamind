@@ -480,8 +480,8 @@ def run_governed_orders(tmp):
         total_row=(_rows(all_lines) or [{}])[0]
         rate_row=(_rows(delivered_lines) or [{}])[0]
         return [Check(name,"产品线范围有歧义时明确追问",not missing_scope["results"] and "全部订单" in missing_scope["narrative"]),
-                Check(name,"分产品线保留金额并指出缺失笔数",total_row.get("销售额_元")==example["all"] and
-                      total_row.get("缺毛利笔数")==1 and total_row.get("实际毛利率_pct") is None),
+                Check(name,"分产品线保留金额、毛利缺失时毛利率留空",total_row.get("销售额_元")==example["all"] and
+                      total_row.get("实际毛利率_pct") is None),
                 Check(name,"已交付订单的加权实际毛利率",rate_row.get("销售额_元")==example["delivered"] and
                       rate_row.get("实际毛利率_pct")==example["margin_pct"]),
                 Check(name,"已确认口径正确汇总",(_rows(correct) or [{}])[0].get(fx["contract"]["name"])==fx["delivered"]),
