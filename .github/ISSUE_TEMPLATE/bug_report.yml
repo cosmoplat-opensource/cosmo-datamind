@@ -1,0 +1,40 @@
+name: 问题报告 / Bug report
+description: 报错、结果不对或页面异常 / Something is broken or a number looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安全问题请不要在这里提交，按 SECURITY.md 私下报告。请勿粘贴密钥或真实业务数据。
+        Do not report security issues here; see SECURITY.md. Do not paste keys or real business data.
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 期望看到什么，实际看到什么 / What you expected and what you saw
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 用的数据库、本体、问句，或调用的接口 / Database, ontology, question or API call
+      placeholder: |
+        1. DATAMIND_DB=examples/demo_metrics.db python server.py
+        2. 深度问数中输入 "…"
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: SQL、日志或截图 / SQL, logs or screenshots
+      description: 问数结果请附“查看 SQL”中的语句 / For answers, include the SQL from “查看 SQL”
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: git 提交号或发布版本，以及 Python 和操作系统版本 / Commit or release, Python and OS
+    validations:
+      required: true

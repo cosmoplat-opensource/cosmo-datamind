@@ -208,6 +208,29 @@ jobs:
           path: ${{ runner.temp }}/datamind-deploy/upload.json
           if-no-files-found: warn
 
+  container:
+    name: 容器镜像构建与启动验收
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: 构建镜像
+        run: docker build -t cosmo-datamind:ci .
+      - name: 启动并检查健康接口与首页
+        run: |
+          docker run -d --name datamind -p 127.0.0.1:8092:8092 cosmo-datamind:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8092/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8092/api/health
+          curl -fsS -o /dev/null http://127.0.0.1:8092/
+          test "$(docker inspect -f '{{.Config.User}}' datamind)" = datamind
+          if docker exec datamind test -e /app/.env; then echo "镜像中不应包含 .env"; exit 1; fi
+          if docker exec datamind test -e /app/tests; then echo "镜像中不应包含测试目录"; exit 1; fi
+      - if: always()
+        run: docker logs datamind || true
+
   browser:
     name: 桌面与窄屏浏览器验收
     runs-on: ubuntu-24.04

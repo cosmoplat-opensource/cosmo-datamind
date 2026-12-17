@@ -1,0 +1,40 @@
+# 版本库、虚拟环境与本机配置
+.git
+.github
+.venv
+venv
+.env
+.env.*
+!.env.example
+**/__pycache__
+*.pyc
+.check-results
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.coverage*
+
+# 测试与开发材料不随镜像分发
+tests
+test_all.py
+test_ui.py
+test_ui_ops.py
+
+# 运行期产物与凭据（与 .gitignore 保持一致）
+workdir/conn_secrets.json
+workdir/.conn_key
+workdir/engine_config.json
+workdir/build_connections.json
+workdir/ath_state
+workdir/build_jobs
+workdir/uploads.db
+workdir/*.log
+workdir/*.discarded
+workdir/domain_assets
+workdir/uploads_*
+workdir/chat_uploads
+workdir/samples
+workdir/custom_skills
+workdir/obs
+workdir/edits_*.json
+workdir/viz_boards.json

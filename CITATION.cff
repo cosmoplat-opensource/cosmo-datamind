@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use COSMO DataMind in your research, please cite it as below."
+title: "COSMO DataMind: an open-source ontology modelling and question-answering workbench for industrial data"
+type: software
+authors:
+  - family-names: Yu
+    given-names: Jinze
+    affiliation: "State Key Laboratory of Mass Personalized Customization System and Technology (Haier)"
+repository-code: "https://github.com/cosmoplat-opensource/cosmo-datamind"
+license: Apache-2.0
+keywords:
+  - ontology
+  - knowledge graph
+  - text-to-SQL
+  - semantic layer
+  - data governance
+  - industrial data
+  - MCP

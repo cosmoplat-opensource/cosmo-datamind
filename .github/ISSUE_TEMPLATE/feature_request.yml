@@ -1,0 +1,28 @@
+name: 功能建议 / Feature request
+description: 新功能、新数据源或改进建议 / A new feature, data source or improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题 / Problem
+      description: 在什么场景下遇到了什么困难 / The situation and what is hard today
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议的做法 / Proposal
+      description: 期望的行为；若涉及计算口径，请说明分子、分母和过滤条件 / Expected behaviour; for metrics, give numerator, denominator and filters
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的其他做法 / Alternatives considered
+  - type: checkboxes
+    id: help
+    attributes:
+      label: 参与 / Contribution
+      options:
+        - label: 我愿意提交 PR 实现它 / I'd like to submit a pull request for this
