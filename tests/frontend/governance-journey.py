@@ -85,7 +85,7 @@ def test_governance_journey():
             const options = echarts.getInstanceByDom(e).getOption();
             return [options.yAxis.map(y=>y.name),options.series.map(s=>[s.yAxisIndex,s.data.length])];
         }""")
-        assert axes == [["金额（元）", "毛利率（%）"], [[0, 4], [1, 4]]], axes
+        assert axes == [["金额（元）", "实际毛利率（%）"], [[0, 4], [1, 4]]], axes
         original_size = page.viewport_size
         page.set_viewport_size({"width": 320, "height": 720})
         chart.evaluate("""e=>{
@@ -103,7 +103,9 @@ def test_governance_journey():
             return [o.xAxis[0].data,bounds,c.getWidth()];
         }""")
         lines, bounds, width = labels
-        spans = {name: (start, end) for name, start, end in bounds}
+        spans: dict = {}
+        for name, start, end in bounds:  # 坐标轴名先于同名图例绘制,取先出现的一个
+            spans.setdefault(name, (start, end))
         assert all(line in spans for line in lines) and len(lines) == 4, labels
         left, right = (spans[title] for title in axes[0])
         assert 0 <= left[0] < left[1] < right[0] < right[1] <= width, labels
@@ -113,7 +115,7 @@ def test_governance_journey():
             page.locator("#dq_stream .dq-res:has(.chart)").first.screenshot(
                 animations="disabled", path=str(Path(os.environ["DATAMIND_PROOF_DIR"]) / "by-line.png")
             )
-        # 用与月度查询相同的别名检查单位，不得把金额和比率绘制在同一数轴上。
+        # 按列名单位后缀分轴（含历史记录中的「_万」写法），不得把金额和比率绘制在同一数轴上。
         units = page.evaluate("""() => {
             const el = document.createElement("div");
             el.style.cssText = "width:300px;height:260px";

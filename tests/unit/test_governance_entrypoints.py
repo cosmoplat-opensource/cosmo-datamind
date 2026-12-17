@@ -67,7 +67,6 @@ def test_table_focus_and_unavailable_source_restrict_plans(shop, monkeypatch):
     assert "无法唯一确定" in server._direct_plan("已交付金额", broken)["unavailable"]
     monkeypatch.setattr(server, "_qa_db", lambda: db + ".absent")
     assert "检查数据源" in server._direct_plan(q, ir)["unavailable"]
-    assert server._monthly_sql(db + ".absent") == ""
 
 
 def test_quick_metrics_apply_the_same_quality_restrictions(shop):

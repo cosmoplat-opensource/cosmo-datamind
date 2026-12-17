@@ -75,7 +75,7 @@
 | `bp_governance.py`、`data_governance.py` | 字段标准、质量规则、版本审核与预警 | DR-195 |
 | `governance_model.py`、`governance_reports.py`、`governance_worker.py` | 术语消歧、图谱标注、变更影响和定时复查 | DR-195 |
 | `query_evidence.py` | 查询结构、字段血缘、指标适用范围与跨表追溯 | DR-195 |
-| `monthly_metrics.py`、`sales_by_line.py` | 月度指标、产品线汇总及计算完整性判定 | DR-195 |
+| `sales_by_line.py` | 产品线汇总及计算完整性判定(月度指标已改由指标契约编译,见 DR-202) | DR-195 |
 | `bp_engine.py` | 提供本体引擎的配置和连接检查接口，运行时状态由 `srv_engine` 管理 | DR-043 |
 | `srv_actions.py` | 读取动作注册表和执行记录，检查调用参数 | DR-043/020 |
 | `bp_actions.py` | 提供动作类型查询、动作申请和审批接口 | DR-043/020 |

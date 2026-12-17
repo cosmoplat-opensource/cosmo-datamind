@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""quick_build.py <sqlite.db> <out_ir.json> <图谱名> [动作类型文件] [本轮表名 JSON 列表]
+"""quick_build.py <sqlite.db> <out_ir.json> <图谱名> [动作类型文件] [本轮表名 JSON 列表] [--metrics 指标定义.json]
 数据驱动快速建本体(沿用平台反幻觉规则):表→对象;关系=声明FK ∪ (命名配对+取值重叠≥60%→verified,否则candidate)。
 产物为 DataMind 图谱 IR,可直接在 UI 可视化;深加工可再走 ontology-build / gov-app-ontology-build 技能。
 
 结构(IR-007/DR-045):CLI/构建逻辑收进 build() + `if __name__=="__main__"` 守卫,
-纯函数(key_stem/key_name_ok)与 build() 均可被测试/编程调用;server 子进程调用行为不变。"""
+纯函数(key_stem/key_name_ok)与 build() 均可被测试/编程调用;server 子进程调用行为不变。
+--metrics:登记一份指标契约(JSON 列表,DR-054/DR-202)。表和列须在本库中存在,组合指标的输入须一并登记;
+指标以 candidate 状态写入,核验与人工确认照常走指标流程。"""
 import json, os, re, sqlite3, sys
 from pathlib import Path
 import tempfile
@@ -84,19 +86,40 @@ def _checked_paths(db, out):
     return db_p, out_p
 
 
-def build(db, out, name, action_types=None, tables=None, source=None):
+def build(db, out, name, action_types=None, tables=None, source=None, metrics=None):
     """Serialize in-process builds and close the read snapshot on every exit path."""
     global con
     with _BUILD_LOCK:
         try:
-            return _build(db, out, name, action_types, tables, source)
+            return _build(db, out, name, action_types, tables, source, metrics)
         finally:
             if con is not None:
                 con.close()
                 con = None
 
 
-def _build(db, out, name, action_types=None, tables=None, source=None):
+def register_metrics(ir, db, definitions):
+    """把指标定义并入 ir["metric_layers"]:逐条归一校验,表或列不在本库中时报错,不静默丢弃。"""
+    import metric_contract
+    if not isinstance(definitions, list) or not all(isinstance(m, dict) for m in definitions) or len(definitions) > 200:
+        raise ValueError("指标定义须为不超过 200 项的对象列表")
+    layers = ir.setdefault("metric_layers", {})
+    for m in definitions:
+        layer = m.get("layer") if m.get("layer") in metric_contract.LAYERS else "atomic"
+        layers.setdefault(layer, []).append({**m, "layer": layer, "status": "candidate"})
+    for m in definitions:
+        name = str(m.get("name") or m.get("id") or "?")
+        try:
+            c = metric_contract.normalize(m, ir)
+        except ValueError as exc:
+            raise ValueError(f"指标「{name}」:{exc}") from exc
+        missing = metric_contract.schema_missing(db, c)
+        if missing:
+            raise ValueError(f"指标「{name}」:{'；'.join(missing)}")
+    print(f"[quick_build] 登记指标 {len(definitions)} 个", flush=True)
+
+
+def _build(db, out, name, action_types=None, tables=None, source=None, metrics=None):
     """数据驱动构建一张图谱 IR,写入 out 并返回 ir(供测试/编程调用)。"""
     global con, cols_of, pk_of
     db, out = _checked_paths(db, out)
@@ -286,6 +309,8 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
         action_ontology.project_registered_actions(ir, action_types, bound_only=bool(tables))
     print(f"[quick_build] 最终对象 {len(ir['objects'])} 个 · 关系 {len(ir['relations'])} 条 · "
           f"动作 {ir['scenario'].get('action_count', 0)} 个", flush=True)
+    if metrics is not None:
+        register_metrics(ir, db, metrics)
     if source is not None:
         if not isinstance(source, dict) or not isinstance(source.get('id'), str):
             raise ValueError('source 须包含登记的数据源 id')
@@ -317,6 +342,17 @@ def _declared_links(table, primary_keys):
 
 
 if __name__ == "__main__":
+    _metrics = None
+    if "--metrics" in sys.argv:
+        _at = sys.argv.index("--metrics")
+        if _at + 1 >= len(sys.argv):
+            print("[quick_build] 参数错误:--metrics 后须给出指标定义文件", file=sys.stderr); sys.exit(2)
+        try:
+            with open(sys.argv[_at + 1], encoding="utf-8") as _fp:
+                _metrics = json.load(_fp)
+        except (OSError, ValueError) as e:
+            print(f"[quick_build] 参数错误:无法读取指标定义文件:{e}", file=sys.stderr); sys.exit(2)
+        del sys.argv[_at:_at + 2]
     if len(sys.argv) < 4:
         print(__doc__.splitlines()[0], file=sys.stderr); sys.exit(2)
     try:
@@ -324,6 +360,7 @@ if __name__ == "__main__":
         if _tables is not None and not (isinstance(_tables, list) and all(isinstance(t, str) for t in _tables)):
             raise ValueError("本轮表清单须为表名字符串组成的 JSON 列表")
         _source = json.loads(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else None
-        build(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None, _tables, _source)
+        build(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None, _tables, _source,
+              _metrics)
     except ValueError as e:            # 路径检查不过:给一行清楚的原因,不抛裸栈
         print(f"[quick_build] 参数错误:{e}", file=sys.stderr); sys.exit(2)

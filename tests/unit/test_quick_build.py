@@ -224,3 +224,31 @@ def test_invalid_command_line_returns_usage_error(monkeypatch, capsys):
         with pytest.raises(SystemExit) as error:
             runpy.run_path(quick_build.__file__, run_name="__main__")
         assert error.value.code == 2 and capsys.readouterr().err
+
+
+def test_metric_definitions_are_registered_or_rejected_by_name(make_sqlite, tmp_path, monkeypatch, capsys):
+    import runpy
+    import sys
+    import pytest
+
+    db = str(make_sqlite({"orders": ("id INTEGER PRIMARY KEY, day TEXT, amount REAL", [(1, "2026-01-02", 5)])}))
+    base = {"table": "orders", "time": {"col": "day", "grain": "month"}}
+    good = [{**base, "id": "a", "name": "金额", "measure": {"col": "amount", "agg": "sum"}},
+            {"id": "d", "name": "翻倍", "layer": "composite", "measure": {"agg": "formula"},
+             "inputs": ["a"], "formula": "金额 * 2"}]
+    ir = quick_build.build(db, str(tmp_path / "ok.json"), "t", metrics=good)
+    assert [m["name"] for m in ir["metric_layers"]["composite"]] == ["翻倍"]
+    for bad, reason in (({"x": 1}, "对象列表"), ([{**good[0], "measure": {"col": "amount", "agg": "median"}}], "指标「金额」"),
+                        ([{**good[0], "measure": {"col": "nope", "agg": "sum"}}], "指标「金额」")):
+        with pytest.raises(ValueError, match=reason):
+            quick_build.register_metrics({}, db, bad)
+    spec = tmp_path / "metrics.json"
+    spec.write_text(json.dumps(good), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["quick_build.py", db, str(tmp_path / "cli.json"), "t", "--metrics", str(spec)])
+    runpy.run_path(quick_build.__file__, run_name="__main__")
+    assert json.loads((tmp_path / "cli.json").read_text())["metric_layers"]["atomic"][0]["name"] == "金额"
+    for args in (["--metrics"], ["--metrics", str(tmp_path / "absent.json")]):
+        monkeypatch.setattr(sys, "argv", ["quick_build.py", db, "o", "t", *args])
+        with pytest.raises(SystemExit) as error:
+            runpy.run_path(quick_build.__file__, run_name="__main__")
+        assert error.value.code == 2 and "指标定义文件" in capsys.readouterr().err

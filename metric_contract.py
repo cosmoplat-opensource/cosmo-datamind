@@ -37,7 +37,9 @@ import cq_check
 import ir_shape
 from srv_context import ro_connect, sql_is_readonly
 
-AGGS = ("ratio", "period_end", "sum", "count", "count_distinct", "avg", "min", "max")
+AGGS = ("ratio", "period_end", "formula", "sum", "count", "count_distinct", "avg", "min", "max")
+# 组合指标(formula)可引用的输入聚合:同表、同时间列、同过滤条件的基础指标
+PART_AGGS = ("sum", "count", "count_distinct", "avg", "min", "max")
 FILTER_OPS = ("=", "!=", ">", ">=", "<", "<=", "in", "not_in", "is_null", "not_null")
 GRAINS = ("day", "month", "quarter", "year")
 LAYERS = ("atomic", "derived", "composite")
@@ -159,7 +161,7 @@ def normalize(m, ir=None):
     agg = str(measure.get("agg") or "").strip().lower()
     if agg and agg not in AGGS:
         raise ValueError(f"聚合方式不合法:{agg}(允许 {'/'.join(AGGS)})")
-    if agg and not col and agg not in ("count",):
+    if agg and not col and agg not in ("count", "formula"):
         raise ValueError(f"指标「{name}」声明了聚合 {agg} 但缺少合法度量列")
     out["measure"] = {"col": col, "agg": agg}
     if agg == "ratio":
@@ -228,6 +230,13 @@ def normalize(m, ir=None):
         raise ValueError("指标输入应为不超过 20 项的标识列表")
     out["inputs"] = _clean_list(inputs, 20, 256)
     out["formula"] = str(m.get("formula") or "")[:400]
+    decimals = m.get("decimals")
+    if decimals is not None:
+        if not isinstance(decimals, int) or isinstance(decimals, bool) or not 0 <= decimals <= 6:
+            raise ValueError("decimals 应为 0 至 6 的整数")
+        out["decimals"] = decimals
+    if agg == "formula":
+        _normalize_formula(out, m, ir)
     for key in ("certified_by", "certified_at", "review_reason", "previous_certified_by", "previous_certified_at"):
         if m.get(key):
             out[key] = str(m[key])[:120]
@@ -237,6 +246,128 @@ def normalize(m, ir=None):
     if history:
         out["status_history"] = history[-STATUS_HISTORY_LIMIT:]     # 人工改状态的留痕随指标保留,重新核验不丢
     return out
+
+
+_FORMULA_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([^\W\d]\w*)|([-+*/()]))")
+
+
+def _formula_tokens(text):
+    tokens, pos, text = [], 0, str(text or "")
+    while pos < len(text):
+        if text[pos:].strip() == "":
+            break
+        hit = _FORMULA_TOKEN.match(text, pos)
+        if not hit:
+            raise ValueError(f"公式只能包含指标名、数字、四则运算和括号:{text[pos:pos + 10]}")
+        num, name, op = hit.groups()
+        tokens.append(("num", num) if num else ("name", name) if name else ("op", op))
+        pos = hit.end()
+    if not tokens or len(tokens) > 80:
+        raise ValueError("公式为空或过长")
+    return tokens
+
+
+def formula_sql(text, term):
+    """把「(销售额-成本)/销售额*100」编译成 SQL 表达式:term(指标名) 给出该输入的 SQL,
+    除法的分母为零时结果为空。只接受四则运算、括号、数字与指标名,不拼接任意文本。"""
+    tokens, i = _formula_tokens(text), 0
+
+    def peek():
+        return tokens[i] if i < len(tokens) else (None, None)
+
+    def take(kind=None, value=None):
+        nonlocal i
+        tok = peek()
+        if tok[0] is None or (kind and tok[0] != kind) or (value and tok[1] != value):
+            raise ValueError("公式结构不完整")
+        i += 1
+        return tok
+
+    def factor(depth):
+        if depth > 20:
+            raise ValueError("公式嵌套过深")
+        kind, value = peek()
+        if (kind, value) == ("op", "-"):
+            take()
+            return f"(-{factor(depth + 1)})"
+        if (kind, value) == ("op", "("):
+            take()
+            inner = expr(depth + 1)
+            take("op", ")")
+            return f"({inner})"
+        if kind == "num":
+            take()
+            return value
+        if kind == "name":
+            take()
+            return f"({term(value)})"
+        raise ValueError("公式结构不完整")
+
+    def product(depth):
+        left = factor(depth)
+        while peek() in (("op", "*"), ("op", "/")):
+            op = take()[1]
+            right = factor(depth)
+            left = f"{left} * {right}" if op == "*" else f"{left} * 1.0 / NULLIF({right}, 0)"
+        return left
+
+    def expr(depth):
+        left = product(depth)
+        while peek() in (("op", "+"), ("op", "-")):
+            op = take()[1]
+            left = f"{left} {op} {product(depth)}"
+        return left
+
+    sql = expr(0)
+    if i != len(tokens):
+        raise ValueError("公式结构不完整")
+    return sql
+
+
+def _normalize_formula(out, m, ir):
+    """组合指标:inputs 列出引用的基础指标(标识或名称),formula 用这些名称写四则运算。
+    输入须与本指标同表、同时间列、同过滤条件;解析结果存进 measure.parts,编译时不再需要图谱。"""
+    names = [t[1] for t in _formula_tokens(out["formula"]) if t[0] == "name"]
+    given = (m.get("measure") or {}).get("parts")
+    parts = {}
+    if isinstance(given, dict) and given:
+        for name, part in given.items():
+            if not isinstance(part, dict) or part.get("agg") not in PART_AGGS:
+                raise ValueError("组合指标的输入聚合不合法")
+            col = _ident(part.get("col"))
+            if part.get("col") and not col or (part["agg"] != "count" and not col):
+                raise ValueError("组合指标的输入列不合法")
+            parts[str(name)] = {"col": col, "agg": part["agg"], "unit": str(part.get("unit") or "")[:20]}
+            if isinstance(part.get("decimals"), int) and not isinstance(part["decimals"], bool) \
+                    and 0 <= part["decimals"] <= 6:
+                parts[str(name)]["decimals"] = part["decimals"]
+    else:
+        if not ir:
+            raise ValueError("组合指标需要在图谱中解析输入指标")
+        entries = [x for arr in ((ir.get("metric_layers") or {}).values()) if isinstance(arr, list)
+                   for x in arr if isinstance(x, dict)]
+        for ref in out["inputs"]:
+            found = [x for x in entries if x.get("id") == ref] or [x for x in entries if x.get("name") == ref]
+            if len(found) != 1:
+                raise ValueError(f"组合指标的输入「{ref}」{'不存在' if not found else '不唯一'}")
+            raw = found[0]
+            if ((raw.get("measure") or {}).get("agg")) not in PART_AGGS:
+                raise ValueError(f"组合指标的输入「{ref}」须为求和、计数、平均或最值类基础指标")
+            c = normalize(raw, ir)
+            if not out["table"]:
+                out["table"] = c["table"]
+            if not out["time"].get("col") and c["time"].get("col"):
+                out["time"] = dict(c["time"])
+            if (c["table"].lower(), c["time"].get("col")) != (out["table"].lower(), out["time"].get("col")) \
+                    or c["filters"] != out["filters"]:
+                raise ValueError(f"组合指标的输入「{ref}」须与本指标同表、同时间列、同过滤条件")
+            parts[c["name"]] = {"col": c["measure"]["col"], "agg": c["measure"]["agg"], "unit": c["unit"],
+                                **({"decimals": c["decimals"]} if "decimals" in c else {})}
+    missing = [n for n in names if n not in parts]
+    if missing or not names:
+        raise ValueError(f"公式引用了未登记为输入的指标:{'、'.join(missing) or '无'}")
+    formula_sql(out["formula"], lambda n: "0")
+    out["measure"]["parts"] = parts
 
 
 def _scalar(v):
@@ -399,12 +530,48 @@ def _closing_sql(c, grain, dimensions, order):
     return sql
 
 
-def compile_sql(contract, grain=None, dimensions=None, order=True):
+_PERIOD = {"day": r"\d{4}-\d{2}-\d{2}", "month": r"\d{4}-(?:0[1-9]|1[0-2])",
+           "quarter": r"\d{4}-Q[1-4]", "year": r"\d{4}"}
+
+
+def _numeric_count(column):
+    """SQLite 的 SUM 把文本当 0;只数有限数值,用于「输入不完整就不出结果」的判断。"""
+    return (f"COUNT(CASE WHEN typeof({column}) IN ('integer','real') AND {column} "
+            f"BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308 THEN 1 END)")
+
+
+def _part_sql(part):
+    col, agg = part.get("col"), part["agg"]
+    if agg == "count":
+        return f"COUNT({_q(col)})" if col else "COUNT(*)"
+    if agg == "count_distinct":
+        return f"COUNT(DISTINCT {_q(col)})"
+    return f"{agg.upper()}({_q(col)})"
+
+
+def _complete(cols):
+    """所有输入列在本组每一行都是数值时才算,有缺失或文本就留空,不按 0 估算。"""
+    checks = [f"{_numeric_count(_q(col))} = COUNT(*)" for col in dict.fromkeys(cols) if col]
+    return " AND ".join(checks)
+
+
+def _rounded(expr, decimals):
+    return f"ROUND({expr}, {decimals})" if isinstance(decimals, int) and not isinstance(decimals, bool) else expr
+
+
+def labelled(name, unit):
+    """结果列名带单位后缀(毛利率_pct、销售额_元),页面与摘要据此标注单位。"""
+    return str(name) + {"%": "_pct", "元": "_元", "万元": "_万元"}.get(unit or "", "")
+
+
+def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False):
     """由契约确定性生成 SQLite SQL。
 
     - 无 grain、无 dimensions:标量总量(用于与参照比对);
     - grain:按时间列分桶;dimensions:只接受绑定表自身列(跨表维度由问数链路经已验证
       关系 JOIN,不在此处自造 JOIN)。
+    - between=(起, 止):只取这段期间(按 grain 的期间写法,如 2026-04);
+    - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀。
     """
     c = normalize(contract)
     table, col, agg = _ident(c.get("table")), _ident((c.get("measure") or {}).get("col")), \
@@ -415,7 +582,19 @@ def compile_sql(contract, grain=None, dimensions=None, order=True):
         raise ValueError("指标缺少合法聚合方式,无法编译")
     if agg == "period_end":
         return _closing_sql(c, grain, dimensions or [], order)
-    if agg == "ratio":
+    extra = []
+    if agg == "formula":
+        parts = c["measure"]["parts"]
+        guard = _complete(p.get("col") for p in parts.values() if p["agg"] in ("sum", "avg", "min", "max"))
+        body = formula_sql(c["formula"], lambda n: _part_sql(parts[n]))
+        expr = f"CASE WHEN {guard} THEN {body} END" if guard else body
+        if inputs:
+            for name, part in parts.items():
+                own = _complete([part.get("col")] if part["agg"] in ("sum", "avg", "min", "max") else [])
+                value = _rounded(f"CASE WHEN {own} THEN {_part_sql(part)} END" if own else _part_sql(part),
+                                 part.get("decimals"))
+                extra.append(f"{value} AS {_alias(labelled(name, part.get('unit')) if units else name)}")
+    elif agg == "ratio":
         expr = ratio_expression(c, _q(col), _q(c["measure"]["denominator"]))
     elif agg == "count" and not col:
         expr = "COUNT(*)"
@@ -438,8 +617,18 @@ def compile_sql(contract, grain=None, dimensions=None, order=True):
             raise ValueError(f"维度列不合法:{d}")
         select.append(_q(di))
         group.append(str(len(select)))
-    select.append(f"{expr} AS {_alias(c.get('name') or 'value')}")
-    where = " AND ".join(_filter_sql(f) for f in (c.get("filters") or []))
+    select.extend(extra)
+    name = c.get('name') or 'value'
+    expr = _rounded(expr, c.get("decimals"))
+    select.append(f"{expr} AS {_alias(labelled(name, c.get('unit')) if units else name)}")
+    conditions = [_filter_sql(f) for f in (c.get("filters") or [])]
+    if between is not None:
+        if not grain or not isinstance(between, (list, tuple)) or len(between) != 2 or not all(
+                isinstance(v, str) and re.fullmatch(_PERIOD[grain], v) for v in between) or between[0] > between[1]:
+            raise ValueError("期间范围须按所选粒度书写,且起点不晚于终点")
+        bucket = _time_bucket(_ident((c.get("time") or {}).get("col")), grain)
+        conditions.append(f"{bucket} BETWEEN {_lit(between[0])} AND {_lit(between[1])}")
+    where = " AND ".join(conditions)
     sql = f"SELECT {', '.join(select)} FROM {_q(table)}"
     if where:
         sql += f" WHERE {where}"
@@ -482,6 +671,7 @@ def schema_missing(db_path, contract, *, connection=None):
     mc = measure.get("col")
     if mc:
         wanted.append(mc)
+    wanted += [p.get("col") for p in (measure.get("parts") or {}).values() if isinstance(p, dict)]
     wanted += [f.get("col") for f in (c.get("filters") or [])]
     tc = (c.get("time") or {}).get("col")
     if tc:
@@ -494,6 +684,7 @@ _ALGEBRA = {
     "sum": ("additive", "可以相加"), "count": ("additive", "可以相加"),
     "min": ("rollup", "可以从细粒度取最值上卷,不能相加"), "max": ("rollup", "可以从细粒度取最值上卷,不能相加"),
     "ratio": ("reconstructible", "分别汇总分子和分母后计算比率"),
+    "formula": ("reconstructible", "各输入分别汇总后按公式计算,不能直接相加或平均"),
     "period_end": ("semi_additive", "按对象汇总月末快照，跨月取最后一期"),
     "avg": ("reconstructible", "不能直接相加或再求平均,要用合计除以计数重算"),
     "count_distinct": ("opaque", "不能相加也不能上卷,换粒度要回到明细重算"),
@@ -515,6 +706,9 @@ def describe(contract):
     agg, col = (m.get("agg") or "").upper(), m.get("col") or "*"
     if agg == "RATIO":
         expr = f"{m.get('basis')}，{ratio_expression(contract, col, m.get('denominator'))}"
+    elif agg == "FORMULA":
+        expr = f"{contract.get('formula')}(" + "，".join(
+            f"{n}={_part_sql(p)}" for n, p in (m.get("parts") or {}).items()) + ")"
     elif agg == "PERIOD_END":
         expr = f"期末值 SUM({col})，按 {', '.join(m.get('keys') or [])} 取月末唯一快照，缺失或重复返回空值"
     elif agg == "COUNT_DISTINCT":

@@ -4969,8 +4969,8 @@
         "tests/unit/test_governance_metrics.py::test_invalid_measurements_are_never_aggregated_as_zero",
         "tests/unit/test_governance_boundaries.py::test_numeric_rule_rejects_nonfinite_storage",
         "tests/unit/test_governance_boundaries.py::test_blank_values_are_missing_in_profiles_and_cannot_prove_uniqueness",
-        "tests/unit/test_governance_metrics.py::test_actual_profit_precedes_cost_and_incomplete_month_is_partial",
-        "tests/unit/test_governance_metrics.py::test_bad_month_ranges_and_missing_fields",
+        "tests/unit/test_governance_metrics.py::test_incomplete_month_is_partial_and_named_per_metric",
+        "tests/unit/test_governance_metrics.py::test_bad_period_ranges_and_unresolvable_composites",
         "tests/unit/test_governance_metrics.py::test_monthly_output_on_either_schema",
         "tests/unit/test_governance_metrics.py::test_sales_by_line_clarification_and_unverified_answers",
         "tests/unit/test_governance_metrics.py::test_line_query_requires_keys_columns_and_requested_scope"

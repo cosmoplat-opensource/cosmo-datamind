@@ -32,7 +32,6 @@ import governance_model
 import data_governance
 import query_evidence
 import sales_by_line
-import monthly_metrics
 import qa_measure
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
@@ -3412,24 +3411,63 @@ def _verify_answer(question, ctx, sql, data):
     return new if new and new.strip() != sql.strip() and sql_is_readonly(new) else None
 
 
-def _monthly_sql(path, *, production=False, months=()):
-    table = 'fact_production_output' if production else 'fact_sales_order'
-    try:
-        with closing(ro_connect(path)) as conn:
-            fields = monthly_metrics.columns(conn, table)
-    except (OSError, sqlite3.Error):
-        return ''
-    return monthly_metrics.production_query(fields) if production else monthly_metrics.sales_query(fields, months)
+def _plan_status(plan, results):
+    """按计划逐条核对:每条分析都取到经过核验的结果才算回答完整。"""
+    labels = [a.get('title') or '分析' for a in (plan.get('analyses') or [])]
+    computed = [r.get('title', '分析') for r in results if r['data']['rows'] and not r.get('unverified')]
+    missing = [label for label in labels if label not in computed]
+    if not missing and computed:
+        return {'state': 'answered', 'basis': 'plan', 'requested': labels, 'computed': computed, 'reason': ''}
+    return {'state': 'partial' if computed else 'unanswered', 'basis': 'plan', 'requested': labels, 'computed': computed,
+            'reason': plan.get('unavailable') or '未获得可确认的结果' + (' · ' + '、'.join(missing) if missing else '')}
 
 
-def _record_answer_status(resp, question, plan, blocked=()):
-    definition = None
-    if resp['results'] and monthly_metrics.requested_margin(question):
-        months = monthly_metrics.month_range(question)
-        if months is not None:
-            definition = _monthly_sql(_qa_db(), months=months)
+def _contract_status(question, plan, results, ir):
+    """问到登记指标时按指标核对:
+    - 计划里由契约编译的分析(带 measures):逐个指标看每一期是否算出,部分期间缺失如实标出;
+    - 否则问题点到不可相加的登记指标(比率、组合公式)时,查询须按登记定义计算;
+      模型自写的查询只返回同名列的,口径待核对。"""
+    defs = {a["sql"]: a["measures"] for a in (plan.get("analyses") or []) if a.get("measures") and a.get("sql")}
+    if defs:
+        requested, computed, complete = [], [], True
+        for result in results:
+            measures = defs.get(result.get("sql"))
+            if not measures or result.get("unverified"):
+                continue
+            rows = result["data"]["rows"]
+            for name, col in measures.items():
+                if name in requested:
+                    continue
+                requested.append(name)
+                count = sum(row.get(col) is not None for row in rows)
+                if count:
+                    computed.append(name if count == len(rows) else "部分期间" + name)
+                complete = complete and bool(rows) and count == len(rows)
+        missing = [n for measures in defs.values() for n in measures if n not in requested]
+        requested += missing
+        if complete and not missing:
+            return {"state": "answered", "requested": requested, "computed": computed, "reason": "", "metrics": requested}
+        return {"state": "partial" if computed else "unanswered", "requested": requested, "computed": computed,
+                "metrics": requested,
+                "reason": plan.get("unavailable") or "部分期间的输入数据缺失、格式无效，或分母为零。无法计算的位置保留为空。"}
+    names = [c["name"] for c in _named_contracts(question, ir) if c["measure"]["agg"] in ("ratio", "formula")]
+    if not names:
+        return None
+    labelled = any(any(str(col).startswith(n) for n in names for col in r["data"]["columns"])
+                   for r in results if r["data"]["rows"])
+    if labelled:
+        return {"state": "unconfirmed", "requested": names, "computed": [], "metrics": names,
+                "reason": "查询返回了同名的比率列，计算口径需结合 SQL 核对。"}
+    return {"state": "unanswered", "requested": names, "computed": [], "metrics": names,
+            "returned": [r.get("title", "分析") for r in results if r["data"]["rows"]],
+            "reason": plan.get("unavailable") or f"请检查{'、'.join(names)}所需字段、分母、空值和查询范围。"}
+
+
+def _record_answer_status(resp, question, plan, blocked=(), ir=None):
     status = (sales_by_line.verified_status(question, resp["results"], plan)
-              or monthly_metrics.answer_status(question, plan, resp['results'], definition))
+              or _contract_status(question, plan, resp["results"], ir)
+              or _plan_status(plan, resp["results"]))
+
     issues = _public_reasons(blocked)
     if issues:
         # 各条说明多以句号结尾,直接用句号相连会出现「。。」
@@ -3439,9 +3477,10 @@ def _record_answer_status(resp, question, plan, blocked=()):
         resp["evidence_issues"]=issues
     resp['answer_status'] = status
     observability.count('qa.answer_status', state=status['state'])
-    if not issues and status['state'] != 'answered' and monthly_metrics.requested_margin(question):
-        label = {'partial': '所问指标仅部分算出', 'unanswered': '毛利率未算出',
-                 'unconfirmed': '毛利率口径待核对'}[status['state']]
+    if not issues and status['state'] != 'answered' and status.get('metrics'):
+        names = '、'.join(status['metrics'])
+        label = {'partial': '所问指标仅部分算出', 'unanswered': names + '未算出',
+                 'unconfirmed': names + '口径待核对'}[status['state']]
         resp['narrative'] = label + '。' + status['reason']
     return status['state'] == 'answered'
 
@@ -3591,19 +3630,6 @@ def fallback_plan(question, ir=None, focus_tables=None):
     if count_question:
         return {"analyses": [], "note": note,
                 "unavailable": "当前内置查询未覆盖该计数条件，或无法唯一确定目标表；请明确表和统计条件后重试。"}
-    if monthly_metrics.requested_margin(question):
-        if (focused and "fact_sales_order" not in focused) or (
-                objects and not any(o["table"].lower()=="fact_sales_order" for o in available)):
-            return {"analyses": [], "note": note, "unavailable": "所选范围未包含销售订单表，无法计算月度毛利率。"}
-        months = monthly_metrics.month_range(question)
-        if months is None:
-            return {"analyses": [], "note": note, "unavailable": "当前内置模板未覆盖所问毛利率的分组或筛选条件。"}
-        sql = _monthly_sql(_qa_db(), months=months)
-        if not sql:
-            return {"analyses": [], "note": note, "unavailable": "毛利率需要订单日期、销售金额，以及实际毛利或成本字段。"}
-        return {"analyses": [{"title": "月度销售毛利率", "sql": sql,
-                              "chart": {"type": "line", "x": "月", "y": ["毛利率_pct"]}}],
-                "note": note}
     # 排名没有日期和客户筛选条件，只能回答全体客户的订单金额排名。
     compact = re.sub(r"\s+", "", question).strip("。？！?!")
     if re.fullmatch(r"(?:请问|请|查询|查看|统计)?(?:按|各|每个)?客户的?(?:销售)?订单金额(?:排名|排行|排行榜)?", compact):
@@ -3611,30 +3637,60 @@ def fallback_plan(question, ir=None, focus_tables=None):
                   "sql": "SELECT c.cust_name 客户, round(sum(s.amount),2) 订单金额 FROM fact_sales_order s JOIN dim_customer c ON s.cust_id=c.cust_id GROUP BY c.cust_id,c.cust_name ORDER BY 订单金额 DESC LIMIT 50",
                   "chart": {"type": "bar", "x": "客户", "y": ["订单金额"]}})
         return {"analyses": p, "note": note}
-    # 下列模板按本体登记的指标契约逐月汇总全表。若还有时间范围、业务筛选或其他分组，不得用全期数据作答。
-    named, remaining = _monthly_contracts(compact, ir, focused)
+    # 下列模板按本体登记的指标契约逐月汇总全表。问题可以写明年月或年月区间;
+    # 若还有其他时间范围、业务筛选或分组，不得用全期数据作答。
+    named, remaining, gaps = _monthly_contracts(compact, ir, focused)
+    if gaps:
+        return {"analyses": [], "note": note, "unavailable": "；".join(gaps) + "。请核对数据源或本体中的指标登记。"}
+    span, remaining = _period_span(remaining)
+    # 「按订单月份」:月份前面可以带指标来源对象或其日期列的名称(取自本体与通用表/列词典)
+    owners = sorted({w for c in named for w in _time_owners(c, ir)}, key=len, reverse=True)
+    owner = ("(?:" + "|".join(map(re.escape, owners)) + ")?的?") if owners else ""
     # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
     # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
     remaining = re.sub(
         r"请问|请|帮我|查询|查看|查一下|看一下|看看|统计|汇总|合计|展示|列出|分析|计算|对比|比较|趋势|走势|变化|"
         r"如何|怎么样|是多少|有多少|多少|情况|数据|分别|一下|"
-        r"(?:按|各|每)?个?月(?:份|度)?|的|与|和|及|[，、,]", "", remaining)
+        rf"(?:按|各|每)?个?{owner}月(?:份|度)?|的|与|和|及|[，、,]", "", remaining)
+    if span is False:
+        return {"analyses": [], "note": note, "unavailable": "所问期间的起点晚于终点，请核对年月。"}
     if remaining or not named:
         return {"analyses": [], "note": note,
                 "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。"}
+    # 同时问到组合指标和它的输入(「收入和毛利率」):输入随组合指标一并列出,不另起一条查询
+    folded = {n for c in named if c["measure"]["agg"] == "formula" for n in c["measure"]["parts"]}
     for c in named:
-        p.append({"title": "月度" + c["name"], "sql": metric_contract.compile_sql(c, grain="month"),
-                  "chart": {"type": "line" if c["measure"]["agg"] == "ratio" else "bar", "x": "期间", "y": [c["name"]]}})
+        composite = c["measure"]["agg"] == "formula"
+        if not composite and c["name"] in folded:
+            continue
+        column = metric_contract.labelled(c["name"], c.get("unit"))
+        measures = {o["name"]: metric_contract.labelled(o["name"], c["measure"]["parts"][o["name"]].get("unit"))
+                    for o in named if composite and o["name"] in c["measure"]["parts"]}
+        measures[c["name"]] = column
+        p.append({"title": "月度" + c["name"],
+                  "sql": metric_contract.compile_sql(c, grain="month", between=span or None, inputs=composite, units=True),
+                  "chart": {"type": "line" if c["measure"]["agg"] in ("ratio", "formula") else "bar",
+                            "x": "期间", "y": [column]},
+                  "measures": measures})
     return {"analyses": p, "note": note, "unavailable": ""}
 
 
-def _monthly_contracts(question, ir, focused=()):
-    """问题里点到的、可按月计算的登记指标(名称或同义词,长词优先),以及去掉这些词后剩下的文字。
-    指标的来源表不在所选范围内、或列在当前库里不存在时不用。"""
-    db = _qa_db()
-    contracts = [c for _raw, c in metric_contract.registered(ir or {})
-                 if (c.get("time") or {}).get("col") and c["measure"]["agg"] != "period_end"
-                 and (not focused or c["table"].lower() in focused)]
+_PERIOD_TEXT = r"(\d{4})\s*(?:年|-)\s*(1[0-2]|0?[1-9])(?:月)?"
+
+
+def _period_span(text):
+    """问题里写明的年月或年月区间 → (('2026-04', '2026-05'), 去掉后的文字)。
+    没写返回 (None, 原文);起点晚于终点返回 (False, 去掉后的文字)。"""
+    hit = re.search(_PERIOD_TEXT + r"(?:(?:至|到|~|～)" + _PERIOD_TEXT + r")?", text)
+    if not hit:
+        return None, text
+    y1, m1, y2, m2 = hit.groups()
+    span = (f"{y1}-{int(m1):02d}", f"{y2 or y1}-{int(m2 or m1):02d}")
+    return (span if span[0] <= span[1] else False), text[:hit.start()] + text[hit.end():]
+
+
+def _metric_terms(question, contracts):
+    """问题里点到的指标(名称或同义词,长词优先、同一处文字只算一次)与去掉这些词后剩下的文字。"""
     terms = sorted(((w, i) for i, c in enumerate(contracts) for w in [c["name"], *c.get("synonyms", [])]
                     if isinstance(w, str) and len(w) >= 2), key=lambda t: -len(t[0]))
     rest, hits = question, []
@@ -3643,8 +3699,44 @@ def _monthly_contracts(question, ir, focused=()):
             rest = re.sub(re.escape(word), "", rest, flags=re.I)
             if i not in hits:
                 hits.append(i)
-    usable = [contracts[i] for i in hits if not metric_contract.schema_missing(db, contracts[i])]
-    return (usable if len(usable) == len(hits) else []), rest
+    return hits, rest
+
+
+def _named_contracts(question, ir):
+    """问题点到的登记指标(不论当前库能否计算)。"""
+    contracts = [c for _raw, c in metric_contract.registered(ir or {})]
+    hits, _ = _metric_terms(re.sub(r"\s+", "", question or ""), contracts)
+    return [contracts[i] for i in hits]
+
+
+def _time_owners(c, ir):
+    """指标时间列的业务叫法:来源对象的各种名称、时间列的中文名,去掉「日期/时间」字样。"""
+    import translate_cn
+    table, tcol = c["table"].lower(), (c.get("time") or {}).get("col")
+    words = {translate_cn.tr_table(table) or "", translate_cn.tr_col(tcol) or "" if tcol else ""}
+    for o in (ir or {}).get("objects", []):
+        if table not in {str(t).lower() for t in [o.get("table"), *ir_shape.table_bindings(o)] if t}:
+            continue
+        words.update(ir_shape.name_variants(o))
+        words.update(a.get("cn") or "" for a in (o.get("attrs") or []) if a.get("col") == tcol)
+    stems = {re.sub(r"(?:日期|时间|日)$", "", str(w)) for w in words}
+    return {w for w in stems if len(w) >= 2}
+
+
+def _monthly_contracts(question, ir, focused=()):
+    """问题里点到的、可按月计算的登记指标,去掉这些词后剩下的文字,以及无法计算的原因。
+    来源表不在所选范围内的指标不参与;登记的列在当前库里不存在时说明是哪个指标缺了哪一列。"""
+    db = _qa_db()
+    contracts = [c for _raw, c in metric_contract.registered(ir or {})
+                 if (c.get("time") or {}).get("col") and c["measure"]["agg"] != "period_end"
+                 and (not focused or c["table"].lower() in focused)]
+    hits, rest = _metric_terms(question, contracts)
+    gaps = []
+    for i in hits:
+        missing = metric_contract.schema_missing(db, contracts[i])
+        if missing:
+            gaps.append(f"「{contracts[i]['name']}」无法计算：" + "、".join(missing[:3]))
+    return ([] if gaps else [contracts[i] for i in hits]), rest, gaps
 
 def _result_limits(data):
     """区分查询返回上限与单元格长度限制。均不能据此推算完整结果。"""
@@ -3692,6 +3784,14 @@ def _ranked_result(result):
     return bool((sql and _outer_order_desc(sql)) or _RANK_WORDS.search(str(result.get("title") or "")))
 
 
+_UNIT_SUFFIXES = (("_pct", "%"), ("_万元", "万元"), ("_元", "元"))
+
+
+def _unit_suffix(name):
+    """结果列名的单位后缀(契约编译时按登记单位加上):毛利率_pct → ('_pct', '%')。"""
+    return next(((suffix, unit) for suffix, unit in _UNIT_SUFFIXES if str(name).endswith(suffix)), None)
+
+
 def _rule_summary(results):
     """按查询返回的行数和列名生成摘要，不推断趋势或成因。排序只认查询语句里写明的降序。"""
     summaries = []
@@ -3706,24 +3806,21 @@ def _rule_summary(results):
         # 降序排名报第一行;原先一律报最后一行,排名类问题给出的反而是最后一名
         ranked = _ranked_result(result)
         row = rows[0] if ranked else rows[-1]
-        if set(row) == {"月", "毛利率_pct", "收入_万", "毛利_万"} and row["月"] and all(
-            isinstance(row[name], (int, float)) for name in ("收入_万", "毛利_万", "毛利率_pct")
-        ):
-            summaries.append(
-                f"{row['月']} 的销售收入为 {row['收入_万']:.2f} 万元，"
-                f"毛利为 {row['毛利_万']:.2f} 万元，毛利率为 {row['毛利率_pct']:.2f}%。"
-            )
+        # 期间 + 若干带单位后缀的指标列(契约编译的结果):写成一句,如「2026-05 的销售额为 … 元，毛利率为 14.71%」
+        names = list(row)
+        if len(names) >= 2 and row[names[0]] and all(
+                _unit_suffix(n) and isinstance(row[n], (int, float)) and not isinstance(row[n], bool) for n in names[1:]):
+            said = []
+            for n in names[1:]:
+                suffix, unit = _unit_suffix(n)
+                said.append(f"{n[:-len(suffix)]}为 " + (f"{row[n]:.2f}%" if unit == "%" else f"{row[n]:,.2f} {unit}"))
+            summaries.append(f"{row[names[0]]} 的" + "，".join(said) + "。")
             continue
         values = []
         for name, value in row.items():
-            if name.endswith("_pct"):
-                label, unit = name[:-4], "%"
-            elif name in ("收入_万", "毛利_万"):
-                label, unit = name[:-2], " 万元"
-            elif name.endswith("_元"):
-                label, unit = name[:-2], " 元"
-            else:
-                label, unit = name, ""
+            suffix, unit = _unit_suffix(name) or ("", "")
+            label = name[:-len(suffix)] if suffix else name
+            unit = unit if unit == "%" or not unit else " " + unit
             shown = "无结果" if value is None else f"{value}{unit}"
             values.append(f"{label} {shown}")
         count = f"共 {len(rows)} 行。{'按查询的降序排列，第一行' if ranked else '最后一行'}的取值为 " if len(rows) > 1 else ""
@@ -6965,7 +7062,7 @@ def _chat_impl():
     if plan.get("unavailable"):
         review.blocked.append("证据核验 · " + plan["unavailable"])
         resp["choices"] = plan.get("choices", [])
-    confirmed = _record_answer_status(resp, q_eff, plan, review.blocked)
+    confirmed = _record_answer_status(resp, q_eff, plan, review.blocked, ir_gate)
     resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
     _qa_attach_record(resp, question, gate_keys)
     if degraded: resp["degraded"] = True
@@ -7196,7 +7293,7 @@ def chat_stream():
         if plan.get("unavailable"):
             review.blocked.append("证据核验 · " + plan["unavailable"])
             resp["choices"] = plan.get("choices", [])
-        confirmed = _record_answer_status(resp, q_eff, plan, review.blocked)
+        confirmed = _record_answer_status(resp, q_eff, plan, review.blocked, ir_gate)
         resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
         _qa_attach_record(resp, question, _gate_keys)
         if degraded: resp["degraded"] = True

@@ -42,9 +42,12 @@ sqlite3 -bail "$DATAMIND_DB" < examples/sample_db.sql
 ## 3. 构建本体并启动服务
 
 ```bash
-python quick_build.py "$DATAMIND_DB" "$DATAMIND_WORKDIR/built_myfirst.json" 我的第一张本体
+python quick_build.py "$DATAMIND_DB" "$DATAMIND_WORKDIR/built_myfirst.json" 我的第一张本体 \
+  --metrics examples/sample_metrics.json
 python server.py
 ```
+
+`--metrics` 把 [examples/sample_metrics.json](examples/sample_metrics.json) 中的指标登记进本体：销售额、成本、产量三个基础指标，以及按公式由销售额和成本算出的毛利与毛利率两个组合指标。每个指标写明来源表、时间列、聚合方式和单位，组合指标写明公式。构建时逐个核对表和列是否存在，缺列的指标会报出名称，构建不会完成。问数时，问到登记过的指标就按这里的定义计算，不依赖模型生成 SQL。
 
 打开[本地工作台](http://127.0.0.1:8092)，进入“本体图谱”，选择“我的第一张本体”。本次构建得到 6 个对象类型和 6 条关系。点击连线可以查看关联字段和验证依据。
 
@@ -68,7 +71,7 @@ python server.py
 
 ![问数页已选中六表示例本体，输入框中是按订单月份统计销售毛利率的问句。](docs/img/02-pick-ontology.png)
 
-示例按下单月份汇总订单金额和成本。图中“收入”指订单金额，数据未提供财务确认收入的日期。毛利按订单金额减成本计算，月度毛利率等于当月毛利合计除以当月订单金额合计。直接平均逐笔毛利率会让大额订单与小额订单占相同权重。
+示例按下单月份汇总订单金额和成本。“销售额”指订单金额，数据未提供财务确认收入的日期。毛利率按 `sample_metrics.json` 中登记的公式“(销售额 - 成本) / 销售额 * 100”计算，即当月毛利合计除以当月订单金额合计。结果表列出期间、销售额、成本和毛利率，任一输入在当月有缺失或非数值时，该月毛利率留空。直接平均逐笔毛利率会让大额订单与小额订单占相同权重。
 
 ![月度销售毛利率折线图。2026 年 3 月为 34.10%，4 月为 14.97%，5 月为 14.71%。](docs/img/03-qa-result.png)
 

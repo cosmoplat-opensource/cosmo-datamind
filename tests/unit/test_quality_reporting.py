@@ -93,6 +93,7 @@ def test_offline_monthly_templates_come_from_registered_contracts(monkeypatch, m
     plan = server.fallback_plan("每月生产量", ir)
     assert [a["title"] for a in plan["analyses"]] == ["月度产出"] and server.q(plan["analyses"][0]["sql"])["rows"]
     # 所问指标的列不在库里、来源表不在所选范围、或问题里还有模板覆盖不了的条件:都不出模板
+    assert "「缺列」无法计算：列不存在:fact.nope" in server.fallback_plan("每月缺列", ir)["unavailable"]
     for question, focus in (("每月缺列", None), ("每月产出和缺列", None), ("每月产出", ["other"]),
                             ("华东每月产出", None), ("每月停用", None)):
         assert not server.fallback_plan(question, ir, focus)["analyses"], question
