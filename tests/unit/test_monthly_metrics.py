@@ -77,7 +77,11 @@ def test_scoped_months_and_partial_margin(tutorial):
     window = answer("按月统计2026年4月至2026年5月的收入和销售毛利率")
     assert window["answer_status"]["requested"] == ["销售额", "毛利率"]
     assert [r["毛利率_pct"] for r in window["results"][0]["data"]["rows"]] == expected[-2:]
-    unsupported = answer("按客户统计销售毛利率")
+    by_customer = answer("按客户统计销售毛利率")
+    assert by_customer["answer_status"]["state"] == "answered"
+    assert [r["title"] for r in by_customer["results"]] == ["客户毛利率"]
+    assert by_customer["results"][0]["data"]["columns"] == ["客户", "销售额_元", "成本_元", "毛利率_pct"]
+    unsupported = answer("按客户按月统计销售毛利率")
     assert unsupported["answer_status"]["state"] == "unanswered" and not unsupported["results"]
     with sqlite3.connect(db) as conn:
         conn.execute("UPDATE fact_sales_order SET amount=0 WHERE order_date LIKE '2026-05%'")
@@ -100,7 +104,7 @@ def test_engine_cannot_confirm_a_margin_from_its_own_label(tutorial, monkeypatch
 def test_full_history_templates_respect_unsupported_scope(tutorial, route):
     client, _, _ = tutorial
     for question in ("本月销售收入是多少？", "按月统计已交付订单的收入", "2026年各客户的销售订单金额排名",
-                     "上月产量", "按产品统计毛利额"):
+                     "上月产量", "按产品统计上月毛利额"):
         response = client.post(route, json=body(question))
         if route.endswith("/stream"):
             events = [json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines()
@@ -119,7 +123,7 @@ def test_unsupported_time_or_table_never_becomes_an_all_orders_report(tutorial):
     for q in (
         "按月统计2026年5月至2026年4月的销售毛利率",
         "按月统计已交付订单的销售毛利率",
-        "各客户销售订单金额和毛利率排名",
+        "各客户的退货金额排名",
     ):
         assert not server.fallback_plan(q, ir)["analyses"], q
     assert not server.fallback_plan("按月统计毛利率", ir, focus_tables=["dim_customer"])["analyses"]

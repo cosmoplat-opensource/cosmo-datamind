@@ -67,6 +67,7 @@
 
 - [DR-201 · 口径核对、首页趋势、质量检查与离线模板改由本体登记的指标契约驱动](decisions/DR-201-contract-driven-measure-checks.md)（proposed；部分取代 DR-022、DR-076 中分层对账的写法）
 - [DR-202 · 组合指标契约：快速入门的月度毛利率改由登记公式计算](decisions/DR-202-composite-metric-contracts.md)（proposed；取代 DR-195 中的月度固定 SQL）
+- [DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译](decisions/DR-203-contract-dimensions.md)（proposed）
 - [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
 - [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
 - [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）

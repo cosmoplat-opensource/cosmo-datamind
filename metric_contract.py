@@ -451,6 +451,102 @@ def allowed_dimensions(contract, ir):
     return {"columns": own, "objects": [j for j in joined if j["table"]]}
 
 
+def dimension_paths(contract, ir, hops=2):
+    """从指标来源表出发,沿可用于查询的关系逐跳找能作分组维度的对象(DR-203)。
+
+    只走「本表外键 → 对方主键」的多对一方向:每行事实至多对上一行维表,分组不会放大行数。
+    返回 {对象键: {"object","table","path":[{table,child_key,parent_key,role}]}};
+    只能经反向关系到达的对象带 problem="fan_out",同一深度有多条不同路径的带 problem="ambiguous"。"""
+    table = (contract.get("table") or "").lower()
+    tables = {}
+    for i, o in enumerate(_objects(ir)):
+        t = ir_shape.single_table(o)
+        if t:
+            tables[_obj_key(o, i)] = t
+    me = next((k for k, t in tables.items() if t.lower() == table), None)
+    if not me:
+        return {}
+    edges = []
+    for r in ir_shape.bound_relations(ir):
+        ev = r.get("evidence") or {}
+        s, t, role = ir_shape.rel_id(r)
+        if cq_check.relation_is_strong(r) and ev.get("child_key") and ev.get("parent_key") \
+                and s in tables and t in tables and s != t:
+            edges.append((s, t, role, ev["child_key"], ev["parent_key"]))
+    out: dict = {}
+    frontier = [(me, [])]
+    seen = {me}
+    for _ in range(max(0, int(hops))):
+        found: dict = {}
+        for node, path in frontier:
+            for s, t, role, ck, pk in edges:
+                if s == node and t not in seen:
+                    step = {"table": tables[t], "child_key": ck, "parent_key": pk, **({"role": role} if role else {})}
+                    found.setdefault(t, []).append(path + [step])
+                elif t == node and s not in seen and s not in out:
+                    out.setdefault(s, {"object": s, "table": tables[s], "problem": "fan_out"})
+        for key, paths in found.items():
+            distinct = {json.dumps(p, sort_keys=True) for p in paths}
+            entry = {"object": key, "table": tables[key], "path": paths[0]}
+            if len(distinct) > 1:
+                entry["problem"] = "ambiguous"
+            out[key] = entry
+        seen.update(found)
+        frontier = [(k, v["path"]) for k, v in out.items() if k in found and "problem" not in v]
+    return {k: v for k, v in out.items() if k != me}
+
+
+def joined_dimension(entry, col, label=""):
+    """把 dimension_paths 的一项和维表上的展示列拼成 compile_sql 可用的跨表维度。"""
+    if not entry or entry.get("problem") or not entry.get("path"):
+        reason = {"fan_out": "只能经一对多关系到达,按它分组会放大行数",
+                  "ambiguous": "有多条关系可以到达,无法确定按哪一条分组"}.get((entry or {}).get("problem"), "没有可用的关系路径")
+        raise ValueError(f"维度「{label or (entry or {}).get('table') or col}」{reason}")
+    path = [{k: _ident(v) if k != "role" else v for k, v in step.items()} for step in entry["path"]]
+    if not _ident(col) or not all(step["table"] and step["child_key"] and step["parent_key"] for step in path):
+        raise ValueError("维度的表或列名不合法")
+    return {"col": _ident(col), "path": path, "as": str(label or col)[:40]}
+
+
+def dimension_problems(db_path, contract, dimensions, *, connection=None):
+    """跨表维度上线前的目录核对:两端连接键和展示列都在,且每一跳的父表连接键在库里唯一
+    (否则按维度分组会重复计数)。"""
+    joined = [d for d in dimensions or [] if isinstance(d, dict)]
+    if not joined:
+        return []
+    try:
+        con = connection if connection is not None else ro_connect(db_path)
+    except (OSError, sqlite3.Error) as exc:
+        return [f"打开数据库失败:{type(exc).__name__}"]
+    out = []
+    try:
+        def columns(table):
+            return {r[1].lower() for r in con.execute(f"PRAGMA table_info({_q(table)})")}
+
+        for d in joined:
+            child = _ident(contract.get("table"))
+            for i, step in enumerate(d["path"]):
+                cols = columns(step["table"])
+                wanted = [step["parent_key"]] + ([d["col"]] if i == len(d["path"]) - 1 else [])
+                missing = [f"{step['table']}.{c}" for c in wanted if c.lower() not in cols]
+                if step["child_key"].lower() not in columns(child):
+                    missing.insert(0, f"{child}.{step['child_key']}")
+                child = step["table"]
+                if missing:
+                    out.append(f"列不存在:{missing[0]}")
+                    break
+                pk = _q(step["parent_key"])
+                dup = con.execute(f"SELECT COUNT({pk}) - COUNT(DISTINCT {pk}) FROM {_q(step['table'])}").fetchone()[0]
+                if dup:
+                    out.append(f"{step['table']}.{step['parent_key']} 有重复值,按「{d['as']}」分组会重复计数")
+    except sqlite3.Error as exc:
+        out.append(f"读取表结构失败:{type(exc).__name__}")
+    finally:
+        if connection is None:
+            con.close()
+    return list(dict.fromkeys(out))
+
+
 def _table_of(key, ir):
     for i, o in enumerate(_objects(ir)):
         if _obj_key(o, i) == key:
@@ -564,14 +660,18 @@ def labelled(name, unit):
     return str(name) + {"%": "_pct", "元": "_元", "万元": "_万元"}.get(unit or "", "")
 
 
-def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False):
+def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
+                rank=None, limit=None):
     """由契约确定性生成 SQLite SQL。
 
     - 无 grain、无 dimensions:标量总量(用于与参照比对);
     - grain:按时间列分桶;dimensions:只接受绑定表自身列(跨表维度由问数链路经已验证
       关系 JOIN,不在此处自造 JOIN)。
     - between=(起, 止):只取这段期间(按 grain 的期间写法,如 2026-04);
-    - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀。
+    - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀;
+    - dimensions 中的字典项是跨表维度(joined_dimension 生成):先在子查询里沿多对一关系 LEFT JOIN
+      取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;
+    - rank="desc"/"asc":按指标值排序;limit:只取前若干行(1-1000)。
     """
     c = normalize(contract)
     table, col, agg = _ident(c.get("table")), _ident((c.get("measure") or {}).get("col")), \
@@ -611,7 +711,22 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
             raise ValueError("指标未声明时间列,不能按时间分桶")
         select.append(f"{_time_bucket(tcol, grain)} AS {_alias('期间')}")
         group.append("1")
+    joins, carried, keys = [], [], []
     for d in (dimensions or []):
+        if isinstance(d, dict):
+            n = len(keys)
+            prev = "t0"
+            for k, step in enumerate(d["path"]):
+                alias = f"j{n}_{k}"
+                joins.append(f"LEFT JOIN {_q(step['table'])} AS {alias} "
+                             f"ON {prev}.{_q(step['child_key'])} = {alias}.{_q(step['parent_key'])}")
+                prev = alias
+            carried += [f"{prev}.{_q(d['col'])} AS {_q(f'__d{n}')}",
+                        f"{prev}.{_q(d['path'][-1]['parent_key'])} AS {_q(f'__k{n}')}"]
+            select.append(f"{_q(f'__d{n}')} AS {_alias(d['as'])}")
+            keys.append(_q(f"__k{n}"))
+            group.append(str(len(select)))
+            continue
         di = _ident(d)
         if not di:
             raise ValueError(f"维度列不合法:{d}")
@@ -629,13 +744,23 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
         bucket = _time_bucket(_ident((c.get("time") or {}).get("col")), grain)
         conditions.append(f"{bucket} BETWEEN {_lit(between[0])} AND {_lit(between[1])}")
     where = " AND ".join(conditions)
-    sql = f"SELECT {', '.join(select)} FROM {_q(table)}"
+    source = _q(table)
+    if joins:
+        source = f"(SELECT t0.*, {', '.join(carried)} FROM {_q(table)} AS t0 {' '.join(joins)}) AS src"
+    sql = f"SELECT {', '.join(select)} FROM {source}"
     if where:
         sql += f" WHERE {where}"
+    if rank not in (None, "desc", "asc") or limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000):
+        raise ValueError("排序方向须为 desc 或 asc,行数上限须为 1 至 1000 的整数")
     if group:
-        sql += f" GROUP BY {', '.join(group)}"
-        if order:
+        sql += f" GROUP BY {', '.join(group + keys)}"
+        if rank:
+            sql += f" ORDER BY {len(select)} {rank.upper()}, {', '.join(group)}"
+        elif order:
             sql += f" ORDER BY {', '.join(group)}"
+    if limit:
+        sql += f" LIMIT {limit}"
     return sql
 
 

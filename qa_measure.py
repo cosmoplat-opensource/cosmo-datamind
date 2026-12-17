@@ -359,8 +359,13 @@ def _trace(node, scope, src, summed=False):
     if not isinstance(origin, Scope) or not isinstance(origin.expression, exp.Select):
         return None
     for field in origin.expression.expressions:
-        # SELECT * 的派生表按原列名继续回溯。
-        target = exp.column(name) if field.is_star else field if field.alias_or_name.lower() == name else None
+        # SELECT * 的派生表按原列名继续回溯;「t0.*」只展开 t0 的列,回溯时保留这个表限定。
+        target: exp.Expression | None
+        if field.is_star:
+            qualifier = field.table if isinstance(field, exp.Column) else ""
+            target = exp.column(name, table=qualifier) if qualifier else exp.column(name)
+        else:
+            target = field if field.alias_or_name.lower() == name else None
         inner = _trace(target, origin, src) if target is not None else None
         if inner:
             return inner[0], inner[1] * factor
