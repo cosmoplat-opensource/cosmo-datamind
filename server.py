@@ -2882,9 +2882,10 @@ def _validate_sql_ontology(sql, ir, strict=False):
         shown = args if len(args) <= 60 else args[:57] + "..."
         for parent, aliases in jp.items():
             if qual in aliases:
+                # COUNT(DISTINCT 列) 只能替代计数;SUM/AVG 改成它就成了「不同取值有几个」,意思全变了
+                alt = f",或改用 COUNT(DISTINCT {qual}.{col})" if fn.lower() == "count" else ""
                 return False, (f"扇出风险:{fn.upper()}({shown}) 聚合的是 1:N JOIN 父侧表 {parent} 的列 {col},"
-                               f"结果会按子表行数放大(已拦截);请先在子表按 {parent} 的键聚合再 JOIN,"
-                               f"或改用 COUNT(DISTINCT {qual}.{col})")
+                               f"结果会按子表行数放大(已拦截);请先在子表按 {parent} 的键聚合再 JOIN" + alt)
         hit = multiplied.get(qual)
         if hit:
             t, other, p, m2m = hit
