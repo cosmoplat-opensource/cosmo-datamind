@@ -298,3 +298,10 @@ def test_no_registered_executor_keeps_item_untouched(actions):
     item = {"action_id": "unregistered"}
     assert bp_actions._run_executor(item) == {"action_id": "unregistered"}
     assert not actions["calls"]
+
+
+def test_a_network_failure_keeps_the_executor_address_out_of_the_record(actions):
+    actions["configure"](error=ConnectionResetError("reset by 10.20.30.40:8443 /srv/executor"))
+    d = _invoke(actions).get_json()
+    text = json.dumps([d, actions["log"]()], ensure_ascii=False)
+    assert d["result"]["error"].startswith("ConnectionResetError") and "10.20.30.40" not in text and "/srv" not in text

@@ -21,6 +21,7 @@ unknown 结果未知（超时、连接中断、回执不完整或进程中断）
 """
 import hashlib
 import json
+import logging
 import math
 import os
 import time
@@ -103,6 +104,13 @@ def _action_revision(action):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+_LOG = logging.getLogger(__name__)
+
+
+class _ReceiptError(ValueError):
+    """执行器回执不合约定。说明由本模块写成,可以原样留在记录里。"""
+
+
 def _run_executor(item, mode="execute"):
     """调用执行器并按回执更新记录;任何失败都留在记录里,不抛出。调用方须已把 executing 状态落盘。"""
     spec = _executor_spec(item["action_id"])
@@ -119,10 +127,10 @@ def _run_executor(item, mode="execute"):
         with _OPENER.open(req, timeout=EXECUTOR_TIMEOUT) as resp:
             result = json.loads(resp.read())
         if not isinstance(result, dict):
-            raise ValueError("执行器返回的不是 JSON 对象")
+            raise _ReceiptError("执行器返回的不是 JSON 对象")
         written = result.get("real_writeback", False)
         if not isinstance(written, bool):
-            raise ValueError("执行器回执的 real_writeback 必须为布尔值")
+            raise _ReceiptError("执行器回执的 real_writeback 必须为布尔值")
         item["real_writeback"] = written
         item["result"] = result
         item["effects"] = [str(e)[:200] for e in (result.get("effects") or [])][:20]
@@ -160,7 +168,13 @@ def _run_executor(item, mode="execute"):
         item["status"] = "failed" if refused else "unknown"
         if not refused:
             item["real_writeback"] = None            # 可能已经执行:是否写回同样未知
-        item["result"] = {"error": f"{type(exc).__name__}: {str(exc)[:300]}",
+        # 网络、系统异常的原文可能带执行器的内网地址和端口:记录与接口里只留异常类型和固定说明,原文只进服务端日志
+        if isinstance(exc, _ReceiptError):
+            detail = str(exc)
+        else:
+            _LOG.warning("动作 %s 调用执行器失败: %r", item.get("id"), exc)
+            detail = "调用执行器时连接失败或回执无法解析"
+        item["result"] = {"error": f"{type(exc).__name__}: {detail}",
                           **({} if refused else {"summary": "没有拿到完整的回执,无法确定是否已执行;请核对业务系统后处置"})}
     if mode == "simulate" and item.get("real_writeback") is True:
         # 只读试算却声称写回:不当作成功,也不把「已写回」记成事实;留痕待人核对业务系统
