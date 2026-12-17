@@ -137,6 +137,23 @@ jobs:
           path: ${{ runner.temp }}/datamind-results/
           if-no-files-found: error
 
+  # 仓库规则把下面这个名称登记为合入 master 的必需检查。拆分出静态检查和覆盖率汇总后，
+  # 由它汇总两者的结果。always() 保证上游失败时它也会运行并报告失败，而不是被跳过：被跳过的必需检查会被当作通过。
+  required_unit_gate:
+    name: 单元 + 前端行为 + 覆盖率 + lint + 类型
+    runs-on: ubuntu-24.04
+    needs: [static, unit]
+    if: ${{ always() }}
+    timeout-minutes: 5
+    steps:
+      - name: 静态检查与覆盖率汇总均须成功
+        env:
+          STATIC: ${{ needs.static.result }}
+          UNIT: ${{ needs.unit.result }}
+        run: |
+          echo "静态检查：$STATIC；覆盖率汇总：$UNIT"
+          test "$STATIC" = success && test "$UNIT" = success
+
   integration:
     name: 隔离 HTTP 与十轮变序回归
     runs-on: ubuntu-24.04
