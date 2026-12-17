@@ -19,6 +19,8 @@ class DesignExecutor:
         self.stop_event = threading.Event()
         self.thread = None
         self._lifecycle = threading.Lock()
+        self.retry_seconds = .5              # 出错后首次重试的等待;连续出错时翻倍,封顶 30 秒
+        self.stalled = False                 # 连续多次失败(如启动对账始终失败)时为 True,健康检查据此报告
 
     @property
     def alive(self):
@@ -65,6 +67,7 @@ class DesignExecutor:
         fd = None
         # 启动恢复与每次异常后的对账都在循环内:一次存储抖动不会让线程退出。
         pending_recovery = True
+        failures = 0
         try:
             while not self.stop_event.is_set():
                 try:
@@ -83,11 +86,16 @@ class DesignExecutor:
                         pending_recovery = False
                     if not self._step():
                         self.stop_event.wait(.1)
+                    failures = 0
+                    self.stalled = False
                 except Exception:
                     _LOG.exception('设计运行执行失败，等待恢复')
                     # 失败的运行可能停在 running:下一轮先对账,再领取新任务。
                     pending_recovery = True
-                    self.stop_event.wait(.5)
+                    failures += 1
+                    # 连续失败说明不是瞬时抖动(如对账总是失败):如实报告队列停滞,重试间隔逐步拉长,不刷屏
+                    self.stalled = failures >= 5
+                    self.stop_event.wait(min(30.0, self.retry_seconds * 2 ** min(failures - 1, 6)))
         finally:
             if fd is not None:
                 os.close(fd)

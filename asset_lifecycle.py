@@ -255,6 +255,9 @@ def initialize(host):
         bad=set()
         for key in sorted(set(names)|set(ledger['graphs'])):
             if not identifier(key):continue
+            if host._bad_gkey(key):
+                # 名称合乎资产标识、却不是合法图谱键(如含冒号):按坏图跳过,不让整个迁移停在 migrating
+                bad.add(key);continue
             try:
                 try:
                     service.resolve_legacy(key)

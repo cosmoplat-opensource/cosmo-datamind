@@ -80,6 +80,8 @@ def _handle(service, title, tools, call_tool, msg):
     """处理一条消息,返回应答对象;通知返回 None。"""
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
+    if "method" not in msg and ("result" in msg or "error" in msg):
+        return None  # 对端发来的是应答(JSON-RPC 规定不对应答再作应答)
     mid, method = msg.get("id"), msg.get("method", "")
     params = msg.get("params", {})
 

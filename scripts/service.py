@@ -30,7 +30,17 @@ MANIFEST = STATE / "service.json"
 
 def _strip_comment(value):
     """Drop a trailing comment the way a POSIX shell would: ``#`` starts one only at the beginning of
-    the value or after unquoted whitespace. A ``#`` inside a word (API keys, URL fragments) is data."""
+    after unquoted whitespace. At the very start of the value ``#`` is a comment only when a blank or the end
+    follows (``KEY=# note``); ``KEY=#abc123`` keeps ``#abc123`` — secrets may begin with ``#``. A ``#`` inside a
+    word (API keys, URL fragments) is data."""
+    if value.startswith("#") and value[1:2].strip():
+        value, prefix = value[1:], "#"
+    else:
+        prefix = ""
+    return prefix + _strip_trailing_comment(value) if prefix else _strip_trailing_comment(value)
+
+
+def _strip_trailing_comment(value):
     quote, escaped, previous = "", False, " "
     for index, char in enumerate(value):
         if escaped:

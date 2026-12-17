@@ -12,6 +12,8 @@ CASES = [
     "a_stale_attempt_reply_is_dropped_after_the_page_reloads",
     "a_failed_status_read_retries_with_backoff_and_recovers",
     "a_rejected_run_reports_the_reason",
+    "a_wrong_model_id_can_be_corrected_and_retried_and_a_busy_reply_follows_the_running_job",
+    "completed_results_with_a_few_unrun_attempts_are_scored_without_them",
     "results_without_data_are_stored_and_summarised_as_empty",
     "steps_without_an_applicable_check_are_neutral_not_failed",
     "copy_uses_the_clipboard_api_and_falls_back_on_plain_http",

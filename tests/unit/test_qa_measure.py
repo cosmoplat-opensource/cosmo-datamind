@@ -427,3 +427,33 @@ def test_highest_line_name_can_rank_by_unprojected_total():
     assert measure.problem(QUESTION, rank.split(" ORDER BY")[0], measure.OUTPUT, None)
     assert measure.problem(QUESTION, rank.replace("SELECT ", "SELECT SUM(o.quantity)*10,"), measure.OUTPUT, None)
     assert measure.problem("全厂总产量", rank, measure.OUTPUT, None)
+
+
+def test_a_question_asking_for_output_and_sales_checks_each_query_against_its_own_detail_table(plant):
+    _, ir = plant
+    question = "2026年12月全厂总产量和销售额分别是多少"
+    output = ("SELECT SUM(quantity) AS 产量 FROM fact_production_output "
+              "WHERE output_date>='2026-12-01' AND output_date<'2027-01-01'")
+    sales = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE order_date>='2026-12-01' AND order_date<'2027-01-01'"
+    assert server._measure_problem(question, output, ir) == ""
+    assert server._measure_problem(question, sales, ir) == ""
+    # 另一口径的查询照样按它自己的口径核对:月份不对仍然拒绝
+    wrong = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE order_date>='2026-11-01' AND order_date<'2026-12-01'"
+    assert "2026年12月" in server._measure_problem(question, wrong, ir)
+    # 只问产量时,改查销售表仍然拒绝
+    assert "fact_production_output" in server._measure_problem("2026年12月全厂总产量是多少", sales, ir)
+
+
+@pytest.mark.parametrize("where", [
+    "order_date IS NOT NULL AND order_date>='2026-12-01' AND order_date<'2027-01-01'",
+    "'2026-12-01' <= order_date AND '2027-01-01' > order_date",
+])
+def test_equivalent_single_month_filters_are_accepted(plant, where):
+    _, ir = plant
+    assert server._measure_problem("2026年12月销售额是多少", f"SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE {where}", ir) == ""
+
+
+def test_a_reversed_bound_for_another_month_is_still_rejected(plant):
+    _, ir = plant
+    sql = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE '2026-11-01' <= order_date AND '2027-01-01' > order_date"
+    assert server._measure_problem("2026年12月销售额是多少", sql, ir)

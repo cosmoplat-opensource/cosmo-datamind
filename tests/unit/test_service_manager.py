@@ -274,6 +274,8 @@ def test_service_tracks_runtime_resources(deployment, tmp_path, resource):
     ('K="quote \\" # still inside"', 'quote " # still inside'),
     ("K=a\\ #b", "a #b"),
     ("K='it''s'", "its"),
+    ("K=#abc123", "#abc123"),
+    ("K=#abc123 # note", "#abc123"),
 ])
 def test_hash_is_a_comment_only_after_unquoted_whitespace(tmp_path, line, value):
     path = tmp_path / ".env"

@@ -681,3 +681,50 @@ def test_runtime_reports_and_restarts_a_dead_executor(tmp_path):
     runtime.executor.alive = runtime.design_executor.alive = True
     assert runtime.executor_issue() is None
     runtime.close()
+
+
+def test_the_history_list_shows_an_orphaned_session_the_same_way_as_its_detail(tmp_path):
+    from domain_runs.robotics_task_history import TaskHistory
+    tasks, version, _ = ready(tmp_path)
+    session = start(tasks, version)
+    record = force_running(tmp_path, session)
+    listed = [item['status'] for item in TaskHistory(tmp_path).list()['items'] if item['session_id'] == session['session_id']]
+    assert listed == [tasks.get(session['session_id'])['status']] == ['error']
+    assert stored(tmp_path, session) == record                 # 列表同样只读
+
+
+def test_cleanup_before_a_delete_leaves_a_session_that_is_still_being_processed(tmp_path):
+    tasks, version, _ = ready(tmp_path)
+    session = start(tasks, version)
+    # 处理已超过租约时长,但处理线程仍持有锁:删除前的对账不能把它标成中断
+    force_running(tmp_path, session, since='2000-01-01T00:00:00+00:00')
+    holder = []
+    tasks._hold(session['session_id'], holder)
+    try:
+        assert tasks.recover_interrupted() == []
+        assert stored(tmp_path, session)['status'] == 'running'
+    finally:
+        tasks._release(holder)
+    assert tasks.recover_interrupted() == [session['session_id']]  # 锁释放后照常修复
+
+
+def test_a_design_executor_whose_recovery_keeps_failing_is_reported_as_stalled(tmp_path, monkeypatch):
+    from domain_runs.design_executor import DesignExecutor
+    h = design_harness(tmp_path / 'store')
+    executor = DesignExecutor(h.root)
+    executor.retry_seconds = .01
+    attempts = []
+
+    def broken():
+        attempts.append(1)
+        raise sqlite3.OperationalError('guard keeps failing')
+    monkeypatch.setattr(executor, 'recover', broken)
+    executor.start()
+    try:
+        assert wait_for(lambda: executor.stalled)
+        assert executor.alive and len(attempts) >= 5
+        monkeypatch.setattr(executor, 'recover', lambda: None)    # 恢复正常后停滞标记随之清除
+        monkeypatch.setattr(executor, '_step', lambda: False)
+        assert wait_for(lambda: not executor.stalled)
+    finally:
+        executor.stop()

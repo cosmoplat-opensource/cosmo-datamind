@@ -944,14 +944,17 @@ def _bounded_ex(fn, secs, default=None):
     - fn 抛异常 → (default, 异常对象, False)   ← 关键:异常不再被误报成『超时』
     - 超时未完成 → (default, None, True)
     调用方据此给出准确错误(异常 vs 超时),避免『瞬时失败却提示 8s 超时』的自相矛盾。"""
-    box = {"v": default, "done": False, "err": None}
+    box = {"v": default, "done": False, "err": None, "cancelled": False}
     def run():
         try: box["v"] = fn()
+        except QACancelled: box["cancelled"] = True     # 问数已取消:交回调用方照样停止,不当作超时或失败
         except Exception as e: box["err"] = e
         box["done"] = True
     # 带上调用方的上下文变量(问数执行库、作答形式):普通线程不继承 contextvars(DR-080)
     _ctx = contextvars.copy_context()
     t = threading.Thread(target=lambda: _ctx.run(run), daemon=True); t.start(); t.join(secs)
+    if box["cancelled"]:
+        raise QACancelled()
     if not box["done"]:
         return default, None, True
     return box["v"], box["err"], False
@@ -2881,7 +2884,9 @@ def _validate_sql_ontology(sql, ir, strict=False):
                            f"请把两边分别按 {p} 的键聚合后再关联,或只关联其中一张")
     # 汇总时，即使是示例本体也不能将地点名称、CASE 映射等当成唯一的关联键。
     if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and _multi_source(parsed, s_tab):
-        problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents)
+        # 上传表不会有本体关系证据:兼容模式下与上传表的关联只要求写出连接键,严格模式仍须有证据
+        problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents,
+                                              unverifiable=None if strict else (lambda t: t.startswith("up.")))
         if problem:
             return False, problem
     return True, ""
@@ -3066,23 +3071,27 @@ def _date_has_time(src):
     口径核对要按更严的规则判;按 (库, 表, 列) 缓存,库文件变了重新探查。"""
     path = _qa_db()
     key = (path, src.table, src.date, _stat_sig(path, path + "-wal"))
-    if key not in _DATE_TIME_CACHE:
-        try:
-            # 只抽前 2000 行:全是纯日期的大表上整表扫描会顶到查询时限,且每次核对都要重来
-            col = _quote_ident(src.date)
-            rows = q(f"SELECT 1 FROM (SELECT {col} AS d FROM {_quote_ident(src.table)} LIMIT 2000) WHERE length(d) > 10 LIMIT 1",
-                     limit=1)["rows"]
-        except (OSError, sqlite3.Error):
-            return False                    # 探查不了按纯日期处理,且不缓存,库恢复后再查
-        if len(_DATE_TIME_CACHE) > 64: _DATE_TIME_CACHE.clear()
-        _DATE_TIME_CACHE[key] = bool(rows)
-    return _DATE_TIME_CACHE[key]
+    # 只读一次:另一线程可能在判断与读取之间清空缓存
+    cached = _DATE_TIME_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        # 只抽前 2000 行:全是纯日期的大表上整表扫描会顶到查询时限,且每次核对都要重来
+        col = _quote_ident(src.date)
+        rows = q(f"SELECT 1 FROM (SELECT {col} AS d FROM {_quote_ident(src.table)} LIMIT 2000) WHERE length(d) > 10 LIMIT 1",
+                 limit=1)["rows"]
+    except (OSError, sqlite3.Error):
+        return False                        # 探查不了按纯日期处理,且不缓存,库恢复后再查
+    if len(_DATE_TIME_CACHE) > 64: _DATE_TIME_CACHE.clear()
+    _DATE_TIME_CACHE[key] = bool(rows)
+    return bool(rows)
 
 
 def _measure_problem(question, sql, ir):
     src = qa_measure.source(question, ir, _table_cols)
     if not src:
         return ""
+    src = qa_measure.checked_source(question, sql, src, ir, _table_cols)
     return qa_measure.problem(question, sql, src, _requested_month(question, ir), date_only=not _date_has_time(src))
 
 
@@ -3637,9 +3646,24 @@ _RANK_WORDS = re.compile(r"排名|排行|名次|前\s*\d+\s*名|top\s*\d+", re.I
 _ORDER_DESC = re.compile(r"\border\s+by\b(?:(?!\blimit\b).)*\bdesc\b", re.I | re.S)
 
 
+def _outer_order_desc(sql):
+    """最外层 ORDER BY 的第一个排序键是否为降序。窗口函数、子查询里的 ORDER BY … DESC 不决定结果行的顺序。"""
+    try:
+        import sqlglot
+        from sqlglot import exp as _exp
+        tree = sqlglot.parse_one(sql, read="sqlite")
+        order = tree.args.get("order")
+        if order is None and isinstance(tree, _exp.Subquery):
+            order = tree.this.args.get("order")
+        return bool(order and order.expressions and order.expressions[0].args.get("desc"))
+    except Exception:                                           # noqa: BLE001 —— 解析不了退回文本判断
+        return bool(_ORDER_DESC.search(sql)) and not re.search(r"\bover\s*\(", sql, re.I)
+
+
 def _ranked_result(result):
     """查询自己写明按降序排列，或标题就是排名：这类结果用户关心的是排在最前面的行。"""
-    return bool(_ORDER_DESC.search(str(result.get("sql") or "")) or _RANK_WORDS.search(str(result.get("title") or "")))
+    sql = str(result.get("sql") or "")
+    return bool((sql and _outer_order_desc(sql)) or _RANK_WORDS.search(str(result.get("title") or "")))
 
 
 def _rule_summary(results):
@@ -6112,6 +6136,21 @@ try:
 except Exception as exc:
     json.dump({"fatal": str(exc)[:200]}, sys.stdout)
     sys.exit(0)
+# 查询只在已载入的图上求值:主进程按文本拦 SERVICE/FROM 可被 \u 转义等写法绕过,
+# 这里在求值层面再关一道——不加载 FROM 指向的图、不执行联邦查询、进程内不允许建立任何网络连接。
+import socket
+import rdflib.plugins.sparql as _sparql
+import rdflib.plugins.sparql.evaluate as _evaluate
+from rdflib.plugins.sparql.sparql import QueryContext
+def _refuse(*args, **kwargs):
+    raise PermissionError("查询不允许访问外部数据")
+_sparql.SPARQL_LOAD_GRAPHS = False
+_evaluate.evalServiceQuery = _refuse
+QueryContext.load = _refuse
+socket.socket.connect = _refuse
+socket.socket.connect_ex = _refuse
+socket.create_connection = _refuse
+socket.getaddrinfo = _refuse
 try:
     res = g.query(payload["query"])
     if res.type == "ASK":
@@ -6181,11 +6220,16 @@ def sparql():
     """原生 SPARQL:优先代理经典引擎(rdflib);未就绪时对当前 IR 做轻量三元组匹配(降级)"""
     body = request.json or {}
     query = body.get("query", ""); key = body.get("graph") or _active_graph_key()
+    if not isinstance(query, str):
+        return jsonify({"error": "query 应为文本"}), 400
+    # 按解析器的口径先展开 \uXXXX / \UXXXXXXXX 转义再检查,否则转义写法可绕过下面的文本检查
+    screened = re.sub(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})",
+                      lambda m: chr(int(m.group(1) or m.group(2), 16)) if int(m.group(1) or m.group(2), 16) <= 0x10FFFF else "", query)
     # 拒绝 SERVICE 联邦子句:rdflib 会向任意 URL 发外连,构成 SSRF
-    if re.search(r"\bSERVICE\b", query, re.I):
+    if re.search(r"\bSERVICE\b", screened, re.I):
         return jsonify({"error": "出于安全,SPARQL SERVICE 联邦查询已禁用"}), 400
     # 拒绝 FROM/FROM NAMED 引外部 IRI(file:///、http(s)://…):防经数据集子句读本地文件或外连(SSRF/LFI)
-    if re.search(r"\bFROM\b[\s\w]*<\s*(?:file|https?|ftp)\s*:", query, re.I):
+    if re.search(r"\bFROM\b[\s\w]*<\s*(?:file|https?|ftp)\s*:", screened, re.I):
         return jsonify({"error": "出于安全,SPARQL FROM 外部数据集(file/http)已禁用"}), 400
     try:
         ir = load_ir_edited(key)
@@ -6488,14 +6532,22 @@ def _chat_candidates(k):
         finally:
             _PLAN_VARIANT.reset(tok)
     threads = []
-    for i, v in enumerate(variants):
-        ctx = contextvars.copy_context()
-        t = threading.Thread(target=ctx.run, args=(one, i, v), daemon=True)
-        t.start(); threads.append(t)
-    # 全部候选共用一个截止时间。原先每条各等 300 秒,三条候选最坏要等 900 秒
-    deadline = time.monotonic() + _CANDIDATE_SECONDS
-    for t in threads:
-        t.join(max(0.0, deadline - time.monotonic()))
+    # 同步问数没有上层的取消信号:这里自备一个,等待结束(含超时放弃)后置位,没跑完的候选不再发起模型调用和查询
+    own = threading.Event() if _QA_CANCEL.get() is None else None
+    own_token = _QA_CANCEL.set(own) if own is not None else None
+    try:
+        for i, v in enumerate(variants):
+            ctx = contextvars.copy_context()
+            t = threading.Thread(target=ctx.run, args=(one, i, v), daemon=True)
+            t.start(); threads.append(t)
+        # 全部候选共用一个截止时间。原先每条各等 300 秒,三条候选最坏要等 900 秒
+        deadline = time.monotonic() + _CANDIDATE_SECONDS
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+    finally:
+        if own is not None:
+            own.set()
+            _QA_CANCEL.reset(own_token)
     _qa_check_cancel()
     cands = []
     for i, output in enumerate(outs):
@@ -8472,7 +8524,12 @@ def _sqlite_path_allowed(path):
     """原先任何本进程读得到的 SQLite 文件都能登记,登记后即可经 SQL 工作台读出(实测读到了别的目录下的工资库)。
     按文件系统身份(设备号+inode)比较目录:不受 macOS 大小写不敏感、符号链接和 ../ 写法影响。"""
     roots = [(ident, deep) for root, deep in _sqlite_dirs() if (ident := _dir_identity(root))]
-    parent, direct = os.path.dirname(os.path.realpath(path)), True
+    real = os.path.realpath(path)
+    # 治理库(governance_<摘要>.sqlite)是本服务自己的状态库,放在工作目录顶层,经治理接口受控读取,不作数据源登记
+    if re.fullmatch(r"governance_[0-9A-Za-z]+\.sqlite", os.path.basename(real)) and \
+            _dir_identity(os.path.dirname(real)) == _dir_identity(WORK):
+        return False
+    parent, direct = os.path.dirname(real), True
     while True:
         ident = _dir_identity(parent)
         if ident and any(ident == root and (direct or deep) for root, deep in roots):
@@ -8984,17 +9041,18 @@ def build_skill_delete():
     name = str((request.json or {}).get("name") or "").strip()
     if not _SKILL_NAME_RE.match(name): return jsonify({"error": "非法技能名"}), 400
     builtin = name in _builtin_skill_names()
-    p = _custom_skill_path(name)
-    tombs = _skill_tombs()
-    if not builtin and not p:
-        return jsonify({"error": "技能不存在"}), 404
-    if builtin and name in tombs:
-        return jsonify({"error": "技能不存在"}), 404
     with _WRITE_LOCK:
-        if builtin:
-            tombs = _tombs_for_write()  # 在锁内严格重读:读不出就中止,不用空集合覆盖其余删除记录
+        # 存在性在锁内判断:两个删除请求同时到达时,后到的一个看到的是已删除的状态,回 404 而不是 500
+        p = _custom_skill_path(name)
+        tombs = _tombs_for_write() if builtin else set()  # 严格重读:读不出就中止,不用空集合覆盖其余删除记录
+        if (not builtin and not p) or (builtin and name in tombs):
+            return jsonify({"error": "技能不存在"}), 404
         if p:
-            os.remove(p)                     # 覆盖件是本服务写的,真删
+            try:
+                os.remove(p)                 # 覆盖件是本服务写的,真删
+            except FileNotFoundError:
+                if not builtin:
+                    return jsonify({"error": "技能不存在"}), 404
         if builtin:
             # 默认内容随仓分发或来自上游目录,不动文件,记墓碑即可:列表消失、构建不注入,
             # 但「恢复默认」还能把它找回来。真删文件会弄脏仓库,且对上游目录无权限。

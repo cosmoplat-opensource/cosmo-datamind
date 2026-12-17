@@ -111,6 +111,30 @@ const cases = {
     assert.deepEqual(f.state.toasts, [['评测正在进行', false]]); assert.equal(f.$('#qe_run').disabled, false);
   },
 
+  async a_wrong_model_id_can_be_corrected_and_retried_and_a_busy_reply_follows_the_running_job() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    f.state.replies['/api/eval/run'] = {error: '请检查模型标识', code: 'evaluation_unavailable'};
+    await f.ctx.qeRun(); await flush();
+    assert.equal(f.$('#qe_run').disabled, false); assert.match(f.$('#qe_status').textContent, /模型标识/);
+    f.state.replies['/api/eval/run'] = {error: '评测已在运行', job: {running: true}};
+    f.state.replies['/api/eval/status'] = {running: true, done: 1, total: 6, progress: '第 1 轮'};
+    await f.ctx.qeRun(); await flush();
+    assert.equal(f.$('#qe_run').disabled, true); assert.match(f.$('#qe_status').textContent, /运行中 · 1\/6/);
+    assert.equal(f.live().length, 1);
+  },
+  completed_results_with_a_few_unrun_attempts_are_scored_without_them() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    const ok = {state: 'done', sql: 'SELECT 1', exec: true, correct: true};
+    const lost = {state: 'not_run', err: '超时'};
+    const item = (a) => ({q: 'q', arms: {A: {runs: a}, B: {runs: [ok, ok]}, C: {runs: [ok, ok]}}});
+    f.ctx.qeRender({repeats: 2, items: [item([ok, lost]), item([ok, ok])], summary: {arms: {}}});
+    const kpis = f.$('#qe_kpis').innerHTML;
+    assert.doesNotMatch(kpis, /未计分/); assert.match(kpis, /100\.0%/); assert.match(kpis, /1 次未生成 SQL，不计分/);
+    assert.match(f.$('#qe_body').innerHTML, /未执行 1\/2/);
+    f.ctx.qeRender({repeats: 2, incomplete: true, items: [item([ok, lost])], summary: {arms: {}}});
+    assert.match(f.$('#qe_kpis').innerHTML, /未计分/);
+  },
+
   // ── 问数结果:缺数据兜底、步骤三态、复制、图表释放、完成后的滚动 ──
   results_without_data_are_stored_and_summarised_as_empty() {
     const f = fixture(['ui/modules/qa-result.js', 'ui/modules/qa-history.js']);

@@ -172,6 +172,7 @@ def test_batch_is_answered_as_one_array_and_non_objects_get_an_error(monkeypatch
                     {"jsonrpc": "2.0", "id": "b", "method": "tools/list"}, 5]),
         json.dumps([{"jsonrpc": "2.0", "method": "initialized"}]),  # 全是通知:不答
         "[]", '"text"', "42",
+        '{"jsonrpc":"2.0","id":3,"result":{}}', '{"jsonrpc":"2.0","id":4,"error":{"code":1,"message":"x"}}',  # 对端的应答:不答
         '{"jsonrpc":"2.0","id":8,"method":"ping"}',
     ]
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))

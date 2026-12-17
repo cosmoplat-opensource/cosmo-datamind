@@ -475,3 +475,28 @@ def test_contract_repair_instructions_get_a_public_explanation_but_trace_reasons
     monkeypatch.setattr(query_evidence, "trace_problem", lambda *a: "缺少已核实的跨表追溯关系，请先确认业务关联键。")
     ok, why = server._checked_plan_sql("销售额", "SELECT 1", {})
     assert server._public_reasons([why]) == ["缺少已核实的跨表追溯关系，请先确认业务关联键。"]
+
+
+def test_sync_candidates_that_outlive_the_deadline_are_told_to_stop(monkeypatch):
+    seen = []
+
+    def slow():
+        event = server._QA_CANCEL.get()
+        seen.append(event)
+        event.wait(5)
+        return None
+    monkeypatch.setattr(server, "_chat_impl", slow)
+    monkeypatch.setattr(server, "_CANDIDATE_SECONDS", 0.2)
+    reply = server.app.test_client().post("/api/chat", json={"q": "订单数", "answer_style": "exact", "candidates": 2})
+    assert reply.status_code == 503
+    assert len(seen) == 2 and all(event is not None and event.is_set() for event in seen)
+    assert server._QA_CANCEL.get() is None
+
+
+def test_a_cancelled_bounded_call_stops_the_caller_instead_of_reporting_a_timeout():
+    def cancelled():
+        raise server.QACancelled()
+    started = time.monotonic()
+    with pytest.raises(server.QACancelled):
+        server._bounded_ex(cancelled, 3, default="D")
+    assert time.monotonic() - started < 1

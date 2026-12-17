@@ -75,3 +75,96 @@ def test_saved_key_is_not_offered_to_an_unsaved_endpoint(monkeypatch):
     monkeypatch.setenv(LLM_ENV["key"], "sk-saved-0123456789")
     base, key, error = bp_engine._endpoint_and_key({"base": "https://elsewhere.example.test/v1"})
     assert key == "" and "不是已保存的端点" in error
+
+
+def test_escaped_service_keyword_is_refused_before_the_query_runs(client, monkeypatch):
+    ran = []
+    monkeypatch.setattr(server, "_run_sparql", lambda *a, **k: ran.append(a))
+    for query in ("SELECT ?o WHERE { \\u0053ERVICE <http://127.0.0.1:9/x> { ?s ?p ?o } }",
+                  "SELECT * \\U00000046ROM <file:///etc/passwd> WHERE { ?s ?p ?o }"):
+        response = client.post("/api/sparql", json={"query": query, "graph": "demo"})
+        assert response.status_code == 400 and "已禁用" in response.json["error"]
+    assert client.post("/api/sparql", json={"query": ["SERVICE"], "graph": "demo"}).status_code == 400
+    assert ran == []
+
+
+def test_query_process_cannot_reach_the_network_even_if_the_text_check_is_bypassed():
+    import http.server
+    import threading
+
+    pytest.importorskip("rdflib")
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/sparql-results+json")
+            self.end_headers()
+            self.wfile.write(b'{"head":{"vars":["o"]},"results":{"bindings":[{"o":{"type":"literal","value":"SECRET"}}]}}')
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    upstream = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    try:
+        graph = "<http://datamind.local/ont#A> a <http://www.w3.org/2002/07/owl#Class> ."
+        port = upstream.server_address[1]
+        out, err, timed_out = server._run_sparql(
+            graph, "SELECT ?o WHERE { SERVICE <http://127.0.0.1:%d/internal> { ?s ?p ?o } }" % port)
+        assert out is None and err and not timed_out
+        out, err, _ = server._run_sparql(graph, "SELECT ?s WHERE { GRAPH <http://127.0.0.1:%d/g> { ?s ?p ?o } }" % port)
+        assert hits == [] and "SECRET" not in json.dumps([out, err])
+        assert server._run_sparql(graph, "ASK { ?s ?p ?o }")[0][3] is True
+    finally:
+        upstream.shutdown()
+
+
+def test_the_service_governance_database_cannot_be_registered_as_a_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    monkeypatch.setattr(server, "DB", str(tmp_path / "db" / "main.db"))
+    (tmp_path / "governance_ab12cd.sqlite").write_bytes(b"")
+    (tmp_path / "uploads_x.db").write_bytes(b"")
+    assert not server._sqlite_path_allowed(str(tmp_path / "governance_ab12cd.sqlite"))
+    assert server._sqlite_path_allowed(str(tmp_path / "uploads_x.db"))
+
+
+def test_a_second_delete_of_the_same_custom_skill_is_not_found_not_a_crash(client, monkeypatch, tmp_path):
+    path = tmp_path / "my-skill.md"
+    path.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(server, "_builtin_skill_names", lambda: set())
+    monkeypatch.setattr(server, "_custom_skill_path", lambda name: str(path) if path.exists() else None)
+    assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 200
+    assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 404
+    # 文件在判断之后、删除之前被另一请求删掉:同样回 404
+    path.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(server, "_custom_skill_path", lambda name: str(path))
+    path.unlink()
+    assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 404
+
+
+def test_aggregate_join_with_an_uploaded_table_needs_a_key_but_not_relation_evidence_in_compat_mode():
+    import query_evidence
+
+    agg = ("SELECT l.line_name, SUM(b.amount) FROM dim_production_line l JOIN up.budget b ON b.line_id=l.line_id "
+           "GROUP BY l.line_name")
+    upload = lambda t: t.startswith("up.")  # noqa: E731
+    assert query_evidence.join_problem(agg, set(), {}, {}, {}, unverifiable=upload) == ""
+    assert "JOIN 键" in query_evidence.join_problem(agg, set(), {}, {}, {})          # 严格模式仍须证据
+    no_key = "SELECT SUM(b.amount) FROM dim_production_line l JOIN up.budget b ON 1=1"
+    assert query_evidence.join_problem(no_key, set(), {}, {}, {}, unverifiable=upload)
+    both = ("SELECT SUM(o.quantity) FROM fact_production_output o JOIN dim_production_line l ON l.line_name=o.line_id")
+    assert query_evidence.join_problem(both, set(), {}, {}, {}, unverifiable=upload)  # 本体表之间照旧须证据
+
+
+@pytest.mark.parametrize("sql, ranked", [
+    ("SELECT line, SUM(q) s FROM t GROUP BY line ORDER BY s DESC LIMIT 3", True),
+    ("SELECT 月, 销售额, RANK() OVER (ORDER BY 销售额 DESC) AS 名次 FROM t ORDER BY 月", False),
+    ("SELECT * FROM (SELECT a FROM t ORDER BY a DESC LIMIT 5) ORDER BY a", False),
+    ("SELECT a, b FROM t ORDER BY a ASC, b DESC", False),
+    ("WITH x AS (SELECT a FROM t) SELECT a FROM x ORDER BY a DESC", True),
+])
+def test_only_the_outer_order_decides_which_row_the_summary_reports(sql, ranked):
+    assert server._ranked_result({"sql": sql, "title": "月度销售"}) is ranked

@@ -10,6 +10,7 @@ import fcntl
 import json
 import logging
 import os
+from pathlib import Path
 import time
 import uuid
 import xml.etree.ElementTree as ET
@@ -107,6 +108,34 @@ def checked_owl_bytes(graph):
     return data
 
 
+def lease_path(root, sid):
+    return Path(root) / ('.task-' + digest(sid.encode())[:32] + '.lock')
+
+
+def lock_owned(root, sid):
+    """是否有进程正持有该任务的处理锁(flock 随进程退出自动释放)。"""
+    try:
+        fd = os.open(lease_path(root, sid), os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def orphaned(root, state, lease_seconds=RUNNING_LEASE_SECONDS):
+    """running 的会话已无人处理:没有人持锁,或处理时长超过租约。详情页与历史列表共用此判断。"""
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(state.get('running_since'))).total_seconds()
+    except (TypeError, ValueError):
+        age = None  # 旧记录没有起始时间,只看是否有人持锁。
+    return (age is not None and age > lease_seconds) or not lock_owned(root, state['session_id'])
+
+
 class TaskService:
     def __init__(self, root, model_client=None, *, generation_policy='strict', max_triples=MAX_TRIPLES):
         if generation_policy not in ('strict', 'offline'):
@@ -150,7 +179,7 @@ class TaskService:
     # 任务在 running 期间由一个线程持有文件锁;锁随线程收尾或进程退出而释放。
     # 因此“DB 里是 running 但锁没人拿着”就是无人处理,可以安全地标为中断。
     def _lease_path(self, sid):
-        return self.root / ('.task-' + digest(sid.encode())[:32] + '.lock')
+        return lease_path(self.root, sid)
 
     def _hold(self, sid, holder):
         path, deadline = self._lease_path(sid), time.monotonic() + 1
@@ -178,24 +207,10 @@ class TaskService:
                 os.close(fd)
 
     def _owned(self, sid):
-        try:
-            fd = os.open(self._lease_path(sid), os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            return False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        finally:
-            os.close(fd)
-        return False
+        return lock_owned(self.root, sid)
 
     def _orphaned(self, state):
-        try:
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(state.get('running_since'))).total_seconds()
-        except (TypeError, ValueError):
-            age = None  # 旧记录没有起始时间,只看是否有人持锁。
-        return (age is not None and age > self.lease_seconds) or not self._owned(state['session_id'])
+        return orphaned(self.root, state, self.lease_seconds)
 
     def _close_runs(self, conn, sid):
         """本任务名下未结束的生成运行已无人接手:标为中断,不留在排队/运行中。"""
@@ -227,12 +242,14 @@ class TaskService:
         _LOG.warning('机器人任务处理中断，已标记为未完成 session=%s', state['session_id'])
 
     def recover_interrupted(self):
-        """服务启动时调用一次:无人处理的 running 任务与悬空的生成运行标为中断。"""
+        """服务启动时、删除或恢复本体前调用:无人处理的 running 任务与悬空的生成运行标为中断。
+        只修复没有人持锁的会话:仍在处理中的(哪怕超过租约时长)不在这里打断,否则删除前的对账会把
+        正在生成的任务标成中断、放行删除,生成结果回来时本体已不在。"""
         with self._atomic() as conn:
             healed = []
             for row in conn.execute('SELECT record FROM robotics_task_sessions ORDER BY rowid').fetchall():
                 state = json.loads(row[0])
-                if state.get('status') == 'running' and self._orphaned(state):
+                if state.get('status') == 'running' and not self._owned(state['session_id']):
                     self._interrupt(conn, state)
                     healed.append(state['session_id'])
             for row in conn.execute("SELECT run_id,session_ref FROM runs WHERE operation='generate_bt' "

@@ -53,7 +53,8 @@ class Runtime:
 
     def executor_issue(self):
         """后台执行线程已启动却不再存活时如实报告;未启用后台执行的宿主不算故障。"""
-        if any(executor is not None and not executor.alive for executor in (self.executor, self.design_executor)):
+        if any(executor is not None and (not executor.alive or getattr(executor, 'stalled', False))
+               for executor in (self.executor, self.design_executor)):
             return {'code': 'executor_unavailable', 'message': '后台构建服务未在运行，已提交的任务暂时不会执行，请重启服务。'}
         return None
 

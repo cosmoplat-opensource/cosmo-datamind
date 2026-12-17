@@ -78,6 +78,38 @@ def source(question, ir, columns=None):
     return None
 
 
+_SALES_MEASURE = re.compile(r"销售(?:总?额|总?收入|金额)|营收|订单(?:总)?金额")
+
+
+def companion(question, src, ir, columns=None):
+    """同一问题里同时问到的另一种明细口径(如「总产量和销售额分别是多少」)。没有时返回 None。
+    主口径只有一个;问到的另一个指标由各自的明细表计算,按那张表的口径核对,不能拿主口径去拒绝它。"""
+    tables = {(o.get("table") or "").lower() for o in (ir or {}).get("objects", [])}
+    if src in (OUTPUT, SAMPLE_OUTPUT):
+        return SALES if SALES.table in tables and _SALES_MEASURE.search(question) else None
+    if src == SALES:
+        other = source(_SALES_MEASURE.sub("", question), ir, columns)
+        return other if other in (OUTPUT, SAMPLE_OUTPUT) else None
+    return None
+
+
+def reads(sql, src):
+    """查询的结果是否取自该明细表(解析不了按未读取处理)。"""
+    try:
+        block = build_scope(evidence.parse(sql))
+        return bool(block) and _reads(block, src)
+    except (SqlglotError, ValueError, RecursionError):
+        return False
+
+
+def checked_source(question, sql, src, ir, columns=None):
+    """这条查询应按哪个明细口径核对:不读主口径明细、而读同时问到的另一口径明细时,按后者核对。"""
+    other = companion(question, src, ir, columns) if src else None
+    if other and not reads(sql, src) and reads(sql, other):
+        return other
+    return src
+
+
 def month(question, ir, connect, today=None):
     """只对单月要求限定整月。保留多月对比、日期区间等独立语义。today 供测试和回放指定日期。"""
     q = re.sub(r"\s+", "", question)
@@ -149,13 +181,20 @@ def _matches_month(node, alias, src, first, single, date_only=True):
     last = qa_decision._month_range(first, 0)[1]
     after = last + dt.timedelta(days=1)
     lower = upper = False
+    flipped = {exp.GT: exp.LT, exp.GTE: exp.LTE, exp.LT: exp.GT, exp.LTE: exp.GTE}
     for pred in evidence._predicates(node):
+        # 「日期 IS NOT NULL」不改变范围(范围条件本身已排除空值)
+        if isinstance(pred, exp.Not) and isinstance(pred.this, exp.Is) and isinstance(pred.this.expression, exp.Null):
+            continue
         # 不能在第一个正确条件处停止。后续约束可能将范围缩短为几天，甚至排除整月。
         if not any(
             _bound(col, alias, src.date, single) and col.find_ancestor(exp.Select) is node
             for col in pred.find_all(exp.Column)
         ):
             continue
+        # 「'2026-12-01' <= 日期」与「日期 >= '2026-12-01'」等价:统一成列在左边(已确认条件属于本查询块之后再改写)
+        if type(pred) in flipped and not pred.this.find(exp.Column) and pred.expression.find(exp.Column):
+            pred = flipped[type(pred)](this=pred.expression.copy(), expression=pred.this.copy())
         left, right = pred.this, pred.expression
         # date(列) 去掉了时间部分。字段带时间时，“<= 月末日”只有这种写法才包含月末当天。
         whole = isinstance(left, exp.Date) and {k for k, v in left.args.items() if v} == {"this"}
@@ -374,6 +413,8 @@ def analysis_problem(sql, title, results, question, ir, columns=None, unit=None)
     if any(item["sql"].strip().rstrip(";") == sql.strip().rstrip(";") for item in results):
         return "该查询与已有结果重复，请保留子分析要求的分组和筛选条件。"
     src = source(question, ir, columns)
+    if src in (OUTPUT, SAMPLE_OUTPUT):
+        src = checked_source(question, sql, src, ir, columns)
     if src not in (OUTPUT, SAMPLE_OUTPUT):
         return ""
     if requested_unit(question):

@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from ontology_assets import AssetStore
 from ontology_assets.storage import NotFound
 from .store import RunStore, _decode, _run
-from .robotics_task_service import TaskError, _tree
+from .robotics_task_service import TaskError, _tree, orphaned
 
 
 def _title(state, run=None):
@@ -75,9 +75,13 @@ class TaskHistory:
             for state in sessions.values():
                 if state['ontology_id'] not in names or (state['status'] == 'generated' and state['session_id'] in generated_sessions):
                     continue
+                status = state['status']
+                # 与详情页同一判断:无人处理的 running 按中断显示(只读,不写库)
+                if status == 'running' and orphaned(assets.storage.root, state):
+                    status = 'error'
                 rows.append({'kind': 'task', 'session_id': state['session_id'], 'run_id': None,
                     'ontology_id': state['ontology_id'], 'version_id': state['version_id'], 'mode': state['mode'],
-                    'title': _title(state), 'status': state['status'], 'updated_at': state.get('updated_at')})
+                    'title': _title(state), 'status': status, 'updated_at': state.get('updated_at')})
             for row in rows:
                 row['asset_name'] = names[row['ontology_id']]
             query = q.strip().casefold()

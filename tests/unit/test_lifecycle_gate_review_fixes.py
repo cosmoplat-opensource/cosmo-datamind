@@ -243,6 +243,17 @@ def test_bad_legacy_graph_is_skipped_and_migration_finishes(qa_http):
     assert not (work / 'built_bad.json').exists()
 
 
+def test_a_graph_file_whose_name_is_not_a_valid_graph_key_does_not_stop_the_migration(qa_http, monkeypatch):
+    client, work, *_ = qa_http
+    original = server._robotics_legacy_catalog
+    monkeypatch.setattr(server, '_robotics_legacy_catalog',
+                        lambda: [*original(), {'key': 'built_a:b', 'name': '冒号图'}])
+    server.init_asset_lifecycle()
+    with sqlite3.connect(work / 'domain_assets' / 'domain.sqlite3') as conn:
+        names = {r[0] for r in conn.execute('SELECT name FROM asset_lifecycle_settings')}
+    assert 'ready' in names and 'migrating' not in names
+
+
 def test_interrupted_migration_does_not_enable_versioned_delete(qa_http):
     client, work, *_ = qa_http
     service = LifecycleService(work / 'domain_assets')
