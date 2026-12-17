@@ -168,3 +168,16 @@ def test_aggregate_join_with_an_uploaded_table_needs_a_key_but_not_relation_evid
 ])
 def test_only_the_outer_order_decides_which_row_the_summary_reports(sql, ranked):
     assert server._ranked_result({"sql": sql, "title": "月度销售"}) is ranked
+
+
+def test_a_metric_registered_on_an_object_identifies_that_object_without_synonyms():
+    import intent_check
+    ir = {"objects": [
+        {"name": "Contract", "cn": "合同", "table": "contracts", "supported_metrics": ["签约金额"]},
+        {"name": "Customer", "cn": "客户", "table": "customers"},
+        {"name": "DailyContract", "cn": "合同日汇总", "table": "dws_contract_day", "supported_metrics": ["签约金额"]},
+    ]}
+    declared = intent_check.declared_intent("今年签约金额是多少", ir)
+    assert [o["table"] for o in declared["objects"]] == ["contracts"]     # 汇总表未被点名,不计入
+    assert intent_check.cross_check("今年签约金额是多少", "SELECT SUM(amount) FROM contracts", ir)["verdict"] == "aligned"
+    assert intent_check.cross_check("今年签约金额是多少", "SELECT COUNT(*) FROM customers", ir)["verdict"] == "mismatch"

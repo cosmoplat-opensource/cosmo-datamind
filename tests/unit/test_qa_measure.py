@@ -457,3 +457,22 @@ def test_a_reversed_bound_for_another_month_is_still_rejected(plant):
     _, ir = plant
     sql = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE '2026-11-01' <= order_date AND '2027-01-01' > order_date"
     assert server._measure_problem("2026年12月销售额是多少", sql, ir)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_question_asking_for_output_and_sales_returns_both_results(plant, monkeypatch, stream):
+    output = ("SELECT SUM(quantity) AS 产量 FROM fact_production_output "
+              "WHERE output_date>='2026-12-01' AND output_date<'2027-01-01'")
+    sales = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order WHERE order_date>='2026-12-01' AND order_date<'2027-01-01'"
+    monkeypatch.setattr(server, "agent_sql_plan", plan(("产量", output), ("销售额", sales)))
+    reply = ask("2026年12月全厂总产量和销售额分别是多少", stream)
+    assert [r["title"] for r in reply["results"]] == ["产量", "销售额"]
+    checks = [s for s in reply["steps"] if s["step"] == "intent_crosscheck"]
+    assert len(checks) == 2 and all(s["ok"] for s in checks)
+
+
+def test_only_one_measure_asked_still_flags_a_query_on_the_other_table(plant):
+    import intent_check
+    _, ir = plant
+    sales = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order"
+    assert intent_check.cross_check("2026年12月全厂总产量是多少", sales, ir)["verdict"] == "mismatch"

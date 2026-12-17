@@ -31,22 +31,38 @@ def declared_intent(question, ir):
     objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
     # “产量”等宽泛别名不能把已指定的明细来源改成日汇总表。问题点名的汇总表（“和月销售汇总对比”）要保留。
     src = qa_measure.source(q, ir)
+    named = set()
+    for i, o in enumerate(ir.get("objects", [])):
+        names = [o.get("cn"), o.get("name"), o.get("table")]
+        names += [a for a in o.get("aliases") or [] if re.search(r"汇总|日报|周报|月报|报表|统计表", str(a))]
+        if any(len(str(n)) >= 2 and str(n).lower() in q for n in names if n):
+            named.add(object_key(o, i))
     if src:
-        named = set()
-        for i, o in enumerate(ir.get("objects", [])):
-            names = [o.get("cn"), o.get("name"), o.get("table")]
-            names += [a for a in o.get("aliases") or [] if re.search(r"汇总|日报|周报|月报|报表|统计表", str(a))]
-            if any(len(str(n)) >= 2 and str(n).lower() in q for n in names if n):
-                named.add(object_key(o, i))
         objs = [o for o in objs if not o["table"].startswith("dws_") or o["key"] in named]
-        if not any(o["table"] == src.table for o in objs):
-            key = next(k for k, t in tables.items() if t == src.table)
-            objs.append({"key": key, "cn": src.label, "table": src.table, "matched": src.label})
+        # 问题同时问到另一种明细口径(「总产量和销售额」)时,两张明细表都是所问对象
+        other = qa_measure.companion(q, src, ir)
+        for measure in (src, other) if other else (src,):
+            hit = next((o for o in objs if o["table"] == measure.table), None)
+            if hit is None:
+                key = next((k for k, t in tables.items() if t == measure.table), None)
+                if key is not None:
+                    hit = {"key": key, "cn": measure.label, "table": measure.table, "matched": measure.label}
+                    objs.append(hit)
+            if hit is not None and other:
+                hit["measure"] = True      # 多指标问题里的一项指标:各条查询分别负责其中一项
     metrics = []
-    for o in ir.get("objects", []):
+    seen = {o["key"] for o in objs}
+    for i, o in enumerate(ir.get("objects", [])):
         for m in (o.get("supported_metrics") or []):
-            if m and len(m) >= 2 and m.lower() in q and m not in metrics:
-                metrics.append(m)
+            if m and len(m) >= 2 and m.lower() in q:
+                if m not in metrics:
+                    metrics.append(m)
+                # 问题点名了对象登记的指标(如「销售额」),该对象就是所问对象之一,不必另登同义词;
+                # 汇总表仍按上面的规则,只在问题点名时计入
+                key, table = object_key(o, i), (o.get("table") or "").lower()
+                if key not in seen and (not table.startswith("dws_") or key in named):
+                    seen.add(key)
+                    objs.append({"key": key, "cn": o.get("cn") or o.get("name") or key, "table": table, "matched": m})
     return {"objects": objs, "metrics": metrics}
 
 
@@ -152,6 +168,12 @@ def cross_check(question, sql, ir):
                 "reason": "SQL 未引用问题所指对象对应的表。",
                 "advice": "请先澄清要统计的业务对象，再核对数据表。"}
     cov = round(len(inter) * 100.0 / len(ka), 1)
+    measures = {o["key"] for o in a["objects"] if o.get("measure")}
+    if missed and inter & measures and all(o["key"] in measures for o in missed):
+        # 「总产量和销售额分别是多少」:每条查询只算其中一项指标,没查另一项的明细表不算遗漏
+        covered = [o["cn"] for o in a["objects"] if o["key"] in inter]
+        return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
+                "reason": "问题同时问了多项指标，此查询负责其中的「%s」" % "、".join(covered)}
     if missed:
         return {"verdict": "partial", "declared": a, "actual": b,
                 "overlap": cov, "missed": missed,
