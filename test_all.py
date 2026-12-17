@@ -654,7 +654,7 @@ r=g("/api/eval/set"); chk("V11 评测题集 8 题", r.status_code==200 and r.jso
 r=g("/api/eval/status"); chk("V12 评测状态端点", r.status_code==200 and "running" in r.json())
 r=g("/api/eval/results"); chk("V13 评测结果端点", r.status_code==200)
 # V14 C8 API 源:登记→取数→SQL 可查(自指向 /api/overview,零外网依赖)
-r=po("/api/build/connect",json={"kind":"api","name":"test-v14","url":B+"/api/overview","json_path":"prod"})
+r=po("/api/build/connect",json={"kind":"api","name":"test-v14","url":B+"/api/overview","json_path":"table_distribution"})
 _cid=r.json().get("conn",{}).get("id") or (r.json().get("conn") or {}).get("id")
 chk("V14 API 源登记", r.status_code==200 and _cid)
 r=po("/api/conn/api_fetch",json={"id":_cid})
@@ -1058,7 +1058,9 @@ chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "保�
 r=g("/api/quality")
 chk("Y12 分层对账检查上线(评测发现固化)", any("分层对账" in c["rule"] for c in r.json()["checks"]))
 _rc=[c for c in r.json()["checks"] if "分层对账" in c["rule"]]
-chk("Y13 分层对账两项都给出结论(演示库按明细重算,层间一致)", len(_rc)==2 and all(c["level"]=="ok" for c in _rc))
+# 对账来自示例本体登记的指标契约:销售额按年份逐期比对、产量比全期合计,每项都给出结论
+chk("Y13 分层对账逐项给出结论(演示库按明细重算,层间一致)",
+    {c["rule"] for c in _rc} == {"分层对账(销售额)","分层对账(产量)"} and all(c["level"]=="ok" for c in _rc), _rc)
 
 
 print("=== Z. 未覆盖路由补测(写端点守卫 + 上传 + 根页)===")
@@ -1271,7 +1273,7 @@ _tr={}
 _c=_srvmod.build_context("最近一个月各产线产量趋势", trace=_tr)
 chk("AN1 轨迹记录入选对象与理由", len(_tr.get("objects",[]))>0 and all(o.get("reason") for o in _tr["objects"]))
 chk("AN2 理由取值在已知集合内",
-    set(o["reason"] for o in _tr["objects"]) <= {"关键词命中","核心事实表","沿本体关系召回","数据源限定","无命中·默认候选"})
+    set(o["reason"] for o in _tr["objects"]) <= {"关键词命中","登记指标来源表","沿本体关系召回","数据源限定","无命中·默认候选"})
 chk("AN3 轨迹对象与上下文表名一一对应(带括号定界,避免前缀误判)",
     all(("表 "+o["table"]+"(") in _c for o in _tr["objects"]))
 # 同源:结构化边数必须等于喂给引擎的 ⋈ 提示行数,否则可视化会与真实上下文悄悄漂移

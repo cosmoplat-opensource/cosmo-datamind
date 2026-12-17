@@ -119,7 +119,7 @@ def test_quickstart():
         bar.locator(".qa-link").first.click()
         expect(bar.locator(".qa-object")).to_have_count(1)
         expect(bar.locator(".qa-object")).to_contain_text("fact_sales_order")
-        expect(bar.locator(".qa-proof-flow")).to_contain_text("6 张候选表")
+        expect(bar.locator(".qa-proof-flow")).to_contain_text("3 张候选表")
         expect(bar.locator(".qa-proof-flow")).to_contain_text("0 个 JOIN")
         expect(bar.locator(".qa-object")).to_contain_text("销售 → sales")
         expect(bar.locator(".qa-object")).to_contain_text("订单 → order")
@@ -144,8 +144,8 @@ def test_quickstart():
         proof("04-anchor-chain", "#dq_ancbar .qa-proof")
         bar.get_by_text("查看关系图（技术证据）", exact=True).click()
         diagram = bar.locator(".qa-graph-wrap svg")
-        expect(diagram.locator("rect")).to_have_count(6)
-        expect(diagram.locator("path")).to_have_count(4)
+        expect(diagram.locator("rect")).to_have_count(3)
+        expect(diagram.locator("path")).to_have_count(2)
         diagram.evaluate("""svg => {
           const boxes = Array.from(svg.querySelectorAll('rect'), rect => rect.getBBox());
           for (const text of svg.querySelectorAll('text')) {
