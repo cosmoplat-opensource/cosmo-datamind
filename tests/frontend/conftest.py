@@ -18,6 +18,15 @@ def pytest_collection_modifyitems(items):
             item.add_marker(skip)
 
 
+@pytest.fixture(autouse=True)
+def allow_test_sqlite_dirs(tmp_path_factory, monkeypatch):
+    """验收用例把临时 SQLite 库建在 pytest 的临时目录里；服务只允许登记允许目录内的文件，
+    这里把本次测试的临时根目录(连同子目录)加入允许范围，只影响测试进程。"""
+    import os
+    extra = [p for p in os.environ.get("DATAMIND_SQLITE_DIRS", "").split(os.pathsep) if p]
+    monkeypatch.setenv("DATAMIND_SQLITE_DIRS", os.pathsep.join([*extra, str(tmp_path_factory.getbasetemp())]))
+
+
 @pytest.fixture(scope="module")
 def site():
     # tests/conftest.py 在导入应用前准备临时工作目录、示例库与离线引擎。

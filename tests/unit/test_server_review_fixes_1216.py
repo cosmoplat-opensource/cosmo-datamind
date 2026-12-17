@@ -106,8 +106,11 @@ def test_workbench_refuses_schema_and_pragma_reads(client, make_sqlite, monkeypa
 
 
 def test_shipped_graphs_are_read_only_from_the_work_directory():
+    # 只认工作目录(或上游平台目录)里的权威副本,不读系统临时目录等任何人可写的位置。
+    # 不能用 "/tmp/" 前缀判断:Linux 上测试沙箱的工作目录本身就在 /tmp 下。
+    allowed = tuple(os.path.join(os.path.realpath(root), "") for root in (server.WORK, server.PLATFORM))
     for source in server.IR_SOURCES.values():
-        assert not any(str(path).startswith("/tmp/") for path in source["paths"])
+        assert all(os.path.realpath(path).startswith(allowed) for path in source["paths"]), source["paths"]
 
 
 # ── 状态文件：读不出来就不写 ────────────────────────────────────────────────────
