@@ -4972,8 +4972,8 @@
         "tests/unit/test_governance_metrics.py::test_incomplete_month_is_partial_and_named_per_metric",
         "tests/unit/test_governance_metrics.py::test_bad_period_ranges_and_unresolvable_composites",
         "tests/unit/test_governance_metrics.py::test_monthly_output_on_either_schema",
-        "tests/unit/test_governance_metrics.py::test_sales_by_line_clarification_and_unverified_answers",
-        "tests/unit/test_governance_metrics.py::test_line_query_requires_keys_columns_and_requested_scope"
+        "tests/unit/test_metric_choice.py::test_direct_plan_asks_and_the_reply_is_answered_from_contracts",
+        "tests/unit/test_contract_dimensions.py::test_catalog_checks_reject_duplicate_parent_keys_and_missing_columns"
       ]
     },
     {

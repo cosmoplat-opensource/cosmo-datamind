@@ -589,8 +589,9 @@ def _lit(v):
 
 
 def ratio_expression(c, numerator, denominator, rows="*"):
+    """分子、分母须在每一行都是有限数值才计算:SQLite 的 SUM 会把文本当 0,COUNT 也会把文本计入。"""
     scale = "100.0" if c.get("unit") == "%" else "1.0"
-    return (f"CASE WHEN COUNT({numerator}) = COUNT({rows}) AND COUNT({denominator}) = COUNT({rows}) "
+    return (f"CASE WHEN {_numeric_count(numerator)} = COUNT({rows}) AND {_numeric_count(denominator)} = COUNT({rows}) "
             f"THEN {scale} * SUM({numerator}) / NULLIF(SUM({denominator}), 0) END")
 
 
@@ -660,28 +661,9 @@ def labelled(name, unit):
     return str(name) + {"%": "_pct", "元": "_元", "万元": "_万元"}.get(unit or "", "")
 
 
-def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
-                rank=None, limit=None):
-    """由契约确定性生成 SQLite SQL。
-
-    - 无 grain、无 dimensions:标量总量(用于与参照比对);
-    - grain:按时间列分桶;dimensions:只接受绑定表自身列(跨表维度由问数链路经已验证
-      关系 JOIN,不在此处自造 JOIN)。
-    - between=(起, 止):只取这段期间(按 grain 的期间写法,如 2026-04);
-    - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀;
-    - dimensions 中的字典项是跨表维度(joined_dimension 生成):先在子查询里沿多对一关系 LEFT JOIN
-      取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;
-    - rank="desc"/"asc":按指标值排序;limit:只取前若干行(1-1000)。
-    """
-    c = normalize(contract)
-    table, col, agg = _ident(c.get("table")), _ident((c.get("measure") or {}).get("col")), \
-        (c.get("measure") or {}).get("agg")
-    if not table:
-        raise ValueError("指标未绑定表,无法编译")
-    if agg not in AGGS:
-        raise ValueError("指标缺少合法聚合方式,无法编译")
-    if agg == "period_end":
-        return _closing_sql(c, grain, dimensions or [], order)
+def _value_sql(c, inputs=False, units=False):
+    """指标值的聚合表达式,以及组合指标各输入的附加列(inputs=True 时)。"""
+    col, agg = _ident((c.get("measure") or {}).get("col")), (c.get("measure") or {}).get("agg")
     extra = []
     if agg == "formula":
         parts = c["measure"]["parts"]
@@ -693,7 +675,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
                 own = _complete([part.get("col")] if part["agg"] in ("sum", "avg", "min", "max") else [])
                 value = _rounded(f"CASE WHEN {own} THEN {_part_sql(part)} END" if own else _part_sql(part),
                                  part.get("decimals"))
-                extra.append(f"{value} AS {_alias(labelled(name, part.get('unit')) if units else name)}")
+                extra.append((labelled(name, part.get("unit")) if units else name, value))
     elif agg == "ratio":
         expr = ratio_expression(c, _q(col), _q(c["measure"]["denominator"]))
     elif agg == "count" and not col:
@@ -702,6 +684,58 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
         expr = f"COUNT(DISTINCT {_q(col)})"
     else:
         expr = f"{agg.upper()}({_q(col)})"
+    name = c.get("name") or "value"
+    return extra + [(labelled(name, c.get("unit")) if units else name, _rounded(expr, c.get("decimals")))]
+
+
+def _columns_of(c):
+    """指标计算读到的来源表列:度量、分母、组合输入、过滤与时间列。"""
+    measure = c.get("measure") or {}
+    cols = [measure.get("col"), measure.get("denominator"),
+            *[p.get("col") for p in (measure.get("parts") or {}).values() if isinstance(p, dict)],
+            *[f.get("col") for f in c.get("filters") or []], (c.get("time") or {}).get("col")]
+    return [_ident(x) for x in cols if x and _ident(x)]
+
+
+def _period_grain(values):
+    """「2025」「2026-04」「2026-04-01」各自对应的期间粒度;两端写法不一致或不合法时返回 None。"""
+    grains = {next((g for g in ("year", "quarter", "month", "day") if isinstance(v, str)
+                    and re.fullmatch(_PERIOD[g], v)), None) for v in values}
+    return grains.pop() if len(grains) == 1 else None
+
+
+def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
+                rank=None, limit=None, also=()):
+    """由契约确定性生成 SQLite SQL。
+
+    - 无 grain、无 dimensions:标量总量(用于与参照比对);
+    - grain:按时间列分桶;dimensions:只接受绑定表自身列(跨表维度由问数链路经已验证
+      关系 JOIN,不在此处自造 JOIN)。
+    - between=(起, 止):只取这段期间(按 grain 的期间写法,如 2026-04);
+    - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀;
+    - dimensions 中的字典项是跨表维度(joined_dimension 生成):先在子查询里沿多对一关系 LEFT JOIN
+      取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;
+    - rank="desc"/"asc":按指标值排序(多个指标时按第一个);limit:只取前若干行(1-1000);
+    - also:同表、同过滤条件、同时间列的其他指标,作为附加列放进同一条查询;
+    - 不按时间分桶时,between 按期间写法(年、季度、月或日)只取这段期间。
+    """
+    c = normalize(contract)
+    table, agg = _ident(c.get("table")), (c.get("measure") or {}).get("agg")
+    if not table:
+        raise ValueError("指标未绑定表,无法编译")
+    if agg not in AGGS:
+        raise ValueError("指标缺少合法聚合方式,无法编译")
+    if agg == "period_end":
+        return _closing_sql(c, grain, dimensions or [], order)
+    values = []
+    others = [normalize(o) for o in also or ()]
+    for o in others:
+        if (_ident(o.get("table")) or "").lower() != table.lower() or o.get("filters") != c.get("filters") \
+                or (o.get("time") or {}).get("col") != (c.get("time") or {}).get("col") \
+                or (o.get("measure") or {}).get("agg") in (None, "period_end"):
+            raise ValueError(f"指标「{o.get('name')}」与「{c.get('name')}」的来源表、过滤条件或时间列不同,不能合并查询")
+    for one in [c, *others]:
+        values += [v for v in _value_sql(one, inputs, units) if v[0] not in {n for n, _e in values}]
     select, group = [], []
     if grain:
         if grain not in GRAINS:
@@ -732,21 +766,26 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
             raise ValueError(f"维度列不合法:{d}")
         select.append(_q(di))
         group.append(str(len(select)))
-    select.extend(extra)
-    name = c.get('name') or 'value'
-    expr = _rounded(expr, c.get("decimals"))
-    select.append(f"{expr} AS {_alias(labelled(name, c.get('unit')) if units else name)}")
+    lead = len(select) + len(_value_sql(c, inputs, units))          # 主指标所在列,排名按它
+    select.extend(f"{expr} AS {_alias(label)}" for label, expr in values)
     conditions = [_filter_sql(f) for f in (c.get("filters") or [])]
     if between is not None:
-        if not grain or not isinstance(between, (list, tuple)) or len(between) != 2 or not all(
-                isinstance(v, str) and re.fullmatch(_PERIOD[grain], v) for v in between) or between[0] > between[1]:
+        span = grain or _period_grain(between if isinstance(between, (list, tuple)) else ())
+        if not span or not isinstance(between, (list, tuple)) or len(between) != 2 or not all(
+                isinstance(v, str) and re.fullmatch(_PERIOD[span], v) for v in between) or between[0] > between[1]:
             raise ValueError("期间范围须按所选粒度书写,且起点不晚于终点")
-        bucket = _time_bucket(_ident((c.get("time") or {}).get("col")), grain)
+        tcol = _ident((c.get("time") or {}).get("col"))
+        if not tcol:
+            raise ValueError("指标未声明时间列,不能限定期间")
+        bucket = _time_bucket(tcol, span)
         conditions.append(f"{bucket} BETWEEN {_lit(between[0])} AND {_lit(between[1])}")
     where = " AND ".join(conditions)
     source = _q(table)
     if joins:
-        source = f"(SELECT t0.*, {', '.join(carried)} FROM {_q(table)} AS t0 {' '.join(joins)}) AS src"
+        # 子查询只带出用到的列:写成 t0.* 会让字段质量检查把没参与计算的列也算作读取
+        used = list(dict.fromkeys(x for x in (_columns_of(one) for one in [c, *others]) for x in x))
+        own = ", ".join(f"t0.{_q(x)}" for x in used)
+        source = f"(SELECT {own + ', ' if own else ''}{', '.join(carried)} FROM {_q(table)} AS t0 {' '.join(joins)}) AS src"
     sql = f"SELECT {', '.join(select)} FROM {source}"
     if where:
         sql += f" WHERE {where}"
@@ -756,7 +795,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     if group:
         sql += f" GROUP BY {', '.join(group + keys)}"
         if rank:
-            sql += f" ORDER BY {len(select)} {rank.upper()}, {', '.join(group)}"
+            sql += f" ORDER BY {lead} {rank.upper()}, {', '.join(group)}"
         elif order:
             sql += f" ORDER BY {', '.join(group)}"
     if limit:

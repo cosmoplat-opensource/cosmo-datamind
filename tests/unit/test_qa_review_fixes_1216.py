@@ -108,13 +108,21 @@ def test_unverified_or_mismatched_unit_is_stated_next_to_the_number(plant, monke
 
 @pytest.mark.parametrize("question,title", [
     ("按月份统计销售额", "月度销售额"), ("各月份的销售额", "月度销售额"), ("月度营业收入", "月度销售额"),
-    ("每个月的销售额是多少", "月度销售额"), ("按月统计销售收入", "月度销售额"), ("利润率", "月度毛利率"),
+    ("每个月的销售额是多少", "月度销售额"), ("按月统计销售收入", "月度销售额"),
+    ("已交付订单的实际毛利率", "已交付订单月度实际毛利率"),
     ("每月销量", "月度销量"), ("每月生产量", "月度产量"),
 ])
 def test_offline_templates_answer_common_monthly_wordings(question, title):
     result = server.fallback_plan(question, server.load_ir("demo"))
     assert [a["title"] for a in result["analyses"]] == [title] and not result["unavailable"]
     assert server.q(result["analyses"][0]["sql"])["rows"]
+
+
+def test_margin_wordings_ask_which_basis_and_range_first():
+    # 示例本体把实际、标准毛利率登记为「毛利率」口径族,订单范围没有默认项(DR-204)
+    asked = server.fallback_plan("利润率", server.load_ir("demo"))
+    assert not asked["analyses"] and "实际毛利率或标准毛利率" in asked["unavailable"]
+    assert "全部订单或已交付订单" in asked["unavailable"]
 
 
 @pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年销售额"])

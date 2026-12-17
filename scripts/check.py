@@ -20,7 +20,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 GOVERNANCE_MODULES = ("bp_governance.py,data_governance.py,governance_worker.py,governance_model.py,"
-                      "governance_reports.py,query_evidence.py,sales_by_line.py")
+                      "governance_reports.py,query_evidence.py,metric_choice.py")
 ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_decision.py,srv_actions.py,srv_engine.py,"
                "asset_lifecycle.py,bp_robotics.py,bp_robotics_application.py,bp_robotics_review.py,"
                "bp_robotics_task.py,bp_application_contracts.py")

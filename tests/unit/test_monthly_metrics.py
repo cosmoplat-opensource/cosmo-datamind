@@ -103,7 +103,7 @@ def test_engine_cannot_confirm_a_margin_from_its_own_label(tutorial, monkeypatch
 @pytest.mark.parametrize("route", ["/api/chat", "/api/chat/stream"])
 def test_full_history_templates_respect_unsupported_scope(tutorial, route):
     client, _, _ = tutorial
-    for question in ("本月销售收入是多少？", "按月统计已交付订单的收入", "2026年各客户的销售订单金额排名",
+    for question in ("本月销售收入是多少？", "按月统计已交付订单的收入", "本月各客户的销售订单金额排名",
                      "上月产量", "按产品统计上月毛利额"):
         response = client.post(route, json=body(question))
         if route.endswith("/stream"):

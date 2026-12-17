@@ -6,7 +6,6 @@ from contextlib import closing
 import pytest
 
 import metric_contract as mc
-import sales_by_line as lines
 import server
 
 
@@ -55,8 +54,12 @@ def test_bad_period_ranges_and_unresolvable_composites():
     for between in [("2026-03", "2026-02"), ("2026-13", "2026-13"), ("2026-01",), ("2026-01", None)]:
         with pytest.raises(ValueError, match="期间范围"):
             mc.compile_sql(margin, grain="month", between=between)
-    with pytest.raises(ValueError, match="期间范围"):
-        mc.compile_sql(margin, between=("2026-01", "2026-01"))
+    for between in [("2026", "2026-01"), ("2026-Q5", "2026-Q5")]:
+        with pytest.raises(ValueError, match="期间范围"):
+            mc.compile_sql(margin, between=between)
+    assert "substr(\"order_date\",1,4) BETWEEN '2025' AND '2026'" in mc.compile_sql(margin, between=("2025", "2026"))
+    with pytest.raises(ValueError, match="时间列"):
+        mc.compile_sql({**margin, "time": {}}, between=("2025", "2025"))
     ir = _sales_metrics()
     bad = ir["metric_layers"]["composite"]
     for change, message in [({"formula": "销售额 - 利润"}, "未登记为输入"), ({"formula": "销售额 -"}, "不完整"),
@@ -92,37 +95,6 @@ def test_monthly_output_on_either_schema(tmp_path, day, qty):
         assert con.execute(sql).fetchall() == [("2025-02", 7), ("2025-03", None)]
 
 
-def test_sales_by_line_clarification_and_unverified_answers():
-    short = "各产品线已交付销售额和毛利率"
-    full = lines.followup(short, "标准")
-    assert full == "各产品线已交付订单销售额和标准毛利率"
-    assert not lines.followup(full, "实际")
-    assert not lines.followup(short, "只看2025年")
-    result = [{"sql": "SELECT 1", "data": {"rows": [{"销售额_元": 10}]}}]
-    assert lines.verified_status(full, result, {}) is None
-    assert lines.rule_cards(full, result) is None
-
-
-def test_line_query_requires_keys_columns_and_requested_scope():
-    with closing(sqlite3.connect(":memory:")) as con:
-
-        def plan(question):
-            return lines.plan(con, lines.scope(question), lambda **kw: "")
-
-        full = "各产品线已交付订单销售额和标准毛利率"
-        assert "唯一键" in plan(full)["unavailable"]
-        con.execute("CREATE TABLE dim_product(prod_id TEXT PRIMARY KEY)")
-        assert "维表字段" in plan(full)["unavailable"]
-        con.execute("ALTER TABLE dim_product ADD COLUMN prod_line_id INT")
-        con.execute("CREATE TABLE dim_product_line(prod_line_id INT PRIMARY KEY, prod_line_name TEXT)")
-        con.execute("CREATE TABLE fact_sales_order(prod_id TEXT, amount REAL)")
-        assert "订单日期" in plan("2026年" + full)["unavailable"]
-        assert "交付状态" in plan(full)["unavailable"]
-        partial = plan("各产品线已交付订单销售额和毛利率")
-        assert "实际毛利率或标准毛利率" in partial["unavailable"]
-        assert "全部订单或已交付订单" not in partial["unavailable"]
-        assert "实际毛利率或标准毛利率" not in plan("各产品线销售额和标准毛利率")["unavailable"]
-
 @pytest.mark.parametrize("invalid", ["待核对", b"1", float("inf"), -float("inf")])
 def test_invalid_measurements_are_never_aggregated_as_zero(invalid):
     with closing(sqlite3.connect(":memory:")) as con:
@@ -141,9 +113,15 @@ def test_invalid_measurements_are_never_aggregated_as_zero(invalid):
         output_ir = {"metric_layers": {"atomic": [output], "composite": [
             {"id": "x", "name": "产量合计", "layer": "composite", "measure": {"agg": "formula"},
              "inputs": ["o"], "formula": "产量"}]}}
-        line_sql = lines.sql_for(lines.scope("各产品线全部订单销售额和实际毛利率"), True)
+        line_path = [{"table": "dim_product", "child_key": "prod_id", "parent_key": "prod_id"},
+                     {"table": "dim_product_line", "child_key": "prod_line_id", "parent_key": "prod_line_id"}]
+        by_line = mc.joined_dimension({"path": line_path}, "prod_line_name", "产品线")
+        ratio = {"id": "m", "name": "实际毛利率", "table": "fact_sales_order", "unit": "%",
+                 "measure": {"agg": "ratio", "col": "gross_profit_actual", "denominator": "amount", "basis": "订单"}}
+        sales = {"id": "a", "name": "销售额", "table": "fact_sales_order", "measure": {"agg": "sum", "col": "amount"}}
+        line_sql = mc.compile_sql(sales, dimensions=[by_line], also=[ratio])
         assert con.execute(monthly_sql).fetchone() == ("2026-01", 200, None, None)
-        assert con.execute(line_sql).fetchone()[2:] == (200, 1, None)
+        assert con.execute(line_sql).fetchone()[1:] == (200, None)
         assert con.execute(mc.compile_sql(_contract(output_ir, "产量合计"), grain="month")).fetchone()[1] is None
         con.execute("UPDATE fact_sales_order SET amount=? WHERE order_date='2026-01-01'", (invalid,))
         assert con.execute(monthly_sql).fetchone()[1:] == (None, None, None)
