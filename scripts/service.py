@@ -21,11 +21,31 @@ from urllib.request import urlopen
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from runtime_settings import PATH_DEFAULTS, ROOT, configured_path
+from runtime_settings import PATH_DEFAULTS, ROOT, bracket_host, configured_path, is_loopback_host
 
 STATE = ROOT / ".deploy"
 PIDFILE = STATE / "gunicorn.pid"
 MANIFEST = STATE / "service.json"
+
+
+def _strip_comment(value):
+    """Drop a trailing comment the way a POSIX shell would: ``#`` starts one only at the beginning of
+    the value or after unquoted whitespace. A ``#`` inside a word (API keys, URL fragments) is data."""
+    quote, escaped, previous = "", False, " "
+    for index, char in enumerate(value):
+        if escaped:
+            escaped, char = False, "x"       # an escaped blank is part of the word, not a separator
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and previous.isspace():
+            return value[:index]
+        previous = char
+    return value
 
 
 def read_env(path):
@@ -44,7 +64,7 @@ def read_env(path):
         if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError(f"Invalid environment assignment on line {number}")
         try:
-            tokens = shlex.split(value, comments=True)
+            tokens = shlex.split(_strip_comment(value))
         except ValueError:
             raise ValueError(f"Invalid environment quoting on line {number}") from None
         if len(tokens) > 1:
@@ -60,7 +80,7 @@ def service_env(env_file, host=None, port=None):
         env[key] = configured_path(key, env, ROOT)
     env["DATAMIND_HOST"] = host or env.get("DATAMIND_HOST") or "127.0.0.1"
     env["DATAMIND_PORT"] = str(port if port is not None else env.get("DATAMIND_PORT") or "8092")
-    if env["DATAMIND_HOST"] not in {"127.0.0.1", "localhost"}:
+    if not is_loopback_host(env["DATAMIND_HOST"]):
         raise ValueError("This local service manager requires a loopback host")
     if not env["DATAMIND_PORT"].isdigit() or not 1 <= int(env["DATAMIND_PORT"]) <= 65535:
         raise ValueError("Invalid service port")
@@ -136,6 +156,14 @@ def _check_database(env):
     if not path.is_file():
         raise ValueError("Configured SQLite database does not exist")
     try:
+        with path.open("rb") as handle:
+            header = handle.read(16)
+    except OSError as exc:
+        raise ValueError("Cannot read the configured SQLite database file") from exc
+    if header != b"SQLite format 3\x00":
+        # An empty or non-SQLite file opens without error and only fails on the first real query.
+        raise ValueError("Configured database file is empty or not a SQLite database")
+    try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("SELECT count(*) FROM sqlite_master").fetchone()
     except sqlite3.Error as exc:
@@ -144,15 +172,17 @@ def _check_database(env):
 
 def _check_port(env):
     port = int(env["DATAMIND_PORT"])
-    with socket.socket() as sock:
+    host = env["DATAMIND_HOST"].strip().strip("[]")
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET     # ::1 要用 IPv6 套接字检查
+    with socket.socket(family) as sock:
         sock.settimeout(2)
-        if sock.connect_ex((env["DATAMIND_HOST"], port)) == 0:
+        if sock.connect_ex((host, port)) == 0:
             raise RuntimeError(f"Port {port} is occupied; no process was stopped")
 
 
 def start(env, *, env_file_loaded=False):
     host, port = env["DATAMIND_HOST"], int(env["DATAMIND_PORT"])
-    url = f"http://{host}:{port}"
+    url = f"http://{bracket_host(host)}:{port}"
     if owned_pid() is not None:
         status = get_status()
         if status["source_changed"]:
@@ -161,7 +191,10 @@ def start(env, *, env_file_loaded=False):
                 url, env["DATAMIND_DB"], env["DATAMIND_WORKDIR"]):
             raise RuntimeError("Service is running with a different address, database or workdir; use restart")
         if not status.get("database_ready"):
-            raise RuntimeError("Service is running but the database is not ready")
+            # The process is ours and alive; a slow or busy readiness probe is not a reason to fail
+            # an idempotent start (callers would otherwise restart a healthy service mid-build).
+            print("Warning: the service is running but its database check did not answer in time; "
+                  "run `status` again shortly", file=sys.stderr)
         print(json.dumps(status, ensure_ascii=False, indent=2))
         return
     _check_port(env)

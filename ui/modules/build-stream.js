@@ -101,19 +101,31 @@ function bcResetScope(){
  $('#bc_actions').checked=false;
  $('#bc_scope').open=false;
  $('#bc_selection').textContent='';
+ bcScopeShown='';
+}
+// 与服务端 build_inputs._LIMIT 同一套限定句式。此前用「只/范围」等单字触发,普通诉求每停顿一次就发一次核对请求。
+const BC_LIMIT=/(?:仅|只)(?:能|允许|限于|限)?(?:使用|选用|选择|包含|保留|基于|从|用|对|建模|建|取|涉及|考虑)|(?:仅限|只限|范围限定|范围限制|范围限)(?:于|在|为)?|(?:限定|限于)(?:在|为)?(?:以下|下列|这些)?|(?:使用|基于|选择|选用|从|对)(?:以下|下列|这|下面)(?=(?:[0-9一二两三四五六七八九十]{1,4}张)?表)|\b(?:only\s+(?:use|include)|use\s+only|limited\s+to)\b/i;
+let bcScopeShown='';   // 上一次已核对并显示结果的输入;内容没变就不重复请求
+function bcScopeLimited(q){
+ const m=BC_LIMIT.exec(q);
+ // 限定词后面要有可能是表名的内容(标识符或中文名),刚打出「只用」两个字时不请求
+ return !!m&&/[A-Za-z_\u4e00-\u9fff]/.test(q.slice(m.index+m[0].length));
 }
 function bcScopeChanged(){
+ const input=bcScopeInput($('#bc_q').value.trim());
+ if(input&&JSON.stringify(input)===bcScopeShown)return;
  const version=++bcScopeVersion;
  clearTimeout(bcScopeTimer);
+ bcScopeShown='';
  $('#bc_selection').textContent='';
- const input=bcScopeInput($('#bc_q').value.trim());
  if(input)bcScopeTimer=setTimeout(()=>bcScopePreview(version,input),300);
 }
 function bcScopeInput(q){
  const raw=$('#bc_tables').value.trim();
- if(!raw&&!/仅|只|限定|范围|限于|以下|下列|下面|这.*表|\bonly\b|limited\s+to/i.test(q))return null;
+ if(!raw&&!bcScopeLimited(q))return null;
  return {q,source:BC.src,tables:raw.split(/[、,，\n]+/).map(t=>t.trim()).filter(Boolean)};
 }
+// 返回 null 表示这次核对已过期(输入或数据源变了);否则 {tables} 或 {error}。
 async function bcScopePreview(version,input){
  const out=$('#bc_selection');
  const data=await J('/api/build/scope',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
@@ -121,8 +133,11 @@ async function bcScopePreview(version,input){
  if(version!==bcScopeVersion||BC.src!==input.source)return null;
  const error=data?.error||(!Array.isArray(data?.tables)?'未取得数据源的表清单，请重试。':'');
  out.dataset.error=String(!!error);
- out.textContent=error||(data.tables.length?'本轮 '+data.tables.length+' 张表 · '+data.tables.join('、'):'');
- return error?null:data.tables;
+ // 写了限定词却没认出任何表时,构建会按全部表进行:明说出来,不留一行空白让人以为已限定。
+ out.textContent=error||(data.tables.length?'本轮 '+data.tables.length+' 张表 · '+data.tables.join('、')
+   :'未识别到表名，将按全部'+(Number.isInteger(data.available)?' '+data.available+' 张':'')+'表构建');
+ bcScopeShown=error?'':JSON.stringify(input);
+ return error?{error}:{tables:data.tables};
 }
 async function bcInquire(opts){
  opts=opts&&typeof opts==='object'&&!(opts instanceof Event)?opts:{};
@@ -145,7 +160,9 @@ async function bcInquire(opts){
   clearTimeout(bcScopeTimer);
   const scope=await bcScopePreview(version,input);
   if(!scope||BC_BUSY||version!==bcScopeVersion||q!==$('#bc_q').value.trim()||BC.base!==request.base_graph)return null;
-  if(scope.length)request.tables=scope;
+  // 核对不通过时不发起构建,并把原因直接告诉用户(此前按回车后毫无反应)
+  if(scope.error){toast(scope.error,false);return null;}
+  if(scope.tables.length)request.tables=scope.tables;
  }
  if($('#bc_actions').checked)request.include_actions=true;
  BC_BUSY=true;$('#bc_send').disabled=true;$('#bc_send').textContent='构建中…';if(!auto)$('#bc_q').value='';

@@ -4,6 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from ontology_assets import AssetStore
+from ontology_assets.storage import NotFound
 from .store import RunStore, _decode, _run
 from .robotics_task_service import TaskError, _tree
 
@@ -96,20 +97,20 @@ class TaskHistory:
         try:
             with assets.storage.read_snapshot() as conn:
                 if not _has_table(conn, 'robotics_task_sessions'):
-                    raise KeyError(session_id)
+                    raise NotFound(session_id)
                 row = conn.execute('SELECT record FROM robotics_task_sessions WHERE session_id=?', (session_id,)).fetchone()
                 if row is None:
-                    raise KeyError(session_id)
+                    raise NotFound(session_id)
                 state = json.loads(row[0])
                 _legacy_titles(conn, {session_id: state})
                 run = _run(conn, run_id)
                 if (run['operation'] != 'generate_bt' or run['ontology_id'] != state['ontology_id']
                         or run['session_ref'] != {'namespace': 'robotics_task', 'id': session_id}
                         or run['status'] != 'completed' or (run['result'] or {}).get('status') != 'generated'):
-                    raise KeyError(run_id)
+                    raise NotFound(run_id)
                 name = conn.execute("SELECT name FROM assets WHERE ontology_id=? AND domain='robotics'", (run['ontology_id'],)).fetchone()
                 if not name:
-                    raise KeyError(run_id)
+                    raise NotFound(run_id)
                 runs._verify_snapshot(conn, run)
                 manifest = runs.manifest(run_id)
                 artifacts = [a for a in manifest['artifacts'] if a['kind'] == 'candidate']

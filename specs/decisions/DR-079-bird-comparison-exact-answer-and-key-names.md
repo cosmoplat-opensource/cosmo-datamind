@@ -5,6 +5,7 @@
 - **关联**　[DR-077](DR-077-in-db-dictionary-and-comment-veto.md)、[DR-062](DR-062-cross-check-and-cleaning-as-skills.md);
   实证=`tests/unit/test_exact_answer.py`、`tests/unit/test_dao_core.py`、`tests/unit/test_cross_check_skill.py`;
   实验记录=`../08_对比实验/README.md`
+- **后续**　设计决定第 1 项中流式接口的限制被 [DR-199](DR-199-streaming-exact-answers-and-partial-candidates.md) 部分取代,见该记录
 
 ## 背景
 
@@ -21,14 +22,14 @@
 
 ## 设计决定
 
-1. **精确作答**。同步问数与流式问数都支持 `answer_style: "exact"`。
+1. **精确作答**(`/api/chat` 的 `answer_style: "exact"`):
    - 只取 1 个分析;
    - SELECT 只包含问题要求返回的列,不把排序、筛选、计算用的中间列放进结果;
    - 不加 ROUND,除非问题要求保留小数;不加 LIMIT,除非问题问的是"最……"或"前 N 个";
    - 不调用模型生成叙述,改用规则摘要;不使用问数缓存;
    - 本体上下文、本体约束校验、按原因修正与意图核对照常进行;
    - 报告式要求(按月 substr、LIMIT 500)只放在报告式规则里;
-   - 流式接口 `/api/chat/stream` 在候选选择完成后，按执行步骤、选中结果和最终答复的顺序发送事件。参数无效时发送错误事件。
+   - 流式接口(`/api/chat/stream`)暂不支持该选项。
 2. **日期格式不预设**:提示词改为"日期列的格式以列说明中的实际取值为准"。
 3. **自增 id 碰撞通道**(`ontology-cross-check` 技能):
    - 先把键名由驼峰改写为下划线形式,再识别 id 后缀;

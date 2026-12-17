@@ -91,8 +91,32 @@ def test_narrative_keeps_first_and_last_and_handles_empty_results(runtime_queue,
     monkeypatch.setattr(server, "_task_model", lambda task: "test-model")
     assert server.narrative_llm("趋势", results, steps, sent.append) == "截至第十四周。"
     assert sent == ["截至第十四周。"] and steps[0]["ok"]
-    assert '"查询返回行数": 15, "摘要取样行数": 10' in calls[0][0]
-    assert '"week": 14' in calls[0][0] and '"week": 4' not in calls[0][0]
+    # 放得下就给全部行，并明说结果完整：否则模型会把完整结果说成「只有部分样本」
+    assert '"查询返回行数": 15, "摘要取样行数": 15, "取样范围": "全部"' in calls[0][0]
+    assert '"week": 14' in calls[0][0] and '"week": 4' in calls[0][0]
+    assert "每项查询结果都是完整的" in calls[0][0] and "不要说数据不完整" in calls[0][0]
+
+
+def test_long_results_are_excerpted_with_totals_over_all_rows(runtime_queue):
+    _, calls = runtime_queue("全年合计 7140。", "前十名。", "共 40 行。")
+    rows = [dict(week=i, amount=i, note="备注" * 20) for i in range(120)]
+    assert server.narrative_llm("趋势", [dict(title="进度", data=dict(rows=rows))], []) == "全年合计 7140。"
+    prompt = calls[0][0]
+    assert '"查询返回行数": 120, "摘要取样行数": 10, "取样范围": "前3行和后7行"' in prompt
+    assert '"week": 119' in prompt and '"week": 2,' in prompt and '"week": 50' not in prompt
+    # 合计、最大、最小、首末行按全部 120 行在服务端算好，不靠模型从十行样本推
+    assert '"amount": {"合计": 7140, "最大": 119, "最小": 0, "首行": 0, "末行": 119}' in prompt
+    assert '"note"' in prompt.split("全部行的统计")[0] and '"note": {' not in prompt
+    # 排名只取连续的前几行，不把末尾接在后面
+    ranked = [dict(rank=n, name="产线" * 30) for n in range(1, 301)]
+    server.narrative_llm("产量排名", [dict(title="排名", data=dict(rows=ranked))], [])
+    prompt = calls[1][0]
+    assert '"取样范围": "前10行"' in prompt and '"rank": 10,' in prompt and '"rank": 11,' not in prompt
+    # 头尾十行仍放不下：减到头尾各三行、每行前六列再试一次，而不是直接放弃
+    wide = [{f"c{j}": "值" * 40 for j in range(12)} | {"c0": i} for i in range(40)]
+    assert server.narrative_llm("明细", [dict(title="明细", data=dict(rows=wide))], []) == "共 40 行。"
+    prompt = calls[2][0]
+    assert '"摘要取样行数": 6, "取样范围": "前3行和后3行"' in prompt and '"c5"' in prompt and '"c6"' not in prompt
 
 
 def test_ranked_summary_never_renumbers_the_tail(runtime_queue):
@@ -102,8 +126,8 @@ def test_ranked_summary_never_renumbers_the_tail(runtime_queue):
     server.narrative_llm("产量", results, [])
     prompt = calls[0][0]
     assert '"查询返回行数": 12, "摘要取样行数": 12, "取样范围": "全部"' in prompt
-    assert '"查询返回行数": 23, "摘要取样行数": 20, "取样范围": "前20行"' in prompt
-    assert prompt.count('"rank": 4') == 2 and '"rank": 20' in prompt and '"rank": 21' not in prompt
+    assert '"查询返回行数": 23, "摘要取样行数": 23, "取样范围": "全部"' in prompt
+    assert prompt.count('"rank": 4}') == 2 and '"rank": 23' in prompt
 
 
 def test_stream_old_adapter_and_failure(monkeypatch, runtime_queue):

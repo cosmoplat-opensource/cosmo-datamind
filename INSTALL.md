@@ -129,6 +129,14 @@ gunicorn -c gunicorn.conf.py wsgi:application
 `DATAMIND_GUNICORN_THREADS` 与 `DATAMIND_GUNICORN_TIMEOUT` 在受限范围内调整。
 若需横向扩展,应在反向代理层做会话保持,或将状态外置——后者尚未实现。
 
+`DATAMIND_GUNICORN_MAX_REQUESTS` 默认为 `0`，即不按请求数回收 worker。构建、评测等后台任务
+运行在 worker 进程内，worker 被回收时这些任务会立刻中断；只有确认没有长任务在跑的部署才
+应设为正数（例如 `5000`，配合 `DATAMIND_GUNICORN_MAX_REQUESTS_JITTER`）。
+
+`DATAMIND_HOST` 为 IPv6 地址时可直接写 `::1`，配置会自动补上方括号。监听地址不是本机
+（如 `0.0.0.0`）时，Gunicorn 启动日志会给出一条警告：本服务的接口没有身份认证，必须放在
+带身份认证的反向代理之后。
+
 Nginx 示例见 [`deploy/nginx/cosmo-datamind.conf`](deploy/nginx/cosmo-datamind.conf)：它把 Gunicorn
 留在 `127.0.0.1:8092`，保留原始 Host/转发头，关闭代理缓冲以支持 SSE，并把上传上限对齐为
 25 MiB。模板不包含证书和认证配置；上线前必须补上 TLS 和身份认证。**本服务自身不含用户

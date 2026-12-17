@@ -275,7 +275,8 @@ def _build(db, out, name, action_types=None, tables=None, source=None):
     if action_types:
         if isinstance(action_types, (str, os.PathLike)):
             try:
-                with open(action_types, encoding="utf-8") as fp:
+                # 带 BOM 的登记文件照常读取,否则会被当成坏档而丢掉全部已登记动作。
+                with open(action_types, encoding="utf-8-sig") as fp:
                     action_types = json.load(fp)
             except (OSError, ValueError, TypeError):
                 # 与服务端 load_action_types 同一规则:缺档/坏档=无已登记动作。

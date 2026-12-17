@@ -968,14 +968,14 @@ chk("W7 绑定表不存在→400", r.status_code==400)
 r=po("/api/action/invoke",json={"action_id":_tid,"operator":"回归/01","params":{"note":"x"}})
 chk("W8 自建低风险直接形成记录", r.json().get("status")=="executed"
     and r.json().get("real_writeback") is False)
-po("/api/action/type/update",json={"id":_tid,"enabled":False})
+po("/api/action/type/update",json={"id":_tid,"enabled":False,"operator":"回归/01"})
 r=po("/api/action/invoke",json={"action_id":_tid,"operator":"回归/01","params":{"note":"x"}})
 chk("W9 停用后发起→400", r.status_code==400)
-r=po("/api/action/type/update",json={"id":"freeze_batch","risk":"low"})
+r=po("/api/action/type/update",json={"id":"freeze_batch","risk":"low","operator":"回归/01"})
 chk("W10 内置改语义→400(受保护)", r.status_code==400)
-r=po("/api/action/type/delete",json={"id":"freeze_batch"})
+r=po("/api/action/type/delete",json={"id":"freeze_batch","operator":"回归/01"})
 chk("W11 内置删除→400", r.status_code==400)
-r=po("/api/action/type/delete",json={"id":_tid})
+r=po("/api/action/type/delete",json={"id":_tid,"operator":"回归/01"})
 chk("W12 自建删除", r.status_code==200)
 r=g("/")
 chk("W13 UI 含类型管理弹窗+日志导出", 'id="act_modal"' in r.text and "acLogCsv" in r.text)
@@ -1165,7 +1165,7 @@ chk("AA3 M5 缩写锚定已注入", "缩写锚定" in _ctx)
 _window = _srvmod.q("SELECT MIN(order_date) lo, MAX(order_date) hi FROM fact_sales_order")["rows"][0]
 chk("AA4 M4 数据时间窗与销售订单日期一致",
     f"数据时间窗: fact_sales_order.order_date 从 {_window['lo']} 至 {_window['hi']}" in _ctx
-    and "不得用最新有数据的月份替代用户要求的自然月" in _ctx and "为基准倒推" not in _ctx)
+    and "不得用最新有数据的月份替代用户要求的自然月" in _ctx and f"以数据最新日期 {_window['hi']} 为基准倒推" in _ctx and "按日历日期计算" in _ctx)
 # M4-b 指标基线:命中指标时给出真实范围
 _ctx2=_srvmod.build_context("计划产量")
 chk("AA5 M4 指标基线含观测区间与单位", "指标基线" in _ctx2 and "观测区间[" in _ctx2 and "单位" in _ctx2)
@@ -1240,7 +1240,7 @@ chk("AC9 诊断空问句仍拒答", po("/api/diagnose/stream",json={"q":""},head
 # 必须用 warning 而非 error,否则前端 44 处 `if(d.error)` 守卫会把一次成功的降级误判为失败。
 _ovsrc=open(_os.path.join(_os.path.dirname(__file__),"server.py"),encoding="utf-8").read()
 chk("Z16 overview 降级用 warning 不占用 error 键",
-    '"warning": f"数据库不可用' in _ovsrc and '"error": f"数据库不可用' not in _ovsrc)
+    '"warning": _public_error(e, "数据库不可用")' in _ovsrc and '"error": _public_error(e, "数据库不可用")' not in _ovsrc)
 # Z17/Z18:核心页在后端故障时必须给提示而非白屏。用 node 复现 J() 返回 {error} 时的取值路径。
 import subprocess as _sp
 _probe = """

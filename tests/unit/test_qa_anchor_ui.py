@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import server
+from ui_source_limits import INDEX_HTML_MAX_LINES
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,7 +63,7 @@ def test_ui_module_load_order_and_plain_language_information_architecture():
 
 def test_index_keeps_anchor_module_out_of_monolith():
     assert "function dqAnchorHTML" not in UI
-    assert len(UI.splitlines()) < 2500
+    assert len(UI.splitlines()) < INDEX_HTML_MAX_LINES
 
 
 def test_relation_diagram_stays_readable_and_routes_around_boxes():

@@ -1,4 +1,5 @@
 """Generate from a pinned published asset and commit durable outputs — DR-144 / DR-146 / DR-147 / DR-175."""
+import logging
 from pathlib import Path
 import tempfile
 
@@ -9,6 +10,9 @@ from ontology_assets.storage import digest
 from srv_context import _RDF_LOCK
 
 from .store import RunStore, _run, _expect
+
+
+_LOG = logging.getLogger(__name__)
 
 
 def execution_components(version, validation):
@@ -65,17 +69,27 @@ def _generate(root, assets, context, ontology_id, version_id, task, mode, sessio
             elif result.get("candidate_written") or result.get("candidate_path"):
                 raise ValueError("负向生成结果不能附带候选。")
             result = {key: value for key, value in result.items() if key != "candidate_path"}
-    except Exception as exc:
+    except Exception:
+        # 异常文字可能含服务器路径或库内部细节:只写服务端日志,报告里用固定说明。
+        _LOG.exception("行为树生成失败 run=%s", run["run_id"])
         result = {"status": "error", "mode": mode, "candidate_written": False,
                   "execution_readiness": "not_verified", "parameter_sources": [],
-                  "issues": [{"code": "generation_error", "message": f"{type(exc).__name__}: {exc}"[:1600]}]}
+                  "issues": [{"code": "generation_error", "message": "生成或校验失败，未产生行为树候选。"}]}
         artifacts = []
     artifacts.append({"name": "validation.json", "kind": "validation", "media_type": "application/json",
                       "content": json_text(result).encode("utf-8")})
     # A failed durable commit must propagate; never convert it to a pretend completed report.
-    if policy(context['graph']):
-        return _finish_governed(runs,run['run_id'],context,result,artifacts,purpose=purpose)
-    return runs.finish(run["run_id"], result=result, artifacts=artifacts)
+    try:
+        if policy(context['graph']):
+            return _finish_governed(runs,run['run_id'],context,result,artifacts,purpose=purpose)
+        return runs.finish(run["run_id"], result=result, artifacts=artifacts)
+    except Exception:
+        # 失败照常上抛,但运行不能停在 running:否则历史一直显示进行中,本体也无法删除。
+        try:
+            runs.abandon(run["run_id"])
+        except Exception:
+            _LOG.exception("无法把提交失败的运行标为中断 run=%s", run["run_id"])
+        raise
 
 
 def _finish_governed(runs, run_id, context, result, artifacts, *, purpose='strict'):

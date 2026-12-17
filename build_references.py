@@ -219,13 +219,32 @@ STANDARDS = {
 
 ISA95_RULES = [
     ("Equipment", ("设备", "机器", "产线", "反应釜", "储罐", "贴片机", "回流炉", "equipment", "machine", "line", "reactor")),
-    ("Material", ("产品", "物料", "原料", "元件", "板", "锡膏", "material", "product", "component", "part")),
+    ("Material", ("产品", "物料", "原料", "元件", "电路板", "pcba板", "板件", "锡膏", "material", "product", "component", "part")),
     ("Personnel", ("人员", "员工", "操作员", "班组", "person", "employee", "operator", "team")),
     ("ProcessSegment", ("工艺", "工序", "流程", "配方", "process", "routing", "formula", "recipe")),
     ("WorkOrder", ("工单", "作业单", "work_order", "work order", "production_order")),
     ("OperationsEvent", ("事件", "报警", "检验", "检测", "event", "alarm", "inspection")),
     ("OperationsPerformance", ("绩效", "产量", "质量", "能耗", "performance", "yield", "quality")),
 ]
+
+# 以下两组与上面的术语表配套使用，行业参照与 ISA-95 候选对齐共用。
+# 过于常见的英文词：只有整段表名就是它，或同一名称里带有说明语境的词、且不带排除词时才算命中。
+# 例如 sales_order_line 是订单行而不是生产线，dept_part 不是物料。
+GENERIC_TERMS = {
+    "line": (("production", "prod", "assembly", "work", "smt"), ("order", "item", "detail", "invoice")),
+    "part": (("spare", "material", "component", "bom"), ()),
+}
+# 带有这些修饰词的单据是另一类业务（维修工单、质检工单、工单报工），不是生产工单。
+TERM_EXCLUSIONS = [
+    (("工单", "作业单", "work_order", "work order", "production_order"),
+     ("维修", "维保", "保养", "检修", "返修", "质检", "检验", "报工", "售后",
+      "maintenance", "repair", "rework", "inspection", "quality", "qc", "report", "after_sales", "service")),
+    # “设备维修”“设备保养记录”是针对设备的作业或记录，不是设备本身
+    (("设备", "机器", "equipment", "machine"),
+     ("维修", "维保", "保养", "检修", "点检", "报修", "maintenance", "repair")),
+]
+# 数仓分层与建表习惯前缀，不属于业务名称。
+NAME_PREFIXES = ("dim", "fact", "ods", "dwd", "dws", "ads", "t", "tb", "tbl")
 
 UFO_KINDS = {
     "object": "KindCandidate",
@@ -390,16 +409,46 @@ def _contains(text, term):
     return term_low in text_low
 
 
+_PRODUCT_LINE = re.compile(r"产品线|(?<![a-z0-9])product[ _-]?lines?(?![a-z0-9])", re.I)
+
+
+def _identity(obj):
+    """对象的业务名称、标识和表名。产品线是产品分组，不能据此推断产品实体或生产设备。"""
+    return [_PRODUCT_LINE.sub(" ", str(obj.get(key) or "")) for key in ("cn", "name", "id", "table")]
+
+
+def _name_tokens(value):
+    """表名或标识拆成单词，去掉数据源前缀和数仓分层前缀。"""
+    tokens = [t for t in re.split(r"[^a-z0-9]+", value.lower().split("__")[-1]) if t]
+    while len(tokens) > 1 and tokens[0] in NAME_PREFIXES:
+        tokens = tokens[1:]
+    return tokens
+
+
+def _term_hit(fields, term):
+    text, low = " ".join(fields), term.lower()
+    if low not in GENERIC_TERMS:
+        if not _contains(text, term):
+            return False
+        return not any(any(base in low for base in bases) and any(_contains(text, m) for m in modifiers)
+                       for bases, modifiers in TERM_EXCLUSIONS)
+    context, exclude = GENERIC_TERMS[low]
+    for tokens in map(_name_tokens, fields):
+        if tokens in ([low], [low + "s"]):
+            return True
+        if {low, low + "s"} & set(tokens) and set(context) & set(tokens) and not set(exclude) & set(tokens):
+            return True
+    return False
+
+
 def _match_reference(obj, rules):
     """按对象标识匹配。属性和动作名称不能证明对应业务对象已经建模。"""
     if obj.get("kind") == "action":
         return None
-    text = " ".join(str(obj.get(key) or "") for key in ("cn", "name", "id", "table"))
-    # 产品线是产品分组，不能据此推断产品实体或生产设备。
-    text = re.sub(r"产品线|(?<![a-z0-9])product[ _-]?lines?(?![a-z0-9])", " ", text, flags=re.I)
+    fields = _identity(obj)
     candidates = []
     for target, terms in rules:
-        hits = sorted((term for term in terms if _contains(text, term)), key=len, reverse=True)
+        hits = sorted((term for term in terms if _term_hit(fields, term)), key=len, reverse=True)
         if hits:
             candidates.append((target, hits))
     return max(candidates, key=lambda item: _alias_score(obj, item[1]), default=None)
@@ -411,13 +460,22 @@ def _industry_match(obj, industry_id):
 
 
 def _alias_score(obj, hits):
-    """对象名与参照术语的贴切程度:名称等于术语 3、以术语结尾 2、含术语 1;同分取较长术语。"""
-    cn = str(obj.get("cn") or "").lower()
+    """对象与参照术语的贴切程度:名称等于术语 3、以术语结尾 2、含术语 1;同分取较长术语。
+    中文名、对象名、标识和表名都参与比较,表名先去掉分层前缀(dim_machine 等于 machine)。"""
+    names = set()
+    for value in _identity(obj):
+        names.update({value.strip().lower(), " ".join(_name_tokens(value))})
     best = 0
     for h in hits:
-        hl = h.lower()
-        best = max(best, 3 if cn == hl else 2 if cn.endswith(hl) else 1)
+        hl = " ".join(h.lower().replace("_", " ").split()) if h.isascii() else h.lower()
+        best = max(best, 3 if hl in names else 2 if any(n.endswith(hl) for n in names) else 1)
     return (best, max((len(h) for h in hits), default=0))
+
+
+def _named_in_chinese(obj, hits):
+    """中文业务名里直接写着参照术语。只靠英文表名里的某个单词对上的不算。"""
+    cn = _identity(obj)[0].lower()
+    return any(not h.isascii() and h.lower() in cn for h in hits)
 
 
 def apply_profile(ir, profile):
@@ -452,7 +510,10 @@ def apply_profile(ir, profile):
                     "concept_name": concept["name"], "status": "candidate",
                     "matched_by": hits[:5],
                 }
-                alias_pick.setdefault(concept["id"], []).append((_alias_score(obj, hits), obj, concept))
+                # 中文术语只加给名称上确实对得上的对象：名称等于术语，或中文业务名里写着术语。
+                score = _alias_score(obj, hits)
+                if score[0] == 3 or _named_in_chinese(obj, hits):
+                    alias_pick.setdefault(concept["id"], []).append((score, obj, concept))
         if standard["id"] == "bfo_iof":
             category = ontology_grounding.default_category(obj.get("kind"))
             obj["bfo"] = category

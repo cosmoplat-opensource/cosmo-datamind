@@ -210,7 +210,7 @@ def test_calendar_scope_and_cache_change(monkeypatch):
     assert measure.month("2024 年 2 月销售额", {}, None) == dt.date(2024, 2, 1)
     assert measure.month("2024年2月到2024年4月销售额", {}, None) is None
     assert measure.month("上月与本月销售额", {}, None) is None
-    assert measure.month("当月销售额", {}, None) == dt.date.today().replace(day=1)
+    assert measure.month("当月销售额", {}, None, today=dt.date(2026, 3, 9)) == dt.date(2026, 3, 1)
     assert measure.next_month(dt.date(2026, 12, 1)) == dt.date(2027, 1, 1)
     real = server.time.strftime
     monkeypatch.setattr(server.time, "strftime", lambda fmt, *a: "2026-12-31" if fmt == "%Y-%m-%d" else real(fmt, *a))
@@ -343,9 +343,11 @@ def test_unit_check_rejects_scaling_and_invented_labels(plant):
     assert measure.analysis_problem(TOTAL, "工厂总产量（件）", [], question, ir, unit="吨")
     assert measure.requested_unit("工厂生产了几公斤产品") == "公斤"
     assert "12。" in measure.unit_summary([{"data": {"rows": [{"quantity": 12}]}}], "")
-    for rows in [[], [{"quantity": None}], [{"day": "Monday", "quantity": 1}]]:
-        for unit in ["吨", ""]:
-            assert "查询结果" in measure.unit_summary([{"data": {"rows": rows}}], unit)
+    for unit in ["吨", ""]:
+        assert "查询结果" in measure.unit_summary([{"data": {"rows": [{"day": "Monday", "quantity": 1}]}}], unit)
+        for rows in [[], [{"quantity": None}]]:
+            text = measure.unit_summary([{"data": {"rows": rows}}], unit)
+            assert "没有产出记录" in text and "查询结果" not in text and "吨" not in text
 
 
 def test_part_of_month_and_comparisons_are_not_whole_months():
@@ -363,7 +365,7 @@ def test_part_of_month_and_comparisons_are_not_whole_months():
     ):
         assert measure.month(question, {}, None) is None, question
     assert measure.month("2024年2月份销售额", {}, None) == dt.date(2024, 2, 1)
-    assert measure.month("本月每日销售额", {}, None) == dt.date.today().replace(day=1)
+    assert measure.month("本月每日销售额", {}, None, today=dt.date(2026, 3, 9)) == dt.date(2026, 3, 1)
 
 
 @pytest.mark.parametrize("stream", [False, True])

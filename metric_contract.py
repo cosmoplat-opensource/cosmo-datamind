@@ -43,10 +43,14 @@ GRAINS = ("day", "month", "quarter", "year")
 LAYERS = ("atomic", "derived", "composite")
 STATUSES = ("candidate", "verified", "certified", "deprecated")
 STATUS_RANK = {"deprecated": -1, "candidate": 0, "verified": 1, "certified": 2}
+STATUS_HISTORY_FIELDS = ("by", "at", "from", "to", "reason")
+STATUS_HISTORY_LIMIT = 50
 DEFAULT_TOLERANCE = 0.01          # 相对容差 1%;参照为 0 时退化为绝对容差
 QUERY_TIMEOUT_S = 8.0             # 与深度问数的语句级超时一致
 
-_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# 字母(含中文等)、数字、下划线,不以数字开头。引号、空白、控制字符、标点一律不在其中,
+# 所以即使某处漏了 _q() 加引号也拼不出别的语句;中文表名、列名是正常用法,不应被拒
+_IDENT = re.compile(r"^[^\W\d]\w*$")
 
 
 
@@ -130,8 +134,8 @@ def normalize(m, ir=None):
         "provenance": list(m.get("provenance") or [])[:20] if isinstance(m.get("provenance"), list)
                       else ([m["provenance"]] if isinstance(m.get("provenance"), dict) else []),
         "evidence": dict(m.get("evidence") or {}) if isinstance(m.get("evidence"), dict) else {},
-        "candidate": bool(m.get("candidate", True)),
     }
+    out["candidate"] = out["status"] == "candidate"      # 由状态推出,不允许出现「已核验却仍标候选」
     measure = m.get("measure") if isinstance(m.get("measure"), dict) else {}
     raw_col = measure.get("col") or m.get("value_col")
     col = _ident(raw_col)
@@ -178,12 +182,26 @@ def normalize(m, ir=None):
             val = None
         else:
             val = _scalar(val)
+        if op not in ("is_null", "not_null") and (val is None or (isinstance(val, list) and None in val)):
+            # 与空值比较(= NULL、NOT IN (..., NULL))在 SQL 里恒不成立,结果永远是空的
+            raise ValueError(f"过滤条件「{fc}」的取值不能为空；判断是否为空请使用 is_null 或 not_null")
         filters.append({"col": fc, "op": op, "value": val})
     out["filters"] = filters
     tm = m.get("time") if isinstance(m.get("time"), dict) else {}
     tcol = _ident(tm.get("col") or m.get("time_col"))
-    grains = [g for g in (tm.get("grain") or tm.get("grains") or []) if g in GRAINS]
-    if agg == "period_end" and (not tcol or tm.get("grain") != ["month"]):
+    raw_grains = tm.get("grain") or tm.get("grains") or []
+    if isinstance(raw_grains, str):                  # "day" 与 ["day"] 同义;此前字符串被悄悄换成了按月
+        if raw_grains not in GRAINS:
+            raise ValueError(f"时间粒度不合法:{raw_grains}(允许 {'/'.join(GRAINS)})")
+        raw_grains = [raw_grains]
+    if not isinstance(raw_grains, (list, tuple)):
+        raise ValueError("时间粒度应为 day/month/quarter/year 之一或其列表")
+    bad = [g for g in raw_grains if g not in GRAINS]
+    if bad:
+        # 与单个字符串同样处理:列表里的非法粒度不能被悄悄丢掉,否则按月/按天的口径会在不知情时改变
+        raise ValueError(f"时间粒度不合法:{'、'.join(map(str, bad[:5]))}(允许 {'/'.join(GRAINS)})")
+    grains = list(dict.fromkeys(raw_grains))
+    if agg == "period_end" and (not tcol or list(raw_grains) != ["month"]):
         raise ValueError("期末值目前仅支持已登记日期列的自然月末快照")
     out["time"] = {"col": tcol, "grain": grains or (["month"] if tcol else [])}
     dims = m.get("dimensions") or []
@@ -195,9 +213,14 @@ def normalize(m, ir=None):
         raise ValueError("指标输入应为不超过 20 项的标识列表")
     out["inputs"] = _clean_list(inputs, 20, 256)
     out["formula"] = str(m.get("formula") or "")[:400]
-    for key in ("certified_by", "certified_at", "review_reason"):
+    for key in ("certified_by", "certified_at", "review_reason", "previous_certified_by", "previous_certified_at"):
         if m.get(key):
             out[key] = str(m[key])[:120]
+    history = [{k: str(h.get(k) or "")[:200] for k in STATUS_HISTORY_FIELDS}
+               for h in (m.get("status_history") or []) if isinstance(h, dict)] \
+        if isinstance(m.get("status_history"), list) else []
+    if history:
+        out["status_history"] = history[-STATUS_HISTORY_LIMIT:]     # 人工改状态的留痕随指标保留,重新核验不丢
     return out
 
 

@@ -9,8 +9,15 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INDEX = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
-MODULES = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "ui" / "modules").glob("*.js")}
+# 递归收集:子目录里的模块(如 interactive-ontology-graph/)同样要过这些检查;顶层模块仍按文件名取用。
+_MODULE_DIR = ROOT / "ui" / "modules"
+MODULES = {(p.name if p.parent == _MODULE_DIR else p.relative_to(_MODULE_DIR).as_posix()): p.read_text(encoding="utf-8")
+           for p in sorted(_MODULE_DIR.rglob("*.js"))}
 ALL = {"index.html": INDEX, **MODULES}
+
+
+def test_nested_modules_are_scanned_too():
+    assert any("/" in name for name in MODULES), "子目录模块未被纳入扫描"
 
 
 def test_inline_handlers_do_not_put_html_escaped_text_inside_js_strings():

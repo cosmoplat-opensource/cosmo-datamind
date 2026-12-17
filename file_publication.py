@@ -12,31 +12,36 @@ from typing import TypeVar
 _T = TypeVar("_T")
 
 
+MISSING_RETRY_SECONDS = 0.01
+
+
 class ReadBusy(OSError):
     """The OS still reports a temporary sharing conflict after retries."""
 
 
 def read_with_retry(read: Callable[[], _T]) -> _T:
     """Retry transient file locks without masking missing files or permission errors."""
-    attempt = 0
+    # Missing-file and busy retries are counted separately: a rename race followed by a
+    # sharing conflict still gets the full busy budget, and vice versa.
+    missing = busy = 0
     while True:
         try:
             return read()
-        except OSError as exc:
-            if isinstance(exc, FileNotFoundError):
-                # Retry a transient rename once without a separate file status lookup.
-                if attempt:
-                    raise
-                attempt += 1
-                continue
-            if getattr(exc, "winerror", 0) not in (32, 33) and exc.errno not in (
-                errno.EBUSY, errno.EAGAIN, errno.EINTR
-            ):
+        except FileNotFoundError:
+            # A writer that unlinks and re-creates the file leaves a short gap. An immediate
+            # retry lands in the same gap, so wait briefly once before reporting it missing.
+            if missing:
                 raise
-            if attempt == 2:
+            missing += 1
+            time.sleep(MISSING_RETRY_SECONDS)
+        except OSError as exc:
+            # EINTR is not listed: since PEP 475 Python retries interrupted calls itself.
+            if getattr(exc, "winerror", 0) not in (32, 33) and exc.errno not in (errno.EBUSY, errno.EAGAIN):
+                raise
+            if busy == 2:
                 raise ReadBusy("文件暂时被占用，请稍后重试") from exc
-            attempt += 1
-            time.sleep(0.04 * attempt)
+            busy += 1
+            time.sleep(0.04 * busy)
 
 
 def read_bytes(path: Path) -> bytes:

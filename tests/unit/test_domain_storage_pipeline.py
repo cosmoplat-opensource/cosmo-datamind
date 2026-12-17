@@ -149,9 +149,10 @@ def test_failed_storage_commit_cannot_be_reported_as_success(tmp_path, monkeypat
     monkeypatch.setattr(RunStore, "finish", original)
     runs = RunStore(root)
     pending = runs.list_runs()
-    assert len(pending) == 1 and pending[0]["status"] == "running"
+    # 提交失败照常上抛,运行直接标为中断(不留在 running 等待对账),也不留下任何工件
+    assert len(pending) == 1 and pending[0]["status"] == "interrupted"
     assert runs.artifacts(pending[0]["run_id"]) == []
-    assert runs.recover_interrupted() == [pending[0]["run_id"]]
+    assert runs.recover_interrupted() == []
 
 
 def test_new_process_reads_actual_generated_history_and_verifies_bytes(tmp_path):

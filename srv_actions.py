@@ -7,6 +7,7 @@ DR-043 的路由拆分要求 blueprint 不反向导入 ``server``。动作注册
 ``bp_actions``，主应用只注入数据目录查询函数。
 """
 import json
+import logging
 import os
 import re
 
@@ -14,24 +15,42 @@ from srv_context import WORK
 
 ACTION_TYPES_F = os.path.join(WORK, "action_types.json")
 ACTION_LOG_F = os.path.join(WORK, "action_log.json")
-ACTION_PARAM_TYPES = ("text", "textarea", "select")
+ACTION_PARAM_TYPES = ("text", "textarea", "select", "number")
+_LOG = logging.getLogger("datamind.actions")
 
 
-def _read_list(path):
+class ActionStoreError(RuntimeError):
+    """动作登记文件存在但读不出来。写入方必须停下:按空列表继续写会把整份审计记录覆盖掉。"""
+
+
+def _read_list(path, strict=False):
+    """文件不存在 → 空列表(首次使用)。文件存在却读不出或不是列表:strict 时抛
+    ``ActionStoreError``(写入路径据此拒绝写入,原文件保持不动);否则留一条告警后按空列表给只读方。
+    用 utf-8-sig 读,记事本类工具存出来的带 BOM 文件也能读。"""
     try:
-        with open(path, encoding="utf-8") as f:
-            value = json.load(f)
-        return value if isinstance(value, list) else []
-    except (OSError, ValueError):
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        # 空文件(如部署时 touch 出来的)没有可丢失的记录,与 JsonStore 一样按不存在处理。
+        value = json.loads(text) if text.strip() else []
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError) as exc:
+        value = exc
+    if isinstance(value, list):
+        return value
+    _LOG.warning("动作登记文件 %s 无法读取(%s),原文件未改动", os.path.basename(str(path)), type(value).__name__)
+    if strict:
+        raise ActionStoreError("动作记录文件已损坏或无法读取，为保护已有记录已暂停写入；请联系管理员检查工作目录中的 "
+                               + os.path.basename(str(path)) + " 后重试")
+    return []
 
 
-def load_action_types():
-    return _read_list(ACTION_TYPES_F)
+def load_action_types(strict=False):
+    return _read_list(ACTION_TYPES_F, strict)
 
 
-def load_action_log():
-    return _read_list(ACTION_LOG_F)
+def load_action_log(strict=False):
+    return _read_list(ACTION_LOG_F, strict)
 
 
 def valid_action_params(params):
@@ -46,7 +65,9 @@ def valid_action_params(params):
         if not re.match(r"^[a-z][a-z0-9_]*$", name) or name in seen:
             return None
         seen.add(name)
-        typ = param.get("type") if param.get("type") in ACTION_PARAM_TYPES else "text"
+        typ = param.get("type") or "text"
+        if typ not in ACTION_PARAM_TYPES:      # 不认识的类型不能悄悄当成文本:声明的校验会失效
+            return None
         row = {
             "name": name,
             "cn": str(param.get("cn") or "").strip()[:30] or name,

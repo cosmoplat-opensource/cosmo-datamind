@@ -41,6 +41,39 @@ def test_gunicorn_env_overrides_and_invalid_fallback(monkeypatch):
     assert cfg["threads"] == 8
 
 
+def test_gunicorn_ipv6_bind_recycling_and_exposure_warning(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.delenv("DATAMIND_PORT", raising=False)
+    monkeypatch.delenv("DATAMIND_GUNICORN_MAX_REQUESTS", raising=False)
+    monkeypatch.delenv("DATAMIND_HOST", raising=False)
+    cfg = _config()
+    # 默认不回收 worker:回收会中断 worker 进程内正在跑的构建/评测
+    assert cfg["max_requests"] == 0
+    log = Mock()
+    cfg["on_starting"](SimpleNamespace(log=log))
+    log.warning.assert_not_called()
+    for value, expected in (("0", 0), ("50", 0), ("100", 100), ("5000", 5000), ("-1", 0), ("bad", 0), ("100001", 0)):
+        monkeypatch.setenv("DATAMIND_GUNICORN_MAX_REQUESTS", value)
+        assert _config()["max_requests"] == expected
+    for host, bind in (("::1", "[::1]:8092"), ("[::1]", "[::1]:8092"), (" localhost ", "localhost:8092")):
+        monkeypatch.setenv("DATAMIND_HOST", host)
+        cfg = _config()
+        assert cfg["bind"] == bind
+        cfg["on_starting"](SimpleNamespace(log=log))
+    log.warning.assert_not_called()
+    for host, bind in (("0.0.0.0", "0.0.0.0:8092"), ("::", "[::]:8092"), ("10.0.0.8", "10.0.0.8:8092"),
+                       ("node.internal", "node.internal:8092")):
+        monkeypatch.setenv("DATAMIND_HOST", host)
+        cfg = _config()
+        assert cfg["bind"] == bind
+        log = Mock()
+        cfg["on_starting"](SimpleNamespace(log=log))
+        message = log.warning.call_args.args[0] % log.warning.call_args.args[1:]
+        assert "没有身份认证" in message and "反向代理" in message and bind in message
+
+
 def test_nginx_template_preserves_host_limits_uploads_and_streams():
     text = (ROOT / "deploy/nginx/cosmo-datamind.conf").read_text(encoding="utf-8")
     assert "server 127.0.0.1:8092" in text

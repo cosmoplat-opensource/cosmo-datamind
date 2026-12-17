@@ -1,11 +1,12 @@
 # 问数执行流程（DR-049、DR-073、DR-195）
 # 本文件说明同步 /api/chat 和流式 /api/chat/stream 的主要分支，不参与运行。
 # code 对应实现入口，执行记录中的步骤名可能因分支不同而变化。
+# 节点上的 paths 标明只在哪条路径出现；未标明的节点两条路径都有。
 
 name: deep_qa
 description: 从问题、业务范围和查询依据到结果复核
 entrypoint: server.py:chat
-version: "1.2"
+version: "1.3"
 
 nodes:
   - id: load_ontology
@@ -66,26 +67,54 @@ nodes:
     code: "server.py:fallback_plan"
     desc: 未取得引擎计划时，按问句和可用表匹配内置模板。不支持的条件需说明，备用计划的结果不写入缓存。
 
+  - id: check_units
+    type: deterministic
+    code: "server.py:_PlanReview.check_units / qa_measure.py:requested_unit"
+    desc: >
+      问题指定了计量单位或问全厂产量合计时，先查产出明细登记的单位。
+      单位不一致或有缺失时不执行计划并说明原因；与所问单位不符且缺少换算依据时不按所问单位作答。
+      单位核实后，结果摘要按该单位由规则生成，不调用模型。
+
   - id: exec_guard.readonly
     type: gate
-    code: "server.py:_qa_validate_sql"
-    desc: 仅允许单条只读查询，核对实际读表范围。
+    code: "server.py:_PlanReview.prepare / sql_is_readonly"
+    desc: >
+      每条查询执行前先过只读检查：只接受以 SELECT 或 WITH 开头、不含 INTO 和内嵌写语句的查询。
+      未通过时该条查询不执行，执行记录写为 exec_sql 失败。查询另经只读连接执行，多条语句在执行时报错。
     on_fail: skip_this_sql
 
   - id: exec_guard.ontology
     type: gate
-    code: "server.py:_validate_sql_ontology / _qa_scope_check"
+    code: "server.py:_qa_validate_sql / _validate_sql_ontology / _qa_scope_check / _qa_prepare_check"
     desc: >
       根据本体、目录和上传库核对表名，识别公共表表达式（CTE）。
       异名键连接须匹配已验证或人工确认的关系。严格模式还按查询块核对同名键和 USING 等连接条件。
       兼容模式下，求和、求平均值和计数也要逐项核实关联键。两种模式都核对复合键、适用范围和重复计数风险。
       显式选表时，使用 SQLite 的 EXPLAIN 和授权回调核对实际读表范围。
-    on_fail: skip_this_sql
+      引用了不存在的表或列时在此说明，不留到执行时报错。
+    on_fail: sql_repair
 
   - id: exec_guard.evidence
     type: gate
     code: "server.py:_checked_plan_sql"
-    desc: 核对业务域、指标口径、跨表追溯依据及已发布的适用质量规则。对示例库的销售订单和生产产出查询，按题意核对明细来源、取数月份和汇总字段。
+    desc: 依次核对业务域、指标口径、取数口径（见 measure）、跨表追溯依据及已发布的适用质量规则，任一项不符即停。
+    on_fail: sql_repair
+
+  - id: measure
+    type: gate
+    code: "server.py:_measure_problem / _PlanReview.check_analysis / qa_measure.py:problem / analysis_problem"
+    desc: >
+      对示例库的销售订单和生产产出查询，按题意核对明细来源、取数月份和汇总字段。
+      多项分析时，再按该项标题、此前各项的结果和已核实的单位核对当前这一项。
+    on_fail: sql_repair
+
+  - id: sql_repair
+    type: llm
+    code: "server.py:_repair_sql"
+    desc: >
+      仅对模型生成的计划：执行前检查未通过时，带上未通过的原因让模型改写一次。
+      改写后的语句重新接受全部执行前检查，仍未通过则跳过该条查询并记录原因。
+      直接计划、复用的已保存查询和备用计划不改写，未通过即跳过。
     on_fail: skip_this_sql
 
   - id: intent_check
@@ -100,11 +129,38 @@ nodes:
     code: "server.py:q"
     desc: 按计划逐项只读查询并记录行数与耗时。查询报错后改写的 SQL 仍需复核。
 
+  - id: self_check
+    type: llm
+    paths: [sync]
+    code: "server.py:_verify_answer"
+    desc: >
+      仅同步接口，且仅对模型生成的计划：精确作答每条查询执行后都让模型对照结果核对一次；
+      其他请求只在查询报错或结果为空时核对。模型给出改写时，改写后的语句须通过执行前检查才执行并替换原结果。
+      流式接口没有这一步。
+    optional: true
+
+  - id: candidate_vote
+    type: conditional
+    code: "server.py:_requested_chat / _chat_candidates / _vote_candidates"
+    desc: >
+      精确作答且 candidates 为 2 或 3 时，按不同规划策略各完整执行一遍以上流程，再按执行结果分组计票，
+      取票数最高的一组；并列时由模型在并列组中选择。空结果不与有数据的结果比票数，被截断的结果各自成组。
+      同步与流式接口共用；流式接口在选定后才发送步骤和结果。
+    optional: true
+
   - id: llm_insight
     type: llm
-    code: "server.py:narrative_llm / _rule_summary"
-    desc: 根据查询结果生成说明。精确作答或未取得模型说明时按结果生成摘要。
+    code: "server.py:narrative_llm / _rule_summary / qa_measure.py:unit_summary"
+    desc: 根据查询结果生成说明。精确作答或未取得模型说明时按结果生成摘要；单位已核实的产量问题按规则生成摘要。
     optional: true
+
+  - id: narrative_check
+    type: gate
+    code: "server.py:narrative_llm / _result_excerpt / answer_record.py:check_narrative"
+    desc: >
+      模型生成的说明整段核对后才返回：过长、带有草稿或取样说明字样、或其中的数值在查询结果里找不到时，
+      不采用该说明，改为展示查询结果摘录。保存问答记录时再核对一次最终说明并记入记录。
+    on_fail: result_excerpt
 
   - id: answer_with_provenance
     type: output
@@ -120,30 +176,46 @@ edges:
   - [decision, answer_with_provenance]
   - [decision, load_history]
   - [load_history, direct_plan]
-  - [direct_plan, "exec_guard.readonly"]
+  - [direct_plan, check_units]
   - [direct_plan, skill_reuse]
-  - [skill_reuse, "exec_guard.readonly"]
+  - [skill_reuse, check_units]
   - [skill_reuse, llm_plan]
   - [llm_plan, fallback_plan]
-  - [llm_plan, "exec_guard.readonly"]
-  - [fallback_plan, "exec_guard.readonly"]
+  - [llm_plan, check_units]
+  - [fallback_plan, check_units]
+  - [check_units, "exec_guard.readonly"]
+  - [check_units, answer_with_provenance]
   - ["exec_guard.readonly", "exec_guard.ontology"]
   - ["exec_guard.ontology", "exec_guard.evidence"]
-  - ["exec_guard.evidence", intent_check]
+  - ["exec_guard.evidence", measure]
+  - ["exec_guard.ontology", sql_repair]
+  - ["exec_guard.evidence", sql_repair]
+  - [measure, sql_repair]
+  - [sql_repair, "exec_guard.ontology"]
+  - [measure, intent_check]
   - [intent_check, exec_sql]
+  - [exec_sql, self_check]
+  - [self_check, "exec_guard.ontology"]
   - [exec_sql, llm_insight]
-  - [llm_insight, answer_with_provenance]
+  - [self_check, llm_insight]
+  - [llm_insight, narrative_check]
+  - [narrative_check, candidate_vote]
+  - [narrative_check, answer_with_provenance]
+  - [candidate_vote, answer_with_provenance]
 
 gates:
   - name: 只读与单语句
     kind: deterministic
-    blocks: 写操作或多条语句
+    blocks: 非 SELECT 或 WITH 开头的语句、含写入子句的语句；多条语句在只读连接上执行时报错
   - name: 本体约束拦截
     kind: deterministic
     blocks: 越界读表、缺失必需连接依据或可能导致重复计数的聚合
   - name: 业务依据与字段质量
     kind: deterministic
-    blocks: 术语指向不明、指标用法不符、追溯依据不足或未通过适用规则
+    blocks: 术语指向不明、指标用法不符、取数月份或汇总字段与题意不符、计量单位无法核实、追溯依据不足或未通过适用规则
   - name: 查询对象核对
     kind: conditional
     blocks: 改写后仍明确偏离所问业务对象的模型查询
+  - name: 说明内容核对
+    kind: deterministic
+    blocks: 模型说明中查询结果无法印证的数值、草稿或取样说明字样、过长的说明

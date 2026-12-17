@@ -15,7 +15,7 @@ from domains.robotics.graph import S
 from srv_context import _RDF_LOCK
 
 from .payloads import json_text, robotics_version_mode, validate_payload
-from .storage import digest
+from .storage import NotFound, digest
 from .lifecycle import LifecycleError
 from .store import AssetStore, _required, _version
 
@@ -68,7 +68,8 @@ class GovernanceService:
             raise
         except LifecycleError as exc:
             raise GovernanceError(exc.code,str(exc)) from None
-        except KeyError as exc:
+        except NotFound as exc:
+            # 只有“登记记录不存在”才是 404;普通 KeyError 属于程序缺陷,不在这里掩盖。
             raise GovernanceError('not_found', '资产、版本或记录不存在。') from exc
         except OSError as exc:
             raise GovernanceError('integrity_conflict', '登记文件不可读或无法完整写入。') from exc
@@ -273,6 +274,12 @@ class GovernanceService:
                 if not basis: raise ValueError('需先登记该对象的知识及依据，再明确审核。')
                 status = ('simulated' if robotics_version_mode(base,graph) == 'demo' else 'confirmed') if decision == 'accepted' else 'rejected'
                 changed.set((subject,S.confirmationStatus,Literal(status,datatype=XSD.string)))
+                if decision == 'accepted':
+                    # 与任务页确认配置同一口径:一并通过它引用的、因改值而待复核的位姿/关节值。
+                    for relation in ('hasCaptureJoints','hasTargetPose'):
+                        for target in list(changed.objects(subject,S[relation])):
+                            if str(changed.value(target,S.confirmationStatus)) == 'needs_review':
+                                changed.set((target,S.confirmationStatus,Literal(status,datatype=XSD.string)))
                 authoring.provenance(changed,subject,'review',args['reason'])
             return changed,base['source_asset_ids']
         return self._edit(ontology_id,'review_knowledge',call_args,approve)
@@ -373,10 +380,24 @@ class GovernanceService:
         return name
 
     def _authors(self, conn, oid, vid):
+        """自上次发布以来所有改动的作者。
+
+        只看当前版本会被绕过:甲保存后由乙追加一次小修改,甲就能评审并发布自己的内容。
+        因此沿 parent 一直回溯到最近一个已发布版本为止(已发布的祖先此前已被他人评审)。
+        """
         marks = ','.join('?' for _ in AUTHORING_EVENTS)
-        rows = conn.execute(f'SELECT record FROM governance_events WHERE ontology_id=? AND version_id=? '
-                            f"AND json_extract(record,'$.kind') IN ({marks})", (oid, vid, *AUTHORING_EVENTS))
-        return {_person(json.loads(r[0])['actor']) for r in rows}
+        authors, seen, cursor = set(), set(), vid
+        while cursor is not None and cursor not in seen:
+            seen.add(cursor)
+            row = conn.execute('SELECT parent_version_id,publication_state FROM versions WHERE ontology_id=? AND version_id=?',
+                               (oid, cursor)).fetchone()
+            if row is None or (cursor != vid and row['publication_state'] == 'published'):
+                break
+            rows = conn.execute(f'SELECT record FROM governance_events WHERE ontology_id=? AND version_id=? '
+                                f"AND json_extract(record,'$.kind') IN ({marks})", (oid, cursor, *AUTHORING_EVENTS))
+            authors.update(_person(json.loads(r[0])['actor']) for r in rows)
+            cursor = row['parent_version_id']
+        return authors
 
     def read_payload(self, ontology_id, version_id):
         with self._atomic() as conn:
@@ -455,6 +476,11 @@ class GovernanceService:
                 raise GovernanceError('review_conflict','缺少针对该版本和摘要的接受审核。')
             if _person(reviewed.get('reviewer') or reviewed['actor']) in self._authors(conn,ontology_id,version_id):
                 raise GovernanceError('self_review','该审核由版本作者本人给出，请由其他人重新评审。')
+            # 以最近一次审核结论为准:先通过、后驳回的版本不能再凭旧的通过记录发布。
+            latest = json.loads(conn.execute('SELECT record FROM governance_reviews WHERE ontology_id=? AND version_id=? '
+                'ORDER BY rowid DESC LIMIT 1',(ontology_id,version_id)).fetchone()[0])
+            if latest['decision'] != 'accepted' and version['publication_state'] != 'published':
+                raise GovernanceError('review_conflict','该版本最近一次审核结论为驳回，请重新评审通过后再发布。')
             graph = self._graph(conn,version)
             report = self._report(conn,ontology_id,version,graph)
             if reviewed['report_sha256'] != _hash(report):

@@ -57,7 +57,7 @@ def _rt(monkeypatch, resp):
     monkeypatch.setenv("DATAMIND_LLM_BASE", "http://x")
     monkeypatch.setenv("DATAMIND_LLM_KEY", "k")
     rt = openai_runtime.OpenAICompatRuntime()
-    monkeypatch.setattr(openai_runtime.urllib.request, "urlopen", lambda req, timeout=0: resp)
+    monkeypatch.setattr(openai_runtime, "open_endpoint", lambda req, timeout=0: resp)
     return rt
 
 
@@ -105,7 +105,7 @@ def test_extra_body_env_merges_into_request(monkeypatch):
                          "application/json")
     monkeypatch.setenv("DATAMIND_LLM_BASE", "http://x"); monkeypatch.setenv("DATAMIND_LLM_KEY", "k")
     monkeypatch.setenv("DATAMIND_LLM_EXTRA_BODY", '{"thinking":{"type":"disabled"}}')
-    monkeypatch.setattr(openai_runtime.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(openai_runtime, "open_endpoint", fake_urlopen)
     ok, _ = openai_runtime.OpenAICompatRuntime().run_turn("s", "m", timeout=5)
     assert ok and captured["body"]["thinking"] == {"type": "disabled"}
     monkeypatch.setenv("DATAMIND_LLM_EXTRA_BODY", "not json")

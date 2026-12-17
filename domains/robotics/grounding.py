@@ -148,6 +148,12 @@ def resolve_request(g, request, *, mode="real", revocations=(), require_applicab
         for profile in (pp[0], dp[0]):
             if value(g, profile, "confirmationStatus") != expected_status:
                 issue("unconfirmed_profile", "configuration", f"{local_name(profile)}的配置状态尚未确认。", entity=local_name(profile))
+        # 位姿/关节值自身被改动后处于待复核(或被驳回)时,不能直接流入行为树。
+        for profile, relation in ((pp[0], "hasCaptureJoints"), (dp[0], "hasTargetPose")):
+            for target in g.objects(profile, S[relation]):
+                if value(g, target, "confirmationStatus") in ("needs_review", "rejected"):
+                    issue("unconfirmed_profile", "configuration", f"{local_name(target)}的数值已修改，尚未重新确认。",
+                          entity=local_name(target))
         result["profiles"] = {"Perception": local_name(pp[0]), "Place": local_name(dp[0])}
         try:
             perception, perception_sources = profile_parameters(g, pp[0], "Perception")

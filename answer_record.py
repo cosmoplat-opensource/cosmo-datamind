@@ -304,6 +304,7 @@ def check_narrative(narrative, results, question="", extra=()):
     if not nums:
         return {"checked": 0, "unverified": []}
     cells, derived = _known(results, extra)
+    single = _known([r for r in results or [] if len((r.get("data") or {}).get("rows") or []) == 1])[0]
     labels = _labels(results)
     names = _col_names(results)
     issues, matched = [], []
@@ -311,15 +312,29 @@ def check_narrative(narrative, results, question="", extra=()):
         # “月度产量趋势”216行指该结果的行数。产量列即使也有216，仍不能据此核实行数。
         prefix = n["clause"][:n["pos"]].rstrip()
         suffix = n["clause"][n["pos"] + len(n["token"]):].lstrip()
-        if n["token"].replace(",", "").isdigit() and re.match(r"行(?:$|数据|记录|明细|[，,。；;、\s])", suffix):
+        # “共 1200 条”既可能是结果行数，也可能是 COUNT(*) 查出的条数：说“条”且某个单元格正是这个数时按单元格核对。
+        # 只认单行结果(COUNT 类)：多行结果里某列恰好等于这个数，不能用来核实“共 N 条”。
+        counted = suffix.startswith("条") and _find(n, single)[0]
+        if not counted and n["token"].replace(",", "").isdigit() and re.match(r"[行条](?:$|数据|记录|明细|[，,。；;、\s])", suffix):
             label = re.sub(r"(?:共计|共有|共|返回|共返回|查询返回)?\s*$", "", prefix).rstrip(" ”」】")
-            counts = [d for d in derived if d[2].endswith("的行数") and label.endswith(d[2][:-3])]
+            every = [d for d in derived if d[2].endswith("的行数")]
+            counts = [d for d in every if label.endswith(d[2][:-3])]
             if len(counts) == 1:
                 expected, _, source = counts[0]
                 if n["value"] == expected:
                     matched.append({"token": n["token"], "source": source})
                 else:
                     issues.append({"token": n["token"], "kind": "no_source", "detail": f"{source}为 {int(expected)}，与说明不符"})
+                continue
+            # “共 216 行”说的是行数，只能与实际行数核对，不能因为某个单元格恰好是 216 就算对上。
+            # “前 216 行”“超过 216 条”不是在报行数，仍按普通数值处理。
+            if every and not re.search(r"(?:前|后|头|末|第|每|首|超过|不足|至少|最多|大?约|近)\s*$", prefix):
+                same = [d for d in every if d[0] == n["value"]]
+                if same:
+                    matched.append({"token": n["token"], "source": same[0][2]})
+                else:
+                    actual = "、".join(f"{d[2]}为 {int(d[0])}" for d in every[:3])
+                    issues.append({"token": n["token"], "kind": "no_source", "detail": f"{actual}，与说明的 {n['token']} 不符"})
                 continue
         share = _share_by_id(n, prefix, names, results)
         if share:

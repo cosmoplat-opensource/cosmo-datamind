@@ -24,6 +24,7 @@ import json
 import math
 import os
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,16 +33,32 @@ from typing import Callable
 
 from flask import Blueprint, jsonify, request
 
+import srv_actions
 from srv_actions import (
     ACTION_LOG_F,
     ACTION_TYPES_F,
-    load_action_log,
-    load_action_types,
+    ActionStoreError,
     valid_action_params,
 )
 from srv_context import _WRITE_LOCK, _atomic_json
 
 bp_actions = Blueprint("actions", __name__)
+
+
+def load_action_types():
+    """本模块读了要再写回:文件损坏时必须报错停下,不能当成空列表(否则下一次保存会覆盖全部记录)。"""
+    return srv_actions.load_action_types(strict=True)
+
+
+def load_action_log():
+    return srv_actions.load_action_log(strict=True)
+
+
+@bp_actions.errorhandler(ActionStoreError)
+def _store_unreadable(exc):
+    return jsonify({"error": str(exc), "code": "action_store_unreadable"}), 503
+
+
 ACTION_STATUSES = ("pending", "executing", "executed", "denied", "failed", "unknown")     # 动作记录的全部状态
 EXECUTOR_TIMEOUT = 600
 STALE_AFTER = EXECUTOR_TIMEOUT + 120       # executing 超过这个秒数仍无回执:进程多半中断过,记为结果未知
@@ -86,16 +103,13 @@ def _action_revision(action):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _executor_url(action_id):
-    spec = _executor_spec(action_id)
-    return spec["url"] if spec else None
-
-
 def _run_executor(item, mode="execute"):
     """调用执行器并按回执更新记录;任何失败都留在记录里,不抛出。调用方须已把 executing 状态落盘。"""
     spec = _executor_spec(item["action_id"])
     if not spec:
         return item
+    if spec["simulate_only"]:
+        mode = "simulate"                      # 只做试算的执行器:无论从哪个入口进来,都只发试算请求
     started = time.time()
     item["execution_mode"] = "simulate" if mode == "simulate" else "executor"
     try:
@@ -112,10 +126,7 @@ def _run_executor(item, mode="execute"):
         item["real_writeback"] = written
         item["result"] = result
         item["effects"] = [str(e)[:200] for e in (result.get("effects") or [])][:20]
-        if mode == "simulate" and item["real_writeback"]:
-            item["status"] = "failed"          # 只读试算却声称写回:不当作成功,留痕待查
-            item["result"] = {**result, "violation": "只读试算的执行器声称写回了业务系统"}
-        elif result.get("ok") is True:
+        if result.get("ok") is True:
             item["status"] = "executed"
         elif result.get("ok") is False:
             item["status"] = "failed"
@@ -151,13 +162,28 @@ def _run_executor(item, mode="execute"):
             item["real_writeback"] = None            # 可能已经执行:是否写回同样未知
         item["result"] = {"error": f"{type(exc).__name__}: {str(exc)[:300]}",
                           **({} if refused else {"summary": "没有拿到完整的回执,无法确定是否已执行;请核对业务系统后处置"})}
+    if mode == "simulate" and item.get("real_writeback") is True:
+        # 只读试算却声称写回:不当作成功,也不把「已写回」记成事实;留痕待人核对业务系统
+        item["status"] = "failed"
+        item["real_writeback"] = None
+        item["result"] = {**item.get("result", {}), "violation": "只读试算的执行器声称写回了业务系统"}
     item["executor_seconds"] = round(time.time() - started, 1)
     return item
 
 
-def _store(item):
+def _new_id():
+    return uuid.uuid4().hex[:16]
+
+
+def _store(item, new=False):
+    """new=True 表示首次落盘:编号若与已有记录相同就换一个,不能把已有记录顶掉。"""
     with _WRITE_LOCK:
-        _save_receipt(load_action_log(), item)
+        log = load_action_log()
+        if new:
+            taken = {entry.get("id") for entry in log}
+            while item["id"] in taken:
+                item["id"] = _new_id()
+        _save_receipt(log, item)
 
 
 def _save_receipt(log, item):
@@ -167,19 +193,21 @@ def _save_receipt(log, item):
 
 
 ACTION_LOG_LIMIT = 1000                 # 已了结记录的保留上限;未了结的记录不因日志变长而被删除
+TRIAL_LOG_LIMIT = 200                   # 试算记录单独计数:问数反复试算不能把正式记录挤出日志
 UNRESOLVED = ("pending", "executing", "unknown")
 
 
 def _retain(log):
-    """保留全部未了结记录，以及最近 ACTION_LOG_LIMIT 条已了结记录。"""
-    room = ACTION_LOG_LIMIT
+    """保留全部未了结记录、最近 ACTION_LOG_LIMIT 条已了结的正式记录、最近 TRIAL_LOG_LIMIT 条已了结的试算记录。"""
+    room = {False: ACTION_LOG_LIMIT, True: TRIAL_LOG_LIMIT}
     kept = []
     for entry in log:
+        trial = entry.get("execution_mode") == "simulate"
         if entry.get("status") in UNRESOLVED:
             kept.append(entry)
-        elif room:
+        elif room[trial]:
             kept.append(entry)
-            room -= 1
+            room[trial] -= 1
     return kept
 
 
@@ -219,9 +247,13 @@ def configure_actions(table_list_fn, scope_fields=lambda: {}, scope_matches=lamb
 
 @bp_actions.get("/api/actions")
 def actions_list():
-    log = [item for item in _load_reconciled() if _scope_matches(item)]
+    # 定义变更的留痕只进日志,不计入动作的各项统计
+    log = [item for item in _load_reconciled() if _scope_matches(item) and item.get("kind") != DEFINITION_CHANGE]
+    types = load_action_types()
+    specs = {t["id"]: spec for t in types if (spec := _executor_spec(t["id"]))}
+    writers = sorted(tid for tid, spec in specs.items() if not spec["simulate_only"])
     return jsonify({
-        "types": [item for item in load_action_types() if not item.get('source_path_fp') or _scope_matches(item)],
+        "types": [item for item in types if not item.get('source_path_fp') or _scope_matches(item)],
         "pending": sum(1 for item in log if item["status"] == "pending"),
         "executed": sum(1 for item in log if item["status"] == "executed"),
         "denied": sum(1 for item in log if item["status"] == "denied"),
@@ -229,13 +261,14 @@ def actions_list():
         "executing": sum(1 for item in log if item["status"] == "executing"),
         "unknown": sum(1 for item in log if item["status"] == "unknown"),
         "execution": {
-            "mode": "decision_capture",
-            "real_writeback": False,
-            "connector_status": "not_connected",
+            # 三项都按实际配置的执行器给出:有可写回的执行器时不能再说「未接入、不写回」
+            "mode": "executor" if specs else "decision_capture",
+            "real_writeback": bool(writers),
+            "connector_status": "connected" if writers else ("simulate_only" if specs else "not_connected"),
             # DR-120 配置了执行器的动作类型:这些动作发起或批准后会调用执行器,其余只记录
-            "executors": sorted(t["id"] for t in load_action_types() if _executor_url(t["id"])),
+            "executors": sorted(specs),
             # 其中只做试算、不写回的:问数推演只能调用这一类(DR-125)
-            "simulate_only": sorted(t["id"] for t in load_action_types() if (_executor_spec(t["id"]) or {}).get("simulate_only")),
+            "simulate_only": sorted(tid for tid, spec in specs.items() if spec["simulate_only"]),
         },
     })
 
@@ -264,7 +297,7 @@ def action_type_create():
     risk = body.get("risk") if body.get("risk") in ("low", "high") else "high"
     params = valid_action_params(body.get("params") or [])
     if params is None:
-        return jsonify({"error": "参数 schema 非法(name 须小写下划线,select 须给 options)"}), 400
+        return jsonify({"error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
     object_table = str(body.get("object_table") or "").strip()[:60]
     if not _valid_table(object_table):
         return jsonify({"error": f"绑定表 {object_table} 不在数据目录中"}), 400
@@ -299,6 +332,7 @@ def action_type_create():
 def action_type_update():
     body = request.json or {}
     type_id = body.get("id")
+    operator = _change_operator(body)
     with _WRITE_LOCK:
         action_types = load_action_types()
         action_type = next((item for item in action_types if item["id"] == type_id), None)
@@ -306,6 +340,17 @@ def action_type_update():
             return jsonify({"error": "动作类型不存在"}), 404
         if action_type.get('source_path_fp') and not _scope_matches(action_type):
             return jsonify({"error": "动作类型属于另一数据库，请切换来源后编辑"}), 409
+        before = {"risk": action_type.get("risk"), "enabled": action_type.get("enabled") is not False}
+        after = dict(before)
+        if "enabled" in body:
+            after["enabled"] = bool(body["enabled"])
+        if not action_type.get("builtin") and body.get("risk") in ("low", "high"):
+            after["risk"] = body["risk"]
+        changes = _definition_changes(before, after)
+        # 启用/停用、把高风险降为低风险(降级后再发起就不走审批)都要署名并留痕
+        if not operator and (before["enabled"] != after["enabled"] or (before["risk"], after["risk"]) == ("high", "low")):
+            return jsonify({"error": "启用、停用或降低风险等级须填写操作人(姓名或工号)", "code": "operator_required"}), 400
+        log = load_action_log() if changes else None      # 先确认日志可写,再动定义:不能改了定义却留不下痕
         if "enabled" in body:
             action_type["enabled"] = bool(body["enabled"])
         if "desc" in body:
@@ -325,23 +370,68 @@ def action_type_update():
             if "params" in body:
                 params = valid_action_params(body["params"])
                 if params is None:
-                    return jsonify({"error": "参数 schema 非法"}), 400
+                    return jsonify({"error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
                 action_type["params"] = params
             if "effects_note" in body:
                 action_type["effects"] = [{
                     "type": "append_event",
                     "event": str(body["effects_note"]).strip()[:120] or "动作已登记",
                 }]
-        elif set(body) - {"id", "enabled", "desc"}:
+        elif set(body) - {"id", "enabled", "desc", "operator", "creator"}:
             return jsonify({"error": "内置动作只允许 停用/启用 与修改说明"}), 400
         action_type["updated_ts"] = time.strftime("%Y-%m-%d %H:%M")
         _atomic_json(ACTION_TYPES_F, action_types)
+        if changes:
+            _save_receipt(log, _definition_record(action_type, operator, changes, log))
     return jsonify({"ok": True, "type": action_type})
+
+
+DEFINITION_CHANGE = "definition_change"       # 日志里「动作类型定义变更」留痕的标记,区别于动作本身的记录
+
+
+def _change_operator(body):
+    """页面的编辑窗口把填写人放在 creator 字段里,两个字段都认。"""
+    return str(body.get("operator") or body.get("creator") or "").strip()[:40]
+
+
+def _definition_changes(before, after):
+    words: dict[str, dict] = {"risk": {"high": "高风险", "low": "低风险"}, "enabled": {True: "启用", False: "停用"}}
+    names = {"risk": "风险等级", "enabled": "状态"}
+    return [f"{names[key]}:{words[key].get(before[key], before[key])}→{words[key].get(after[key], after[key])}"
+            for key in ("risk", "enabled") if before[key] != after[key]]
+
+
+def _definition_record(action_type, operator, changes, log):
+    """定义变更的留痕,字段与动作记录一致,用 kind 标明这不是一次动作。调用方持有写锁。"""
+    taken = {entry.get("id") for entry in log}
+    record_id = _new_id()
+    while record_id in taken:
+        record_id = _new_id()
+    return {
+        "id": record_id,
+        "kind": DEFINITION_CHANGE,
+        "ts": time.strftime("%Y-%m-%d %H:%M"),
+        "action_id": action_type["id"],
+        "action_cn": "动作类型变更 · " + str(action_type.get("cn") or action_type["id"]),
+        "object": action_type.get("object", ""),
+        "risk": action_type.get("risk", "low"),
+        "operator": operator,
+        "params": {},
+        "status": "executed",
+        "execution_mode": DEFINITION_CHANGE,
+        "real_writeback": False,
+        "effects": [change + "(已记录)" for change in changes],
+        "approver": "",
+        "approve_comment": "",
+        **_scope_fields(),
+    }
 
 
 @bp_actions.post("/api/action/type/delete")
 def action_type_delete():
-    type_id = (request.json or {}).get("id")
+    body = request.json or {}
+    type_id = body.get("id")
+    operator = _change_operator(body)
     with _WRITE_LOCK:
         action_types = load_action_types()
         action_type = next((item for item in action_types if item["id"] == type_id), None)
@@ -351,7 +441,11 @@ def action_type_delete():
             return jsonify({"error": "动作类型属于另一数据库，请切换来源后删除"}), 409
         if action_type.get("builtin"):
             return jsonify({"error": "内置动作不可删除(可停用)"}), 400
+        if not operator:
+            return jsonify({"error": "删除动作类型须填写操作人(姓名或工号)", "code": "operator_required"}), 400
+        log = load_action_log()
         _atomic_json(ACTION_TYPES_F, [item for item in action_types if item["id"] != type_id])
+        _save_receipt(log, _definition_record(action_type, operator, ["动作类型已删除"], log))
     return jsonify({"ok": True})
 
 
@@ -370,6 +464,13 @@ def invoke(action_id, params, operator, simulate=False):
 
     simulate=True 是问数推演的调用方式:只允许低风险、且执行器标了 simulate_only 的动作,
     不满足时在调用任何东西、写任何记录之前就拒绝(DR-125)。"""
+    try:
+        return _invoke(action_id, params, operator, simulate)
+    except ActionStoreError as exc:               # 问数推演不经过蓝图的错误处理,这里统一成同一个应答
+        return 503, {"error": str(exc), "code": "action_store_unreadable"}
+
+
+def _invoke(action_id, params, operator, simulate):
     if not isinstance(params, dict):
         return 400, {"error": "params 必须为 JSON 对象"}
     action_type = next(
@@ -412,7 +513,7 @@ def invoke(action_id, params, operator, simulate=False):
                 return 400, {"error": f"参数「{param['cn']}」须为有限数字"}
         clean[param["name"]] = value[:500]
     item = {
-        "id": uuid.uuid4().hex[:8],
+        "id": _new_id(),
         "ts": time.strftime("%Y-%m-%d %H:%M"),
         "action_id": action_type["id"],
         "action_cn": action_type["cn"],
@@ -435,9 +536,11 @@ def invoke(action_id, params, operator, simulate=False):
         if spec:
             # 先把「已发出调用、尚无回执」落盘,再调用:进程中途中断也留有记录,按同一个编号对账
             item.update(status="executing", exec_started=time.time())
-            _store(item)
+            _store(item, new=True)
             _run_executor(item, "simulate" if simulate else "execute")
-    _store(item)
+            _store(item)
+    if "exec_started" not in item:
+        _store(item, new=True)
     return 200, {
         "ok": item["status"] in ("executed", "pending"),
         "id": item["id"],
@@ -502,6 +605,9 @@ def action_approve():
             return jsonify(error=problem), 409
         if item["status"] != "pending":
             return jsonify({"error": "该动作不在待审批状态"}), 400
+        if decision == "approve" and _same_person(approver, item.get("operator")):
+            # 发起人和审批人都是自己填的名字,至少由服务端保证不是同一个人
+            return jsonify({"error": "不能批准自己发起的动作，请由另一位审批人处理", "code": "self_approval"}), 403
         action_type = next(
             (entry for entry in load_action_types() if entry["id"] == item["action_id"]),
             {},
@@ -528,6 +634,17 @@ def action_approve():
         _store(item)
     return jsonify({"ok": item["status"] in ("executed", "denied"), "status": item["status"],
                     **({"result": item["result"]} if "result" in item else {})})
+
+
+def _person_key(name):
+    """全角/半角、大小写、空白和零宽等不可见字符都不区分:「张 三」「张三\u200b」「ＺＨＡＮＧ」与原名视为同一人。"""
+    text = unicodedata.normalize("NFKC", str(name or ""))
+    return "".join(ch for ch in text if not ch.isspace() and unicodedata.category(ch) not in ("Cf", "Cc", "Zs")).casefold()
+
+
+def _same_person(a, b):
+    key = _person_key(a)
+    return bool(key) and key == _person_key(b)
 
 
 @bp_actions.post("/api/action/resolve")

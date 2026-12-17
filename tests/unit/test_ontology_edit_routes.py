@@ -101,9 +101,25 @@ def test_chat_discard_and_engine_selection(chat, tmp_path, monkeypatch):
     client, _ = chat
     monkeypatch.setenv("CLAW_DRIVER", "none")
     assert client.post("/api/ont/runtime", json={"name": "invalid"}).status_code == 400
+    import srv_engine
+    import store
+
+    saved = tmp_path / "engine.json"
+    monkeypatch.setattr(srv_engine, "_ENGINE_STORE", store.JsonStore(str(saved), default={}, mode=0o600))
+    srv_engine._RT_CACHE["openai"] = object()
+    # 切换运行时与「引擎设置」同一份配置:落盘、设环境变量、清掉已缓存的旧实例
     assert client.post("/api/ont/runtime", json={"name": "openai"}).json["current"] == os.environ["CLAW_DRIVER"]
+    assert json.loads(saved.read_text())["driver"] == "openai" and not srv_engine._RT_CACHE
+    saved.write_text("{broken")
+    monkeypatch.setenv("CLAW_DRIVER", "none")
+    blocked = client.post("/api/ont/runtime", json={"name": "openai"})
+    assert blocked.status_code == 503 and os.environ["CLAW_DRIVER"] == "none" and saved.read_text() == "{broken"
+    # 对话记录损坏:展示时按空处理,但新建会话不得拿空表覆盖它
     (tmp_path / "chats.json").write_text("incomplete")
     assert server._chats() == {}
+    assert client.post("/api/ont/chats/new", json={"graph": "demo"}).status_code == 503
+    assert (tmp_path / "chats.json").read_text() == "incomplete"
+    (tmp_path / "chats.json").write_text('\ufeff{}', encoding="utf-8")
     cid = client.post("/api/ont/chats/new", json={"graph": "demo"}).json["id"]
 
     def delete(*args, **kw):

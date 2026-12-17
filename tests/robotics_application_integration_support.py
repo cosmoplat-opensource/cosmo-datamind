@@ -71,6 +71,39 @@ def adapted(root, *, request_id='prepare-1'):
     return h, original, finish(root, submit(root, confirm(root, state)))
 
 
+def offline(patch):
+    """Same socket guard as the function-scoped no_network fixture, for wider-scoped builders."""
+    import socket
+    def forbidden(*args, **kwargs):
+        pytest.fail('Modeling core attempted network access')
+    for owner, name in ((socket, 'create_connection'), (socket.socket, 'connect'), (socket.socket, 'connect_ex')):
+        patch.setattr(owner, name, forbidden)
+
+
+def build_adapted_prefix(root):
+    """Build the shared design → adaptation prefix once; tests work on private copies."""
+    with pytest.MonkeyPatch.context() as patch:
+        offline(patch)
+        service(root); h, original, completed = adapted(root)
+    return {'root': root, 'original': original, 'completed': completed, 'design_calls': len(h.runtime.calls)}
+
+
+def build_filled_prefix(prefix, root):
+    """Extend a private copy of the adapted prefix with the default offline task completion."""
+    clone_prefix(prefix, root)
+    with pytest.MonkeyPatch.context() as patch:
+        offline(patch)
+        state, transport = fill_task(root, prefix['completed']['output_asset_ref'])
+    return {**prefix, 'root': root, 'state': state, 'model_calls': len(transport.calls)}
+
+
+def clone_prefix(prefix, target):
+    """Byte copy of a quiescent storage root: every path in the catalog is relative to the root."""
+    import shutil
+    shutil.copytree(prefix['root'], target, dirs_exist_ok=True)
+    return prefix
+
+
 def check_body(ref, request_id='check-1', task_ref=None):
     context = {'mode': 'real'}
     if task_ref is not None: context['task_ref'] = task_ref
@@ -85,13 +118,14 @@ def expect_error(code, call):
 
 def current_bundle(root, ref):
     reader = reader_api().ApplicationAssets(root, read_only=True)
-    raw = reader.payload(**ref); document = json.loads(reader.export_json(**ref))
+    # One verified read: payload, export and detail are the same fixed-version load.
+    raw, encoded, _ = reader._load(ref['ontology_id'], ref['version_id']); document = json.loads(encoded)
     from domains.robotics.application_adaptation import restore_bundle
     assert document['contract'] == {'id': 'robotics-application-design', 'version': 2}
     assert document['output_asset_ref'] == ref
     assert document['payload_sha256'] == hashlib.sha256(raw).hexdigest()
     assert raw == AssetStore(root, read_only=True).read_payload(**ref)
-    assert isomorphic(Graph().parse(data=restore_bundle(reader.export_json(**ref)), format='xml'),
+    assert isomorphic(Graph().parse(data=restore_bundle(encoded), format='xml'),
                       Graph().parse(data=raw, format='xml'))
     return raw, document
 

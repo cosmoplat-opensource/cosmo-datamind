@@ -6,6 +6,7 @@ unrelated RDF statements, including unknown vocabulary and blank nodes.
 from copy import deepcopy
 import json
 import math
+import re
 from urllib.parse import urlsplit
 import uuid
 
@@ -30,6 +31,13 @@ RELATIONS = {
 }
 
 
+# RFC 3986 的保留/非保留字符、百分号，以及 U+00A0 以上的非 ASCII 字符（中文名等）。
+_IRI_CHARS = re.compile("[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%\u00a0-\ud7ff\uf900-\ufdcf\ufdf0-\uffef\U00010000-\U000effff]+")
+
+
+REVIEWED = ('confirmed', 'simulated')
+
+
 def text(value, name, limit=4096):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError(f'{name} 必须为非空且长度合理的文字。')
@@ -43,6 +51,9 @@ def iri(value):
     parsed = urlsplit(value)
     if parsed.scheme not in ('http', 'https', 'urn') or not parsed.path and not parsed.netloc or any(c.isspace() for c in value):
         raise ValueError('需要完整、合法的 http/https/urn IRI。')
+    # rdflib 无法序列化含 <>"{}|\^` 或控制字符的 IRI;在录入时就拒绝,避免之后比较/导出/发布时才失败。
+    if not _IRI_CHARS.fullmatch(value):
+        raise ValueError('IRI 含有不允许的字符（如空格、引号、花括号或尖括号），请改用字母、数字和常见符号。')
     return URIRef(value)
 
 
@@ -139,8 +150,17 @@ def _apply(graph, operation):
         if any(graph.triples((None, None, subject))): raise ValueError('请先显式处理引用关系。')
         graph.remove((subject, None, None))
     # Confirmation does not survive an edit of that object's declared knowledge.
-    if verb != 'delete_entity' and str(graph.value(subject, S.confirmationStatus)) == 'confirmed':
-        graph.set((subject, S.confirmationStatus, Literal('needs_review', datatype=XSD.string)))
+    # 演示模式的 simulated 与真实模式的 confirmed 同样作废。
+    if verb != 'delete_entity':
+        review = Literal('needs_review', datatype=XSD.string)
+        if str(graph.value(subject, S.confirmationStatus)) in REVIEWED:
+            graph.set((subject, S.confirmationStatus, review))
+        if entity_kind in ('JointConfiguration', 'CartesianPose') and name not in FIELDS:
+            # 位姿/关节值变了,引用它的上层配置也要重新确认;放在这里让每条编辑路径都生效。
+            graph.set((subject, S.confirmationStatus, review))
+            for relation in ('hasCaptureJoints', 'hasTargetPose'):
+                for parent in list(graph.subjects(S[relation], subject)):
+                    graph.set((parent, S.confirmationStatus, review))
     provenance(graph, subject, name, basis)
 
 

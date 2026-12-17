@@ -5,8 +5,8 @@ const DQ_HIST_ROWS = 2000;
 let leftLiveChat = false;
 
 function dqStoredResult(result) {
-  const { title, result_id, sql, chart, data } = result;
-  const rows = data.rows || [];
+  const { title, result_id, sql, chart } = result;
+  const data = dqData(result), rows = data.rows;   // 个别结果没有 data(取数被拦截等),按空结果保存,不让整轮对话存不下来
   const saved = {
     title, result_id, sql, chart,
     data: {
@@ -26,6 +26,7 @@ function dqStoredResult(result) {
 }
 
 function dqRowSummary(data) {
+  data = dqData({ data });
   const shown = data.rows.length;
   const returned = Number.isSafeInteger(data.total_rows) && data.total_rows > shown ? data.total_rows : shown;
   const notes = [data.truncated ? '仅返回前 ' + returned + ' 行，结果未全部列出' : String(returned)];
@@ -86,8 +87,9 @@ function dqRenderHist() {
   $('#dq_hist').innerHTML = visible.length ? visible.map(c => {
     const selected = window.DQ_VIEW_MODE === 'history' && DQ_CONV && c.id === DQ_CONV.id;
     return `<div class="it ${selected ? 'on' : ''}" onclick="dqOpen(${esc(JSON.stringify(c.id))})">`
-      + `<span class="t">${esc(c.title || '(空)')} <small class="muted">· ${esc(dqHistoryTime(c.ts))}</small></span>`
-      + `<span class="del" title="删除" onclick="event.stopPropagation();dqDelConv(${esc(JSON.stringify(c.id))})">✕</span></div>`;
+      // 标题是独立的按钮(点击冒泡到整行打开记录),删除按钮与它并列,不嵌在另一个可交互元素里
+      + `<button type="button" class="t"${selected ? ' aria-current="true"' : ''}>${esc(c.title || '(空)')} <small class="muted">· ${esc(dqHistoryTime(c.ts))}</small></button>`
+      + `<button type="button" class="del" title="删除" aria-label="删除这条记录" onclick="event.stopPropagation();dqDelConv(${esc(JSON.stringify(c.id))})">✕</button></div>`;
   }).join('') : '<div class="muted" style="padding:8px 6px">完成分析并切换对话后，可在这里查看记录。</div>';
 }
 
@@ -110,6 +112,7 @@ function dqOpen(id) {
   $('#dqv_deep').classList.remove('dqv-empty');
   dqMode('deep');
   const stream = $('#dq_stream');
+  disposeCharts(stream);
   stream.innerHTML = '';
   c.turns.forEach(t => {
     stream.insertAdjacentHTML('beforeend', `<div class="dq-usermsg">${esc(t.q)}</div>`);
@@ -130,12 +133,14 @@ function dqBeginQuestion() {
   if (fromHistory) {
     // 历史记录是只读快照。续问继承最近上下文，但写入新的会话，不覆盖原记录。
     DQ_CONV = null;
+    disposeCharts($('#dq_stream'));
     $('#dq_stream').innerHTML = '';
     dqAncBar(null);
   }
   if (!DQ_CONV) {
     DQ_CONV = {id: 'c' + Math.random().toString(36).slice(2, 9), title: '', turns: [], ts: 0,
       scope: dqScopeSnapshot()};
+    disposeCharts($('#dq_stream'));
     $('#dq_stream').innerHTML = '';
   }
   CHAT_HIST = inherited;
@@ -146,5 +151,5 @@ function dqBeginQuestion() {
 }
 
 Object.assign(window, {
-  dqAllConv, dqSaveConv, dqRenderHist, dqDelConv, dqOpen, dqBeginQuestion
+  dqAllConv, dqSaveConv, dqRenderHist, dqDelConv, dqOpen, dqBeginQuestion, dqStoredResult, dqRowSummary
 });

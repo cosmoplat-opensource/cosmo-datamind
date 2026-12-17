@@ -11,6 +11,7 @@ import os
 import time
 import logging
 import re
+import urllib.error
 import urllib.request
 from llm_diagnostics import safe_diagnostic, transport_diagnostic, describe
 
@@ -22,6 +23,38 @@ DEFAULT_MODEL = 'gpt-4o-mini'
 # DR-152: verified thinking-toggle protocols only; never infer a provider from
 # the OpenAI-compatible transport alone or change a reasoning-only model.
 _TBOX_THINKING_MODELS = frozenset(('deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'))
+
+
+MAX_CHAT_BYTES = 2 * 1024 * 1024        # 非流式回复的读取上限
+MAX_STREAM_BYTES = 16 * 1024 * 1024     # 流式回复(含思考增量)累计读取上限
+MAX_MODELS_BYTES = 256 * 1024           # 模型列表的读取上限
+
+
+class ResponseTooLarge(ValueError):
+    """端点返回的内容超过读取上限。"""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """不跟随重定向:请求带着 Authorization 头,跟过去就把 Key 交给了另一个地址。3xx 一律按失败处理。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+# 只替换重定向处理;代理等其余行为与 urllib 默认一致(访问公网模型服务可能要走环境代理)
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+def open_endpoint(req, timeout=None):
+    """向模型端点发请求的唯一出口(对话、连接测试、模型列表共用)。"""
+    return _OPENER.open(req, timeout=timeout)
+
+
+def read_limited(response, limit):
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ResponseTooLarge("response exceeds %d bytes" % limit)
+    return data
 
 
 class ThinkingConfigurationError(ValueError):
@@ -102,9 +135,10 @@ class OpenAICompatRuntime:
             headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json'})
         status=None
         try:
-            with urllib.request.urlopen(req,timeout=timeout) as response:
+            with open_endpoint(req,timeout=timeout) as response:
                 status=getattr(response,'status',200)
-                raw=response.read()
+                raw=read_limited(response,MAX_CHAT_BYTES)
+        except ResponseTooLarge:return outcome(False,'',{'code':'model_invalid_response','http_status':status})
         except Exception as exc:return outcome(False,'',transport_diagnostic(exc))
         try:
             data=json.loads(raw)
@@ -152,16 +186,24 @@ class OpenAICompatRuntime:
                      "Content-Type": "application/json", "Accept": "text/event-stream"})
         parts = []
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with open_endpoint(req, timeout=timeout) as r:
                 ctype = (r.headers.get("Content-Type") or "").lower()
+                received = 0
                 if "text/event-stream" not in ctype:
-                    data = json.loads(r.read())
+                    data = json.loads(read_limited(r, MAX_CHAT_BYTES))
                     txt = (data["choices"][0]["message"].get("content") or "").strip()
                     if txt:
                         parts.append(txt)
                         _notify(on_delta, txt)
                 else:
-                    for raw in r:
+                    while True:
+                        # 每次最多读到剩余额度+1 字节:一条没有换行的超长行也不会被整行读进内存。
+                        raw = r.readline(MAX_STREAM_BYTES - received + 1)
+                        if not raw:
+                            break
+                        received += len(raw)
+                        if received > MAX_STREAM_BYTES:
+                            raise ResponseTooLarge("stream exceeds %d bytes" % MAX_STREAM_BYTES)
                         line = raw.decode("utf-8", "replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -181,6 +223,8 @@ class OpenAICompatRuntime:
                             _notify(on_delta, piece)
                         elif delta.get("reasoning_content"):
                             _notify(on_reasoning, delta["reasoning_content"])
+        except ResponseTooLarge:
+            return False, describe({"code": "model_invalid_response"})
         except Exception as exc:
             return False, describe(transport_diagnostic(exc))
         txt = "".join(parts).strip()

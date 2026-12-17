@@ -46,3 +46,20 @@ def test_wildcard_and_ipv6_client_hosts(monkeypatch):
         assert service_url() == "http://[::1]:8092"
     monkeypatch.setenv("DATAMIND_URL", "https://example.test/app/")
     assert service_url() == "https://example.test/app"
+
+
+@pytest.mark.parametrize("raw", [" /data/prod.db", "/data/prod.db ", '"/data/prod.db"', "'/data/prod.db'",
+                                 ' " /data/prod.db " ', "\t/data/prod.db\n"])
+def test_configured_path_ignores_stray_whitespace_and_quotes(raw):
+    assert configured_path("DATAMIND_DB", {"DATAMIND_DB": raw}) == "/data/prod.db"
+    for blank in ('""', "' '", " ", "", None):
+        assert configured_path("DATAMIND_DB", {"DATAMIND_DB": blank}) == str(ROOT / PATH_DEFAULTS["DATAMIND_DB"])
+    assert configured_path("DATAMIND_DB", {"DATAMIND_DB": "it's.db"}) == str(ROOT / "it's.db")
+
+
+def test_host_helpers():
+    from runtime_settings import bracket_host, is_loopback_host
+
+    assert [bracket_host(h) for h in ("::1", "[::1]", "127.0.0.1", " h ", None)] == ["[::1]", "[::1]", "127.0.0.1", "h", ""]
+    assert all(is_loopback_host(h) for h in ("127.0.0.1", "127.0.0.2", "::1", "[::1]", "LOCALHOST", " localhost "))
+    assert not any(is_loopback_host(h) for h in ("0.0.0.0", "::", "10.0.0.8", "example.test", "", None))

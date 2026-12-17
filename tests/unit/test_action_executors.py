@@ -123,9 +123,9 @@ def test_a_caller_cannot_name_an_executor(actions, monkeypatch):
 
 def test_malformed_config_means_no_executors(actions, monkeypatch):
     monkeypatch.setenv("DATAMIND_ACTION_EXECUTORS", "{not json")
-    assert bp_actions._executor_url("act_trial") is None
+    assert bp_actions._executor_spec("act_trial") is None
     monkeypatch.setenv("DATAMIND_ACTION_EXECUTORS", '["act_trial"]')
-    assert bp_actions._executor_url("act_trial") is None
+    assert bp_actions._executor_spec("act_trial") is None
 
 
 def test_the_action_list_says_which_types_have_executors_and_counts_failures(actions):

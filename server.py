@@ -25,7 +25,7 @@ import ontology_release
 import skill_registry
 import ontology_grounding
 import content_quality
-from contextlib import closing
+from contextlib import closing, contextmanager
 import bp_governance
 import cq_check
 import governance_model
@@ -276,6 +276,14 @@ def _csrf_guard():
         return jsonify({"error": "跨站请求被拒绝(CSRF 防护)"}), 403
 
 
+MAX_QUESTION_CHARS = 4000
+
+
+def _chat_history(body):
+    """取请求里的历史问答;摘要缺失或为 null 统一成空串,后续拼提示词与缓存键时不必逐处判空。"""
+    return [{**item, "summary": item.get("summary") or ""} for item in (body.get("history") or [])]
+
+
 @app.before_request
 def _json_object_guard():
     # All JSON write APIs use named fields. Reject malformed/scalar/array payloads
@@ -284,13 +292,19 @@ def _json_object_guard():
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return jsonify({"error": "请求体必须为有效的 JSON 对象"}), 400
-        if request.endpoint in {"chat", "chat_stream"}:
+        if request.endpoint in {"chat", "chat_stream", "diagnose_stream"}:
+            # null、数字、列表都在这里挡下:路由里直接对 q 调 .strip(),非字符串会变成 500
             if not isinstance(body.get("q", ""), str):
                 return jsonify({"error": "问题须为字符串", "field": "q"}), 400
+            # 问题长度总闸:超长文本会让规则匹配和模型调用都白白耗时,直接请用户精简
+            if len(body.get("q", "")) > MAX_QUESTION_CHARS:
+                return jsonify({"error": f"问题过长（超过 {MAX_QUESTION_CHARS} 字），请精简后重试", "field": "q"}), 400
+        if request.endpoint in {"chat", "chat_stream"}:
             history = body.get("history")
+            # 摘要为 null 视同没有摘要(旧前端在上一轮未出结果时就这样传),不算格式错误
             if history is not None and (not isinstance(history, list) or any(
                     not isinstance(item, dict) or not isinstance(item.get("q", ""), str)
-                    or not isinstance(item.get("summary", ""), str) for item in history)):
+                    or not isinstance(item.get("summary") or "", str) for item in history)):
                 return jsonify({"error": "历史问答须为数组，每轮问题和摘要须为字符串", "field": "history"}), 400
         # 标识类字段只能是字符串或数字:传成列表/对象时路由里的正则、字典查找会直接抛异常(500)
         for field in ("graph", "key", "id", "base_graph"):
@@ -319,24 +333,66 @@ def _unhandled(error):
         return jsonify({"error": "服务内部错误,已记录;请稍后重试或联系管理员"}), 500
     return "Internal Server Error", 500
 
+
+
+def _public_error(exc, public_msg):
+    """异常原文(可能含绝对路径、SQL、连接串)只写日志;返回给调用方的是固定说明加一个编号,
+    用户报障时凭编号即可在日志里找到完整异常。"""
+    ref = uuid.uuid4().hex[:8]
+    _LOG.error("[%s] %s: %s: %s", ref, public_msg, type(exc).__name__, exc,
+               exc_info=exc if isinstance(exc, BaseException) else None)
+    return f"{public_msg}（记录编号 {ref}）"
+
+
+# 前面不是字母、数字或点的 "/" 才算路径起点,这样 SQL 里的除法 a/b/c 不会被误伤
+_PATH_IN_TEXT = re.compile(r"(?<![\w.:/])(?:[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])+[^\s'\"]*")
+
+
+def _sql_error_text(exc, limit=160):
+    """SQL 工作台和图表取数的报错:数据库自己的报错原文(缺表、缺列、语法)留给用户改语句,只去掉文件路径;
+    其余异常(打不开文件、驱动故障)不回显原文。"""
+    text = str(exc)
+    if isinstance(exc, sqlite3.Error) and ("not authorized" in text or "prohibited" in text):
+        return "查询被拒绝：不允许读取数据库的系统表、使用 PRAGMA 或加载扩展。"
+    if isinstance(exc, sqlite3.Error):
+        return _strip_paths(text)[:limit]
+    return _own_error_text(exc, "查询执行失败", limit)
+
+
+def _own_error_text(exc, public_msg, limit=160):
+    """本服务自己抛出的说明(只读校验、缺驱动、Hive 桥接的面向用户的提示)照原文给出并去掉地址和路径;
+    驱动和系统抛出的异常原文可能带主机、账号、目录,换成固定说明。"""
+    own = isinstance(exc, ValueError) or (isinstance(exc, RuntimeError) and type(exc).__module__ in ("builtins", "hive_bridge"))
+    return code_contracts.scrub(_strip_paths(exc))[:limit] if own else _public_error(exc, public_msg)
+
+
+def _strip_paths(text):
+    """SQL 工作台要把数据库的报错原文给用户看(否则没法改语句),但其中的文件路径换成占位,
+    不暴露服务器目录结构。"""
+    return _PATH_IN_TEXT.sub("<文件路径>", str(text))
+
+
 # ── IR 加载(本体图谱源:示例数据本体 / 应用本体 / 构建产物)──
 IR_SOURCES = {
-    # workdir 为持久权威副本(优先);/tmp 仅作后备(重启即失效,且可能是旧版)
-    "demo": {"name": "示例企业数据本体(数据驱动)", "paths": [os.path.join(WORK, "demo_ir.json"), "/tmp/demo_ir.json"]},
-    "app":  {"name": "示例应用本体(概念+流程)", "paths": [os.path.join(WORK, "app_ontology_ir.json"), "/tmp/appont_flow/app_ontology_ir.json"]},
+    # 只认 workdir 里的权威副本。/tmp 人人可写,从那里读图谱等于让本机任何用户替换本体内容
+    "demo": {"name": "示例企业数据本体(数据驱动)", "paths": [os.path.join(WORK, "demo_ir.json")]},
+    "app":  {"name": "示例应用本体(概念+流程)", "paths": [os.path.join(WORK, "app_ontology_ir.json")]},
     "cq":   {"name": "生产制造本体(上游引擎构建)", "paths": [os.path.join(PLATFORM, "web", "ontology-data.js")]},
 }
 def _load_json(paths):
+    """尽力而为的读取,只用于展示类路径:读不出来就当没有。
+    读后还要写回的路径必须用 _read_state —— 把读失败当成空再保存,会抹掉文件里其余记录。"""
     for p in paths if isinstance(paths, list) else [paths]:
         if p and os.path.exists(p):
             try:
-                with open(p, encoding="utf-8") as src:
+                with open(p, encoding="utf-8-sig") as src:      # 记事本等工具保存的文件带 BOM
                     txt = src.read()
                 if p.endswith(".js"):
                     m = re.search(r"=\s*(\{.*\})\s*;?\s*$", txt, re.S)
                     return json.loads(m.group(1)) if m else None
                 return json.loads(txt)
-            except Exception: pass
+            except Exception as exc:
+                _LOG.warning("读取 %s 失败,按不存在处理:%s", os.path.basename(str(p)), type(exc).__name__)
     return None
 _GKEY = re.compile(r"^[A-Za-z0-9_.\-]+$")
 def _bad_gkey(key):
@@ -683,7 +739,25 @@ def _attach_uploads(con):
         con.execute("ATTACH DATABASE ? AS up", (Path(UPLOAD_DB).absolute().as_uri() + "?mode=ro",))
 
 
-def q(sql, db=None, limit=500, attach_uploads=False, clean=None):
+_SQL_DENIED_FUNCS = {"load_extension", "writefile", "readfile"}
+_SQL_SCHEMA_TABLES = {"sqlite_master", "sqlite_schema", "sqlite_temp_master", "sqlite_temp_schema"}
+
+
+def _query_authorizer(internal=False):
+    """与 workload_concepts._run 同一份只读白名单:只放行查询、读列、调函数和递归。
+    只读打开挡得住写,挡不住 pragma_database_list 这类表值函数报出数据库文件的绝对路径,
+    也挡不住从 sqlite_master 读出全部建表语句;internal=True 仅供本服务自己的结构探查使用。"""
+    allowed = (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE)
+    def authorize(op, a, b, _db, _source):
+        if op == sqlite3.SQLITE_FUNCTION and str(b or a).lower() in _SQL_DENIED_FUNCS:
+            return sqlite3.SQLITE_DENY
+        if op == sqlite3.SQLITE_READ and not internal and str(a).lower() in _SQL_SCHEMA_TABLES:
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK if op in allowed else sqlite3.SQLITE_DENY
+    return authorize
+
+
+def q(sql, db=None, limit=500, attach_uploads=False, clean=None, internal=False):
     # 以只读模式打开(mode=ro):即便 SQL 含写操作,引擎层也会拒绝,杜绝改/删库
     path = db or _qa_db()
     con = ro_connect(path)
@@ -702,7 +776,9 @@ def q(sql, db=None, limit=500, attach_uploads=False, clean=None):
             applied, notes = [], []
     # 语句级超时:防笛卡尔积/慢查询拖垮进程(约 8s 后中断)
     deadline = [time.time() + 8.0]
-    con.set_progress_handler(lambda: 1 if time.time() > deadline[0] else 0, 10000)
+    _qa_check_cancel()
+    cancel = _QA_CANCEL.get()        # 问数被取消时,执行中的语句同样中断
+    con.set_progress_handler(lambda: 1 if time.time() > deadline[0] or (cancel is not None and cancel.is_set()) else 0, 10000)
     # 单个值的上限:挡住 zeroblob / 递归拼接造出的几百 MB 的值,否则一条查询就能占满内存
     try: con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE_BYTES)
     except AttributeError:
@@ -715,6 +791,8 @@ def q(sql, db=None, limit=500, attach_uploads=False, clean=None):
             return max(minimum, size)
         con.create_function('zeroblob', 1, lambda n: bytes(blob_size(n, 0)))
         con.create_function('randomblob', 1, lambda n: os.urandom(blob_size(n, 1)))
+    # 挂载上传库、建清洗视图都已完成,此后这条连接只允许白名单内的读操作
+    con.set_authorizer(_query_authorizer(internal))
     try:
         cur = con.execute(sql)
         columns = _result_columns(cur.description)
@@ -801,6 +879,42 @@ def _read_record(path,label="文件"):
         raise _ReadProblem(label + "存在但无法读取，请检查访问权限", 503) from exc
 
 
+def _blank_file(path):
+    try:
+        if os.path.getsize(path) > 4096:
+            return False
+        with open(path, "rb") as fp:
+            return not fp.read().strip(b" \t\r\n\xef\xbb\xbf")
+    except OSError:
+        return False
+
+
+def _read_state(path, label, kind=dict):
+    """读-改-写路径专用的读取:文件不存在返回空容器;损坏、无权限、被占用一律报 503 并中止。
+    绝不能把读不出来当成空再写回去 —— 那会用一条新记录覆盖掉文件里其余所有记录(如全部连接口令)。"""
+    if _blank_file(path):
+        return kind()          # 空文件(如部署时 touch 出来的)里没有可丢失的记录,与 JsonStore 一样按不存在处理
+    try:
+        value = _read_record(path, label)
+    except _ReadProblem as exc:
+        _LOG.error("%s无法读取(%s),已中止本次写入以免覆盖:%s", label, os.path.basename(str(path)), exc)
+        # 被占用是暂时的,可以重试;内容损坏或无权限要有人处理文件,重试没有用。
+        hint = "请稍后重试" if "占用" in str(exc) else f"请联系管理员检查工作目录中的 {os.path.basename(str(path))}"
+        raise _ReadProblem(label + "当前无法读取，为避免覆盖已有内容，本次未做任何修改；" + hint, 503) from exc
+    if value is None:
+        return kind()
+    if not isinstance(value, kind):
+        _LOG.error("%s格式不符(%s),已中止本次写入以免覆盖", label, os.path.basename(str(path)))
+        raise _ReadProblem(label + "格式不符，为避免覆盖已有内容，本次未做任何修改；请联系管理员", 503)
+    return value
+
+
+def _for_write(path, label, kind, load):
+    """读后要写回的路径:先严格读一遍(读不出就报错中止,不会走到写入),再返回平时读取函数的结果。"""
+    _read_state(path, label, kind)
+    return load()
+
+
 def _governance(db=None):
     return data_governance.Registry(WORK,db or _qa_db())
 
@@ -866,6 +980,8 @@ def _worker_events(fn, secs, tick):
     def run():
         try:
             value = fn(lambda item: events.put(("log", item)))
+        except QACancelled:
+            return                          # 等待方已经结束(超时或断开),无人接收结果
         except Exception as exc:
             events.put(("done", None, exc, False))
         else:
@@ -1110,8 +1226,16 @@ def _data_window():
             r = q(f'SELECT MIN("{col}") a, MAX("{col}") b FROM "{tbl}"', limit=1)
             row = (r.get("rows") or [{}])[0]
             if row.get("a") and row.get("b"):
-                win = (f'数据时间窗: {tbl}.{col} 从 {row["a"]} 至 {row["b"]}。'
-                       '数据截止日只表示数据覆盖范围。不得用最新有数据的月份替代用户要求的自然月。')
+                latest = str(row["b"])
+                # 两条规则并存:点名的月份和「本月/上月」按日历取,不拿数据截止月顶替;
+                # 「最近 N 个月/周/天」则以数据最新日期为终点倒推 —— 数据常比今天旧,
+                # 用 date('now') 倒推会整段落在数据之外,查出空结果。
+                win = (f'数据时间窗: {tbl}.{col} 从 {row["a"]} 至 {latest}。'
+                       '数据截止日只表示数据覆盖范围。不得用最新有数据的月份替代用户要求的自然月。'
+                       '用户点名的年月以及「本月」「上月」「今年」按日历日期计算,不用数据截止日替换;该期间没有数据时如实说明没有数据。'
+                       f'问「最近N个月/周/天」这类相对期间时,请以数据最新日期 {latest} 为基准倒推,不要用 date("now"),否则查空;'
+                       f'最近 N 个月指以 {latest[:7]} 为最后一个月的 N 个完整自然月(共 N 个月份,不多不少),'
+                       '最近 N 周、N 天以该日期为最后一天;并在回答里写明实际统计的起止日期。')
                 break
         except Exception:
             continue
@@ -1794,6 +1918,23 @@ def _pinned(key):
     return bool(pin) and key in pin
 # 规划策略(多路候选时各取其一,DR-081):"" 默认;probe 先探查;decompose 先写出所需表、列、条件
 _PLAN_VARIANT = contextvars.ContextVar("plan_variant", default="")
+# 问数取消信号(threading.Event):流式精确作答超时或客户端断开时置位。后台线程(含多路候选)经上下文拷贝继承,
+# 在模型调用前后和查询执行中检查,停止后续轮次,不再在无人等待时继续调用模型、执行查询。
+_QA_CANCEL = contextvars.ContextVar("qa_cancel", default=None)
+
+
+class QACancelled(BaseException):
+    """问数已被取消。继承 BaseException:沿途「出错就降级继续」的 except Exception 不会把取消当成普通失败吞掉。"""
+
+
+def _qa_cancelled():
+    event = _QA_CANCEL.get()
+    return event is not None and event.is_set()
+
+
+def _qa_check_cancel():
+    if _qa_cancelled():
+        raise QACancelled()
 
 
 def _qa_db():
@@ -1974,8 +2115,8 @@ def _graph_source_db(ir):
     if sid in ("", "demo", "uploads"):
         return None
     for c in _load_conns():
-        if c.get("id") == sid and c.get("kind") == "sqlite" and c.get("path") and os.path.exists(c["path"]):
-            return c["path"]
+        if c.get("id") == sid and (path := _conn_sqlite_path(c)):
+            return path
     return None
 
 
@@ -2435,14 +2576,20 @@ def _model_fits(drv, m):
     return is_claude if drv == "claude-code" else not is_claude
 
 def _llm_turn(rt, sid, prompt, timeout, task=None):
-    """统一 LLM 调用:带任务级模型覆盖(仅当模型与运行时同族);不支持 model 参数则自动回落。→ (ok, reply)"""
+    """统一 LLM 调用:带任务级模型覆盖(仅当模型与运行时同族);不支持 model 参数则自动回落。→ (ok, reply)
+    问数已取消时调用前不再发起、调用后不再使用结果。"""
+    _qa_check_cancel()
     m = _task_model(task) if task else None
     if m and not _model_fits(getattr(rt, "name", ""), m):
         m = None
+    out = None
     if m:
-        try: return rt.run_turn(sid, prompt, timeout=timeout, model=m)
+        try: out = rt.run_turn(sid, prompt, timeout=timeout, model=m)
         except TypeError: pass
-    return rt.run_turn(sid, prompt, timeout=timeout)
+    if out is None:
+        out = rt.run_turn(sid, prompt, timeout=timeout)
+    _qa_check_cancel()
+    return out
 
 _GLOSS_CACHE = {"ts": 0.0, "pairs": []}
 def _gloss_pairs():
@@ -2733,11 +2880,31 @@ def _validate_sql_ontology(sql, ir, strict=False):
             return False, (f"扇出风险:{fn.upper()}({shown}) 聚合的是 {t} 的列 {col},而{how}(已拦截);"
                            f"请把两边分别按 {p} 的键聚合后再关联,或只关联其中一张")
     # 汇总时，即使是示例本体也不能将地点名称、CASE 映射等当成唯一的关联键。
-    if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and ("," in sql or re.search(r"\bjoin\b", sql, re.I)):
+    if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and _multi_source(parsed, s_tab):
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents)
         if problem:
             return False, problem
     return True, ""
+
+
+_FROM_COMMA = re.compile(r"\bfrom\s+(?:(?!\b(?:where|group|order|having|limit|union|intersect|except|select)\b)[^()])*?,", re.I)
+
+
+def _multi_source(parsed, sql):
+    """语句是否真的读了多个来源(显式 JOIN,或 FROM 后用逗号并列多项)。
+    原先用「语句里有逗号」判断,任何多列 SELECT 都算,单表汇总也被送去核对连接键。"""
+    if parsed is not None and (parsed["join_count"] or any(len(core["tables"]) > 1 for core in parsed["cores"])):
+        return True
+    if re.search(r"\bjoin\b", sql, re.I) or _FROM_COMMA.search(sql):
+        return True
+    # 逗号并列的派生表(FROM (…) a, (…) b)正则看不出来:sqlglot 把逗号并列解析为 joins。
+    try:
+        import sqlglot
+        from sqlglot import exp as _exp
+        tree = sqlglot.parse_one(sql, read="sqlite")
+        return any(sel.args.get("joins") for sel in tree.find_all(_exp.Select))
+    except Exception:                                           # noqa: BLE001
+        return "," in sql
 
 
 def _query_blocks(sql):
@@ -2891,9 +3058,79 @@ def _requested_month(question, ir):
     return qa_measure.month(question, ir, lambda: ro_connect(_qa_db()))
 
 
+_DATE_TIME_CACHE: dict = {}
+
+
+def _date_has_time(src):
+    """明细表的日期字段是否带时间部分(2026-03-31 10:20:00)。带时间时「<= 月末日」会漏掉月末当天,
+    口径核对要按更严的规则判;按 (库, 表, 列) 缓存,库文件变了重新探查。"""
+    path = _qa_db()
+    key = (path, src.table, src.date, _stat_sig(path, path + "-wal"))
+    if key not in _DATE_TIME_CACHE:
+        try:
+            # 只抽前 2000 行:全是纯日期的大表上整表扫描会顶到查询时限,且每次核对都要重来
+            col = _quote_ident(src.date)
+            rows = q(f"SELECT 1 FROM (SELECT {col} AS d FROM {_quote_ident(src.table)} LIMIT 2000) WHERE length(d) > 10 LIMIT 1",
+                     limit=1)["rows"]
+        except (OSError, sqlite3.Error):
+            return False                    # 探查不了按纯日期处理,且不缓存,库恢复后再查
+        if len(_DATE_TIME_CACHE) > 64: _DATE_TIME_CACHE.clear()
+        _DATE_TIME_CACHE[key] = bool(rows)
+    return _DATE_TIME_CACHE[key]
+
+
 def _measure_problem(question, sql, ir):
     src = qa_measure.source(question, ir, _table_cols)
-    return qa_measure.problem(question, sql, src, _requested_month(question, ir)) if src else ""
+    if not src:
+        return ""
+    return qa_measure.problem(question, sql, src, _requested_month(question, ir), date_only=not _date_has_time(src))
+
+
+def _label_columns(data, sql, ir):
+    """给结果列配中文名(data["labels"] = {列: 中文名}),供界面显示图例和坐标轴。
+    只标「列名就是查询所读表里的某个字段、且本体或字段注释给了唯一中文名」的列;计算列、别名和有歧义的列不猜。"""
+    try:
+        tables = {t.lower() for t in sql_structure.analyze(sql or "")["tables"]}
+    except sql_structure.ParseError:
+        return data
+    names: dict = {}
+    for obj in (ir or {}).get("objects") or []:
+        if str(obj.get("table") or "").lower() in tables:
+            for attr in obj.get("attrs") or []:
+                col, cn = str(attr.get("col") or attr.get("name") or "").lower(), str(attr.get("cn") or "").strip()
+                if col and cn:
+                    names.setdefault(col, set()).add(cn)
+    for (table, col), comment in _column_comments(_qa_db()).items():
+        if str(table).lower() in tables and str(col).lower() not in names:
+            names[str(col).lower()] = {comment}
+    labels = {c: next(iter(names[c.lower()])) for c in data.get("columns") or []
+              if c.isascii() and len(names.get(c.lower(), ())) == 1}
+    if labels:
+        data["labels"] = labels
+    return data
+
+
+class _GateReason(str):
+    """校验拦截原因。正文是写给模型的修正要求(「请按某字段求和」),只进步骤日志和修正提示;
+    public 是给提问者看的说明。两者混用时,用户会在答案位置看到一句对模型下的指令。"""
+    public = ""
+
+    def __new__(cls, text, public):
+        reason = super().__new__(cls, text)
+        reason.public = public
+        return reason
+
+
+_HOW_TO_REASK = "请换一种更具体的问法（写明指标、时间范围和统计方式），或在数据源中选定要统计的表后再问。"
+_MEASURE_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONTRACT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
+_ANALYSIS_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
+
+
+def _public_reasons(blocked):
+    """拦截原因里可以直接给用户看的部分(去重、保持顺序)。写给模型的修正要求换成对应的说明。"""
+    return list(dict.fromkeys(
+        getattr(w, "public", "") or w.removeprefix("证据核验 · ") for w in blocked if w.startswith("证据核验 · ")))
 
 
 def _checked_plan_sql(question,sql,ir,strict=False,focus_tables=None,audit=None):
@@ -2913,6 +3150,10 @@ def _checked_plan_sql(question,sql,ir,strict=False,focus_tables=None,audit=None)
         reason=issue()
         if reason:
             observability.count("qa.evidence_block",kind=label)
+            # 口径与契约核对的原因多是给模型的修正要求(「请先按登记的来源表计算」),对用户另给说明;
+            # 领域、溯源与数据质量三类本来就是面向用户的描述(溯源要用户确认业务关联键)
+            if label=="measure" or (label=="contract" and "请" in reason):
+                return False,_GateReason("证据核验 · "+reason,_MEASURE_PUBLIC if label=="measure" else _CONTRACT_PUBLIC)
             return False,"证据核验 · "+reason
     if audit is not None:
         audit[sql] = checks
@@ -3055,7 +3296,7 @@ def _plan_once(prompt, steps):
     try:
         from agent_runtime import get_runtime, available
     except Exception as e:
-        steps.append({"step": "agent_runtime", "ok": False, "info": str(e)[:100]}); return None
+        steps.append({"step": "agent_runtime", "ok": False, "info": _public_error(e, "问数引擎不可用")}); return None
     for drv in _drv_order():
         try:
             if drv not in available(): continue
@@ -3068,7 +3309,7 @@ def _plan_once(prompt, steps):
                 if plan is not None:
                     return plan
         except Exception as e:
-            steps.append({"step": f"llm_plan({_eng_label(drv)})", "ok": False, "info": str(e)[:120]})
+            steps.append({"step": f"llm_plan({_eng_label(drv)})", "ok": False, "info": _public_error(e, "引擎调用失败")})
     return None
 
 
@@ -3124,7 +3365,7 @@ def _probe_runner(clean=None, scope=None, gate=None):
             with gate.execution(sql) if gate is not None else nullcontext():
                 d = q(sql, limit=20, attach_uploads=True, clean=clean)
         except Exception as e:                                   # noqa: BLE001
-            return f"错误:{str(e)[:160]}"
+            return f"错误:{_strip_paths(e)[:160]}"
         cols = d.get("columns") or []
         if not d.get("rows"):
             return f"列 {cols};0 行"
@@ -3166,9 +3407,11 @@ def _record_answer_status(resp, question, plan, blocked=()):
             definition = _monthly_sql(_qa_db(), months=months)
     status = (sales_by_line.verified_status(question, resp["results"], plan)
               or monthly_metrics.answer_status(question, plan, resp['results'], definition))
-    issues = list(dict.fromkeys(w.removeprefix("证据核验 · ") for w in blocked if w.startswith("证据核验 · ")))
+    issues = _public_reasons(blocked)
     if issues:
-        status.update(state="partial" if resp["results"] else "unanswered",reason="。".join(issues))
+        # 各条说明多以句号结尾,直接用句号相连会出现「。。」
+        reason = "。".join(issue.rstrip("。") for issue in issues) + ("。" if issues[-1].endswith("。") else "")
+        status.update(state="partial" if resp["results"] else "unanswered",reason=reason)
         resp["narrative"]=(resp["narrative"]+"\n\n" if resp["results"] else "")+status["reason"]
         resp["evidence_issues"]=issues
     resp['answer_status'] = status
@@ -3242,12 +3485,18 @@ def _term_listing(question, resolution):
         return None
     table, column = item["table"], item["column"]
     domain = item.get("domain") or ""
+    # 这类问句都很短;长文本不可能是「列出某字段取值」,直接不走这条规则
+    if len(question) > 500:
+        return None
+    # 先把问句和词表里的空白都去掉再匹配。原先在模式里放多个相邻的 \s*,遇到大段空白时
+    # 回溯次数按平方增长(两万个空格要算四秒多),会把单个工作进程占住。
+    squeeze = lambda text: re.sub(r"\s+", "", str(text))
     words = [item["name"], *item.get("aliases", [])]
-    names = "|".join(re.escape(word) for word in words if word)
-    qualifiers = "|".join(re.escape(s) for s in (table, domain, domain + "域" if domain else "") if s)
-    prefix = rf"(?:(?:{qualifiers})\s*)?"
-    if not re.fullmatch(rf"请?{prefix}(?:查询|查|查看|列出|显示)?\s*{prefix}(?:{names})(?:有哪些|列表)?[？?。]?",
-                        question.strip(), re.I):
+    names = "|".join(re.escape(squeeze(word)) for word in words if word and squeeze(word))
+    qualifiers = "|".join(re.escape(squeeze(s)) for s in (table, domain, domain + "域" if domain else "") if s)
+    prefix = rf"(?:{qualifiers})?"
+    if not names or not re.fullmatch(rf"请?{prefix}(?:查询|查|查看|列出|显示)?{prefix}(?:{names})(?:有哪些|列表)?[？?。]?",
+                                     squeeze(question), re.I):
         return None
     col = "t." + _quote_ident(column)
     sql = f"SELECT DISTINCT {col} AS {_quote_ident(item['name'])} FROM {_quote_ident(table)} AS t WHERE {col} IS NOT NULL"
@@ -3339,17 +3588,24 @@ def fallback_plan(question, ir=None, focus_tables=None):
                   "chart": {"type": "bar", "x": "客户", "y": ["订单金额"]}})
         return {"analyses": p, "note": note}
     # 下列模板只按月汇总全表。若还有时间范围、业务筛选或其他分组，不得用全期数据作答。
+    # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
+    # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
     remaining = re.sub(
-        r"请问|请|查询|查看|统计|展示|分析|计算|对比|比较|趋势|变化|如何|是多少|多少|情况|"
-        r"按月|各月|每月|月度|月份|销售额|销售|订单|金额|收入|营收|实际|毛利额|毛利|利润|margin|生产|产量|"
-        r"的|与|和|及|[，、,]", "", compact)
+        r"请问|请|帮我|查询|查看|查一下|看一下|看看|统计|汇总|合计|展示|列出|分析|计算|对比|比较|趋势|走势|变化|"
+        r"如何|怎么样|是多少|有多少|多少|情况|数据|分别|一下|"
+        r"(?:按|各|每)?个?月(?:份|度)?|"
+        r"销售额|销售量|销量|销售|订单|金额|营业收入|收入|营收|实际|毛利率|利润率|毛利额|毛利|利润|margin|"
+        r"生产量|生产|产量|的|与|和|及|[，、,]", "", compact)
     if remaining:
         return {"analyses": [], "note": note,
                 "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询销售收入、销售毛利率或产量。"}
     if re.search(r"毛利|利润|margin", question):
         p.append({"title": "月度毛利与毛利率", "sql": "SELECT substr(order_date,1,7) 月, round(sum(gross_profit_actual)/10000,1) 毛利_万, round(sum(gross_profit_actual)*100.0/sum(amount),1) 毛利率_pct FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "line", "x": "月", "y": ["毛利_万", "毛利率_pct"]}})
-    if re.search(r"收入|销售|营收", question):
+    if re.search(r"收入|营收|金额|销售(?!量)", question):
         p.append({"title": "月度收入", "sql": "SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入_万 FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "bar", "x": "月", "y": ["收入_万"]}})
+    # 销量问的是数量,不能拿销售金额顶替
+    if re.search(r"销量|销售量", question):
+        p.append({"title": "月度销量", "sql": "SELECT substr(order_date,1,7) 月, round(sum(quantity),1) 销量 FROM fact_sales_order GROUP BY 1 ORDER BY 1", "chart": {"type": "bar", "x": "月", "y": ["销量"]}})
     if re.search(r"产量|生产", question):
         p.append({"title": "月度产量", "sql": "SELECT substr(output_date,1,7) 月, round(sum(quantity),0) 产量 FROM fact_production_output GROUP BY 1 ORDER BY 1", "chart": {"type": "line", "x": "月", "y": ["产量"]}})
     return {"analyses": p, "note": note,
@@ -3377,8 +3633,17 @@ def _qa_history_summary(results):
     return "。".join(parts)[:1200]
 
 
+_RANK_WORDS = re.compile(r"排名|排行|名次|前\s*\d+\s*名|top\s*\d+", re.I)
+_ORDER_DESC = re.compile(r"\border\s+by\b(?:(?!\blimit\b).)*\bdesc\b", re.I | re.S)
+
+
+def _ranked_result(result):
+    """查询自己写明按降序排列，或标题就是排名：这类结果用户关心的是排在最前面的行。"""
+    return bool(_ORDER_DESC.search(str(result.get("sql") or "")) or _RANK_WORDS.search(str(result.get("title") or "")))
+
+
 def _rule_summary(results):
-    """按查询返回的行数和列名生成摘要，不推断排序、趋势或成因。"""
+    """按查询返回的行数和列名生成摘要，不推断趋势或成因。排序只认查询语句里写明的降序。"""
     summaries = []
     for result in results:
         rows = result["data"]["rows"]
@@ -3388,7 +3653,9 @@ def _rule_summary(results):
             continue
         if not rows:
             continue
-        row = rows[-1]
+        # 降序排名报第一行;原先一律报最后一行,排名类问题给出的反而是最后一名
+        ranked = _ranked_result(result)
+        row = rows[0] if ranked else rows[-1]
         if set(row) == {"月", "毛利率_pct", "收入_万", "毛利_万"} and row["月"] and all(
             isinstance(row[name], (int, float)) for name in ("收入_万", "毛利_万", "毛利率_pct")
         ):
@@ -3409,25 +3676,73 @@ def _rule_summary(results):
                 label, unit = name, ""
             shown = "无结果" if value is None else f"{value}{unit}"
             values.append(f"{label} {shown}")
-        count = f"共 {len(rows)} 行。最后一行的取值为 " if len(rows) > 1 else ""
+        count = f"共 {len(rows)} 行。{'按查询的降序排列，第一行' if ranked else '最后一行'}的取值为 " if len(rows) > 1 else ""
         summaries.append(f"{result['title']}，{count}" + "，".join(values) + "。")
     return "\n".join(summaries) or "查询未返回数据。"
 
 # _ERR_REPLY / _looks_like_error 已收敛到 srv_engine(引擎回复语义,跨簇共用;见文件头 import)
 
 def _result_excerpt(results):
-    """舍弃无法核实的叙述后，仅展示第一项查询实际返回的记录，不重新计算合计。"""
-    first = results[0]
-    rows = first["data"]["rows"]
-    if len(rows) <= 1:
-        return _rule_summary([first])
-    lines = [f"{first['title']}共返回 {len(rows)} 行。以下按查询顺序列出原始记录。"]
-    for row in rows[:20]:
-        line = "，".join(f"{k} {v}" for k, v in row.items())
-        if sum(map(len, lines)) + len(line) + len(lines) > 1500:
-            break
-        lines.append(line)
-    return "\n".join(lines)
+    """舍弃无法核实的叙述后，逐项展示每条查询实际返回的记录，不重新计算合计。
+    原先只列第一项：问「销售额和毛利分别是多少」时第二项查询的结果整个不见了。"""
+    budget = max(300, 1500 // max(1, len(results)))       # 各项平分篇幅，后面的查询不会被前面的挤掉
+    blocks = []
+    for item in results:
+        rows = item["data"]["rows"]
+        if not rows:
+            blocks.append(f"{item['title']}未返回数据。")
+            continue
+        if len(rows) == 1:
+            blocks.append(_rule_summary([item]))
+            continue
+        lines = [f"{item['title']}共返回 {len(rows)} 行。以下按查询顺序列出原始记录。"]
+        for row in rows[:20]:
+            line = "，".join(f"{k} {v}" for k, v in row.items())
+            if sum(map(len, lines)) + len(line) + len(lines) > budget:
+                break
+            lines.append(line)
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks)
+
+
+_BRIEF_CHARS = 3200
+
+
+def _column_stats(rows):
+    """各数值列在全部行上的合计、最大、最小、首行和末行。提示词只放得下部分行时，
+    这些量由服务端按完整结果算好交给模型，模型不必（也不许）从摘录的几行去推。"""
+    stats = {}
+    for name in rows[0]:
+        values = [row.get(name) for row in rows]
+        present = [v for v in values if v is not None]
+        if not present or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in present):
+            continue
+        stats[name] = {"合计": round(sum(present), 4), "最大": max(present), "最小": min(present),
+                       "首行": values[0], "末行": values[-1]}
+    return stats
+
+
+def _narrative_brief(question, results, head, tail, columns=None):
+    """把查询结果整理成给模型的数据说明。head/tail 为 None 时给出全部行；
+    否则摘录头尾并附上全部行的统计。columns 限制每行保留的列数。"""
+    samples = []
+    for item in results:
+        rows = item["data"]["rows"]
+        # 排名必须保留连续的行，不能把末尾样本接在前几名之后。
+        ordered = bool(_RANK_WORDS.search(question + item["title"]) or re.search(r"排序|降序|升序", question + item["title"]))
+        if head is None or len(rows) <= head + tail:
+            sample, scope = rows, "全部"
+        elif ordered:
+            sample, scope = rows[:head + tail], f"前{head + tail}行"
+        else:
+            sample, scope = rows[:head] + rows[-tail:], f"前{head}行和后{tail}行"
+        if columns:
+            sample = [dict(list(row.items())[:columns]) for row in sample]
+        entry = {"标题": item["title"], "查询返回行数": len(rows), "摘要取样行数": len(sample), "取样范围": scope, "样本": sample}
+        if scope != "全部":
+            entry["全部行的统计"] = _column_stats(rows)
+        samples.append(entry)
+    return json.dumps(samples, ensure_ascii=False)
 
 
 # 仅拦截草稿标记和查询摘要的内部取样说明，保留质量检验等业务中的取样概念。
@@ -3442,25 +3757,24 @@ def narrative_llm(question, results, steps, emit=None):
     """仅对完整的查询结果生成叙述。抽样保持原顺序，不对时间方向作假设。"""
     from agent_runtime import get_runtime, available
     import answer_record
-    samples = []
-    for item in results:
-        data = item["data"]
-        if _result_limits(data):
-            return None
-        rows = data["rows"]
-        # 排名必须保留连续的行，不能把末尾样本接在前三名之后。
-        ordered = re.search(r"排名|排行|名次|排序|降序|升序|前\d+名|top\s*\d+", question + item["title"], re.I)
-        sample = rows[:20] if ordered else rows if len(rows) <= 10 else rows[:3] + rows[-7:]
-        samples.append({"标题": item["title"], "查询返回行数": len(rows), "摘要取样行数": len(sample),
-                        "取样范围": "全部" if len(rows) == len(sample) else "前20行" if ordered else "前3行和后7行", "样本": sample})
-    data_brief = json.dumps(samples, ensure_ascii=False)
-    if len(data_brief) > 3200:
+    if any(_result_limits(item["data"]) for item in results):
+        return None                 # 查询本身被行数上限截断：结果不完整，不交给模型概括
+    # 能放下就给全部行；放不下先摘录头尾并附全部行的统计，再不行就少给几行、几列。
+    # 原先超长直接放弃，退回的规则摘要只报最后一行；而只给头尾样本又不说明结果完整，
+    # 模型会把 18 行完整结果说成「仅提供了部分月份的样本」。
+    for head, tail, columns in ((None, 0, None), (3, 7, None), (3, 3, 6)):
+        data_brief = _narrative_brief(question, results, head, tail, columns)
+        if len(data_brief) <= _BRIEF_CHARS:
+            break
+    else:
         return None
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
               "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
               "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
-              "仅对完整结果作汇总或比较，不得从抽样记录推算总量、排名或趋势。按时间字段识别期间。"
-              "缺少直接依据时不推断原因。")
+              "每项查询结果都是完整的，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
+              "否则样本只摘录了其中几行，各数值列在全部行上的合计、最大、最小、首行和末行已算好列在「全部行的统计」里，"
+              "需要时直接引用，不要从摘录的几行推算总量、排名或趋势。不要说数据不完整、只有部分样本或无法汇总。"
+              "按时间字段识别期间。缺少直接依据时不推断原因。")
     for drv in _drv_order():
         if drv not in available(): continue
         rt = get_runtime(drv)
@@ -3474,7 +3788,8 @@ def narrative_llm(question, results, steps, emit=None):
                 try: ok, reply = rt.stream_turn(_push, sid, prompt, timeout=45, model=m)
                 except TypeError: ok, reply = rt.stream_turn(_push, sid, prompt, timeout=45)
             except Exception as e:
-                ok, reply = False, str(e)
+                ok, reply = False, ""
+                steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": False, "info": f"引擎调用失败（{type(e).__name__}）,跳过"})
         else:
             ok, reply = _llm_turn(rt, sid, prompt, 45, task="narrative")
         if ok and reply and not _looks_like_error(reply):
@@ -3558,7 +3873,7 @@ def overview():
     except Exception as e:
         # 优雅降级:库不可用时仍返回零值 KPI 让看板可渲染。用 warning 而非 error——
         # error 在全站约定中表示"请求失败",占用它会让前端守卫误判这次成功的降级响应。
-        return jsonify({"warning": f"数据库不可用: {str(e)[:120]}", "kpi": {"tables": 0, "rows": 0, "metrics": 0, "objects": len(ir.get("objects", [])), "links": len(ir.get("links", []))}, "trend": [], "prod": []}), 200
+        return jsonify({"warning": _public_error(e, "数据库不可用"), "kpi": {"tables": 0, "rows": 0, "metrics": 0, "objects": len(ir.get("objects", [])), "links": len(ir.get("links", []))}, "trend": [], "prod": []}), 200
     kpi = {"tables": len(tabs), "rows": sum(t["rows"] for t in tabs),
            "metrics": sum(len(v) for v in ml.values()),
            "objects": len(ir.get("objects", [])),
@@ -3964,11 +4279,16 @@ def _edits_path(key):
     if _bad_gkey(key): key = "__invalid__"      # 非法键落到固定安全名,绝不逃逸 WORK 目录(防写穿越)
     return _confined(WORK, f"edits_{key}.json")  # sink 处再裁一次,纵深防御
 def _load_edits(key):
+    # 与图谱快照同一个严格读取:容忍 BOM,区分不存在、损坏、无权限和被占用;
+    # 损坏时报错而不是当成空 —— 追加编辑的路径读完就写回,当成空会丢掉全部历史编辑
     path = _edits_path(key)
-    if not os.path.exists(path):
+    # 多数图谱没有编辑文件且每次请求要读多次:先判存在,免得严格读取为等并发改名而反复小睡
+    doc = _read_record(path, "编辑记录") if os.path.exists(path) else None
+    if doc is None:
         return {"version": 1, "ops": []}
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    if not isinstance(doc, dict) or not isinstance(doc.get("ops"), list):
+        raise _ReadProblem("编辑记录格式错误，应包含编辑列表", 422)
+    return doc
 REVIEW_OPS = ("confirm_relation", "reject_relation", "confirm_semantic", "reject_semantic")
 # DataMind 本地算子:apply_any 里自己实现、完全不依赖上游引擎的那些。
 # 引擎离线时这些必须照常放行 —— 曾经只列了 set_alias,导致本地已实现的改动词/改基数/
@@ -4272,7 +4592,7 @@ def ont_apply():
     except Exception as e:
         # 引擎缺失时仍放行本地算子:别名/人审是 DataMind 自有能力,不该被上游离线卡住
         if _kind not in (REVIEW_OPS + LOCAL_OPS):
-            return jsonify({"error": f"编辑引擎未就绪: {str(e)[:120]}"}), 503
+            return jsonify({"error": _public_error(e, "编辑引擎未就绪")}), 503
         _allowed = REVIEW_OPS + LOCAL_OPS
     if _kind not in _allowed:
         return jsonify({"error": f"非白名单操作: {_kind}"}), 400
@@ -4286,7 +4606,7 @@ def ont_apply():
     ir = load_ir_edited(key)
     if not ir: return jsonify({"error": "图谱不存在"}), 404
     try: apply_any(ir, op)
-    except Exception as e: return jsonify({"error": f"应用失败: {e}"}), 400
+    except Exception as e: return jsonify({"error": f"应用失败: {_strip_paths(e)}"}), 400
     with _WRITE_LOCK:
         ed = _load_edits(key); ed["ops"].append(op)
         _atomic_json(_edits_path(key), ed)
@@ -4314,7 +4634,7 @@ def _ont_apply_batch(body):
               "reason": str(raw.get("reason") or "")[:300], "reviewer": reviewer, "ts": stamp, "source": src}
         try: apply_any(ir, op)
         except Exception as e:                                  # noqa: BLE001
-            return jsonify({"error": f"第 {i + 1} 条应用失败: {e}", "failed_index": i}), 400
+            return jsonify({"error": f"第 {i + 1} 条应用失败: {_strip_paths(e)}", "failed_index": i}), 400
         prepared.append(op)
     with _WRITE_LOCK:
         ed = _load_edits(key); ed["ops"].extend(prepared)
@@ -4383,24 +4703,29 @@ def ont_runtimes():
     try:
         from agent_runtime import available
         av = available()
-        cur = os.environ.get("CLAW_DRIVER") or "hermes"
+        # 没设 CLAW_DRIVER、只配了 OpenAI 兼容端点的部署实际用的是 openai:显示实际会被调用的引擎,
+        # 而不是默认值 hermes 加一句「未就绪」
+        import srv_engine
+        cur = srv_engine.effective_driver(av)
         # current 只是回显 CLAW_DRIVER,不代表它真的注册了。配错时(如把 CLAW_DRIVER 设成
         # openai 却漏配端点)界面会显示「当前:openai」而实际不工作 —— 必须如实标注。
-        return jsonify({"runtimes": av, "current": cur, "current_ready": cur in av,
-                        "hint": ("" if cur in av else
+        # 显式配置的引擎没注册而回退到了别的引擎时,同样要提示:否则配错会被回退悄悄掩盖。
+        configured = (os.environ.get("CLAW_DRIVER") or "").strip()
+        wrong = cur if cur not in av else (configured if configured and configured not in av else "")
+        return jsonify({"runtimes": av, "current": cur, "current_ready": cur in av, "configured": configured,
+                        "hint": ("" if not wrong else
                                  "CLAW_DRIVER=%s 未注册;当前可用:%s。"
                                  "接 OpenAI 兼容端点需同时配 DATAMIND_LLM_BASE 与 DATAMIND_LLM_KEY。"
-                                 % (cur, "、".join(av) or "无"))})
-    except Exception as e: return jsonify({"error": str(e)}), 500
+                                 % (wrong, "、".join(av) or "无"))})
+    except Exception as e: return jsonify({"error": _public_error(e, "无法读取问数引擎状态")}), 500
 
 # _atomic_json / _atomic_text 已收敛到 srv_context(见文件头 import)
 CHATS_F = os.path.join(WORK, "ont_chats.json")
 def _chats():
-    if not os.path.exists(CHATS_F): return {}
-    try:
-        with open(CHATS_F) as fp: return json.load(fp)
-    except Exception:
-        return {}
+    v = _load_json(CHATS_F)
+    return v if isinstance(v, dict) else {}
+def _chats_for_write():
+    return _for_write(CHATS_F, "本体对话记录", dict, _chats)
 def _chats_w(d):
     _atomic_json(CHATS_F, d)
 
@@ -4421,7 +4746,7 @@ def ont_chats_new():
     if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
     cid = "c" + uuid.uuid4().hex[:10]
     with _WRITE_LOCK:
-        d = _chats(); d[cid] = {"title": "", "messages": [], "graph": key}; _chats_w(d)
+        d = _chats_for_write(); d[cid] = {"title": "", "messages": [], "graph": key}; _chats_w(d)
     return jsonify({"id": cid, "graph": key})
 
 @app.post("/api/ont/chat")
@@ -4484,7 +4809,7 @@ def _ontology_reply(cid, msg, key):
     # 模型作答期间同一会话可能已追加了别的轮次或被删除:写回时重读最新状态,只追加本轮的两条消息;
     # 已删除的会话不复活。整体覆盖会丢掉并发轮次的问答。
     with _WRITE_LOCK:
-        cur = _chats()
+        cur = _chats_for_write()
         if existed and sid not in cur:
             return jsonify({"reply": reply, "suggested_op": op, "discarded": "会话已删除,本轮未保存"})
         latest = cur.setdefault(sid, {"title": "", "messages": [], "graph": key})
@@ -4540,8 +4865,16 @@ def ont_runtime_set():
     try:
         from agent_runtime import available
         if name not in available(): return jsonify({"error": "无此运行时", "available": available()}), 400
-    except Exception as e: return jsonify({"error": str(e)}), 500
-    os.environ["CLAW_DRIVER"] = name
+    except Exception as e: return jsonify({"error": _public_error(e, "无法读取问数引擎状态")}), 500
+    # 与「引擎设置」走同一份配置:写入配置文件、再由它设环境变量并清运行时实例缓存。
+    # 原先只改本进程的环境变量:重启即丢,其余工作进程不知道,已缓存的旧运行时实例也照用。
+    import srv_engine
+    try:
+        # 读-改-写在配置文件锁内完成,与「引擎设置」并发保存时不丢更新
+        cfg = srv_engine._ENGINE_STORE.update(lambda current: {**(current or {}), "driver": name})
+    except Exception as e:                                      # noqa: BLE001
+        return jsonify({"error": _public_error(e, "引擎配置无法保存，运行时未切换")}), 503
+    _apply_engine_cfg(cfg)
     return jsonify({"ok": True, "current": name})
 
 @app.get("/api/health")
@@ -4562,7 +4895,8 @@ def db_check():
         finally:
             con.close()
         return jsonify({"ok": True, "db": os.path.basename(_active_db()), "tables": n})
-    except Exception as e: return jsonify({"ok": False, "error": str(e)}), 500
+    # 打不开库时的异常原文带数据库文件的绝对路径,不回给调用方
+    except Exception as e: return jsonify({"ok": False, "error": _public_error(e, "数据库不可用，请检查数据库文件和访问权限")}), 500
 
 @app.get("/api/ont/chats/<cid>")
 def ont_chat_get(cid):
@@ -4573,7 +4907,7 @@ def ont_chat_get(cid):
 def ont_chat_del():
     cid = (request.json or {}).get("id", "")
     with _WRITE_LOCK:
-        d = _chats()
+        d = _chats_for_write()
         if cid in d:
             d.pop(cid); _chats_w(d); return jsonify({"ok": True})
     return jsonify({"error": "无此会话"}), 404
@@ -4896,7 +5230,7 @@ def graph_export_fmt(key, fmt):
     except ImportError:
         return jsonify({"error": "该格式需要 rdflib(pip3 install rdflib);Turtle 格式无此依赖,可直接导出"}), 503
     except Exception as e:
-        return jsonify({"error": f"图谱序列化失败: {str(e)[:120]}"}), 400
+        return jsonify({"error": _public_error(e, "图谱序列化失败，请检查图谱结构")}), 400
     if fmt == "jsonld":
         return Response(g.serialize(format="json-ld"), mimetype="application/ld+json", headers={"Content-Disposition": f"attachment;filename={key}.jsonld"})
     return Response(g.serialize(format="xml"), mimetype="application/rdf+xml", headers={"Content-Disposition": f"attachment;filename={key}.owl"})
@@ -5049,7 +5383,7 @@ def ont_chain():
         rep["gaps"] = cq_check.chain_gaps(rep)
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"链路核验失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "链路核验失败")}), 500
 
 @app.get("/api/ont/drift/<key>")
 def ont_drift(key):
@@ -5075,22 +5409,15 @@ def ont_drift(key):
         rep["gaps"] = drift_check.gaps_from(rep)
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"漂移检测失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "漂移检测失败")}), 500
 
 def _load_rules(key):
-    try:
-        d = json.load(open(_RULES_F, encoding="utf-8"))
-        return d.get(key, []) if isinstance(d, dict) else []
-    except Exception:
-        return []
+    d = _load_json(_RULES_F)
+    return d.get(key, []) if isinstance(d, dict) else []
 
 def _save_rules(key, rules):
     with _WRITE_LOCK:
-        try:
-            d = json.load(open(_RULES_F, encoding="utf-8"))
-            if not isinstance(d, dict): d = {}
-        except Exception:
-            d = {}
+        d = _read_state(_RULES_F, "本体规则")       # 读不出就中止:否则保存一张图的规则会清掉其余图谱的规则
         d[key] = rules
         _atomic_json(_RULES_F, d)
 
@@ -5178,7 +5505,7 @@ def ont_health(key):
         rep["gaps"] = health_check.gaps_from(rep)
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"图结构检查失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "图结构检查失败")}), 500
 
 @app.get("/api/ont/compat/<key>")
 def ont_compat(key):
@@ -5221,7 +5548,7 @@ def ont_compat(key):
         rep["baseline"] = against or f"{key}(未编辑基线)"
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"兼容性检查失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "兼容性检查失败")}), 500
 
 @app.get("/api/ont/modules/<key>")
 def ont_modules(key):
@@ -5246,7 +5573,7 @@ def ont_modules(key):
         rep["graph"] = key
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"模块划分失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "模块划分失败")}), 500
 
 _STATUS_RANK = {"verified": 3, "asserted": 2, "candidate": 1}
 
@@ -5357,7 +5684,7 @@ def ont_cq():
         rep["gaps"] = cq_check.gaps_from(rep)      # 供人审队列/构建下一轮消费
         return jsonify(rep)
     except Exception as e:
-        return jsonify({"error": f"验收问题核验失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "验收问题核验失败")}), 500
 
 @app.get("/api/ont/usage/<key>")
 def ont_usage(key):
@@ -5374,7 +5701,7 @@ def ont_usage(key):
         import usage_stat
         return jsonify(usage_stat.report(WORK, ir, key))
     except Exception as e:
-        return jsonify({"error": f"使用度统计失败: {e}"}), 500
+        return jsonify({"error": _public_error(e, "使用度统计失败")}), 500
 
 
 @app.get("/api/ont/audit/<key>")
@@ -5496,10 +5823,12 @@ def _validate_shacl(g):
             return {"status":"uncovered", "targets":0, "triples":len(g), "detail":"没有可检查的本地类"}
         for target in targets:
             sg.add((rdflib.URIRef("http://datamind.local/ont#ClassShape"), SH.targetNode, target))
-        with _RDF_LOCK:   # pyshacl 内部跑 SPARQL,与 SPARQL 接口共用同一把锁(pyparsing 非线程安全)
+        with _rdf_lock():   # pyshacl 内部跑 SPARQL,与进程内其他 RDF 操作共用同一把锁(pyparsing 非线程安全)
             conforms, report, _ = pyshacl.validate(g, shacl_graph=sg, inference="none")
     except ImportError:
         return {"status": "unavailable", "detail": "未安装 pyshacl", "triples": len(g)}
+    except _ReadProblem:
+        raise                       # 锁等不到:按「服务正忙」上报,不混同于约束定义有误
     except Exception:
         return {"status": "error", "detail": "SHACL 校验失败，请检查约束定义。", "triples": len(g)}
     fields = {"focus": SH.focusNode, "path": SH.resultPath, "severity": SH.resultSeverity,
@@ -5753,6 +6082,98 @@ def ont_rebuild():
 
 
 SPARQL_ROW_LIMIT = 500
+SPARQL_SECONDS = 8                # 单条 SPARQL 的总时限(含子进程启动和图谱解析)
+RDF_LOCK_SECONDS = 20             # 等 RDF 锁的上限:等不到就报「正忙」,不让请求线程无限期挂住
+
+
+@contextmanager
+def _rdf_lock():
+    """限时获取 RDF 锁。原先无限期等待:一旦持锁方卡住,后面每个请求都各占一个工作线程干等。"""
+    if not _RDF_LOCK.acquire(timeout=RDF_LOCK_SECONDS):
+        raise _ReadProblem("图谱服务正忙，请稍后重试", 503)
+    try:
+        yield
+    finally:
+        _RDF_LOCK.release()
+
+
+# 在子进程里解析图谱并执行查询。rdflib 的查询求值是纯 Python 循环,线程无法从外部中止:
+# 原先放在守护线程里「限时」,超时后线程照旧跑下去并一直占着 RDF 锁和 CPU(实测八分钟以上),
+# 之后所有 SPARQL 和 SHACL 校验全部排队。子进程超时可以直接杀掉,锁和 CPU 都立即回收;
+# 子进程有自己的解析器状态,也就不必再占用进程内的 RDF 锁。
+_SPARQL_CHILD = r"""
+import json, sys
+payload = json.load(sys.stdin)
+limit = payload["limit"]
+try:
+    import rdflib
+    g = rdflib.Graph()
+    g.parse(data=payload["turtle"], format="turtle")
+except Exception as exc:
+    json.dump({"fatal": str(exc)[:200]}, sys.stdout)
+    sys.exit(0)
+try:
+    res = g.query(payload["query"])
+    if res.type == "ASK":
+        out = ["ASK", [], [], bool(res.askAnswer), 1]
+    elif res.type in ("CONSTRUCT", "DESCRIBE"):
+        rows, n = [], 0
+        for s, p, o in res:
+            n += 1
+            if n <= limit:
+                rows.append({"s": str(s), "p": str(p), "o": str(o)})
+        out = [res.type, ["s", "p", "o"], rows, None, n]
+    else:
+        names = [str(v) for v in (res.vars or [])]
+        rows, n = [], 0
+        for r in res:
+            n += 1
+            if n <= limit:
+                rows.append({v: (str(r[i]) if r[i] is not None else "") for i, v in enumerate(names)})
+        out = ["SELECT", names, rows, None, n]
+    json.dump({"ok": out}, sys.stdout)
+except Exception as exc:
+    json.dump({"error": str(exc)[:200]}, sys.stdout)
+"""
+
+
+# 每条 SPARQL 都起一个子进程(可被杀死)。并发子进程数要有上限:否则并发请求可同时拉起任意多个
+# 解析整张图的 Python 进程,把主机内存和 CPU 吃满。
+_SPARQL_SLOTS = threading.BoundedSemaphore(max(1, int(os.environ.get("DATAMIND_SPARQL_CONCURRENCY", "3") or 3)))
+
+
+class _SparqlBusy(RuntimeError):
+    pass
+
+
+def _run_sparql(turtle, query, secs=None):
+    """→ (结果, 错误说明, 是否超时)。结果为 [类型, 变量名, 行, ASK 答案, 总行数];超时即终止子进程。
+    同时运行的查询已达上限且 5 秒内没有空位时抛 _SparqlBusy。"""
+    if not _SPARQL_SLOTS.acquire(timeout=5):
+        raise _SparqlBusy()
+    try:
+        return _run_sparql_child(turtle, query, secs)
+    finally:
+        _SPARQL_SLOTS.release()
+
+
+def _run_sparql_child(turtle, query, secs):
+    proc = subprocess.Popen([sys.executable, "-c", _SPARQL_CHILD], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    payload = json.dumps({"turtle": turtle, "query": query, "limit": SPARQL_ROW_LIMIT}).encode("utf-8")
+    try:
+        raw, _ = proc.communicate(payload, timeout=SPARQL_SECONDS if secs is None else secs)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        return None, None, True
+    try:
+        reply = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None, "查询进程异常退出", False
+    if "fatal" in reply:
+        raise ValueError(reply["fatal"])
+    return reply.get("ok"), reply.get("error"), False
 
 
 @app.post("/api/sparql")
@@ -5767,36 +6188,18 @@ def sparql():
     if re.search(r"\bFROM\b[\s\w]*<\s*(?:file|https?|ftp)\s*:", query, re.I):
         return jsonify({"error": "出于安全,SPARQL FROM 外部数据集(file/http)已禁用"}), 400
     try:
-        import rdflib
         ir = load_ir_edited(key)
         if not ir: return jsonify({"error": f"图谱不存在: {key}"}), 404
         # 用本系统的 IOF 注释化 Turtle 作 substrate:让 iof-av 定义/反例/BFO 归类/关系接地都可被 SPARQL 查询
-        g = rdflib.Graph(); g.parse(data=_ir_to_turtle(key, ir), format="turtle")
-        def _run():
-            with _RDF_LOCK:   # 串行化 SPARQL 解析+执行,规避 pyparsing 语法状态并发污染
-                qres = g.query(query)
-                if qres.type == "ASK":
-                    return "ASK", [], [], bool(qres.askAnswer), 1
-                # 最多返回 SPARQL_ROW_LIMIT 行,total 始终是完整结果数,超出时标记 truncated
-                if qres.type in ("CONSTRUCT", "DESCRIBE"):   # 结果是一张图:按 主/谓/宾 三列给出
-                    triples, n = [], 0
-                    for s, p, o in qres:
-                        n += 1
-                        if n <= SPARQL_ROW_LIMIT:
-                            triples.append({"s": str(s), "p": str(p), "o": str(o)})
-                    return qres.type, ["s", "p", "o"], triples, None, n
-                vs = [str(v) for v in (qres.vars or [])]
-                rows, n = [], 0
-                for r in qres:
-                    n += 1
-                    if n <= SPARQL_ROW_LIMIT:
-                        rows.append({v: (str(r[i]) if r[i] is not None else "") for i, v in enumerate(vs)})
-                return "SELECT", vs, rows, None, n
-        out, err, timed_out = _bounded_ex(_run, 8, default=None)   # 限时执行,防止病态查询占满 CPU
+        # 最多返回 SPARQL_ROW_LIMIT 行,total 始终是完整结果数,超出时标记 truncated
+        try:
+            out, err, timed_out = _run_sparql(_ir_to_turtle(key, ir), query)
+        except _SparqlBusy:
+            return jsonify({"error": "同时进行的 SPARQL 查询过多，请稍后重试", "code": "sparql_busy"}), 503
         if timed_out:
-            return jsonify({"error": "SPARQL 执行超时(>8s):查询过重或图谱过大,请增加过滤或 LIMIT"}), 400
-        if err is not None:   # 语法/语义错误——如实回报,不再伪装成超时
-            return jsonify({"error": f"SPARQL 查询错误: {str(err)[:200]}"}), 400
+            return jsonify({"error": f"SPARQL 执行超时(>{SPARQL_SECONDS}s):查询过重或图谱过大,请增加过滤或 LIMIT"}), 400
+        if err is not None:   # 语法/语义错误——如实回报,不再伪装成超时(SPARQL 报错只含查询文本里的内容)
+            return jsonify({"error": f"SPARQL 查询错误: {_strip_paths(err)[:200]}"}), 400
         kind, vars_, rows, answer, total = out
         if kind == "ASK":
             return jsonify({"type": "ASK", "boolean": answer, "vars": ["结果"],
@@ -5804,7 +6207,7 @@ def sparql():
         return jsonify({"type": kind, "vars": vars_, "rows": rows, "total": total,
                         "truncated": total > len(rows), "graph": key})
     except Exception as e:
-        return jsonify({"error": f"SPARQL 失败: {str(e)[:200]}"}), 400
+        return jsonify({"error": _public_error(e, "SPARQL 执行失败，请检查图谱结构")}), 400
 
 @app.post("/api/query")
 def query():
@@ -5823,7 +6226,7 @@ def query():
         if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 SQL 工作台直查外部库
             return jsonify({"live": True, **_ext_query(conn, sql)})
         return jsonify({"error": f"数据源「{nm}」不可查询"}), 400
-    except Exception as e: return jsonify({"error": str(e)}), 400
+    except Exception as e: return jsonify({"error": _sql_error_text(e, 400)}), 400
 
 _QA_CACHE: dict[str, Any] = {}   # 深度问数结果缓存:仅供明确允许复用的非交互调用
 _QA_CACHE_LOCK = threading.Lock()
@@ -6059,6 +6462,11 @@ def _vote_candidates(question, cands, chooser=None):
     return pick[0], {"groups": len(ordered), "votes": len(pick), "tie": len(top) > 1}
 
 
+_CANDIDATE_SECONDS = 300          # 多路候选合计的等待上限
+_EXACT_STREAM_SECONDS = 320       # 流式精确作答的总时限,略大于候选上限,留出投票和组装结果的时间
+_EXACT_STREAM_TICK = 4            # 等待期间每隔几秒推一条进度,连接不会因长时间无数据被代理掐断
+
+
 def _chat_candidates(k):
     """各策略分别生成并执行查询，再按结果分组选取答复。"""
     variants = ["", "probe", "decompose"][:max(1, min(k, 3))]
@@ -6073,6 +6481,8 @@ def _chat_candidates(k):
                 failures[i] = response
             else:
                 outs[i] = response.get_json()
+        except QACancelled:
+            outs[i] = None              # 已取消:这一路停止,不再记录为失败
         except Exception:
             outs[i] = None
         finally:
@@ -6082,8 +6492,11 @@ def _chat_candidates(k):
         ctx = contextvars.copy_context()
         t = threading.Thread(target=ctx.run, args=(one, i, v), daemon=True)
         t.start(); threads.append(t)
+    # 全部候选共用一个截止时间。原先每条各等 300 秒,三条候选最坏要等 900 秒
+    deadline = time.monotonic() + _CANDIDATE_SECONDS
     for t in threads:
-        t.join(300)
+        t.join(max(0.0, deadline - time.monotonic()))
+    _qa_check_cancel()
     cands = []
     for i, output in enumerate(outs):
         if output and output.get("results"):
@@ -6178,9 +6591,12 @@ class _PlanReview:
             return
         sql = qa_measure.UNIT_SQL
         rows = []
-        if src == qa_measure.OUTPUT and _checked_plan_sql("", sql, self.ir, strict=True, focus_tables=self.focus)[0]:
+        # 单位核对语句是服务端写死的,不是模型生成的:不套用户所选表范围。否则只选了产出表时,
+        # 查单位要关联的工单表、产品表不在范围内,核对被拒,单位被误报成「无法核实」。
+        if src == qa_measure.OUTPUT and _checked_plan_sql("", sql, self.ir, strict=True)[0]:
             try:
-                with self.gate.execution(sql):
+                # 同理按「确定性读取」过闸(只核对本体依据未变),不按用户所选表范围做查询准入
+                with self.gate.reading():
                     rows = q(sql, clean=clean)["rows"]
             except (OSError, sqlite3.Error):
                 rows = []
@@ -6220,7 +6636,7 @@ class _PlanReview:
         if ok:
             issue = qa_measure.analysis_problem(sql, title, results, self.question, self.ir, _table_cols, self.output_unit)
             if issue:
-                return False, "证据核验 · " + issue
+                return False, _GateReason("证据核验 · " + issue, _ANALYSIS_PUBLIC)
         return ok, reason
 
     def prepare(self, sql, results, steps, context, title=""):
@@ -6310,7 +6726,7 @@ def _known_plan(question, effective, ir, focus):
 def _chat_impl():
     body = request.json or {}
     question = body.get("q", "").strip()
-    history = body.get("history") or []          # [{q, summary}] 最近几轮
+    history = _chat_history(body)                # [{q, summary}] 最近几轮
     focus_tables, graph_keys = _qa_scope(body)
     if not question: return jsonify({"error": "empty"}), 400
     exact = _ANSWER_STYLE.get() == "exact"
@@ -6414,7 +6830,7 @@ def _chat_impl():
         if data is not None and not err:
             for _st in _clean_steps(data):
                 steps.append(_st)
-            results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": data, "quality_checks": audit.get(sql, [])})
+            results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, [])})
     if results:
         text = (qa_measure.unit_summary(results, review.output_unit) if review.output_unit is not None
                 else _rule_summary(results) if exact
@@ -6452,7 +6868,7 @@ def chat_stream():
     """深度问数流式:SSE 逐条推送执行步骤(对齐平台 chat-bi 的实时执行记录),末尾 done 事件带完整结果。"""
     body = request.json or {}
     question = body.get("q", "").strip()
-    history = body.get("history") or []
+    history = _chat_history(body)
     bypass_cache = _qa_bypass_cache(body)
     def gen():
         import time as _t
@@ -6461,7 +6877,27 @@ def chat_stream():
             yield {"type": "error", "error": "empty"}; return
         if body.get("answer_style") == "exact":
             # 候选投票完成后才发送最终选中的结果，避免展示落选的 SQL。
-            response = _requested_chat(body)
+            # 等待期间持续推送进度:原先同步等到投票结束,几分钟里一个字节都不发,反向代理会把连接断掉。
+            response = None
+            # 超时或客户端断开(生成器被关闭)时置位取消信号,后台线程在下一个检查点停止
+            cancel = threading.Event()
+
+            def answer_exact(_emit):
+                _QA_CANCEL.set(cancel)        # 在工作线程自己的上下文里设置,多路候选线程再从这里继承
+                return _requested_chat(body)
+            try:
+                for event in _worker_events(answer_exact, _EXACT_STREAM_SECONDS, _EXACT_STREAM_TICK):
+                    if event[0] == "tick":
+                        yield {"type": "status", "text": f"正在生成并核对查询，已用 {int(event[1])} 秒"}
+                    elif event[0] == "done":
+                        _, response, failure, timed_out = event
+                        if failure is not None:
+                            raise failure
+                        if timed_out:
+                            yield {"type": "error", "error": "精确作答超时，请稍后重试，或减少候选数量。"}
+                            return
+            finally:
+                cancel.set()                  # 正常结束时无影响;超时、断开或出错时让后台线程停下
             answer = response.get_json()
             if response.status_code >= 400:
                 yield {**answer, "type": "error"}
@@ -6483,11 +6919,13 @@ def chat_stream():
                 yield {"type": "done", **hit, "application_check": gate.public(), "cached": True, "elapsed": 0.0, "session": session}; return
         except QAContractError as exc:
             yield {"type": "error", **qa_contract_failure(exc)}; return
-        def stp(step, ok, info=""):
-            return {"step": step, "ok": ok, "info": info, "ts": _t.strftime("%H:%M:%S")}
+        def stp(step, ok, info="", status=""):
+            # status="skipped":这一步不适用、没有执行(例如没有适用的字段质量规则)。ok 仍按旧约定给 False,
+            # 界面据 status 中性展示,不把它算进失败步骤数。
+            return {"step": step, "ok": ok, "info": info, "ts": _t.strftime("%H:%M:%S"), **({"status": status} if status else {})}
         steps = []
-        def push(step, ok, info=""):
-            s = stp(step, ok, info); steps.append(s); return {"type": "step", **s}
+        def push(step, ok, info="", status=""):
+            s = stp(step, ok, info, status); steps.append(s); return {"type": "step", **s}
         if focus_tables:
             yield push("scope_source", True, f"数据源限定 · {len(focus_tables)} 张表")
         ir_gate, _gate_keys, _gate_fallback, qa_profile = (gate.info[k] for k in ('ir','actual_keys','fallback','profile'))
@@ -6600,10 +7038,10 @@ def chat_stream():
                     yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"])
                 checks = audit.get(sql, [])
                 note = f"{len(checks)} 条适用规则通过" if checks else "未检查"
-                yield push("data_check", bool(checks), f"[{idx}] 字段质量 · {note}")
+                yield push("data_check", bool(checks), f"[{idx}] 字段质量 · {note}", "" if checks else "skipped")
                 ct = (a.get("chart") or {}).get("type", "line")
                 yield push("gen_chart", True, f"[{idx}] 生成图表规范:{ct} 图")
-                one = {"title": title, "sql": sql, "chart": a.get("chart") or {}, "data": data, "quality_checks": audit.get(sql, [])}
+                one = {"title": title, "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, [])}
                 results.append(one)
                 yield {"type": "result", "index": idx - 1, "result": one}   # 渐进推送:每完成一图即出
             except QAContractError as exc:
@@ -6845,6 +7283,8 @@ def diagnose_stream():
 # ── C9 问数评测(P20):参考问题集 × 三组对照(A朴素 / B图谱 / C本体全量),自动判分 ──
 _EVAL_SET_F = os.path.join(HERE, "benchmark", "qa_set.json")
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
+EVAL_SCORING_VERSION = 2          # 2:未运行的题不进分母、容许少量未运行仍出分;结果文件据此区分不可直接比较的旧成绩
+EVAL_NOT_RUN_TOLERANCE = 0.05     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
 _EVAL_START_LOCK = threading.Lock()
@@ -6913,7 +7353,7 @@ def _eval_sql_gen(question, ctx, model=None):
     try:
         from agent_runtime import get_runtime
     except Exception as e:
-        return None, str(e)[:80]
+        return None, f"评测引擎不可用（{type(e).__name__}）"
     prompt = (f"你是数据分析引擎。基于 SQLite 库(日期是 TEXT 'YYYY-MM-DD')写一条 SQL 回答问题。\n"
               f"问题: {question}\n可用表结构:\n{ctx}\n"
               f'只输出一个 JSON(不要其它文字): {{"sql": "SELECT ..."}}\n'
@@ -6924,7 +7364,9 @@ def _eval_sql_gen(question, ctx, model=None):
         try:
             rt = get_runtime(drv)
             if model:
-                ok, reply = rt.run_turn(sid, prompt, timeout=75, model=model)
+                # 旧版运行时的 run_turn 不认 model 参数:退回不带模型的调用,而不是把整题记成失败
+                try: ok, reply = rt.run_turn(sid, prompt, timeout=75, model=model)
+                except TypeError: ok, reply = rt.run_turn(sid, prompt, timeout=75)
             else:
                 ok, reply = _llm_turn(rt, sid, prompt, 75, task="plan")
         except Exception as exc:
@@ -6967,7 +7409,7 @@ def _run_eval_thread(model=None, limit=None, repeats=1):
     try:
         _run_eval(model, limit, repeats)
     except Exception as e:                                      # noqa: BLE001
-        EVAL_JOB.update(running=False, progress="评测中断:%s: %s" % (type(e).__name__, str(e)[:120]))
+        EVAL_JOB.update(running=False, progress=_public_error(e, "评测中断，已完成的题目保存在未完成记录中"))
 
 
 def _eval_reference(item, cache):
@@ -7030,7 +7472,7 @@ def _run_eval(model=None, limit=None, repeats=1):
     EVAL_JOB.update(running=True, done=0, incomplete=False, total=len(items) * len(arms) * repeats,
                     started=time.strftime("%Y-%m-%d %H:%M:%S"), progress="启动", **_source_record_fields())
     out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "model": model or (_task_model("plan") or "(引擎缺省)"),
-           "repeats": repeats, "items": [],
+           "repeats": repeats, "items": [], "scoring_version": EVAL_SCORING_VERSION,
            "rules": {"correct": "题集声明的判定:数值按容差,字符串按等值或包含",
                      "strict": "按参考 SQL 的结果:行作为集合相等,列序有意义",
                      "columns": "列容忍:可多带列、列序可不同,参考的每一列都能对上",
@@ -7040,6 +7482,7 @@ def _run_eval(model=None, limit=None, repeats=1):
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
     refs: dict = {}
     missing = 0
+    path = _eval_result_file()
     for it in items:
         ref = _eval_reference(it, refs)
         if ref and ref["rows"]:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
@@ -7053,6 +7496,8 @@ def _run_eval(model=None, limit=None, repeats=1):
             for rep in range(repeats):
                 EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
                 sql, err = _eval_sql_gen(it["q"], ctx, model=model)
+                if not sql:                 # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
+                    sql, err = _eval_sql_gen(it["q"], ctx, model=model)
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
                        "gate_block": False, "strict": None, "columns": None}
                 gold_sql = it.get("gold_sql") or ""
@@ -7074,7 +7519,7 @@ def _run_eval(model=None, limit=None, repeats=1):
                             if ref:
                                 rec.update(qa_eval_stats.compare((ref["columns"], ref["rows"]), (data["columns"], data["rows"])))
                         except Exception as e:
-                            rec["err"] = str(e)[:120]
+                            rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
                     rec["cite"] = all(t.lower() in sql_l for t in it.get("gold_tables") or [])
                 if not sql:
@@ -7089,23 +7534,31 @@ def _run_eval(model=None, limit=None, repeats=1):
             first = arm["runs"][0]
             row["arms"][key] = {**first, **arm}            # 首次运行的字段保留在原位置,界面与旧结果照旧可读
         out["items"].append(row)
-    out.update(n=len(items), unexecuted=missing)
-    path = _eval_result_file()
-    if missing or not items:
-        # 未生成查询不等同于答案错误。保留逐题诊断，避免产生不可比的组间得分。
+        # 每做完一题就把进度原子写入未完成记录:评测要跑几十分钟,服务重启不应丢掉已经做完的题
+        _atomic_json(path + ".incomplete", {**out, "incomplete": True, "n": len(out["items"]), "unexecuted": missing,
+                                            "checkpoint": {"done": len(out["items"]), "total": len(items)}})
+    total_runs = len(items) * len(arms) * repeats
+    allowed = int(total_runs * EVAL_NOT_RUN_TOLERANCE)
+    out.update(n=len(items), unexecuted=missing, not_run_allowed=allowed)
+    if missing > allowed or not items:
+        # 未生成查询不等同于答案错误。缺得太多时组间得分不可比:保留逐题诊断,不覆盖上次完整结果。
         out["incomplete"] = True
         _atomic_json(path + ".incomplete", out)
         EVAL_JOB.update(running=False, incomplete=True,
-                        progress=f"评测未完成，{missing} 次未生成 SQL。上次完整结果已保留。")
+                        progress=f"评测未完成，{missing} 次未生成 SQL（最多允许 {allowed} 次）。上次完整结果已保留。")
         return
+    # 少量未运行在容许范围内:照常出分,未运行的那几次单独标注、不进分母
     _eval_summarize(out, [k for k, *_r in arms])
     _atomic_json(path, out)
-    EVAL_JOB.update(running=False, progress="完成")
+    Path(path + ".incomplete").unlink(missing_ok=True)      # 进度文件已被完整结果取代
+    EVAL_JOB.update(running=False, progress="完成" if not missing else f"完成（{missing} 次未生成 SQL，已标为未运行，不计入得分）")
 
 
 def _eval_summarize(out, keys):
-    """按题先对重复取平均,再汇总各组;组间差按题配对给出区间。旧的计数字段按平均正确率取整,便于沿用。"""
-    rows = out["items"]
+    """按题先对重复取平均,再汇总各组;组间差按题配对给出区间。旧的计数字段按平均正确率取整,便于沿用。
+    未运行(没拿到 SQL)的那几次不是答错:从各项分母里去掉,并按组报出次数。"""
+    ran = lambda arm: [r for r in (arm or {}).get("runs") or [] if r.get("state") != "not_run"]      # noqa: E731
+    rows = [{**row, "arms": {k: {**arm, "runs": ran(arm)} for k, arm in row["arms"].items()}} for row in out["items"]]
     summary: dict = {"arms": {}, "pairs": {}}
     per_q: dict = {}
     for k in keys:
@@ -7120,13 +7573,15 @@ def _eval_summarize(out, keys):
         a = out["arms"][k]
         mean = lambda f, k=k: sum(sum(1 for r in (row["arms"].get(k) or {}).get("runs") or [] if r.get(f))      # noqa: E731
                                   / max(1, len((row["arms"].get(k) or {}).get("runs") or [])) for row in rows)
+        a["not_run"] = sum(len((row["arms"].get(k) or {}).get("runs") or []) for row in out["items"]) - len(runs)
         a.update(exec=round(mean("exec")), correct=round(mean("correct")), cite=round(mean("cite")),
                  gate_block=round(mean("gate_block")), strict=round(mean("strict")),
                  scope_match=round(mean("scope_match")), coverage=round(mean("coverage")),
                  references=round(mean("reference")), accepted=round(mean("accepted")))
-    ids = [row["id"] for row in rows]
     for x, y in (("C", "A"), ("C", "B"), ("B", "A")):
         if x in per_q and y in per_q:
+            # 配对只取两组都实际运行过的题,一组未运行的题没有可比的差值
+            ids = [row["id"] for row in rows if all((row["arms"].get(k) or {}).get("runs") for k in (x, y))]
             summary["pairs"][f"{x}-{y}"] = qa_eval_stats.paired_ci([per_q[x][i] for i in ids], [per_q[y][i] for i in ids])
     out["summary"] = summary
 
@@ -7187,8 +7642,11 @@ def eval_results():
 QA_FB = os.path.join(WORK, "qa_feedback.json")
 
 def _load_fb():
-    try: return json.load(open(QA_FB))
-    except Exception: return []
+    v = _load_json(QA_FB)
+    return v if isinstance(v, list) else []
+
+def _fb_for_write():
+    return _for_write(QA_FB, "问数反馈记录", list, _load_fb)
 
 def _graph_files(key):
     if key.startswith("built_"):
@@ -7266,7 +7724,7 @@ def chat_feedback():
     _vkeys = graphs or [k for k in [_active_graph_key()] if k]
     item["versions"] = [_graph_version(k) for k in _vkeys]
     with _WRITE_LOCK:
-        fb = _load_fb(); fb.insert(0, item); _atomic_json(QA_FB, fb[:500])
+        fb = _fb_for_write(); fb.insert(0, item); _atomic_json(QA_FB, fb[:500])
     return jsonify({"ok": True, "id": item["id"]})
 
 def _feedback_listing(x):
@@ -7288,7 +7746,7 @@ def chat_feedback_list():
 def chat_feedback_resolve():
     fid = (request.json or {}).get("id", "")
     with _WRITE_LOCK:
-        fb = _load_fb()
+        fb = _fb_for_write()
         it = next((x for x in fb if x["id"] == fid), None)
         if not it:
             return jsonify({"error": "反馈不存在"}), 404
@@ -7378,7 +7836,7 @@ def chat_feedback_replay():
     # 只归档结论，查询结果样例随本次响应返回。
     kept = {k: v for k, v in rec.items() if k != "results"}
     with _WRITE_LOCK:
-        fb = _load_fb()
+        fb = _fb_for_write()
         cur = next((x for x in fb if x["id"] == fid), None)
         if cur is not None:
             cur["replays"] = [kept, *(cur.get("replays") or [])][:5]
@@ -7469,7 +7927,7 @@ def chat_feedback_regression():
         try:
             job["result"] = _feedback_regression(paired=True, runs=runs) if paired else _feedback_regression()
         except Exception as e:                   # noqa: BLE001
-            job["result"] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
+            job["result"] = {"error": _public_error(e, "反馈回放中断")}
         finally:
             job["running"] = False
     threading.Thread(target=lambda: ctx.run(run), daemon=True).start()
@@ -7509,7 +7967,7 @@ def glossary():
     try:
         import translate_cn as T
     except Exception as e:
-        return jsonify({"terms": [], "count": 0, "error": str(e)[:100]})
+        return jsonify({"terms": [], "count": 0, "error": _public_error(e, "术语词表不可用")})
     if _active_source():
         import data_catalog
         ir = _active_ir()
@@ -7562,7 +8020,7 @@ def data_quality():
             elif t["cols"] == 0:
                 checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段'}); flagged.add(t["name"])
     except Exception as e:
-        checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": str(e)[:80]})
+        checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": _public_error(e, "数据库不可用")})
     # 业务指标异常:毛利率偏低(<12%)的月份
     try:
         rows = q("SELECT substr(order_date,1,7) m, round(100.0*sum(gross_profit_actual)/nullif(sum(amount),0),1) mr FROM fact_sales_order GROUP BY 1 HAVING mr < 12 ORDER BY 1")["rows"]
@@ -7719,41 +8177,76 @@ def _column_types(rows, width):
     return types
 
 
+def _upload_error(exc):
+    """上传失败的说明:本服务自己抛出的校验说明原样给用户;数据库和文件系统的报错去掉路径或换成固定说明。"""
+    return str(exc)[:80] if isinstance(exc, ValueError) else _sql_error_text(exc, 80)
+
+
+def _parse_upload_table(fn, raw):
+    """把一份 CSV/TSV 解析成待写入的表(列名、列类型、各行取值,以及多级表头展开出的长表)。
+    只做计算、不碰数据库和磁盘,所以可以在全局写锁之外执行。"""
+    import csv as _csv, io
+    txt, encoding = _decode_upload(raw)
+    delimiter = _sniff_delimiter(txt, "\t" if fn.lower().endswith(".tsv") else ",")
+    rows = list(_csv.reader(io.StringIO(txt), delimiter=delimiter))
+    if len(rows) < 2 or not rows[0]:
+        raise ValueError("CSV/TSV 需要表头和至少一行数据")
+    # DR-135 多级表头:合并单元格导出的两三行表头展开成一行列名;上层是期间时另存一张长表
+    import header_parse
+    _hp = header_parse.parse(rows)
+    if _hp["header_rows"] > 1:
+        rows = [_hp["columns"]] + _hp["data"]
+    hdr = [re.sub(r"[^A-Za-z0-9_一-鿿]", "_", h) or f"c{i}" for i, h in enumerate(rows[0])]
+    if len({h.casefold() for h in hdr}) != len(hdr):
+        raise ValueError("CSV 列名重复或清洗后冲突，请修改表头")
+    if len(hdr) > 1000:
+        raise ValueError(f"列数过多({len(hdr)} 列),单表最多 1000 列,请拆分后上传")
+    if any(len(row) != len(hdr) for row in rows[1:]):
+        raise ValueError("CSV 数据行列数与表头不一致，请检查文件")
+    types = _column_types(rows[1:], len(hdr))
+    # 数值列里的空串存成 NULL(否则一格空值就让整列按文本比较);文本列原样保留
+    data = [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(row, types)] for row in rows[1:]]
+    long = None
+    lhdr = [re.sub(r"[^A-Za-z0-9_一-鿿]", "_", h) or f"c{i}"
+            for i, h in enumerate((_hp["long"] or {}).get("columns") or [])]
+    if _hp["long"] and len({h.casefold() for h in lhdr}) == len(lhdr):
+        lrows = _hp["long"]["rows"]
+        ltypes = _column_types(lrows, len(lhdr)) if lrows else ["TEXT"] * len(lhdr)
+        long = (lhdr, ltypes, [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(r, ltypes)] for r in lrows])
+    return {"table": _upload_table_name(fn), "hdr": hdr, "types": types, "data": data, "long": long,
+            "header_rows": _hp["header_rows"], "encoding": encoding, "delimiter": delimiter}
+
+
 @app.post("/api/build/upload")
 def build_upload():
     """上传 CSV/TSV → 入 uploads.db 成表(多源里结构化部分;其余文件存档供技能读取)"""
     os.makedirs(os.path.dirname(UPLOAD_DB), exist_ok=True)
     saved, tables, notes = [], [], []
-    import csv as _csv, io
-    with _WRITE_LOCK:                                     # 串行化上传写,避免 uploads.db "database is locked"
+    # 先在锁外把文件读完、解析并判好列类型:一个 25 MB 的 CSV 要算好几秒,
+    # 原先全程占着全局写锁,期间所有保存类操作(编辑、反馈、连接登记)都被堵住。
+    pending = []
+    for f in request.files.getlist("files"):
+        fn = _safe_fname(f.filename or "file"); raw = f.read()
+        path = _confined(WORK, "uploads_" + fn)           # 落盘前再裁一次:上传文件名永远不可信
+        parsed = failure = None
+        if fn.lower().endswith((".csv", ".tsv")):
+            try:
+                parsed = _parse_upload_table(fn, raw)
+            except Exception as e:                              # noqa: BLE001
+                failure = e
+        pending.append((fn, raw, path, parsed, failure))
+    with _WRITE_LOCK:                                     # 只在写库、落盘和登记时持锁,避免 uploads.db "database is locked"
         api_tables = _api_bound_tables(_load_conns())
         con = sqlite3.connect(UPLOAD_DB)                  # 置于 with 内:connect 抛错也由上下文管理器释放锁
         try:
-            for f in request.files.getlist("files"):
-                fn = _safe_fname(f.filename or "file"); raw = f.read()
-                path = _confined(WORK, "uploads_" + fn)   # 落盘前再裁一次:上传文件名永远不可信
-                if fn.lower().endswith((".csv", ".tsv")):
+            for fn, raw, path, parsed, failure in pending:
+                if failure is not None:
+                    tables.append({"table": fn, "error": _upload_error(failure)})
+                elif parsed is not None:
                     previous = None
                     wrote_file = False
                     try:
-                        txt, encoding = _decode_upload(raw)
-                        delimiter = _sniff_delimiter(txt, "\t" if fn.lower().endswith(".tsv") else ",")
-                        rows = list(_csv.reader(io.StringIO(txt), delimiter=delimiter))
-                        if len(rows) < 2 or not rows[0]:
-                            raise ValueError("CSV/TSV 需要表头和至少一行数据")
-                        t = _upload_table_name(fn)
-                        # DR-135 多级表头:合并单元格导出的两三行表头展开成一行列名;上层是期间时另存一张长表
-                        import header_parse
-                        _hp = header_parse.parse(rows)
-                        if _hp["header_rows"] > 1:
-                            rows = [_hp["columns"]] + _hp["data"]
-                        hdr = [re.sub(r"[^A-Za-z0-9_一-鿿]", "_", h) or f"c{i}" for i, h in enumerate(rows[0])]
-                        if len({h.casefold() for h in hdr}) != len(hdr):
-                            raise ValueError("CSV 列名重复或清洗后冲突，请修改表头")
-                        if len(hdr) > 1000:
-                            raise ValueError(f"列数过多({len(hdr)} 列),单表最多 1000 列,请拆分后上传")
-                        if any(len(row) != len(hdr) for row in rows[1:]):
-                            raise ValueError("CSV 数据行列数与表头不一致，请检查文件")
+                        t, hdr, types = parsed["table"], parsed["hdr"], parsed["types"]
                         for other in glob.glob(os.path.join(WORK, "uploads_*")):
                             other_name = os.path.basename(other)[8:]
                             if (os.path.abspath(other) != path and other_name.lower().endswith((".csv", ".tsv"))
@@ -7768,35 +8261,29 @@ def build_upload():
                         # Explicit BEGIN keeps DROP/CREATE transactional too.
                         con.execute("BEGIN")
                         con.execute(f'DROP TABLE IF EXISTS "{t}"')
-                        types = _column_types(rows[1:], len(hdr))
                         con.execute(f'CREATE TABLE "{t}" ({", ".join(chr(34)+h+chr(34)+" "+ty for h, ty in zip(hdr, types))})')
-                        # 数值列里的空串存成 NULL(否则一格空值就让整列按文本比较);文本列原样保留
-                        data = [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(row, types)] for row in rows[1:]]
-                        con.executemany(f'INSERT INTO "{t}" VALUES ({",".join("?"*len(hdr))})', data)
+                        con.executemany(f'INSERT INTO "{t}" VALUES ({",".join("?"*len(hdr))})', parsed["data"])
                         long_t = None
                         _long_free = not any(_upload_table_name(os.path.basename(o)[8:]).casefold() == (t + "_long").casefold()
                                              for o in glob.glob(os.path.join(WORK, "uploads_*")) if os.path.abspath(o) != path)
-                        lhdr = [re.sub(r"[^A-Za-z0-9_一-鿿]", "_", h) or f"c{i}"
-                                for i, h in enumerate((_hp["long"] or {}).get("columns") or [])]
                         _long_free = _long_free and (t + "_long").casefold() not in api_tables
                         if _long_free:                   # 重新上传后不再是多级表头时,旧的长表一并删除
                             con.execute(f'DROP TABLE IF EXISTS "{t}_long"')
-                        if _hp["long"] and _long_free and len({h.casefold() for h in lhdr}) == len(lhdr):
+                        if parsed["long"] and _long_free:
                             long_t = t + "_long"
-                            lrows = _hp["long"]["rows"]
-                            ltypes = _column_types(lrows, len(lhdr)) if lrows else ["TEXT"] * len(lhdr)
+                            lhdr, ltypes, lrows = parsed["long"]
                             con.execute(f'CREATE TABLE "{long_t}" ({", ".join(chr(34)+h+chr(34)+" "+ty for h, ty in zip(lhdr, ltypes))})')
-                            con.executemany(f'INSERT INTO "{long_t}" VALUES ({",".join("?"*len(lhdr))})',
-                                            [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(r, ltypes)] for r in lrows])
+                            con.executemany(f'INSERT INTO "{long_t}" VALUES ({",".join("?"*len(lhdr))})', lrows)
                         _atomic_bytes(path, raw)
                         wrote_file = True
                         con.commit()
                         saved.append(fn)
-                        info = {"table": t, "rows": len(rows) - 1}
-                        if _hp["header_rows"] > 1:
-                            info["header_rows"] = _hp["header_rows"]
+                        info = {"table": t, "rows": len(parsed["data"])}
+                        if parsed["header_rows"] > 1:
+                            info["header_rows"] = parsed["header_rows"]
                             if long_t: info["long_table"] = long_t
-                        if encoding != "utf-8": info["encoding"] = encoding
+                        if parsed["encoding"] != "utf-8": info["encoding"] = parsed["encoding"]
+                        delimiter = parsed["delimiter"]
                         if delimiter not in (",", "\t") or (delimiter == "\t" and not fn.lower().endswith(".tsv")):
                             info["delimiter"] = delimiter
                         tables.append(info)
@@ -7807,7 +8294,7 @@ def build_upload():
                                 os.remove(path)
                             else:
                                 _atomic_bytes(path, previous)
-                        tables.append({"table": fn, "error": str(e)[:80]})
+                        tables.append({"table": fn, "error": _upload_error(e)})
                 else:
                     _atomic_bytes(path, raw)
                     saved.append(fn)
@@ -7878,6 +8365,10 @@ def _load_conns():
     v = _load_json(_BUILD_CONN_F)
     return v if isinstance(v, list) else []
 
+def _conns_for_write():
+    # 登记、删除、更新连接等读后写回的路径使用:清单读不出时报错中止,不拿空列表覆盖
+    return _for_write(_BUILD_CONN_F, "数据源连接清单", list, _load_conns)
+
 
 def _dsn_authority_start(dsn):
     if dsn.startswith("//"):
@@ -7937,8 +8428,8 @@ def build_sources():
     bindings = collections.Counter(c["table"].casefold() for c in all_conns if c.get("kind") == "api" and c.get("table"))
     for c in all_conns:
         ready, tabs = False, 0
-        if c.get("kind") == "sqlite" and c.get("path") and os.path.exists(c["path"]):
-            t = _sqlite_tables(c["path"]); ready, tabs = bool(t), len(t)
+        if c.get("kind") == "sqlite" and (path := _conn_sqlite_path(c)):
+            t = _sqlite_tables(path); ready, tabs = bool(t), len(t)
         elif c.get("kind") == "api":             # API 源:已物化(up.api_*)即就绪
             table = c.get("table")
             ready = bool(table and table in utabs and table.casefold() not in file_tables
@@ -7959,6 +8450,60 @@ def build_sources():
 MAX_CONNS = 30
 
 
+def _sqlite_dirs():
+    """可登记为 SQLite 数据源的位置 → [(目录, 是否含子目录)]。
+    工作目录和主库所在目录只认直接放在其中的文件(子目录里有本服务自己的资产库,不对外登记);
+    部署方另在 DATAMIND_SQLITE_DIRS 里列出的目录(多个用系统路径分隔符隔开)连同子目录一并允许。"""
+    # 外部库抽样落在 WORK/samples 下,由本服务自己生成和登记,同样允许(删掉后可经登记接口重新登记)。
+    own = [(os.path.realpath(p), False) for p in (WORK, os.path.dirname(DB), os.path.join(WORK, "samples")) if p]
+    extra = [(os.path.realpath(p.strip()), True) for p in os.environ.get("DATAMIND_SQLITE_DIRS", "").split(os.pathsep) if p.strip()]
+    return own + extra
+
+
+def _dir_identity(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def _sqlite_path_allowed(path):
+    """原先任何本进程读得到的 SQLite 文件都能登记,登记后即可经 SQL 工作台读出(实测读到了别的目录下的工资库)。
+    按文件系统身份(设备号+inode)比较目录:不受 macOS 大小写不敏感、符号链接和 ../ 写法影响。"""
+    roots = [(ident, deep) for root, deep in _sqlite_dirs() if (ident := _dir_identity(root))]
+    parent, direct = os.path.dirname(os.path.realpath(path)), True
+    while True:
+        ident = _dir_identity(parent)
+        if ident and any(ident == root and (direct or deep) for root, deep in roots):
+            return True
+        upper = os.path.dirname(parent)
+        if upper == parent:
+            return False
+        parent, direct = upper, False
+
+
+def _conn_sqlite_path(c):
+    """登记的 SQLite 连接 → 当前可读的文件路径;不可用时返回 None。所有读取登记路径的地方都经这里。
+    登记时已解析过的路径(resolved)在读取时若不再解析到自身(文件或上级目录被换成了链接),拒绝读取,
+    避免「登记时检查、读取时换文件」。不在允许目录内的(旧登记,或允许目录事后收紧)照常可读,只提醒管理员。"""
+    path = c.get("path") if isinstance(c, dict) and c.get("kind", "sqlite") == "sqlite" else None
+    if not isinstance(path, str) or not path or not os.path.exists(path):
+        return None
+    if c.get("resolved") and os.path.realpath(path) != path:
+        _LOG.warning("数据源 %s 的 SQLite 路径在登记后被替换为链接,已停止读取", c.get("id"))
+        return None
+    if not _sqlite_path_allowed(path) and path not in _OUTSIDE_WARNED:
+        # 已登记的连接可能在允许目录之外:照常可读(不让已有数据源失效),但提醒管理员处理
+        _OUTSIDE_WARNED.add(path)
+        _LOG.warning("数据源 %s 的 SQLite 文件不在允许登记的目录内;如需继续使用,请把所在目录加入 DATAMIND_SQLITE_DIRS",
+                     c.get("id"))
+    return path
+
+
+_OUTSIDE_WARNED: set = set()
+
+
 @app.post("/api/build/connect")
 def build_connect():
     """登记数据源连接:sqlite(校验文件可读)或外部库(mysql/doris/hive,登记连接串)"""
@@ -7969,9 +8514,13 @@ def build_connect():
     conn = {"id": "conn_" + uuid.uuid4().hex[:16], "name": name, "kind": kind, "builtin": False}
     if kind == "sqlite":
         path = (body.get("path") or "").strip()
-        if not path or not os.path.exists(path): return jsonify({"error": "SQLite 文件不存在"}), 400
+        # 「不存在」和「不在允许目录内」给同一句话:否则可以借报错的差别探测服务器上有哪些文件
+        if not path or not _sqlite_path_allowed(path) or not os.path.exists(path):
+            return jsonify({"error": "SQLite 文件不存在，或不在允许登记的目录内"}), 400
+        # 存解析后的真实路径:之后读取时据此发现被换成链接或换到别处的文件
+        path = os.path.realpath(path)
         if not _sqlite_tables(path): return jsonify({"error": "该文件无可读表(非 SQLite?)"}), 400
-        conn["path"] = path
+        conn["path"], conn["resolved"] = path, True
     elif kind == "api":                          # C8 API 型数据源:REST 端点 → 取数物化进上传库(up.api_*)
         url = (body.get("url") or "").strip()
         if not re.match(r"^https?://", url): return jsonify({"error": "API 地址须以 http(s):// 开头"}), 400
@@ -7996,7 +8545,7 @@ def build_connect():
         if kind == "api": return c.get("url") == conn.get("url")
         return c.get("dsn") == conn.get("dsn")
     with _WRITE_LOCK:
-        conns = _load_conns()
+        conns = _conns_for_write()
         dup = next((c for c in conns if _same_source(c)), None)
         if dup:
             return jsonify({"ok": True, "conn": _mask_conn(dup), "deduped": True})
@@ -8085,7 +8634,7 @@ def build_connect_sample():
     def register(total):
         """抽样库登记为可构建的数据源(同一路径复用原登记)。"""
         with _WRITE_LOCK:
-            cl = _load_conns()
+            cl = _conns_for_write()
             cur = next((c for c in cl if c.get("kind") == "sqlite" and c.get("path") == out), None)
             if not cur:
                 if len(cl) >= MAX_CONNS:            # 已满:不挤掉已登记的连接,抽样库照常生成,只是不登记
@@ -8131,7 +8680,7 @@ def build_connect_sample():
                 try: dst.close()
                 except Exception: pass
             # 驱动的报错可能带主机地址,回显前去掉
-            qq.put(("error", code_contracts.scrub(f"只读抽样失败:{type(exc).__name__}: {str(exc)[:160]}")))
+            qq.put(("error", _own_error_text(exc, "只读抽样失败，请检查连接、账号权限和网络")))
         finally:
             with _SAMPLE_LOCK:
                 _SAMPLE_BUSY.discard(key)
@@ -8174,8 +8723,10 @@ def build_connect_sample():
 def build_connect_del():
     cid = (request.json or {}).get("id")
     with _WRITE_LOCK:
-        _atomic_json(_BUILD_CONN_F, [c for c in _load_conns() if c.get("id") != cid])
-    _save_conn_secret(cid, "", "")               # 连带清除凭据
+        conns = _conns_for_write()
+        # 先清凭据再改清单:任一文件读不出都在动手前中止,不会出现清单已删、凭据文件被覆盖的半截状态
+        _save_conn_secret(cid, "", "")
+        _atomic_json(_BUILD_CONN_F, [c for c in conns if c.get("id") != cid])
     return jsonify({"ok": True})
 
 def _api_slug_table(conn):
@@ -8224,7 +8775,7 @@ def conn_api_fetch():
             return jsonify({"error": "API 返回内容超过 2 MB 上限"}), 502
         data = json.loads(raw)
     except Exception as e:
-        return jsonify({"error": f"API 拉取失败:{str(e)[:140]}"}), 502
+        return jsonify({"error": _public_error(e, "API 拉取失败，请检查地址、返回格式和网络")}), 502
     try:
         for part in (conn.get("json_path") or "").split("."):
             if not part: continue
@@ -8258,7 +8809,7 @@ def conn_api_fetch():
     # Read values using original JSON keys, never their normalized SQL names.
     rows = [tuple("" if row.get(k) is None else str(row[k]) for k in source_cols) for row in data]
     with _WRITE_LOCK:
-        conns = _load_conns()
+        conns = _conns_for_write()
         current = next((c for c in conns if c.get("id") == cid), None)
         if current is None:
             return jsonify({"error": "API 连接已移除"}), 404
@@ -8371,6 +8922,9 @@ def _skill_tombs():
     v = _load_json(_SKILL_TOMB_F)
     return {str(x) for x in v} if isinstance(v, list) else set()
 
+def _tombs_for_write():
+    return _for_write(_SKILL_TOMB_F, "技能删除记录", list, _skill_tombs)
+
 def _skill_tombs_save(names):
     _atomic_json(_SKILL_TOMB_F, sorted(names))
 
@@ -8411,8 +8965,8 @@ def build_skill_save():
     os.makedirs(_BUILD_SKILL_D, exist_ok=True)
     p = _custom_skill_path(name) or _confined(_BUILD_SKILL_D, name + ".md")
     with _WRITE_LOCK:
+        tombs = _tombs_for_write()      # 先读后写:删除记录读不出时不保存,免得只改了一半
         _atomic_text(p, content)
-        tombs = _skill_tombs()
         if name in tombs:                    # 保存即恢复:被删过的名字重新出现在列表里
             tombs.discard(name); _skill_tombs_save(tombs)
     # 软校验:技能规范要求 YAML front-matter 携带 description(列表与技能摘要都读它)。
@@ -8437,6 +8991,8 @@ def build_skill_delete():
     if builtin and name in tombs:
         return jsonify({"error": "技能不存在"}), 404
     with _WRITE_LOCK:
+        if builtin:
+            tombs = _tombs_for_write()  # 在锁内严格重读:读不出就中止,不用空集合覆盖其余删除记录
         if p:
             os.remove(p)                     # 覆盖件是本服务写的,真删
         if builtin:
@@ -8453,9 +9009,9 @@ def build_skill_restore():
     if name not in _builtin_skill_names():
         return jsonify({"error": "该技能没有默认版本可恢复(自定义技能删除后不可恢复)"}), 400
     with _WRITE_LOCK:
+        tombs = _tombs_for_write()
         p = _custom_skill_path(name)
         if p: os.remove(p)
-        tombs = _skill_tombs()
         if name in tombs:
             tombs.discard(name); _skill_tombs_save(tombs)
     return jsonify({"ok": True, "name": name})
@@ -8515,7 +9071,7 @@ def _run_skill_compare(query, arms):
     try:
         _skill_compare(query, arms)
     except Exception as e:                                      # noqa: BLE001
-        SKILL_CMP_JOB.update(running=False, progress="对比中断:%s: %s" % (type(e).__name__, str(e)[:120]))
+        SKILL_CMP_JOB.update(running=False, progress=_public_error(e, "对比中断"))
 
 
 def _skill_compare(query, arms):
@@ -8657,6 +9213,10 @@ def _release_records():
     return d if isinstance(d, dict) else {}
 
 
+def _releases_for_write():
+    return _for_write(_releases_path(), "发布记录", dict, _release_records)
+
+
 _REV_CACHE: dict[str, Any] = {}
 
 
@@ -8765,7 +9325,7 @@ def ont_release_set():
         rec = {"state": "withdrawn", "by": reviewer, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                "revision": _graph_revision(key)}
     with _WRITE_LOCK:
-        recs = _release_records(); recs[key] = rec
+        recs = _releases_for_write(); recs[key] = rec
         _atomic_json(_releases_path(), recs)
     observability.count("ont.release", action=action)
     return jsonify({"ok": True, "graph": key, "release": _release_state(key, ir)})
@@ -8996,7 +9556,7 @@ def _db_for_source(source):
     if not source or source == "demo": return DB
     if source == "uploads": return UPLOAD_DB
     for c in _load_conns():
-        if c.get("id") == source and c.get("path") and os.path.exists(c["path"]): return c["path"]
+        if c.get("id") == source and (path := _conn_sqlite_path(c)): return path
     return None
 
 def _gather_evidence(db, cap_tabs=400, cap_docs=40, query="", focus=None):
@@ -9539,6 +10099,38 @@ def _dedupe_parents(ir):
     return n
 
 
+def _scope_table_gaps(objects, scope, base):
+    """本轮表清单与对象绑定的表的出入 → (清单外多出的表, 清单里没有对象的表)。口径与 build_inputs.verify 的表名部分一致。"""
+    previous = [o for o in (base or {}).get("objects") or [] if isinstance(o, dict)]
+    seen = {t.casefold(): t for o in objects if isinstance(o, dict) for t in ir_shape.table_bindings(o)}
+    allowed = {t.casefold() for t in scope} | {t.casefold() for o in previous for t in ir_shape.table_bindings(o)}
+    extra = sorted(name for key, name in seen.items() if key not in allowed)
+    missing = [t for t in scope if t.casefold() not in seen and not build_inputs.is_metadata_table(t)]
+    return extra, missing
+
+
+def _scope_rejection(exc, ir, scope, base):
+    """范围核查未通过:把本轮结果另存为一份明确标注的草稿(文件名不是 built_ 开头,不会出现在图谱列表里),
+    并说明是哪些表对不上。原先直接丢弃,几分钟的模型调用白费,用户也不知道差在哪里。"""
+    extra, missing = _scope_table_gaps(ir.get("objects") or [], scope, base)
+    detail = "；".join(part for part in (
+        "清单外多出的表：" + "、".join(extra[:10]) if extra else "",
+        "清单里没有建出对象的表：" + "、".join(missing[:10]) if missing else "") if part)
+    name = f"rejected_build_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}.json"
+    saved = ""
+    try:
+        with _WRITE_LOCK:
+            _atomic_json(_confined(WORK, name), {**ir, "rejected": {"reason": str(exc), "scope": list(scope), "extra_tables": extra,
+                                                                     "missing_tables": missing}})
+            for old in sorted(glob.glob(os.path.join(WORK, "rejected_build_*.json")))[:-5]:
+                os.remove(old)                              # 只留最近五份,不让排查用的草稿越积越多
+        saved = f"本轮结果已另存为草稿 {name}（未通过范围核查，不会出现在图谱列表中），可交管理员排查。"
+    except (OSError, ValueError, TypeError):
+        _LOG.warning("范围核查未通过的构建结果未能另存为草稿")
+    text = str(exc).replace("，未保存结果", "")
+    return text + (detail + "。" if detail else "") + saved
+
+
 def _fill_uncovered_tables(extracted, scope_tables, base_ir, comments):
     """本轮范围内既没被本轮对象、也没被已有本体对象覆盖的表,补建基础对象;返回补建个数(DR-072)。"""
     if not scope_tables:
@@ -9680,11 +10272,16 @@ def _clarify_text(question, ir, ics=(), blocked=()):
         cands = [o for o in decl if o.get("table")]
     cands.sort(key=lambda o: -deg.get(o.get("key"), 0))
     lines = [f"- {o.get('cn')}:表 {o.get('table')}(被 {deg.get(o.get('key'), 0)} 条已验证关系引用)" for o in cands[:6]]
-    why = "生成的查询与问句提到的业务对象对不上" if ics else "查询所需的关联没有经过数据验证,已拦下"
-    if blocked:
-        why += ";" + "；".join(str(b)[:80] for b in list(blocked)[:2])
-    return ("这个问题暂时不能给出可靠的答案:" + why + "。\n问句可能涉及以下表,请指明要统计的是哪一张"
-            "(或在数据源中点选表后再问):\n" + ("\n".join(lines) if lines else "- (本体中没有找到对应对象)"))
+    # 拦截原因的原文是给模型的修正依据(表名、连接键、改写要求),留在步骤日志里;这里只用白话说明发生了什么
+    why = ("生成的查询与问句提到的业务对象对不上" if ics
+           else "系统生成的查询没有通过数据关联和统计口径的核对,自动修正后仍未通过" if blocked
+           else "查询所需的关联没有经过数据验证,已拦下")
+    shown = [reason for reason in _public_reasons(blocked) if not reason.startswith("这个问题暂时")][:2]
+    if shown:
+        why += ";" + "；".join(reason.rstrip("。")[:80] for reason in shown)
+    return ("这个问题暂时不能给出可靠的答案:" + why + "。\n可以换一种更具体的问法(写明指标、时间范围和统计方式)。"
+            "问句可能涉及以下表,也可以指明要统计的是哪一张(或在数据源中点选表后再问):\n"
+            + ("\n".join(lines) if lines else "- (本体中没有找到对应对象)"))
 
 
 def _repair_sql(question, ctx, sql, why, budget=60):
@@ -11194,7 +11791,7 @@ def build_inquire():
                         try: proc.wait(timeout=5)
                         except subprocess.TimeoutExpired: pass
             except Exception as e:
-                yield push("construct", False, f"构建异常:{str(e)[:90]}")
+                yield push("construct", False, _public_error(e, "构建异常"))
             finally:
                 try: os.remove(_bp)
                 except FileNotFoundError: pass
@@ -11390,8 +11987,8 @@ def build_inquire():
         if scope_tables:
             try:
                 build_inputs.verify(ir, scope_tables, base_ir, include_actions)
-            except ValueError as exc:
-                yield sse({"type": "error", "error": str(exc)})
+            except build_inputs.ScopeError as exc:           # 只接本模块自己的范围核查说明,其余异常不把原文回给调用方
+                yield sse({"type": "error", "error": _scope_rejection(exc, ir, scope_tables, base_ir)})
                 return
         ir_shape.ensure_scenario(ir).update(object_count=len(ir["objects"]), relation_count=len(ir.get("relations", [])))
         quality = build_quality.evaluate(ir, cqs)
@@ -11764,7 +12361,9 @@ def _conn_secret(cid):
 
 def _save_conn_secret(cid, user, password):
     with _WRITE_LOCK:
-        d = _load_json(_CONN_SECRETS_F) or {}
+        # 严格读取:凭据文件带 BOM 能读;损坏或读不了就报错中止。原先读失败当成空字典再保存,
+        # 保存一个连接(甚至删除一个无关连接)就会抹掉其余所有连接的口令
+        d = _read_state(_CONN_SECRETS_F, "连接凭据")
         if user or password:
             d[cid] = {"user": (user or "")[:60], "password": _enc_secret((password or "")[:120])}
         else:
@@ -11854,7 +12453,10 @@ def _note_conn_status(conn, ok, engine=""):
     只在状态变化时写盘,避免每次查询都改连接清单。"""
     status = "ok" if ok else "failed"
     with _WRITE_LOCK:
-        conns = _load_conns()
+        try:
+            conns = _conns_for_write()
+        except _ReadProblem:
+            return                      # 清单读不出时不记连通状态:这只是附带信息,不能为它覆盖清单或打断查询
         c = next((x for x in conns if x.get("id") == conn.get("id")), None)
         if c is None or (c.get("live_status") == status and (not engine or c.get("engine") == engine)):
             return
@@ -11954,9 +12556,8 @@ def _resolve_src(src):
     if src == "uploads": return UPLOAD_DB, "上传数据库"
     for c in _load_conns():
         if c.get("id") == src:
-            if c.get("kind") == "sqlite" and c.get("path") and os.path.exists(c["path"]):
-                return c["path"], c.get("name")
-            return None, c.get("name")
+            path = _conn_sqlite_path(c)
+            return (path, c.get("name")) if path else (None, c.get("name"))
     return None, src
 
 @app.get("/api/conn/tables")
@@ -11970,7 +12571,7 @@ def conn_tables():
             try:
                 return jsonify({"source": nm, "live": True, "tables": _ext_tables(conn)})
             except Exception as e:
-                return jsonify({"source": nm, "error": f"外部库连接失败:{str(e)[:140]}", "tables": []})
+                return jsonify({"source": nm, "error": _own_error_text(e, "外部库连接失败，请检查地址、账号和网络"), "tables": []})
         return jsonify({"source": nm, "error": f"「{nm}」不可浏览(外部库离线,需内网与驱动)", "tables": []})
     out = []
     try:
@@ -11985,7 +12586,7 @@ def conn_tables():
                 except Exception: cols = 0
                 out.append({"name": t, "rows": n, "cols": cols})
     except Exception as e:
-        return jsonify({"source": nm, "error": str(e)[:120], "tables": []})
+        return jsonify({"source": nm, "error": _sql_error_text(e, 120), "tables": []})
     return jsonify({"source": nm, "tables": out})
 
 @app.get("/api/conn/preview")
@@ -12005,7 +12606,7 @@ def conn_preview():
                 qt = "`" if _ext_kind(conn) in ("mysql", "doris", "hive") else '"'
                 return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table}{qt} LIMIT 100", limit=100)})
             except Exception as e:
-                return jsonify({"error": f"外部库预览失败:{str(e)[:140]}"})
+                return jsonify({"error": _own_error_text(e, "外部库预览失败，请检查连接和表名")})
         return jsonify({"error": f"「{nm}」不可预览(外部库离线)"})
     # SQLite:表名可以是中文、带空格或引号,只要库里确有此表即可,SQL 中按规范加引号
     try:
@@ -12015,7 +12616,7 @@ def conn_preview():
         if not real: return _missing_table(table)
         return jsonify(q(f'SELECT * FROM {_quote_ident(real)} LIMIT 100', db=db))
     except Exception as e:
-        return jsonify({"error": str(e)[:120]})
+        return jsonify({"error": _sql_error_text(e, 120)})
 
 @app.post("/api/viz/run")
 def viz_run():
@@ -12034,18 +12635,20 @@ def viz_run():
             try:
                 return jsonify({"source": nm, "live": True, **_ext_query(conn, sql)})
             except Exception as e:
-                return jsonify({"error": f"外部库取数失败:{str(e)[:160]}"})
+                return jsonify({"error": _own_error_text(e, "外部库取数失败，请检查连接和查询语句")})
         return jsonify({"error": f"「{nm}」不可取数(外部库离线,需内网与驱动)"})
     try:
         data = q(sql, db=db)
         return jsonify({"source": nm, **data})
     except Exception as e:
-        return jsonify({"error": str(e)[:160]})
+        return jsonify({"error": _sql_error_text(e)})
 
 _VIZ_BOARDS_F = os.path.join(WORK, "viz_boards.json")
 def _load_boards():
     v = _load_json(_VIZ_BOARDS_F)
     return v if isinstance(v, list) else []
+def _boards_for_write():
+    return _for_write(_VIZ_BOARDS_F, "看板记录", list, _load_boards)
 
 @app.get("/api/viz/boards")
 def viz_boards():
@@ -12055,7 +12658,7 @@ def viz_boards():
 def viz_delete():
     bid = (request.json or {}).get("id")
     with _WRITE_LOCK:
-        _atomic_json(_VIZ_BOARDS_F, [b for b in _load_boards() if b.get("id") != bid])
+        _atomic_json(_VIZ_BOARDS_F, [b for b in _boards_for_write() if b.get("id") != bid])
     return jsonify({"ok": True})
 
 MAX_BOARDS = 50
@@ -12073,7 +12676,7 @@ def viz_save():
     bid = body.get("id") or ("board_" + uuid.uuid4().hex[:6])
     board = {"id": bid, "name": name, "charts": charts, "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
     with _WRITE_LOCK:
-        existing = _load_boards()
+        existing = _boards_for_write()
         boards = [b for b in existing if b.get("id") != bid]
         # 新看板在已满时拒绝,不悄悄删掉最早的看板;更新已有看板不受上限影响
         if len(boards) == len(existing) and len(existing) >= MAX_BOARDS:
@@ -12149,8 +12752,11 @@ if _lifecycle_enabled():
 def start_governance_monitor():
     import governance_worker
     def sources():
-        return [DB,UPLOAD_DB,*[c.get("path") for c in _load_conns()
-                             if isinstance(c,dict) and c.get("kind")=="sqlite" and isinstance(c.get("path"),str)]]
+        def path(c):
+            raw = c.get("path") if isinstance(c, dict) and c.get("kind") == "sqlite" else None
+            # 文件缺失照样列出(由监控报告缺失);存在的文件经同一处检查,登记后被换成链接的不读
+            return raw if isinstance(raw, str) and raw and not os.path.exists(raw) else _conn_sqlite_path(c)
+        return [DB,UPLOAD_DB,*[p for c in _load_conns() if (p := path(c))]]
     governance_worker.start(WORK,sources)
 
 

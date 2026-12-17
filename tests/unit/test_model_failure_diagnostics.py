@@ -29,7 +29,7 @@ def runtime(monkeypatch, body=None, exc=None):
     def request(*args,**kwargs):
         if exc is not None:raise exc
         return Response(json.dumps(body).encode())
-    monkeypatch.setattr('openai_runtime.urllib.request.urlopen',request)
+    monkeypatch.setattr('openai_runtime.open_endpoint',request)
     return OpenAICompatRuntime()
 
 

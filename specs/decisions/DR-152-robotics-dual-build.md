@@ -2,7 +2,7 @@
 
 > 引用的开发中间材料仅保留本地副本；历史记录不代表当前版本已验证。
 
-- **状态 / Status**：accepted（2026-11-10 通过方案评审）。
+- **状态 / Status**：accepted（2026-11-10 用户确认方案无问题并要求继续下一步）。
 - **日期 / Date**：2026-11-09。
 - **关联 / Refs**：[IR-024](../iterations/IR-024-robotics-dual-build.md)、[DR-142](DR-142-robotics-source-recipes-and-reverse-build.md)、[DR-146](DR-146-persistent-build-runs-and-artifact-manifests.md)、[DR-149](DR-149-offline-candidates-and-readable-versions.md)、[DR-151](DR-151-robotics-task-application.md)。
 
@@ -98,7 +98,7 @@ OWL 保留为同一结果的语义导出；底层运行 manifest 仍仅用于工
 
 ### 2026-11-13：本体设计调用的思考策略
 
-本体设计可单独配置模型的推理模式，避免推理耗尽输出额度，导致关系和属性缺失。
+用户确认先实施本体设计独立思考配置，解决思考消耗全部输出预算、关系与属性正文为空的问题。
 机器人类别及关系与属性设计对已验证支持开关的 DeepSeek 模型默认关闭思考；后端 `DATAMIND_ROBOTICS_DESIGN_THINKING` 可选 `disabled`、`low`、`inherit`。
 该配置只作用于本体设计的单次请求，不修改共用运行时环境、模型身份、输出预算、历史修订或其它应用调用。
 未验证协议的模型和不具备该调用能力的运行时保持原参数，不向其猜测性发送 DeepSeek 专有参数。

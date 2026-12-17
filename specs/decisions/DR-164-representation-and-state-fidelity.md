@@ -1,6 +1,6 @@
 # DR-164 · 数值表示、状态切换与界面状态如实
 
-状态：accepted。日期：2026-11-23。依据：此前两轮审计以 TDD 方式提交、产品尚未修复的验收用例（`tests/unit/test_representation_fidelity.py`、`tests/unit/test_state_transitions.py`、`tests/frontend/representation_fidelity_browser.py`、`tests/frontend/state_transition_browser.py`、`tests/frontend/navigation_transitions.py`）。合入 master 前须通过分支持续集成检查。
+状态：accepted。日期：2026-11-23。依据：此前两轮审计以 TDD 方式提交、产品尚未修复的验收用例（`tests/unit/test_representation_fidelity.py`、`tests/unit/test_state_transitions.py`、`tests/frontend/representation_fidelity_browser.py`、`tests/frontend/state_transition_browser.py`、`tests/frontend/navigation_transitions.py`）。修复后分支 CI 才能转绿并合入 master。
 
 ## 决定
 

@@ -10,6 +10,7 @@
 """
 import importlib
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -18,10 +19,15 @@ import uuid
 
 from flask import Blueprint, jsonify, request
 
+import openai_runtime
 from srv_engine import (ENGINE_HERMES_PROVIDERS, ENGINE_KEY_VARS, ENGINE_MODEL_OPTS,
                         ENGINE_TASKS, LLM_ENV, LLM_PRESETS, _ENV_LOCKED_AT_BOOT,
                         _apply_engine_cfg, _load_engine_cfg, _looks_like_error,
-                        _mask_in_text, _mask_key, _save_engine_cfg)
+                        _mask_in_text, _mask_key, _save_engine_cfg, effective_driver,
+                        same_endpoint, unused_key_reason)
+from store import StoreCorruptError
+
+_LOG = logging.getLogger(__name__)
 
 bp_engine = Blueprint("engine", __name__)
 
@@ -36,6 +42,8 @@ def engine_config_get():
     keys = cfg.get("keys") or {}
     return jsonify({
         "driver": os.environ.get("CLAW_DRIVER") or "hermes",
+        # 实际会被调用的引擎:没设 CLAW_DRIVER、只配了兼容端点时是 openai,而不是默认回显的 hermes
+        "effective_driver": effective_driver(available()),
         "runtimes": available(),
         "models": {"claude-code": os.environ.get("CLAUDE_MODEL") or "claude-opus-4-8",
                    "hermes": os.environ.get("HERMES_MODEL", ""),
@@ -53,6 +61,8 @@ def engine_config_get():
             "timeout": os.environ.get(LLM_ENV["timeout"], ""),
             "max_tokens": os.environ.get(LLM_ENV["max_tokens"], ""),
             "ready": "openai" in available(),
+            # 保存过 Key 却没在用(端点对不上等)时的原因,界面据此提示;正常为空串
+            "key_unused_reason": unused_key_reason(cfg),
             "env_locked": [f for f, v in LLM_ENV.items() if v in _ENV_LOCKED_AT_BOOT],
         },
         "llm_presets": LLM_PRESETS})
@@ -93,7 +103,7 @@ def engine_config_set():
             if fld in ("timeout", "max_tokens") and v:
                 if len(v) > 400 or not v.isascii() or not v.isdecimal() or int(v) <= 0:
                     return jsonify({"error": f"{fld} 需为正整数"}), 400
-            if fld == "base" and v and not v.startswith(("http://", "https://")):
+            if fld == "base" and v and not v.lower().startswith(("http://", "https://")):
                 return jsonify({"error": "端点地址须以 http:// 或 https:// 开头"}), 400
             if len(v) > 400:
                 return jsonify({"error": f"{fld} 不能超过 400 个字符"}), 400
@@ -103,13 +113,25 @@ def engine_config_set():
             else:
                 lm.pop(fld, None)
         # 地址和密钥属于同一配置。切换服务时不得沿用旧地址的密钥。
-        base = active if LLM_ENV["base"] in _ENV_LOCKED_AT_BOOT else lm.get("base", "")
-        if base and LLM_ENV["key"] in _ENV_LOCKED_AT_BOOT and base.rstrip("/") != active.rstrip("/"):
+        locked = LLM_ENV["base"] in _ENV_LOCKED_AT_BOOT
+        base = active if locked else lm.get("base", "")
+        if base and LLM_ENV["key"] in _ENV_LOCKED_AT_BOOT and not same_endpoint(base, active):
             return jsonify({"error": "请在部署环境中同时设置端点地址和 API Key"}), 400
-        if not base or not lm.get("base") and "key" not in patch:
-            lm.pop("key", None)
+        if locked and lm.get("key") and not lm.get("base"):
+            # 端点由部署环境指定而文件里没有端点:旧版本只存了 Key(它属于部署环境的端点),
+            # 或界面把端点留空了。把端点一并写进文件;但原先绑定在别的端点上的 Key 不能转给这个端点
+            if "key" in patch or not previous or same_endpoint(previous, active):
+                lm["base"], previous = active, previous or active
+            else:
+                lm.pop("key", None)
+        if "base" not in patch and "key" not in patch:
+            pass                                  # 只改模型、超时等:已保存的 Key 原样保留
+        elif not base:
+            if lm.get("key") and "key" in patch:  # 没有端点的 Key 不会被使用,不能回一个「保存成功」
+                return jsonify({"error": "请先填写端点地址"}), 400
+            lm.pop("key", None)                   # 端点清空:它的 Key 一并清除
         elif lm.get("key"):
-            if "key" not in patch and str(lm.get("base")).rstrip("/") != previous.rstrip("/"):
+            if "key" not in patch and not same_endpoint(lm.get("base"), previous):
                 return jsonify({"error": "更换端点地址时须同时提供对应的 API Key"}), 400
             if "key" in patch:
                 lm["base"] = base
@@ -133,7 +155,10 @@ def engine_config_set():
             if val: ks[var] = val
             else:
                 ks.pop(var, None)
-    _save_engine_cfg(cfg)
+    try:
+        _save_engine_cfg(cfg)
+    except StoreCorruptError:
+        return jsonify({"error": "引擎配置文件已损坏，为避免覆盖原有内容未保存；请联系管理员检查该文件"}), 503
     for var in changed_keys:
         os.environ.pop(var, None)
     _apply_engine_cfg(cfg)
@@ -152,15 +177,43 @@ def _endpoint_and_key(b):
     saved_base = (os.environ.get(LLM_ENV["base"]) or "").strip().rstrip("/")
     base = str(b.get("base") or saved_base).strip().rstrip("/")
     key = str(b.get("key") or "").strip()
-    if not key and base and base == saved_base:
+    same = bool(base) and same_endpoint(base, saved_base)
+    if not key and same:
         key = os.environ.get(LLM_ENV["key"], "")
     if not base or not key:
-        if base and base != saved_base and os.environ.get(LLM_ENV["key"]):
+        if base and not same and os.environ.get(LLM_ENV["key"]):
             return base, "", "该端点不是已保存的端点,请填写它的 API Key(已保存的 Key 只用于已保存的端点)"
         return base, key, "端点地址与 API Key 缺一不可"
-    if not base.startswith(("http://", "https://")):
+    if not base.lower().startswith(("http://", "https://")):
         return base, key, "端点地址须以 http:// 或 https:// 开头"
     return base, key, ""
+
+
+MODEL_ID_MAX = 128
+
+
+def _failure(exc, what):
+    """把访问端点的失败归成几类说给用户;对方返回的内容和异常原文只进服务端日志
+    (可能带出内网地址、对方的报错页,甚至回显的请求头)。"""
+    status = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+    reason = getattr(exc, "reason", None)
+    if status in (401, 403):
+        error = f"认证失败(HTTP {status})：请核对 API Key"
+    elif status is not None and 300 <= status < 400:
+        error = f"端点返回了跳转(HTTP {status})，为保护 API Key 没有跟随；请填写最终的端点地址"
+    elif status is not None:
+        error = f"端点返回了错误(HTTP {status})：请核对端点地址、模型名和服务状态"
+    elif isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+        error = "超时：端点在限定时间内没有答复"
+    elif isinstance(exc, ValueError):          # 含 JSON 解析失败、内容超过读取上限
+        error = "返回格式不符：端点返回的不是预期的 JSON，请核对端点地址"
+    elif isinstance(exc, OSError):             # URLError、连接被拒、域名解析失败
+        error = "地址不可达：无法连接到该端点，请核对地址和网络"
+    else:
+        error = "请求失败，详情见服务端日志"
+    _LOG.warning("%s失败:%s(%s)", what, error, type(exc).__name__)
+    _LOG.debug("%s失败详情", what, exc_info=exc)
+    return {"error": error, **({} if status is None else {"status": status})}
 
 
 def _bounded_timeout(value, default=60, ceiling=300):
@@ -196,17 +249,10 @@ def engine_llm_test():
                                           "Content-Type": "application/json"})
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=_bounded_timeout(b.get("timeout") or 60)) as r:
-            d = json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        body_txt = ""
-        try: body_txt = e.read().decode("utf-8", "ignore")[:200]
-        except Exception: pass
-        return jsonify({"ok": False, "ms": int((time.time() - t0) * 1000),
-                        "error": f"HTTP {e.code}", "detail": _mask_in_text(body_txt, key)})
+        with openai_runtime.open_endpoint(req, timeout=_bounded_timeout(b.get("timeout") or 60)) as r:
+            d = json.loads(openai_runtime.read_limited(r, openai_runtime.MAX_CHAT_BYTES))
     except Exception as e:
-        return jsonify({"ok": False, "ms": int((time.time() - t0) * 1000),
-                        "error": f"{type(e).__name__}: {_mask_in_text(str(e)[:200], key)}"})
+        return jsonify({"ok": False, "ms": int((time.time() - t0) * 1000), **_failure(e, "连接测试")})
     choices = d.get("choices") if isinstance(d, dict) else None
     choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
     msg = choice.get("message")
@@ -237,16 +283,16 @@ def engine_llm_models():
         return jsonify({"models": [], "error": _err}), 400
     req = urllib.request.Request(base + "/models", headers={"Authorization": "Bearer " + key})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            d = json.loads(r.read())
+        with openai_runtime.open_endpoint(req, timeout=20) as r:
+            d = json.loads(openai_runtime.read_limited(r, openai_runtime.MAX_MODELS_BYTES))
     except Exception as e:
-        return jsonify({"models": [], "error": "%s: %s" % (type(e).__name__,
-                                                           _mask_in_text(str(e)[:160], key))})
+        return jsonify({"models": [], **_failure(e, "模型列表")})
     models = d.get("data") if isinstance(d, dict) else None
     if not isinstance(models, list):
         return jsonify({"models": [], "error": "服务返回的模型列表格式无效，请手动填写模型名。"})
-    ids = sorted({m["id"].strip() for m in models
-                  if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"].strip()})
+    # 模型名来自对方服务:只收长度合理、全是可见字符的,免得把任意长的内容原样转给页面
+    ids = sorted({name for m in models if isinstance(m, dict) and isinstance(m.get("id"), str)
+                  and (name := m["id"].strip()) and len(name) <= MODEL_ID_MAX and name.isprintable()})
     if models and not ids:
         return jsonify({"models": [], "error": "列表中没有有效的模型名，请手动填写。"})
     return jsonify({"models": ids[:200], "count": len(ids)})

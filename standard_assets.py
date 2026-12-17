@@ -28,7 +28,7 @@ def clear_cache():
 
 
 def _manifest():
-    with open(MANIFEST_PATH, encoding="utf-8") as fh:
+    with open(MANIFEST_PATH, encoding="utf-8-sig") as fh:          # 带 BOM 的清单照常读取
         value = json.load(fh)
     if not isinstance(value, dict) or value.get("schema_version") != 1 or not isinstance(value.get("assets"), dict):
         raise ValueError("标准资产 manifest 格式无效")

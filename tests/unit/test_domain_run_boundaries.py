@@ -2,7 +2,6 @@
 
 import json
 import sqlite3
-from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -75,10 +74,6 @@ def test_design_executor_restores_adaptation_and_services_both_queues(tmp_path):
     worker.stop_event.clear()
     design, app = Mock(), Mock()
     worker.service, worker.application = design, app
-    app.runs.recover_interrupted.return_value = ["old"]
-    app.runs.get_run.return_value = {"session_ref": {"id": "session"}}
-    app._atomic.return_value = nullcontext("conn")
-    app._get.return_value = {"status": "running", "revision": 4}
     design.claim_next.side_effect = [{"run_id": "first"}, None]
     app.claim_next.return_value = {"run_id": "second"}
     app.execute.side_effect = lambda _: worker.stop_event.set()
@@ -87,7 +82,9 @@ def test_design_executor_restores_adaptation_and_services_both_queues(tmp_path):
         assert worker.stop_event.wait(3)
     finally:
         worker.stop()
-    app._put.assert_called_once_with("conn", {"status": "interrupted", "revision": 5})
+    # 适配记录的中断收尾由 ApplicationService.recover_interrupted 在同一事务内完成。
+    design.recover_interrupted.assert_called_once_with()
+    app.recover_interrupted.assert_called_once_with()
     design.execute.assert_called_once_with("first")
     app.execute.assert_called_once_with("second")
 

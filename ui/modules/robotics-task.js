@@ -45,6 +45,9 @@
     return missing.length?missing.join('；')+'。':null;
   }
   const prefix = '/api/robotics/tasks';
+  // 刷新失败后的重试间隔,与设计页(robotics-design.js)一致;用完后保持最后一档。
+  const READ_RETRY_DELAYS=[2000,4000,5000,5000,5000];
+  const refreshDelay=failures=>failures>0?READ_RETRY_DELAYS[Math.min(failures,READ_RETRY_DELAYS.length)-1]:1000;
   async function requestBody(fetcher,url,options,readBody){
     const abort=new AbortController();let rejectPending;
     const canceled=new Promise((_,reject)=>{rejectPending=reject;});
@@ -65,15 +68,15 @@
     return requestBody(fetcher,url,options,async response=>{
       let body;
       try {body=await response.json();} catch(_){throw new Error(`请求失败（HTTP ${response.status}），请稍后重试。`);}
-      if(!response.ok)throw Object.assign(new Error(body.error?.message || `请求失败（HTTP ${response.status}）`),{code:body.error?.code});
+      if(!response.ok)throw Object.assign(new Error(body.error?.message || `请求失败（HTTP ${response.status}）`),{code:body.error?.code,status:response.status});
       return body;
     });
   }
   function createController(options={}){
     const fetcher=options.fetch || global.fetch.bind(global), emit=options.onChange || (()=>{}),
       requestId=options.requestId || (()=>global.dmRequestId());
-    let state={session:null,answers:{},noteDrafts:{},notice:null,error:null,busy:false}, generation=0,dead=false,lastRequest=null,pending=null;
-    const snapshot=()=>copy(state), notify=()=>{if(!dead)emit(snapshot());};
+    let state={session:null,answers:{},noteDrafts:{},notice:null,error:null,busy:false}, generation=0,dead=false,lastRequest=null,pending=null,polling=null,refreshFailures=0;
+    const snapshot=()=>copy(state), notify=meta=>{if(!dead)emit(snapshot(),meta);};
     async function request(url,options={}){
       const abort=new AbortController();pending=abort;
       try{return await json(fetcher,url,{...options,signal:abort.signal});}
@@ -93,7 +96,7 @@
       return state.session;
     }
     async function load(ref,sid,admission){
-      const token=++generation;pending?.abort();state={session:null,answers:{},noteDrafts:{},notice:null,error:null,busy:true};notify();
+      const token=++generation;pending?.abort();polling?.abort();state={session:null,answers:{},noteDrafts:{},notice:null,error:null,busy:true};notify();
       try{
         const result=sid?await request(prefix+'/'+encodeURIComponent(sid)):
           await request(prefix,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...ref,request_id:admission || requestId()})});
@@ -104,6 +107,30 @@
         state.session=result;savedAnswers();
       }catch(error){return finishRequest(token,{error});}
       return finishRequest(token);
+    }
+    /* 任务运行期间的定时刷新:只读取,不清空页面状态。restore() 会先把会话与未保存的填写内容清掉再重绘,
+       每秒调用一次时用户刚填的值和输入焦点都会丢。这里版本号与状态都没变就什么也不动;
+       读取失败保留上一份会话,由调用方按 READ_RETRY_DELAYS 退避后再试。 */
+    async function refresh(){
+      if(dead || state.busy || !state.session)return null;
+      const token=generation, before=state.session, sid=before.session_id, abort=new AbortController();
+      polling?.abort();polling=abort;
+      try{
+        const result=await json(fetcher,prefix+'/'+encodeURIComponent(sid),{signal:abort.signal});
+        if(dead || token!==generation || state.busy || state.session!==before)return {stale:true};
+        if(result.session_id!==sid || result.ontology_id!==before.ontology_id)throw Object.assign(new Error('返回的任务身份不匹配。'),{status:409});
+        refreshFailures=0;
+        if(result.revision===before.revision && result.status===before.status)return {changed:false,failures:0};
+        state.session=result;savedAnswers();notify({refresh:true});
+        return {changed:true,failures:0};
+      }catch(err){
+        if(dead || token!==generation || state.busy || state.session!==before)return {stale:true};
+        // 任务已删除、无权读取或身份不符:重试不会好转,停止轮询并如实提示(超时、限流和服务端故障仍自动重试)
+        const status=Number(err?.status)||0;
+        if(status>=400 && status<500 && status!==408 && status!==429)
+          return {changed:false,failures:++refreshFailures,fatal:true,message:err.code==='not_found'||status===404?'该任务已不存在，请重新打开任务列表。':(err.message||'无法读取该任务。')};
+        return {changed:false,failures:++refreshFailures};
+      }
     }
     async function submit(operation,args){
       if(dead || state.busy || !state.session)return;
@@ -142,7 +169,7 @@
       }catch(error){return finishRequest(token,{error,operation});}
       return finishRequest(token);
     }
-    return {snapshot,open:(ref,admission)=>load(ref,null,admission),restore:(sid,ref)=>load(ref,sid),
+    return {snapshot,open:(ref,admission)=>load(ref,null,admission),restore:(sid,ref)=>load(ref,sid),refresh,
       setAnswer(id,answer){if(answer==null)delete state.answers[id];else state.answers[id]=copy(answer);},
       send:text=>submit('messages',{text}),
       save:()=>{
@@ -157,7 +184,7 @@
       setNote(kind,text){state.noteDrafts[kind]=text;},
       saveNotes:()=>submit('notes',{notes:Object.entries(state.noteDrafts).filter(([,text])=>text.trim()).map(([kind,text])=>({kind,text}))}),
       dismissError(){state.error=null;notify();},
-      dispose(){dead=true;generation++;pending?.abort();}
+      dispose(){dead=true;generation++;pending?.abort();polling?.abort();}
     };
   }
   let active=null;
@@ -430,10 +457,42 @@
       }
       if(s.write_frozen){const warning=global.document.createElement('p');warning.setAttribute('role','status');warning.textContent=s.lifecycle?.state==='deleted'?'本体已移到回收站。当前任务保留为历史，恢复后请重新检查本体再继续。':'本体已恢复，请重新检查并明确新建任务。';host.prepend(warning);host.querySelectorAll('button,input,textarea,select').forEach(el=>{el.disabled=true;});}
       clearTimeout(view.timer);
-      if(s.status==='running'&&!state.busy)view.timer=setTimeout(()=>{if(active===view)view.controller.restore(s.session_id);},1000);
+      if(s.status==='running'&&!state.busy)poll(1000);
+    }
+    // 轮询运行中的任务。有变化时 refresh 会触发重绘,由重绘决定是否继续;没变化或读取失败时页面原样不动,只约下一次。
+    function poll(delay){
+      clearTimeout(view.timer);
+      view.timer=setTimeout(async()=>{
+        if(active!==view)return;
+        const result=await view.controller.refresh();
+        if(active!==view || !result || result.changed || result.stale)return;
+        if(result.fatal){refreshIssue(true,result.message+' 已停止自动刷新。');return;}
+        refreshIssue(result.failures>=3);
+        poll(refreshDelay(result.failures));
+      },delay);
+    }
+    function refreshIssue(show,text){
+      let el=host.querySelector('[data-refresh-issue]');
+      if(!show){el?.remove();return;}
+      if(!el){
+        el=global.document.createElement('p');el.setAttribute('role','status');el.setAttribute('data-refresh-issue','');host.prepend(el);
+      }
+      el.textContent=text||'暂时读不到任务的最新进度，正在自动重试；已填写的内容不受影响。';
+    }
+    // 刷新引起的重绘:把焦点、光标和正在输入但尚未提交的值还给同一个输入框。
+    function renderRefreshed(state){
+      const el=global.document.activeElement;
+      const keep=el&&el.id&&host.contains(el)&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)&&el.type!=='file'
+        ?{id:el.id,value:el.value,start:el.selectionStart,end:el.selectionEnd}:null;
+      render(state);
+      const next=keep&&active===view?global.document.getElementById(keep.id):null;
+      if(!next || next.disabled || !host.contains(next))return;
+      if(next.type!=='checkbox' && next.value!==keep.value){next.value=keep.value;next.dispatchEvent(new global.Event('input',{bubbles:true}));}
+      next.focus({preventScroll:true});
+      try{if(keep.start!=null)next.setSelectionRange(keep.start,keep.end);}catch(_){}
     }
     function showError(message){const el=global.document.createElement('p');el.setAttribute('role','alert');el.textContent=message;host.prepend(el);}
-    view.controller=createController({onChange:render});
+    view.controller=createController({onChange:(state,meta)=>meta?.refresh?renderRefreshed(state):render(state)});
     async function loadTask(){
       if(active!==view)return;
       if(params.get('session'))await view.controller.restore(params.get('session'),params.get('asset') && params.get('version')?{ontology_id:params.get('asset'),version_id:params.get('version'),mode:params.get('mode')||'real'}:null);
@@ -464,5 +523,5 @@
     host.prepend(wrap);wrap.querySelector('button').onclick=()=>{wrap.querySelector('form').hidden=false;};
     wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=new FormData(e.currentTarget);form.set('mode','real');form.set('request_id',global.dmRequestId());try{const r=await json(global.fetch.bind(global),'/api/robotics/imports',{method:'POST',body:form});global.location.hash=link(r.ontology_id,r.version_id,r.mode);}catch(err){const p=wrap.querySelector('[role=alert]');p.hidden=false;p.textContent=err.message;}};
   }
-  global.RoboticsTask={createController,page,link,importButton,displayLabel,renderTree};
+  global.RoboticsTask={createController,page,link,importButton,displayLabel,renderTree,refreshDelay};
 })(window);

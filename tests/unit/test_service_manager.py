@@ -6,6 +6,17 @@ import pytest
 from scripts import service
 
 
+def _sqlite(path):
+    import sqlite3
+    from contextlib import closing
+
+    path.unlink(missing_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE t(x)")
+        db.commit()
+    return path
+
+
 def test_environment_is_literal_and_error_does_not_disclose_value(tmp_path):
     path = tmp_path / ".env"
     path.write_text('export MODEL="local model" # comment\nKEY=$(touch_marker)\nEMPTY=\n')
@@ -61,8 +72,7 @@ def test_invalid_restart_configuration_preserves_running_service(tmp_path, monke
 
 
 def test_valid_restart_keeps_configured_target_and_stop_start_order(tmp_path, monkeypatch):
-    db = tmp_path / "source.db"
-    db.write_bytes(b"")
+    db = _sqlite(tmp_path / "source.db")
     path = tmp_path / ".env"
     path.write_text(f'DATAMIND_DB="{db}"\nDATAMIND_PORT=18092\n')
     monkeypatch.setattr(service.sys, "argv", ["service.py", "restart", "--env-file", str(path)])
@@ -89,7 +99,7 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setenv("DATAMIND_HOST", "127.0.0.1")
     monkeypatch.setenv("DATAMIND_PORT", "8092")
     env = service.service_env(tmp_path / ".env")
-    (tmp_path / "local.db").touch()
+    _sqlite(tmp_path / "local.db")
     (tmp_path / "server.py").write_text("release=1")
     sock = MagicMock()
     sock.return_value.__enter__.return_value.connect_ex.return_value = 1
@@ -162,8 +172,10 @@ def test_start_waits_for_database_and_reports_code_changes(deployment, monkeypat
     monkeypatch.setattr(service, "urlopen", Mock(side_effect=OSError("stopped")))
     with pytest.raises(RuntimeError, match="different address"):
         service.start({**deployment, "DATAMIND_PORT": "8093"})
-    with pytest.raises(RuntimeError, match="not ready"):
-        service.start(deployment)
+    # 服务是自己的且还活着,只是就绪检查没有答复:重复 start 仍然成功,只给出提醒
+    service.start(deployment)
+    shown = capsys.readouterr()
+    assert not json.loads(shown.out)["database_ready"] and "Warning" in shown.err
     assert not service.get_status()["database_ready"]
     assert service.subprocess.run.call_count == 1
     (tmp_path / "server.py").write_text("release=2")
@@ -219,9 +231,25 @@ def test_restart_rejects_unreadable_database_or_busy_new_port_before_stop(deploy
     database.write_bytes(b"invalid sqlite header")
     assert service.main() == 1
     assert database.read_bytes() == b"invalid sqlite header"
-    database.write_bytes(b"")
-    service.socket.socket.return_value.__enter__.return_value.connect_ex.return_value = 0
-    assert service.main() == 1
+    for empty_or_foreign in (b"", b"SQLite format 3"):       # 0 字节文件、头不完整的文件都不算数据库
+        database.write_bytes(empty_or_foreign)
+        assert service.main() == 1
+        with pytest.raises(ValueError, match="empty or not a SQLite"):
+            service._check_database(deployment)
+    database.write_bytes(b"SQLite format 3\x00" + b"damaged" * 20)
+    with pytest.raises(ValueError, match="schema"):
+        service._check_database(deployment)
+    database.unlink()
+    database.mkdir()
+    with pytest.raises(ValueError, match="does not exist"):
+        service._check_database(deployment)
+    database.rmdir()
+    _sqlite(database)
+    service._check_database(deployment)
+    monkeypatch.setattr(service.Path, "open", lambda *a, **k: (_ for _ in ()).throw(PermissionError("denied")))
+    with pytest.raises(ValueError, match="Cannot read"):
+        service._check_database(deployment)
+    monkeypatch.undo()
 
 
 @pytest.mark.parametrize("resource", ["skills_seed/demo/SKILL.md", "drivers/Bridge.java",
@@ -232,3 +260,33 @@ def test_service_tracks_runtime_resources(deployment, tmp_path, resource):
     file.parent.mkdir(parents=True)
     file.write_text("first")
     assert service.source_digest() != before
+
+
+@pytest.mark.parametrize("line,value", [
+    ("K=sk-ab#cd", "sk-ab#cd"),
+    ("K=http://h/x#frag", "http://h/x#frag"),
+    ("K=value # note", "value"),
+    ("K=value\t# note", "value"),
+    ("K=# only a comment", ""),
+    ("K=  # only a comment", ""),
+    ('K="a # b" # note', "a # b"),
+    ("K='a # b'#c", "a # b#c"),
+    ('K="quote \\" # still inside"', 'quote " # still inside'),
+    ("K=a\\ #b", "a #b"),
+    ("K='it''s'", "its"),
+])
+def test_hash_is_a_comment_only_after_unquoted_whitespace(tmp_path, line, value):
+    path = tmp_path / ".env"
+    path.write_text(line + "\n")
+    assert service.read_env(path) == {"K": value}
+
+
+def test_ipv6_loopback_is_a_local_service_host(deployment, tmp_path):
+    config = tmp_path / ".env"
+    for host in ("::1", "[::1]", "localhost", "127.0.0.2"):
+        config.write_text(f"DATAMIND_HOST={host}")
+        assert service.service_env(config)["DATAMIND_HOST"] == host
+    for host in ("0.0.0.0", "::", "10.0.0.1"):
+        config.write_text(f"DATAMIND_HOST={host}")
+        with pytest.raises(ValueError):
+            service.service_env(config)

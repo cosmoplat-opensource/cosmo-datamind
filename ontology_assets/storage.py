@@ -15,6 +15,13 @@ _TRANSACTION_FILES = ContextVar('asset_transaction_files', default=None)
 
 class Connection(sqlite3.Connection):
     write_intent = False
+
+
+class NotFound(KeyError):
+    """登记的资产、版本、来源或运行不存在。
+
+    与普通 KeyError 区分开:前者对外是 404,后者是程序缺陷,不能被当成“未找到”掩盖。
+    """
 SCHEMA = (
     """CREATE TABLE assets (
         ontology_id TEXT PRIMARY KEY, name TEXT NOT NULL, domain TEXT NOT NULL,
@@ -110,6 +117,20 @@ class Storage:
                     raise ValueError("只读检查不支持此 schema，且不会执行迁移。")
             return
         self.root.mkdir(parents=True, exist_ok=True)
+        # 先只读核对:schema 已是当前版本时不拿写锁,构造存储对象不再排在其他写入之后。
+        if self._schema_version() != SCHEMA_VERSION:
+            self._migrate()
+
+    def _schema_version(self):
+        # 日志模式保持默认的回滚日志,不启用 WAL:本仓每个事务新开并关闭一个连接,
+        # 在随附的 SQLite 3.51 上,多线程对同一文件并发开/关 WAL 连接会在库内部互斥量上死锁(实测)。
+        conn = sqlite3.connect(confine(self.root, "domain.sqlite3"), timeout=30)
+        try:
+            return conn.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            conn.close()
+
+    def _migrate(self):
         with self.transaction(write=True) as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:

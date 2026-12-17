@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from pathlib import Path
 
@@ -16,10 +17,35 @@ PATH_DEFAULTS = {
 
 def configured_path(key, env=None, root=ROOT):
     """相对路径以仓库根目录为准。保留显式文件名，不因路径不存在而切换到示例库。"""
-    value = (os.environ if env is None else env).get(key)
-    if not value or not value.strip():
+    # 去掉首尾空白和成对引号:DATAMIND_DB=" /data/prod.db" 原样使用会变成仓库下的相对路径
+    value = _unquoted((os.environ if env is None else env).get(key))
+    if not value:
         value = PATH_DEFAULTS[key]
     return os.path.abspath(root / Path(value).expanduser())
+
+
+def _unquoted(value):
+    value = (value or "").strip()
+    while len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].strip()
+    return value
+
+
+def bracket_host(host):
+    """拼 host:port 时 IPv6 地址要加方括号,否则 ::1:8092 无法解析。"""
+    host = (host or "").strip()
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
+def is_loopback_host(host):
+    """监听地址是否只对本机开放。主机名只认 localhost,其余一律按对外开放处理。"""
+    host = (host or "").strip().strip("[]").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def listen_port():
@@ -34,9 +60,7 @@ def _default_base():
     host = os.environ.get("DATAMIND_HOST") or "localhost"
     if host in ("0.0.0.0", "::", "[::]"):
         host = "localhost"
-    elif ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    return f"http://{host}:{listen_port()}"
+    return f"http://{bracket_host(host)}:{listen_port()}"
 
 
 def service_url():

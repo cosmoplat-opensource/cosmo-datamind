@@ -146,6 +146,14 @@ class _Projection:
             target_kind = 'CartesianPose'
         if target is not None:
             self.parameter(target, 'rawValue', target_kind)
+            # 与生成闸门同一条件:位姿被改动后待复核时,配置须重新确认(确认配置时一并确认这组数值);
+            # 被驳回的位姿须先改值。
+            pose = str(self.graph.value(target, S.confirmationStatus))
+            if pose == 'needs_review' and not any(
+                    item["kind"] == "confirmation" and item["entity_iri"] == str(entity) for item in self.items.values()):
+                self.add('confirmation', entity, 'confirmationStatus', '所引用的位姿或关节值已修改，请核对后重新确认该配置。')
+            elif pose == 'rejected':
+                self.add('parameter', target, 'rawValue', '该数值已被驳回，请填写修正后的值。')
 
     def applicability(self, part_type, slot, kind, implementation):
         required = {'kind': kind, 'implementation': str(implementation), 'part_type': str(part_type)}
@@ -178,10 +186,13 @@ class _Projection:
             slots = {slot for parent in carriers for slot in self.graph.objects(parent, S.hasSlot)}
             slot = self.choose('slot', slots)
             # The existing grounding allows only this relationship-based inference.
-            parents = [entity for entity in carriers if (entity, S.hasSlot, slot) in self.graph
+            # slot 为 None 时不能进图查询:rdflib 把 None 当通配符,会误把任意带放置位的载具当成唯一归属。
+            parents = [] if slot is None else [entity for entity in carriers if (entity, S.hasSlot, slot) in self.graph
                        and (entity, RDF.type, S.Carrier) in self.graph]
             if len(parents) == 1:
                 carrier = parents[0]
+            elif slot is None:
+                carrier = None  # 先明确放置位;已在上面登记了澄清问题。
             else:
                 carrier = self.choose('carrier', carriers)
         else:

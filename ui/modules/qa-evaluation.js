@@ -1,6 +1,8 @@
 /* 业务题同时报告题设判分和取数范围。旧记录没有参考查询时沿用题设判分。 */
 let QE_TIMER=null;
-let qeVersion=0,qeCheckVersion=0;
+// qeVersion 管页面装载与进度轮询;qeViewVersion 只管「未完成评测」视图的请求,两者互不作废。
+let qeVersion=0,qeCheckVersion=0,qeViewVersion=0;
+const QE_RETRY_DELAYS=[4000,8000,16000,30000];
 
 async function qeCheck(){
  const version=++qeCheckVersion,out=$('#qe_coverage');
@@ -19,33 +21,51 @@ async function qeCheck(){
   '<div class="muted">按题核对检索结果，不调用模型，不计入问数成绩。</div>'+
   '<details><summary>逐题查看</summary><table><thead><tr><th>题目</th><th>A 组</th><th>B 组</th><th>C 组</th></tr></thead><tbody>'+rows+'</tbody></table></details>';
 }
+// 「查看未完成的评测」按钮的文字只由 dataset.open 决定,所有改动状态的地方都经这里刷新。
+function qeAttemptLabel(){
+ const button=$('#qe_attempt');
+ button.textContent=button.dataset.open==='true'?'返回上次完整结果':'查看未完成的评测';
+}
 async function qeLoad(){
  ++qeCheckVersion;
  $('#qe_coverage').hidden=true;
  $('#qe_check').disabled=false;
  $('#qe_run').disabled=true;
  const version=++qeVersion;
+ ++qeViewVersion;
  clearTimeout(QE_TIMER);
  $('#qe_attempt').dataset.open='';
+ qeAttemptLabel();
  const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
  if(version!==qeVersion)return;
  qeRender(data);
  qePoll(version);
 }
-async function qePoll(version=qeVersion, refresh=false){
+async function qePoll(version=qeVersion, refresh=false, failures=0){
  clearTimeout(QE_TIMER);
  const st=await J('/api/eval/status').catch(()=>({error:'无法读取评测状态'}));
  if(version!==qeVersion)return;
- $('#qe_run').disabled=!!st.running||!!st.error||st.ready===false;
+ if(st.error){
+  // 状态读不到时不知道是否仍在评测:按钮保持原样,隔一会儿自动重读(4→8→16→30 秒),恢复后照常更新。
+  const wait=QE_RETRY_DELAYS[Math.min(failures,QE_RETRY_DELAYS.length-1)];
+  $('#qe_status').textContent=`${st.error}，${wait/1000} 秒后自动重试。`;
+  QE_TIMER=setTimeout(()=>qePoll(version,refresh,failures+1),wait);
+  return;
+ }
+ $('#qe_run').disabled=!!st.running||st.ready===false;
  const toggle=$('#qe_attempt');
  toggle.hidden=!st.incomplete;
- toggle.textContent='查看未完成的评测';
- $('#qe_status').textContent=st.error||st.notice||(st.ready===false?'当前没有可用模型，请先在引擎设置中配置。':st.running
+ if(!st.incomplete)toggle.dataset.open='';
+ qeAttemptLabel();
+ $('#qe_status').textContent=st.notice||(st.ready===false?'当前没有可用模型，请先在引擎设置中配置。':st.running
   ?`运行中 · ${st.done}/${st.total} · ${st.progress}`
   :st.progress==='完成'?'上轮开始时间　'+(st.started||''):st.progress||'');
  if(refresh&&!st.running){
   const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
   if(version!==qeVersion)return;
+  ++qeViewVersion;
+  toggle.dataset.open='';
+  qeAttemptLabel();
   qeRender(data);
  }
  if(st.running)QE_TIMER=setTimeout(()=>qePoll(version,true),4000);
@@ -53,20 +73,24 @@ async function qePoll(version=qeVersion, refresh=false){
 async function qeAttempt(){
  const button=$('#qe_attempt');
  if(button.dataset.open==='true'){button.dataset.open='';return qeLoad();}
- const version=++qeVersion;
+ // 查看未完成记录只换下方的表格,不能动 qeVersion:否则正在进行的进度轮询会被判为过期而停住。
+ const page=qeVersion,view=++qeViewVersion;
  const data=await J('/api/eval/results?attempt=incomplete').catch(()=>({error:'无法读取评测记录'}));
- if(version!==qeVersion)return;
+ if(page!==qeVersion||view!==qeViewVersion)return;
  button.dataset.open='true';
- button.textContent='返回上次完整结果';
+ qeAttemptLabel();
  qeRender(data);
 }
 async function qeRun(){
  const model=$('#qe_model').value.trim();
  const repeats=+$('#qe_repeats').value||1;
  const version=++qeVersion;
+ ++qeViewVersion;
  clearTimeout(QE_TIMER);
  $('#qe_run').disabled=true;
  $('#qe_attempt').hidden=true;
+ $('#qe_attempt').dataset.open='';
+ qeAttemptLabel();
  const data=await J('/api/eval/run',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(model?{model,repeats}:{repeats})}).catch(e=>({error:String(e)}));
  if(version!==qeVersion)return;

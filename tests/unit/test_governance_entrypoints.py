@@ -43,7 +43,8 @@ def test_busy_and_invalid_records_have_distinct_errors(tmp_path, monkeypatch):
     with pytest.raises(server._ReadProblem) as problem:
         server._read_record(target)
     assert problem.value.code == 503 and "暂时被占用" in str(problem.value)
-    assert attempts == [target] * 3
+    # 文件缺失与被占用分开计数：一次缺失重试之后，占用仍有完整的三次机会
+    assert attempts == [target] * 4
 
 
 def test_broken_registry_prevents_query_without_disclosing_source(shop):

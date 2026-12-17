@@ -2,7 +2,7 @@
 
 > 引用的开发中间材料仅保留本地副本；历史记录不代表当前版本已验证。
 
-- **状态 / Status**：accepted。公共框架于 2026-11-12 完成交付确认，范围见 [IR-025](../iterations/IR-025-application-contract-registry.md)。
+- **状态 / Status**：accepted（用户确认核心流程，并继续进入 T02；实现未交付）。
 - **日期 / Date**：2026-11-12。
 - **关联 / Refs**：[IR-025](../iterations/IR-025-application-contract-registry.md)、总方案（本地材料）。
 

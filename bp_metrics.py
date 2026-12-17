@@ -90,12 +90,21 @@ def metric_status():
                 metric_contract.compile_sql(m)
             except ValueError as exc:
                 return jsonify({"error": f"计算规则无法编译:{exc}"}), 400
+        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+        previous = m.get("status") if m.get("status") in metric_contract.STATUSES else "candidate"
+        # 每次人工改状态都追加一条留痕(谁、何时、从什么改到什么、理由);停用和撤回目前页面
+        # 不强制填写操作人,没填时如实记为空,不拦截
+        history = m["status_history"] if isinstance(m.get("status_history"), list) else []
+        history.append({"by": reviewer, "at": now, "from": previous, "to": status, "reason": reason})
+        m["status_history"] = history[-metric_contract.STATUS_HISTORY_LIMIT:]
         m["status"] = status
         m["candidate"] = status == "candidate"
         if status == "certified":
-            m["certified_by"], m["certified_at"] = reviewer, time.strftime("%Y-%m-%dT%H:%M:%S")
-        else:
-            m.pop("certified_by", None); m.pop("certified_at", None)
+            m["certified_by"], m["certified_at"] = reviewer, now
+        elif m.get("certified_by"):
+            # 停用或撤回后不再显示为「现任确认人」,但是谁确认过不能抹掉
+            m["previous_certified_by"] = m.pop("certified_by")
+            m["previous_certified_at"] = m.pop("certified_at", "")
         if reason: m["review_reason"] = reason
         _deps["write_json"](wp, ir)
     return jsonify({"graph": key, "metric": name, "layer": layer, "status": status})
@@ -112,8 +121,11 @@ def metric_adjudicate():
             return err
         ir = deepcopy(ir)
     previous_version = metric_contract.model_version(ir)
-    # 数据源缺省取构建清单记录的来源,再退到示例主库;外部库或不存在则如实拒绝
-    source = body.get("source") or ((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo"
+    # 数据源取构建清单记录的来源,没有记录时是示例主库;外部库或不存在则如实拒绝。
+    # 请求里的 source 只能与之一致:拿别的库的数据核验这张图谱的指标,结论会被当成它自己的保存下来
+    source = ((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo"
+    if body.get("source") not in (None, "", source):
+        return jsonify({"error": "指定的数据源与该图谱构建时使用的数据源不一致，不能用它核验"}), 400
     db = _deps["db_for_source"](source)
     if not db: return jsonify({"error": f"数据源「{source}」不可用(外部库或不存在)"}), 400
     out = metric_pipeline.readjudicate(db, ir)

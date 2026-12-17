@@ -6,7 +6,9 @@
 可能与统计时长、业务周期或对象匹配规则有关。
 """
 import json
+import logging
 import os
+import tempfile
 import threading
 import time
 
@@ -17,13 +19,26 @@ def _path(workdir):
     return os.path.join(workdir, "ont_usage.json")
 
 
-def _load(workdir):
+class _Unreadable(Exception):
+    """统计文件存在但读不出来。"""
+
+
+def _load(workdir, strict=False):
+    """文件不存在 → 空统计。文件存在却读不出:报表按空统计展示;strict(读了要写回)时抛出,
+    由 record 放弃这一次记录——照空统计写回会把累计的数字清零。utf-8-sig:带 BOM 的文件照常读。"""
     try:
-        with open(_path(workdir), encoding="utf-8") as f:
+        with open(_path(workdir), encoding="utf-8-sig") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except Exception:
+        if isinstance(d, dict):
+            return d
+    except FileNotFoundError:
         return {}
+    except Exception:
+        pass
+    logging.getLogger(__name__).warning("使用统计文件无法读取,原文件未改动;修复或移走后恢复记录")
+    if strict:
+        raise _Unreadable()
+    return {}
 
 
 def record(workdir, graph, object_keys, kind="query"):
@@ -35,17 +50,22 @@ def record(workdir, graph, object_keys, kind="query"):
         return
     try:
         with _LOCK:
-            d = _load(workdir)
+            d = _load(workdir, strict=True)
             g = d.setdefault(graph or "_", {})
             for k in set(object_keys):
                 e = g.setdefault(k, {"query": 0, "diagnose": 0, "action": 0, "last": ""})
                 if kind in e:
                     e[kind] += 1
                 e["last"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            tmp = _path(workdir) + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(d, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, _path(workdir))      # 原子替换,避免读到半截文件
+            # 临时文件名每次不同:固定的 .tmp 名字可能被预先放好的文件或链接占用
+            fd, tmp = tempfile.mkstemp(prefix="ont_usage.", suffix=".tmp", dir=workdir)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(d, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, _path(workdir))      # 原子替换,避免读到半截文件
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
     except Exception:
         pass
 

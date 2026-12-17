@@ -5,6 +5,7 @@
 .eg-fields{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:14px 8px;max-width:925px;font-size:14px;padding:8px 0}
 .eg-fields label{font-weight:500}
 .eg-fields .muted{font-size:14px;line-height:1.5}
+.eg-warn{margin:0 0 10px;padding:8px 10px;border-radius:4px;background:#fdf1e3;color:#92400e;font-size:14px;line-height:1.5;max-width:925px}
 .eg-fields div>.muted:not(:empty){margin-top:3px}
 .eg-fields input,.eg-fields select{min-width:0;max-width:100%}
 #eg_l_base,#eg_l_key{width:100%}
@@ -12,6 +13,9 @@
 #eg_l_max,#eg_l_timeout{width:80px}
 .eg-options,.eg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .eg-actions{margin-top:12px}
+/* 常用端点是可点的次要按钮:白底描边、正文色字,浅紫底的幽灵按钮在这里像被禁用。 */
+.eg-preset{font-size:14px;background:#fff!important;color:#2f3ea8!important;box-shadow:inset 0 0 0 1px #aab4f5;padding:7px 14px}
+.eg-preset:hover:not(:disabled){background:#EEF2FF!important;filter:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media (max-width:820px){
  body{height:auto;min-height:100vh;overflow-y:auto}
@@ -85,3 +89,30 @@
  #p_enginecfg table{display:block;max-width:100%;overflow-x:auto}
  #p_build .bc-ref-row select{text-overflow:ellipsis;overflow:hidden}
 }
+/* 以下是问数结果、评测、图谱详情、数据目录标签的通用规则(原先夹在本体构建页的内联样式里)。 */
+#cat_tags{display:flex;gap:5px;flex-wrap:wrap}
+#cat_tags .tag{min-height:32px;min-width:32px;display:inline-flex;align-items:center}
+.dq-res h4,.dq-card code{overflow-wrap:anywhere;white-space:normal}
+#g_detail>[title="关闭"]{display:grid;place-items:center;width:32px;height:32px;top:1px!important;right:1px!important}
+.dq-foot{flex-wrap:wrap}
+.dq-foot a,.dq-foot .dq-react span,.dq-foot .dq-react button{white-space:nowrap}
+.dq-foot .dq-react span,.dq-foot .dq-react button{color:#52617a}
+.dq-foot .dq-react span.on{color:var(--acc)}
+#qe_coverage .qe-counts{display:flex;gap:6px 14px;flex-wrap:wrap;margin:6px 0}
+#qe_coverage .qe-counts b{white-space:nowrap}
+#qe_coverage table{table-layout:fixed;width:100%}
+#qe_coverage th,#qe_coverage td{white-space:normal;overflow-wrap:anywhere;padding:8px 3px;line-height:1.5}
+#qe_coverage th:first-child{width:48%}
+#qe_coverage summary{cursor:pointer;min-height:32px;line-height:32px}
+@media(max-width:680px),(pointer:coarse){
+ #cat_tags .tag,.dq-res details summary{min-height:44px;min-width:44px;display:flex;align-items:center}
+ .dq-res details summary{display:list-item;line-height:36px}
+ #p_qaeval h2 .muted{display:block;margin:5px 0 0;line-height:1.5}
+ #g_detail>[title="关闭"]{width:44px;height:44px}
+ #qe_coverage summary{line-height:44px}
+ #qe_check,#qe_run,.dq-foot a,.dq-foot .dq-react span,.dq-foot .dq-react button{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+ .dq-foot{gap:4px 8px}
+ .dq-foot .dq-react{flex-wrap:wrap}
+ .dq-foot .dq-react span,.dq-foot .dq-react button{padding:0 6px}
+}
+@media(max-width:540px){.dq-res .chart{height:332px}}

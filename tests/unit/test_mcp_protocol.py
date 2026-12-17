@@ -149,6 +149,12 @@ def test_protocol_negotiation_and_recovery(module, name, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))
     module.main()
     messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    # "[1,2,3]" 是三个非法元素的批量:同一行答一个数组,每个元素一条 -32600(id 为 null)
+    batch = messages.pop(len(versions) + 1)
+    assert [(m["id"], m["error"]["code"]) for m in batch] == [(None, -32600)] * 3
+    # 不是 JSON 的一行:按规范答 Parse error(id 为 null),不能让对方一直等
+    parse = messages.pop(len(versions) + 1)
+    assert parse["id"] is None and parse["error"]["code"] == -32700
     assert len(messages) == len(versions) + 2
     for reply, version in zip(messages, versions):
         result = reply["result"]
@@ -157,3 +163,42 @@ def test_protocol_negotiation_and_recovery(module, name, monkeypatch, capsys):
         assert result["serverInfo"]["name"] == name and "tools" in result["capabilities"]
     assert messages[-2]["id"] == 9 and messages[-2]["error"]["code"] == -32601
     assert messages[-1]["id"] == 10 and messages[-1]["result"] == {}
+
+
+@pytest.mark.parametrize("module", [actions, builds])
+def test_batch_is_answered_as_one_array_and_non_objects_get_an_error(monkeypatch, capsys, module):
+    lines = [
+        json.dumps([{"jsonrpc": "2.0", "id": 7, "method": "ping"}, {"jsonrpc": "2.0", "method": "initialized"},
+                    {"jsonrpc": "2.0", "id": "b", "method": "tools/list"}, 5]),
+        json.dumps([{"jsonrpc": "2.0", "method": "initialized"}]),  # 全是通知:不答
+        "[]", '"text"', "42",
+        '{"jsonrpc":"2.0","id":8,"method":"ping"}',
+    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(lines) + "\n"))
+    module.main()
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    batch, *rest = messages
+    # 批量按 JSON-RPC 2.0 答一个数组:通知不答,非法元素答 -32600
+    assert [m["id"] for m in batch] == [7, "b", None]
+    assert batch[0]["result"] == {} and "tools" in batch[1]["result"] and batch[2]["error"]["code"] == -32600
+    assert [m["id"] for m in rest] == [None, None, None, 8]
+    assert all(m["error"]["code"] == -32600 for m in rest[:3])
+    assert rest[-1]["result"] == {}
+
+
+def test_upstream_structured_error_shows_its_message(monkeypatch):
+    import urllib.error
+
+    import mcp_transport
+
+    def failing(body):
+        def opener(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(json.dumps(body).encode()))
+        return opener
+
+    monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy", "message": "构建进行中"}}))
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "构建进行中")
+    monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy"}}))
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409")
+    monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": "参数不对"}))
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "参数不对")

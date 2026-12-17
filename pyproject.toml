@@ -15,7 +15,8 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-q --strict-markers"
 markers = [
-  "integration: 需要本地起服务(8092)的端到端测试,默认单测轮不跑",
+  # 尚无用例使用。标记耗时用例后可用 `pytest tests/ -m "not slow"` 先跑其余部分;覆盖率下限仍按全量计算。
+  "slow: 单个用例耗时明显高于其余用例(如完整构建、真实浏览器)",
 ]
 
 [tool.coverage.run]

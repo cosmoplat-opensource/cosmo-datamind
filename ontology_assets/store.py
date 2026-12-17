@@ -6,7 +6,7 @@ import uuid
 from srv_context import _RDF_LOCK
 
 from .payloads import KINDS, data_ir, json_text, validate_payload
-from .storage import Storage, digest
+from .storage import NotFound, Storage, digest
 
 
 def _now():
@@ -22,7 +22,7 @@ def _text(value, name):
 def _required(conn, sql, params):
     row = conn.execute(sql, params).fetchone()
     if row is None:
-        raise KeyError("指定的资产、版本或来源不存在。")
+        raise NotFound("指定的资产、版本或来源不存在。")
     return dict(row)
 
 

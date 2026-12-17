@@ -6,7 +6,7 @@
 <script src="/vendor/g6.min.js"></script>
 <style>*{box-sizing:border-box;margin:0;padding:0}
 /* 设计 token 对齐 iip.iiot-platform.com：主色 #4A5FF3、副蓝 #409EFF、页底 #F7F8FC、圆角 4px、Helvetica Neue/PingFang 字体 */
-:root{--bg:#F7F8FC;--panel:#ffffff;--line:#E4E7ED;--txt:#1f2d3d;--sub:#64748b;--acc:#4A5FF3;--acc2:#409EFF;--ok:#16a34a;--warn:#d97706;--evt:#7c3aed;--muted:#64748b;--r:8px;--rs:4px}
+:root{--bg:#F7F8FC;--panel:#ffffff;--line:#E4E7ED;--txt:#1f2d3d;--sub:#5b6676;--acc:#4A5FF3;--acc2:#409EFF;--ok:#15803d;--warn:#b45309;--evt:#7c3aed;--muted:#5b6676;--r:8px;--rs:4px}
 body{font-family:"Helvetica Neue",Helvetica,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);display:flex;flex-direction:column;height:100vh;overflow:hidden}
 /* 顶栏：对齐平台 48px 白条 + 柔和阴影 */
 .topbar{height:48px;flex:0 0 48px;background:#fff;box-shadow:0 0 10px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:space-between;padding:0 18px;position:relative;z-index:20}
@@ -15,6 +15,10 @@ body{font-family:"Helvetica Neue",Helvetica,-apple-system,"PingFang SC","Hiragin
 .topbar .tools{display:flex;align-items:center;gap:12px}
 .pill{border:1px solid var(--acc);color:var(--acc);border-radius:var(--rs);font-size:12px;padding:4px 12px;background:#fff;cursor:pointer;white-space:nowrap}
 .pill.solid{background:var(--acc);color:#fff}
+/* 当前模型运行时是状态而不是操作:浅底、圆角胶囊、带状态点,不用主按钮的实心样式,也不显示手型光标 */
+.pill.rt-status{background:#F1F3F9;border-color:#DCE1EC;color:#334155;border-radius:9999px;cursor:default;display:inline-flex;align-items:center;gap:6px}
+.pill.rt-status::before{content:"";width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:0 0 auto}
+.pill.rt-status[data-state=ok]::before{background:#15803d} .pill.rt-status[data-state=local]::before{background:#b45309}
 .topbar .av{width:30px;height:30px;border-radius:50%;background:var(--acc2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
 .shell{flex:1;display:flex;overflow:hidden}
 aside{width:210px;background:#fff;border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
@@ -45,13 +49,13 @@ th,td{padding:8px 8px;text-align:left;border-bottom:1px solid #eef2ff;white-spac
  th{font-weight:600;color:#475569;background:#fafbfe;border-bottom:1px solid #e4e7ed}
 th{color:var(--sub);font-weight:600;position:sticky;top:0;background:var(--panel)}
 tr:hover td{background:#f8fbff} .scroll{overflow:auto;max-height:60vh}
-input,textarea,select{background:#fff;border:1px solid var(--line);color:var(--txt);border-radius:var(--rs);padding:9px 12px;font-size:14px;width:100%}
+input,textarea,select{background:#fff;border:1px solid var(--line);color:var(--txt);border-radius:var(--rs);padding:9px 12px;font-size:14px;width:100%;font-family:inherit}
 /* 上面那条把 width:100%+padding 套给了所有 input，勾选框也不例外：在 flex 行里
    它会撑到 200 多像素、把同排文本挤成 0 宽，文字于是逐字竖排(技能编排面板实测如此)。
    勾选框/单选框按内容定宽，且不参与 flex 伸缩。 */
 input[type=checkbox],input[type=radio]{width:auto;padding:0;flex:none;margin:0}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--acc)}
-button{background:var(--acc);color:#fff;border:0;border-radius:var(--rs);padding:9px 16px;font-size:14px;cursor:pointer}
+button{background:var(--acc);color:#fff;border:0;border-radius:var(--rs);padding:9px 16px;font-size:14px;cursor:pointer;font-family:inherit}
 button:hover{filter:brightness(1.06)} button.ghost{background:#EEF2FF;color:#4A5FF3} button:disabled{opacity:.5}
 .tag{display:inline-block;padding:2px 8px;border-radius:var(--rs);font-size:12px;margin-right:6px}
 .tag.ok{background:#e8f7ee;color:var(--ok)} .tag.warn{background:#fdf1e3;color:var(--warn)} .tag.evt{background:#f0e9fd;color:var(--evt)}
@@ -83,7 +87,7 @@ pre{background:#f6f8fe;border:1px solid #eef2ff;border-radius:8px;padding:10px;f
 a{color:var(--acc)}
 /* 可访问性：键盘聚焦可见态(div/span 按钮同样有清晰焦点环)*/
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
-.nav:focus-visible,.dq-mode:focus-visible,.eg:focus-visible,.pill:focus-visible,.dq-sel:focus-visible,.nav-group .gh:focus-visible,.dq-hist .it:focus-visible,.ds-card:focus-visible,.sk-card:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
+.nav:focus-visible,.dq-mode:focus-visible,.eg:focus-visible,.pill:focus-visible,.dq-sel:focus-visible,.nav-group .gh:focus-visible,.dq-hist .it .t:focus-visible,.ds-card:focus-visible,.sk-card:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
 /* ── 深度问数(对齐平台 chat-bi，三段式：模式/历史 · 对话流 · 输入)── */
 .dq{display:flex;gap:14px;height:calc(100vh - 116px)}
 .dq-side{width:232px;flex:0 0 232px;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;overflow:hidden}
@@ -92,9 +96,9 @@ a{color:var(--acc)}
 .dq-hist-hd{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--sub);margin:12px 2px 6px;border-top:1px solid var(--line);padding-top:10px}
 .dq-hist{flex:1;overflow:auto}
 .dq-hist .it{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:var(--rs);cursor:pointer;font-size:13px;color:var(--txt)}
-.dq-hist .it .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dq-hist .it .del{opacity:0;color:#c0c4cc;font-size:12px;padding:0 2px}
-.dq-hist .it:hover{background:#F2F4FF} .dq-hist .it:hover .del{opacity:1} .dq-hist .it .del:hover{color:#dc2626}
+.dq-hist .it .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.dq-hist .it .del{opacity:0;color:#6b7280;font-size:12px;padding:0 2px;background:transparent;border:0;cursor:pointer}
+.dq-hist .it:hover{background:#F2F4FF} .dq-hist .it:hover .del,.dq-hist .it:focus-within .del,.dq-hist .it .del:focus-visible{opacity:1} .dq-hist .it .del:hover,.dq-hist .it .del:focus-visible{color:#dc2626}
 .dq-hist .it.on{background:#EEF2FF;color:var(--acc)}
 .dq-main{flex:1;display:flex;flex-direction:column;min-width:0}
 .dq-stream{flex:1;overflow:auto;padding:4px 6px}
@@ -115,8 +119,8 @@ a{color:var(--acc)}
 .dq-att{display:inline-flex;align-items:center;gap:5px;background:#EEF2FF;color:var(--acc);border-radius:6px;font-size:12px;padding:2px 8px}
 .dq-att b{font-weight:600} .dq-att .x{cursor:pointer;color:#94a3b8}
 .dq-react{display:inline-flex;gap:2px;margin-left:2px}
-.dq-react span{cursor:pointer;height:24px;padding:0 9px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;font-size:12px;color:#94a3b8}
-.dq-react span:hover{background:#F2F4FF} .dq-react span.on{color:var(--acc);background:#EEF2FF}
+.dq-react span,.dq-react button{cursor:pointer;height:24px;padding:0 9px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;font-size:12px;color:#94a3b8;background:transparent;border:0}
+.dq-react span:hover,.dq-react button:hover{background:#F2F4FF;filter:none} .dq-react span.on{color:var(--acc);background:#EEF2FF}
 .dq-send{background:linear-gradient(135deg,#4A5FF3,#6B7BFF);color:#fff;border:0;border-radius:9999px;padding:8px 20px;font-size:13px;cursor:pointer;font-weight:600;white-space:nowrap;flex:0 0 auto}
 .dq-send:disabled{opacity:.5;cursor:default}
 .dq-usermsg{max-width:78%;margin:14px 0 14px auto;background:var(--acc);color:#fff;border-radius:16px 16px 4px 16px;padding:9px 14px;font-size:14px;width:fit-content}
@@ -127,7 +131,7 @@ a{color:var(--acc)}
 .dq-exec summary{cursor:pointer;font-size:13px;color:var(--sub);padding:6px 0} .dq-exec[open] summary{color:var(--acc)}
 .dq-log{max-height:230px;overflow:auto;background:#FAFBFE;border:1px solid var(--line);border-radius:var(--rs);padding:8px;margin-bottom:6px}
 .dq-logstep{font-size:12px;padding:3px 0;color:#475569;display:flex;gap:6px;align-items:baseline}
-.dq-logstep .ck{color:#16a34a;flex:0 0 auto} .dq-logstep .ck.no{color:#dc2626}
+.dq-logstep .ck{color:#16a34a;flex:0 0 auto} .dq-logstep .ck.no{color:#dc2626} .dq-logstep .ck.na{color:#64748b}
 .dq-insight{font-size:14px;line-height:1.75;white-space:pre-wrap;margin:12px 0 6px;background:#F7F9FF;border-left:3px solid var(--acc);border-radius:0 6px 6px 0;padding:10px 12px}
 .dq-res h4{font-size:14px;margin:14px 0 6px;color:var(--txt)}
 .dq-prev{border:1px solid var(--line);border-radius:var(--rs);overflow:auto;max-height:210px;margin-top:6px}
@@ -199,13 +203,13 @@ a{color:var(--acc)}
 .sk-card.sel{border-color:var(--acc);background:#F7F9FF}
 .sk-card .nm{font-size:14px;font-weight:600;color:var(--txt)} .sk-card .badge{font-size:12px;background:#EEF2FF;color:var(--acc);border-radius:4px;padding:1px 6px;margin-left:6px}
 .sk-card .ds{font-size:12px;color:var(--sub);margin-top:4px}
-</style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=3"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=2"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=17"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"></head><body>
+</style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=5"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=3"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=17"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=1"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small>数据智脑 · 治理 × 本体 × 问数</small></div>
  <div class="tools">
   <button type="button" class="pill nav-toggle" aria-controls="app_sidebar" aria-expanded="false" onclick="toggleMobileMenu()">菜单</button>
   <span class="pill" onclick="location.hash='chat'">深度问数</span>
-  <span class="pill solid" id="rt_pill" role="status" title="当前模型运行时">读取中…</span>
+  <span class="pill rt-status" id="rt_pill" role="status" title="当前模型运行时">读取中…</span>
   <span class="av">IM</span>
  </div>
 </header>
@@ -243,7 +247,7 @@ a{color:var(--acc)}
 <div class="nav-group"><div class="gh" onclick="dqGroup(this)">运维管理 <span class="ar">▾</span></div>
   <div class="nav" data-p="jobs">机器人运行</div>
   <div class="nav" data-p="enginecfg">引擎设置</div></div>
-<div style="flex:1"></div><div class="muted" style="padding-left:8px">智能引擎 · 多智能体编排</div>
+<div style="flex:1"></div><div class="muted" style="padding-left:8px">模型运行时 · 多智能体编排</div>
 </aside>
 <main>
  <div class="page on" id="p_home"><h2>总览驾驶舱</h2><div class="kpis" id="kpis"></div>
@@ -359,7 +363,7 @@ a{color:var(--acc)}
   <h3 style="margin:0 0 4px" id="acm_title">发起动作</h3>
   <div class="muted" id="acm_sub" style="font-size:12px;margin-bottom:12px"></div>
   <div id="acm_fields"></div>
-  <div style="margin-bottom:14px"><span id="acm_oplabel">操作人</span>(姓名或工号，必填)<br><input id="acm_op" style="width:100%;margin-top:4px"></div>
+  <div style="margin-bottom:14px"><label for="acm_op"><span id="acm_oplabel">操作人</span>(姓名或工号，必填)</label><br><input id="acm_op" style="width:100%;margin-top:4px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="acmClose()">取消</button><button id="acm_ok" onclick="acmSubmit()">提交动作</button></div>
  </div></div>
  <div id="sk_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
@@ -404,9 +408,9 @@ a{color:var(--acc)}
  <div id="rv_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:460px;padding:18px 20px">
   <h3 style="margin:0 0 4px" id="rvm_title">评审</h3>
   <div class="muted" id="rvm_sub" style="font-size:12px;margin-bottom:12px"></div>
-  <div style="margin-bottom:10px">评审人(姓名或工号，必填)<br><input id="rvm_who" placeholder="如：张三 / 10021" style="width:100%;margin-top:4px"></div>
-  <div style="margin-bottom:10px" id="rvm_verb_w" hidden>新关系动词(1~12字)<br><input id="rvm_verb" style="width:100%;margin-top:4px"></div>
-  <div style="margin-bottom:14px"><span id="rvm_clabel">评审意见</span><br><textarea id="rvm_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="填写评审意见 / 原因"></textarea></div>
+  <div style="margin-bottom:10px"><label for="rvm_who">评审人(姓名或工号，必填)</label><br><input id="rvm_who" placeholder="如：张三 / 10021" style="width:100%;margin-top:4px"></div>
+  <div style="margin-bottom:10px" id="rvm_verb_w" hidden><label for="rvm_verb">新关系动词(1~12字)</label><br><input id="rvm_verb" style="width:100%;margin-top:4px"></div>
+  <div style="margin-bottom:14px"><label for="rvm_comment"><span id="rvm_clabel">评审意见</span></label><br><textarea id="rvm_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="填写评审意见 / 原因"></textarea></div>
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="rvmClose()">取消</button><button id="rvm_ok" onclick="rvmSubmit()">提交评审</button></div>
  </div></div>
  <div class="page" id="p_metrics"><h2>指标中心 <span class="muted">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
@@ -484,147 +488,6 @@ a{color:var(--acc)}
  <div class="page" id="p_build">
   <div class="rb-toolbar"><label>本体构建配方<select id="rb_recipe" aria-label="本体构建配方" disabled><option value="data">数据 → 数据本体</option></select></label></div>
   <div id="rb_panel" hidden></div>
-  <style>
-  .bc-hero{background:linear-gradient(120deg,#4A5FF3 0%,#6E4BF0 55%,#8B5CF6 100%);border-radius:12px;padding:18px 22px;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 10px 30px rgba(74,95,243,.28);position:relative;overflow:hidden;contain:paint}
-  .bc-hero::after{content:"";position:absolute;right:0;top:0;width:180px;height:180px;background:radial-gradient(circle at 100% 0,rgba(255,255,255,.18),transparent 70%);pointer-events:none}
-  .bc-pipe{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:12px}
-  .bc-pipe span{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);border-radius:9999px;padding:3px 11px;font-size:12px;font-weight:600;backdrop-filter:blur(4px)}
-  .bc-pipe i{opacity:.7;font-style:normal;font-size:12px}
-  .bc-engine{text-align:center;font-size:12px;opacity:.92;background:rgba(255,255,255,.14);border-radius:10px;padding:8px 14px;border:1px solid rgba(255,255,255,.3);white-space:nowrap}
-  .bc-engine b{font-size:15px;letter-spacing:.3px}
-  .bc-grid{display:grid;grid-template-columns:310px minmax(0,1fr);gap:14px;margin-top:14px;align-items:start}
-  .bc-grid>*{min-width:0}.bc-user,.bc-result,.bc-trace,.bc-srow{overflow-wrap:anywhere}
-  .bc-sec{padding:12px 14px} .bc-sec h3{margin:0 0 8px;font-size:13.5px}
-  .bc-prep{margin:8px 0 12px;padding:12px 14px;border:1px solid #d6e2f5;border-radius:8px;background:#fbfcff;font-size:12.5px;line-height:1.6}
-  .bc-prep .bp-h{font-size:13.5px;margin-bottom:6px} .bc-prep .bp-sec{margin:10px 0 4px;font-weight:600;color:var(--txt)}
-  .bc-prep .bp-sum{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--sub)} .bc-prep .bp-sum b{color:var(--txt)}
-  .bc-prep .bp-f{margin:3px 0} .bc-prep .bp-f summary{cursor:pointer} .bc-prep .bp-fd{margin:3px 0 4px 18px;color:var(--sub)}
-  .bc-prep .bp-lv{display:inline-block;font-size:12px;padding:0 6px;border-radius:3px;margin-right:6px}
-  .bc-prep .bp-lv.warn{background:#fff3e0;color:#b45309} .bc-prep .bp-lv.info{background:#eef2fb;color:#35507f}
-  .bc-prep .bp-chip{display:inline-block;margin:2px 6px 2px 0;padding:0 7px;border-radius:10px;background:#f1f3f7;font-size:12px}
-  .bc-prep .bp-round{padding:5px 0;border-bottom:1px dashed #e3e8f0} .bc-prep .bp-round .bp-st{float:right;font-size:12px;color:var(--sub)}
-  .bc-prep .bp-tabs{font-size:12px;color:var(--sub);word-break:break-all} .bc-prep .bp-err{color:#c2410c;margin:4px 0 8px}
-  .bc-prep .bp-goal{width:100%;min-height:44px;margin:8px 0 6px} .bc-prep .bp-ref{margin:2px 0}
-  .bc-ref-row{display:grid;grid-template-columns:minmax(0,1fr) 74px;gap:6px;margin-top:6px}
-  .bc-ref-row select{width:100%;min-width:0;font-size:12px;padding:6px 7px}
-  .bc-ref-row select:disabled{opacity:.55;cursor:not-allowed}
-  .bc-add{width:100%;margin-top:8px;font-size:12.5px;border-style:dashed}
-  .bc-srow{display:flex;align-items:center;gap:8px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:.15s;background:#fff}
-  .bc-srow:hover{border-color:var(--acc);background:#FafBff}
-  .bc-built-row{flex-wrap:wrap}.bc-built-row>.bc-built-info{flex-basis:100%!important}
-  .bc-srow.on{border-color:var(--acc);background:#EEF2FF;box-shadow:inset 2px 0 0 var(--acc)}
-  .bc-srow .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:#c9ced9}
-  .bc-srow.on .dot,.bc-srow .dot.ok{background:#22c55e} .bc-srow .dot.off{background:#e0a63a}
-  .bc-srow .nm{font-weight:600;font-size:13px} .bc-srow .mt{font-size:12px;color:var(--muted)}
-  .bc-srow .x{margin-left:auto;color:#c0c6d0;font-size:13px;cursor:pointer}.bc-srow .x:hover{color:#b91c1c}
-  .bc-assets{display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto}
-  .bc-chip{display:inline-flex;align-items:center;gap:4px;background:#F4F6FB;border:1px solid var(--line);border-radius:9999px;padding:2px 9px;font-size:12px}
-  .bc-chip b{font-weight:600;background:#EEF2FF;color:#4A5FF3;border-radius:9999px;padding:0 6px;font-size:12px}
-  .bc-chip .use{font-size:12px;color:#94a3b8}
-  .bc-chip .x{cursor:pointer;color:#c0c6d0;font-size:12px;padding:0 1px}.bc-chip .x:hover{color:#b91c1c}
-  .bc-mod-文档 b{background:#FCF1DE;color:#F4B13D}.bc-mod-图像 b{background:#E8F7EE;color:#22a058}.bc-mod-代码 b{background:#F0EBFB;color:#7c50e6}.bc-mod-音频 b{background:#FDEBEF;color:#e05377}
-  .bc-skcard{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:.15s}
-  .bc-skcard:hover{border-color:var(--acc)} .bc-skcard.on{border-color:var(--acc);background:#EEF2FF}
-  .bc-skcard input{margin-top:2px}.bc-skcard .nm{font-weight:600;font-size:12.5px}.bc-skcard .nm .tg{font-size:12px;font-weight:400}
-  .bc-skcard .ds{font-size:12px;color:var(--muted);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  /* 对话面板动态高度：起始为原始高度(min)，随对话增长，最多长到与左栏总高一致(max 由 JS 设为左栏高度) */
-  .bc-main{display:flex;flex-direction:column;height:auto;min-height:calc(100vh - 250px);padding:0;overflow:hidden;margin:0}
-  .bc-log{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 18px}
-  .bc-welcome{text-align:center;color:var(--muted);padding:26px 10px}
-  .bc-egs{display:flex;flex-direction:column;gap:8px;max-width:560px;margin:14px auto 0}
-  .bc-eg{text-align:left;border:1px solid var(--line);border-radius:9px;padding:10px 13px;cursor:pointer;transition:.15s;font-size:13px;color:var(--txt);background:#fff}
-  .bc-eg:hover{border-color:var(--acc);background:#F7F9FF;transform:translateX(2px)} .bc-eg b{color:var(--acc)}
-  .bc-user{background:var(--acc);color:#fff;border-radius:12px 12px 3px 12px;padding:9px 13px;margin:6px 0 6px auto;max-width:82%;width:fit-content;font-size:13.5px}
-  .bc-trace{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#FbFcfe}
-  .bc-trace .st{display:flex;gap:8px;align-items:baseline;font-size:12.5px;padding:3px 0;border-bottom:1px dashed #eef0f4}
-  .bc-trace .st:last-child{border-bottom:0} .bc-trace .st .ic{flex:0 0 auto}
-  .bc-trace .st .tm{color:#aab1bd;font-size:12px;flex:0 0 auto} .bc-trace .st .tx{flex:1}
-  .bc-status{color:var(--acc);font-size:12px;padding:4px 0;display:flex;align-items:center;gap:6px}
-  .bc-spin{width:11px;height:11px;border:2px solid #d5dcfb;border-top-color:var(--acc);border-radius:50%;animation:bcspin .7s linear infinite;display:inline-block}
-  .bc-status .el{color:var(--sub);font-size:12px;margin-left:2px}
-  .bc-proc{margin-top:6px;border-top:1px dashed #eef0f4;padding-top:4px}
-  .bc-proc summary{cursor:pointer;font-size:12px;color:var(--sub);user-select:none;list-style:none;display:flex;align-items:center;gap:6px}
-  .bc-proc summary::-webkit-details-marker{display:none}
-  .bc-proc summary .ar{display:inline-block;transition:transform .15s;font-size:12px}
-  .bc-proc[open] summary{color:var(--acc)} .bc-proc[open] summary .ar{transform:rotate(90deg)}
-  .bc-proclog{max-height:280px;overflow:auto;background:#FAFBFE;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all;color:#334155;margin:6px 0 0;font-family:ui-monospace,Menlo,Consolas,monospace}
-  .bc-proclog .lt{color:#aab1bd;margin-right:6px} .bc-proclog .raw{color:#5b6b8a}
-  @keyframes bcspin{to{transform:rotate(360deg)}}
-  .bc-result{border:1px solid #d7defb;border-radius:12px;overflow:hidden;margin-bottom:12px;box-shadow:0 4px 16px rgba(74,95,243,.1)}
-  .bc-result .hd{background:linear-gradient(120deg,#eef2ff,#f3efff);padding:11px 14px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
-  .bc-stats{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line)}
-  .bc-stats div{background:#fff;text-align:center;padding:10px 4px}.bc-stats b{display:block;font-size:20px;color:var(--acc);font-variant-numeric:tabular-nums}
-  .bc-stats span{font-size:12px;color:var(--muted)}
-  .bc-summary{padding:12px 14px;font-size:13px;line-height:1.7}
-  .bc-acts{padding:0 14px 13px;display:flex;gap:8px}
-  .bc-compose{border-top:1px solid var(--line);padding:11px 14px;background:#fff}
-  #cat_tags{display:flex;gap:5px;flex-wrap:wrap}
-  .bc-chip{max-width:100%;overflow-wrap:anywhere;flex-wrap:wrap}
-  .bc-chip .x,.bc-srow .x{display:inline-flex;align-items:center;justify-content:center;flex:none;color:#52617a;border-radius:50%}
-  .bc-chip .x,.bc-srow .x,#cat_tags .tag,.bc-built-info .nm,#rt_application [data-history-refresh]{min-height:32px;min-width:32px}
-  #cat_tags .tag,.bc-built-info .nm{display:inline-flex;align-items:center}
-  .bc-built-info .nm{max-width:100%;overflow-wrap:anywhere;white-space:normal}
-  .dq-res h4,.dq-card code{overflow-wrap:anywhere;white-space:normal}
-  #g_detail>[title="关闭"]{display:grid;place-items:center;width:32px;height:32px;top:1px!important;right:1px!important}
-  .dq-foot{flex-wrap:wrap}
-  .dq-foot a,.dq-foot .dq-react span{white-space:nowrap}
-  .dq-foot .dq-react span{color:#52617a}
-  .dq-foot .dq-react span.on{color:var(--acc)}
-  #qe_coverage .qe-counts{display:flex;gap:6px 14px;flex-wrap:wrap;margin:6px 0}
-  #qe_coverage .qe-counts b{white-space:nowrap}
-  #qe_coverage table{table-layout:fixed;width:100%}
-  #qe_coverage th,#qe_coverage td{white-space:normal;overflow-wrap:anywhere;padding:8px 3px;line-height:1.5}
-  #qe_coverage th:first-child{width:48%}
-  #qe_coverage summary{cursor:pointer;min-height:32px;line-height:32px}
-  @media(max-width:680px),(pointer:coarse){
-   .bc-chip .x,.bc-srow .x,#cat_tags .tag,.bc-built-info .nm,#rt_application [data-history-refresh],#bc_scope summary,.dq-res details summary{min-height:44px;min-width:44px;display:flex;align-items:center}
-   #bc_scope summary,.dq-res details summary{display:list-item;line-height:36px}
-   #p_qaeval h2 .muted{display:block;margin:5px 0 0;line-height:1.5}
-   #g_detail>[title="关闭"]{width:44px;height:44px}
-   #qe_coverage summary{line-height:44px}
-   #qe_check,#qe_run,.dq-foot a,.dq-foot .dq-react span{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
-   .dq-foot{gap:4px 8px}
-   .dq-foot .dq-react{flex-wrap:wrap}
-   .dq-foot .dq-react span{padding:0 6px}
-  }
-  @media(max-width:540px){.dq-res .chart{height:332px}}
-  .bc-name{width:100%;margin-bottom:8px;font-size:12.5px}
-  #bc_scope{margin-bottom:6px;font-size:14px}
-  #bc_scope summary{cursor:pointer;min-height:32px;line-height:32px}
-  #bc_scope label{display:flex;align-items:center;gap:6px;min-height:36px}
-  #bc_scope input[type=checkbox]{width:18px;height:18px}
-  #bc_tables{width:100%;min-height:44px}
-  #bc_selection{display:block;font-size:13px;color:#245590;overflow-wrap:anywhere;max-height:6em;overflow:auto}
-  #bc_selection:empty{display:none}
-  #bc_selection[data-error=true]{color:#a23516}
-  .bc-inrow{display:flex;gap:8px;align-items:flex-end}
-  .bc-inrow textarea{flex:1;min-width:0;height:46px;max-height:120px;resize:vertical;font-family:inherit;font-size:13.5px;padding:9px 11px}
-  .bc-inrow button{height:46px;padding:0 20px;font-size:14px;white-space:nowrap}
-  .bc-hint{font-size:12px;margin-top:6px}
-  .bc-sec h3,.gd-h{display:flex;align-items:center;gap:8px}
-  .bc-sec h3::before,.gd-h::before{content:"";width:3px;height:13px;background:var(--acc);border-radius:2px;flex:0 0 auto}
-  .bc-hero-mark{flex:0 0 auto}
-  .bc-mhd{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px}
-  .bc-mhd button{padding:4px 12px;font-size:12px;min-height:32px}
-  .bc-hist-pop{position:absolute;top:calc(100% + 4px);right:0;width:min(270px,100%);max-height:340px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 30px rgba(31,45,61,.16);z-index:20;padding:6px;font-weight:400}
-  .bc-hist-pop .it{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;cursor:pointer;font-size:12.5px}
-  .bc-hist-pop .it:hover{background:#F2F4FF} .bc-hist-pop .it.on{background:#EEF2FF;color:var(--acc)}
-  .bc-hist-pop .it .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .bc-hist-pop .it .del{color:#52617a;font-size:12px;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px}
-  .bc-hist-pop .it .del:hover{color:#b91c1c}
-  @media(max-width:680px),(pointer:coarse){
-   .bc-mhd>div{flex-wrap:wrap;width:100%}
-   .bc-mhd button{flex:auto;padding:4px 6px;min-height:44px}
-   .bc-hist-pop .it .del{min-width:44px;min-height:44px}
-  }
-  .bc-viz-wrap{margin:2px 14px 12px}
-  .bc-viz-hd{font-size:12px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:8px}
-  .bc-viz{height:280px;border:1px solid var(--line);border-radius:8px;background:#FbFcff}
-  .bc-vizdet{font-size:12px;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;min-height:20px}
-  .bc-vizdet .k{color:var(--muted)}.bc-vizdet code{background:#F4F6FB;padding:0 4px;border-radius:3px}
-  .bc-failure{margin-top:8px;padding:10px 12px;border:1px solid #f1c993;border-radius:7px;background:#fff8ed;color:#8f440d;font-size:12px;white-space:normal}
-  .bc-failure>div{margin-top:5px}
-  </style>
   <div class="bc-hero">
    <div style="display:flex;align-items:flex-start;gap:14px">
     <svg class="bc-hero-mark" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.5" style="opacity:.95;margin-top:2px"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
@@ -774,7 +637,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 </div>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
-<script src="/assets/modules/robotics-task.js?v=15"></script>
+<script src="/assets/modules/robotics-task.js?v=17"></script>
 <script src="/assets/modules/robotics-task-app.js?v=3"></script>
 <script src="/assets/modules/robotics-assets.js?v=17"></script><script src="/assets/modules/ontology-lifecycle.js?v=2"></script>
 <script src="/assets/modules/ontology-detail.js?v=7"></script>
@@ -786,22 +649,23 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/catalog.js?v=3"></script>
 <script src="/assets/modules/database-scope.js?v=3"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
-<script src="/assets/modules/build-stream.js?v=7"></script>
-<script src="/assets/modules/review.js?v=5"></script>
+<script src="/assets/modules/build-stream.js?v=8"></script>
+<script src="/assets/modules/review.js?v=6"></script>
 <script src="/assets/modules/build-prep.js?v=5"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=8"></script>
-<script src="/assets/modules/qa-history.js?v=4"></script>
+<script src="/assets/modules/qa-result.js?v=1"></script>
+<script src="/assets/modules/qa-history.js?v=6"></script>
 <script src="/assets/modules/qa-anchor.js?v=7"></script>
 <script src="/assets/modules/evidence-card.js?v=3"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
 <script src="/assets/modules/governance.js?v=3"></script>
-<script src="/assets/modules/qa-evaluation.js?v=2"></script>
-<script src="/assets/modules/graph-render.js?v=8"></script>
+<script src="/assets/modules/qa-evaluation.js?v=3"></script>
+<script src="/assets/modules/graph-render.js?v=9"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
-<script src="/assets/modules/qa-stream.js?v=3"></script>
+<script src="/assets/modules/qa-stream.js?v=4"></script>
 <script src="/assets/modules/action-log.js?v=1"></script>
 <script src="/assets/modules/metrics.js?v=4"></script>
 <script>const $=s=>document.querySelector(s);
@@ -933,9 +797,9 @@ async function objDetail(k,oid){const d=await J('/api/ont/object/'+encodeURIComp
  <table><tr><th>列</th><th>中文</th><th>类型</th><th>来源</th></tr>`+(d.attrs||[]).map(a=>`<tr><td>${esc(a.col)}</td><td>${esc(a.cn||'')}</td><td>${esc(a.type||'')}</td><td>${esc((a.sources||[]).join('/'))}</td></tr>`).join('')+`</table>`+(d.reused_from?`<h3>ISA-95 对齐(候选，待人工审核)</h3><div>${esc(JSON.stringify(d.reused_from))}</div>`:'')+(d.foundational_kind?`<h3>UFO 基础类型(候选)</h3><div>${esc(JSON.stringify(d.foundational_kind))}</div>`:'')+`<h3>证据来源</h3><pre>${esc(JSON.stringify(d.evidence,null,1))}</pre>`);}
 let gChart;
 function expOnt(fmt){location='/api/graph/'+document.querySelector('#g_sel').value+'/export.'+fmt;}
-function gReadable(){if(!gChart)return;gChart.__view='readable';try{gChart.zoomTo(Math.max(.85,gChart.getZoom()));
- const item=gChart.__focusId&&gChart.findById(gChart.__focusId);if(item)gChart.focusItem(item,false);else gChart.fitCenter();}catch(_){}}
-function gFitAll(){if(!gChart)return;gChart.__view='all';try{gChart.fitView([24,48,24,48]);}catch(_){}}
+// 「可读」「全图」是仅有的两个会重置视图的入口;窗口尺寸变化不会覆盖用户自己平移、缩放后的位置(见 graph-render.js)。
+function gReadable(){if(gChart)gChart.__setView('readable');}
+function gFitAll(){if(gChart)gChart.__setView('all');}
 function gZoom(scale){if(!gChart)return;try{gChart.zoomTo(Math.max(.2,Math.min(2.5,gChart.getZoom()*scale)));}catch(_){}}
 // 为缺定义对象提出属加种差定义、正例和反例；生成内容仍需人工复核。
 async function enrichOnt(btn){const k=$('#g_sel').value;if(!k)return;
@@ -1221,7 +1085,7 @@ function actmRender(t){$('#actm_title').textContent=ACTM.mode==='create'?'新建
 function actmRows(){$('#actm_rows').innerHTML=ACTM.params.map((p,i)=>`<div class="row" style="gap:6px;margin-bottom:6px;align-items:center">
   <input placeholder="name(英文)" value="${esc(p.name||'')}" style="width:110px" oninput="ACTM.params[${i}].name=this.value">
   <input placeholder="中文名" value="${esc(p.cn||'')}" style="width:100px" oninput="ACTM.params[${i}].cn=this.value">
-  <select aria-label="参数类型" style="width:86px" onchange="ACTM.params[${i}].type=this.value;actmRows()"><option value="text" ${p.type==='text'?'selected':''}>短文本</option><option value="textarea" ${p.type==='textarea'?'selected':''}>长文本</option><option value="select" ${p.type==='select'?'selected':''}>下拉</option></select>
+  <select aria-label="参数类型" style="width:86px" onchange="ACTM.params[${i}].type=this.value;actmRows()"><option value="text" ${p.type==='text'?'selected':''}>短文本</option><option value="textarea" ${p.type==='textarea'?'selected':''}>长文本</option><option value="number" ${p.type==='number'?'selected':''}>数字</option><option value="select" ${p.type==='select'?'selected':''}>下拉</option></select>
   ${p.type==='select'?`<input placeholder="选项，逗号分隔" value="${esc((p.options||[]).join(','))}" style="flex:1" oninput="ACTM.params[${i}].options=this.value.split(/[,,]/).filter(x=>x.trim())">`:''}
   <label style="font-size:12px;white-space:nowrap"><input type="checkbox" ${p.required?'checked':''} onchange="ACTM.params[${i}].required=this.checked"> 必填</label>
   <span class="x" onclick="ACTM.params.splice(${i},1);actmRows()">✕</span></div>`).join('')
@@ -1237,14 +1101,18 @@ async function actmSubmit(){const body={cn:$('#actm_cn').value.trim(),object_tab
  const d=await J(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}
  $('#act_modal').style.display='none';toast(ACTM.mode==='create'?'动作类型已创建':'已保存',true);AC_TYPES=null;acCenter();}
-async function actToggle(tid,enable){const d=await J('/api/action/type/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid,enabled:!!enable})}).catch(e=>({error:''+e}));
+function acOperator(what){let who='';try{who=localStorage.getItem('rv_reviewer')||'';}catch(_){}
+ who=(window.prompt(what+'须记录操作人，请填写姓名或工号',who)||'').trim();if(!who){toast('未填写操作人，已取消',false);return '';}
+ try{localStorage.setItem('rv_reviewer',who);}catch(_){}return who;}
+async function actToggle(tid,enable){const operator=acOperator(enable?'启用动作类型':'停用动作类型');if(!operator)return;
+ const d=await J('/api/action/type/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid,enabled:!!enable,operator})}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}toast(enable?'已启用':'已停用(不可再发起，历史审计保留)',true);AC_TYPES=null;acCenter();}
 let ACT_DEL_ARM={};
 async function actDel(tid){const t=AC_TYPES.find(x=>x.id===tid);
  if(!ACT_DEL_ARM[tid]){ACT_DEL_ARM[tid]=1;toast('再点一次「删除」确认移除「'+(t?t.cn:tid)+'」(历史审计保留)',false);
   setTimeout(()=>{delete ACT_DEL_ARM[tid];},4000);return;}
- delete ACT_DEL_ARM[tid];
- const d=await J('/api/action/type/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid})}).catch(e=>({error:''+e}));
+ delete ACT_DEL_ARM[tid];const operator=acOperator('删除动作类型');if(!operator)return;
+ const d=await J('/api/action/type/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid,operator})}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}toast('已删除',true);AC_TYPES=null;acCenter();}
 let AC_LOG=[];
 async function acLogLoad(){const d=await J('/api/action/log').catch(e=>({error:''+e}));if(d.error||!Array.isArray(d.items)){AC_LOG=[];$('#ac_log').innerHTML=`<div class="tag warn" style="margin:8px 0">加载失败:${esc(d.error||'返回内容不正确')}，请刷新重试</div>`;return;}AC_LOG=d.items;
@@ -1253,7 +1121,7 @@ async function acLogLoad(){const d=await J('/api/action/log').catch(e=>({error:'
  if(pend.length){pd.style.display='block';
   pd.innerHTML=`<h3 style="margin:0 0 8px">待审批(高风险动作)</h3><table><tr><th>时间</th><th>动作</th><th>参数</th><th>操作人</th><th>审批</th></tr>`
    +pend.map(x=>`<tr style="background:#FFFBEB"><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td><b>${esc(x.action_cn)}</b></td>
-    <td class="muted" style="font-size:12px">${esc(Object.entries(x.params).map(([k,v])=>k+':'+v).join(' · ')).slice(0,300)}</td>
+    <td class="muted" style="font-size:12px">${esc(Object.entries(x.params||{}).map(([k,v])=>k+':'+v).join(' · ').slice(0,300))}</td>
     <td>${esc(x.operator)}</td>
      <td><button class="ghost" onclick="acApprove(${jsAttr(x.id)},'approve')">批准登记</button> <button class="ghost" style="color:#b91c1c" onclick="acApprove(${jsAttr(x.id)},'deny')">驳回</button></td></tr>`).join('')+'</table>';}
  else pd.style.display='none';
@@ -1272,7 +1140,7 @@ function acLogRender(){const items=AC_LOG;
     <button class="ghost" onclick="acLogCsv()" ${rows.length?'':'disabled'} title="导出当前筛选的 ${rows.length} 条记录">导出 CSV</button></div></div>`
   +(rows.length?'<table><tr><th>时间</th><th>动作</th><th>状态</th><th>操作人</th><th>审批人/意见</th><th>效果</th></tr>'
    +rows.slice(0,60).map(x=>`<tr><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td>${esc(x.action_cn)}</td>
-    <td><span class="tag ${(SB[x.status]||['warn'])[0]}">${(SB[x.status]||['',x.status])[1]}</span>${x.status==='unknown'?` <button class="ghost ac-resolve" style="padding:1px 8px;font-size:12px" onclick="acResolve(${jsAttr(x.id)})">处置</button>`:''}</td><td>${esc(x.operator)}</td>
+    <td><span class="tag ${(SB[x.status]||['warn'])[0]}">${esc((SB[x.status]||['',x.status])[1])}</span>${x.status==='unknown'?` <button class="ghost ac-resolve" style="padding:1px 8px;font-size:12px" onclick="acResolve(${jsAttr(x.id)})">处置</button>`:''}</td><td>${esc(x.operator)}</td>
     <td class="muted" style="font-size:12px">${esc(x.approver||'-')}${x.approve_comment?' · '+esc(x.approve_comment):''}${x.resolved_by?`<div>处置:${esc(x.resolved_by)} · ${esc(x.resolve_comment||'')} · ${esc(x.resolve_ts||'')}</div>`:''}</td>
     <td class="muted" style="font-size:12px">${esc((x.effects||[]).join(' / '))||'-'}</td></tr>`).join('')+'</table>'
    :'<div class="muted">'+(items.length?'无匹配记录(调整筛选)':'暂无记录。可在动作类型卡上「发起」，或从诊断结果发起')+'</div>');
@@ -1284,9 +1152,9 @@ async function acOpen(tid,prefill){if($('#acm_ok'))$('#acm_ok').textContent='提
  $('#acm_sub').textContent=t.desc+(t.risk==='high'?' —— 高风险：提交后进入审批队列':' —— 低风险：提交后直接形成动作记录，不写回业务系统');
  $('#acm_fields').innerHTML=t.params.map(p=>{
   const v=esc((prefill&&prefill[p.name])||'');
-  if(p.type==='select')return `<div style="margin-bottom:10px">${esc(p.cn)}${p.required?'(必填)':''}<br><select id="acm_p_${esc(p.name)}" style="width:100%;margin-top:4px"><option value="">请选择</option>${(p.options||[]).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
-  if(p.type==='textarea')return `<div style="margin-bottom:10px">${esc(p.cn)}${p.required?'(必填)':''}<br><textarea id="acm_p_${esc(p.name)}" rows="3" style="width:100%;margin-top:4px;resize:vertical">${v}</textarea></div>`;
-  return `<div style="margin-bottom:10px">${esc(p.cn)}${p.required?'(必填)':''}<br><input id="acm_p_${esc(p.name)}" value="${v}" style="width:100%;margin-top:4px"></div>`;}).join('');
+  if(p.type==='select')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><select id="acm_p_${esc(p.name)}" style="width:100%;margin-top:4px"><option value="">请选择</option>${(p.options||[]).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
+  if(p.type==='textarea')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><textarea id="acm_p_${esc(p.name)}" rows="3" style="width:100%;margin-top:4px;resize:vertical">${v}</textarea></div>`;
+  return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><input id="acm_p_${esc(p.name)}" value="${v}" style="width:100%;margin-top:4px"></div>`;}).join('');
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';
  $('#ac_modal').style.display='flex';}
 function acmClose(){$('#ac_modal').style.display='none';ACM=null;}
@@ -1322,7 +1190,7 @@ function showRuntime(rt){
  const label=registered?({hermes:'Hermes','claude-code':'Claude Code',claude:'Claude Code',openclaw:'OpenClaw',openai:'兼容端点'}[driver]||driver)
                        :known?'本地模式':'状态未知';
  const pill=$('#rt_pill');
- pill.textContent=$('#bc_engine').textContent=label;
+ pill.textContent=$('#bc_engine').textContent=label;pill.dataset.state=registered?'ok':known?'local':'unknown';
  pill.title=registered?'当前模型运行时：'+driver:known?'运行时 '+driver+' 未注册，使用本地规则':'未能读取模型运行时';
 }
 async function refreshRuntime(){showRuntime(await J('/api/ont/runtimes').catch(()=>null));}
@@ -1336,8 +1204,8 @@ async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e})
             'openai':['OpenAI 兼容端点','任意 /chat/completions 服务(GLM · DeepSeek · Qwen · vLLM 自建)；经 DATAMIND_LLM_BASE/_KEY/_MODEL 配置']};
  const _others=EG.runtimes.filter(r=>r!=='openai');
  const _curOk=EG.runtimes.includes(EG.driver);
- $('#eg_runtimes').innerHTML=`<h3 style="margin:0 0 8px">智能体运行时
-   <span class="muted" style="font-weight:400;font-size:12px">当前:${esc(EG.driver)}${_curOk?'':' — 未注册'} · 切换与模型修改即刻生效</span></h3>`
+ $('#eg_runtimes').innerHTML=`<h3 style="margin:0 0 8px">模型运行时
+   <span class="muted" style="font-weight:400;font-size:12px">当前:${esc(EG.driver)}${_curOk?'':' — 未注册'}${EG.effective_driver&&EG.effective_driver!==EG.driver?' · 实际调用:'+esc(EG.effective_driver):''} · 切换与模型修改即刻生效</span></h3>`
   +(_curOk?'':`<div class="muted" style="font-size:12px;color:#b45309;margin-bottom:8px">
      当前运行时 <code>${esc(EG.driver)}</code> 未注册，所有大模型环节会退回内置模板。
      ${EG.llm&&EG.llm.ready?'上方端点已配置，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
@@ -1346,18 +1214,18 @@ async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e})
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
   +EG.runtimes.map(r=>{const[nm,sub]=LBL[r]||[r,''];const cur=r===EG.driver;const m=EG.models[r]||'';const opts=(EG.model_options[r]||[]);
    return `<div class="step" data-runtime="${esc(r)}" style="border:1px solid ${cur?'#4A5FF3':'#E5E9F2'};border-radius:8px;padding:10px 12px;${cur?'background:#F5F7FF':''}">
-    <b>${esc(nm)}</b> ${cur?'<span class="tag ok">当前引擎</span>':''}
+    <b>${esc(nm)}</b> ${cur?'<span class="tag ok">当前引擎</span>':''}${r===EG.effective_driver&&!cur?'<span class="tag warn" title="当前引擎不可用时实际承担调用的运行时">实际调用</span>':''}
     <div class="muted" style="font-size:12px;margin:3px 0 8px">${esc(sub)}</div>
     <div style="margin-bottom:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">模型
      ${opts.length?`<select aria-label="${esc(nm)} 可选模型" onchange="if(this.value){$('#eg_m_${esc(r)}').value=this.value;}" style="width:132px">
        <option value="">— 选择 —</option>${opts.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:''}
      <input id="eg_m_${esc(r)}" aria-label="${esc(nm)} 模型" value="${esc(m)}" placeholder="缺省" style="width:150px"></div>
-    ${r==='hermes'?`<div style="margin-bottom:6px">Provider <select id="eg_hp" aria-label="Hermes Provider" style="width:210px">${EG.hermes_providers.map(p=>`<option value="${esc(p)}" ${p===EG.hermes_provider?'selected':''}>${p||'(hermes 默认)'}</option>`).join('')}</select>
+    ${r==='hermes'?`<div style="margin-bottom:6px">Provider <select id="eg_hp" aria-label="Hermes Provider" style="width:210px">${EG.hermes_providers.map(p=>`<option value="${esc(p)}" ${p===EG.hermes_provider?'selected':''}>${esc(p||'(hermes 默认)')}</option>`).join('')}</select>
      <div class="muted" style="font-size:12px;margin-top:2px">oauth 类 provider(codex/qwen)需先在终端完成登录；API 类读下方 Key</div></div>`:''}
     <div style="display:flex;gap:6px;margin-top:4px">
      ${cur?'':`<button class="ghost" onclick="egSwitch(${jsAttr(r)})">设为当前</button>`}
      <button class="ghost" onclick="egSaveModel(${jsAttr(r)})">保存模型</button>
-     <button class="ghost" onclick="egTest(${jsAttr(r)},this)">测试连通</button></div>
+     <button class="ghost" onclick="egTest(${jsAttr(r)},this)">测试连接</button></div>
     <div class="muted" id="eg_t_${esc(r)}" style="font-size:12px;margin-top:6px"></div></div>`;}).join('')+'</div>';
  // B4 按任务选模:SQL 计划 / 洞察叙述 / 根因诊断 各配独立模型(空=跟随当前引擎)
  const TN={bt_extract:['机器人任务解析','提取零件与目标等任务信息，空值沿用平台 OpenAI 兼容接口的默认模型'],plan:['SQL 计划生成','问数中最耗时的环节,可配轻量模型(如 haiku)降低时延与成本'],narrative:['洞察叙述','结论文字生成,轻量模型足够'],diagnose:['根因诊断','约束生成要求高,建议保持强模型']};
@@ -1392,10 +1260,10 @@ function egRenderLLM(){
  $('#eg_llm').innerHTML=`<h3 style="margin:0 0 4px">OpenAI 兼容端点
    <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已配置':'未配置'}</span></h3>
   <div class="muted" style="font-size:14px;margin-bottom:10px">
-   模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>
+   模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>${L.key_unused_reason?`<div class="eg-warn" role="alert">${esc(L.key_unused_reason)}</div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
    <span class="muted" style="font-size:14px">常用端点</span>
-   ${P.map(p=>`<button class="ghost" style="font-size:14px" onclick="egPreset(${jsAttr(p.base)})"${lk('base')}>${esc(p.name)}</button>`).join('')}</div>
+   ${P.map(p=>`<button class="ghost eg-preset" onclick="egPreset(${jsAttr(p.base)})"${lk('base')}>${esc(p.name)}</button>`).join('')}</div>
   <div class="eg-fields">
    <label for="eg_l_base">端点地址</label>
    <div><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
@@ -1500,24 +1368,24 @@ function acResolve(id){const x=AC_LOG.find(r=>r.id===id);if(!x)return;ACM={mode:
  $('#acm_title').textContent='处置结果未知的动作:'+(x.action_cn||'');
  $('#acm_sub').textContent='执行器已收到请求,但没有拿到完整的回执。请先到业务系统核对这次动作实际有没有生效,再在这里记下结论。系统不会重新发起。';
  $('#acm_fields').innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:10px">记录 ${esc(x.id)} · ${esc(x.ts||'')} · 参数:${esc(Object.entries(x.params||{}).map(([k,v])=>k+'='+v).join(';')||'无')}</div>
-  <div style="margin-bottom:10px">核对结果(必填)<br><select id="acm_p_outcome" style="width:100%;margin-top:4px"><option value="">请选择</option><option value="executed">已执行(业务系统里已生效)</option><option value="failed">未执行(业务系统里没有生效)</option></select></div>
-  <div style="margin-bottom:10px">核对依据(必填)<br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="在哪个系统、看到了什么"></textarea></div>`;
+  <div style="margin-bottom:10px"><label for="acm_p_outcome">核对结果(必填)</label><br><select id="acm_p_outcome" style="width:100%;margin-top:4px"><option value="">请选择</option><option value="executed">已执行(业务系统里已生效)</option><option value="failed">未执行(业务系统里没有生效)</option></select></div>
+  <div style="margin-bottom:10px"><label for="acm_p_comment">核对依据(必填)</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="在哪个系统、看到了什么"></textarea></div>`;
  if($('#acm_ok'))$('#acm_ok').textContent='记下处置结论';$('#acm_oplabel').textContent='处置人';
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';$('#ac_modal').style.display='flex';}
 function acApprove(id,decision){ACM={mode:'approve',id,decision};$('#acm_oplabel').textContent='审批人';
  $('#acm_ok').textContent=decision==='approve'?'提交审批(批准)':'提交审批(驳回)';
  $('#acm_title').textContent=decision==='approve'?'批准登记该动作':'驳回该动作';
  $('#acm_sub').textContent=decision==='approve'?'批准后形成动作记录；当前不会写回业务系统':'驳回必须填写意见';
- $('#acm_fields').innerHTML=`<div style="margin-bottom:10px">审批意见${decision==='deny'?'(必填)':'(可选)'}<br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px"></textarea></div>`;
+ $('#acm_fields').innerHTML=`<div style="margin-bottom:10px"><label for="acm_p_comment">审批意见${decision==='deny'?'(必填)':'(可选)'}</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px"></textarea></div>`;
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';
  $('#ac_modal').style.display='flex';}
 function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.governance)return gvGraphDetail(n);const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
  const det=$('#g_detail');det.style.display='block';det.scrollTop=0;
  det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="关闭">✕</span>
-  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${KNM(n.kind)} · 字段 ${n.fields||0} ${rvObjectStatus(n)}</div>
+  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${esc(KNM(n.kind))} · 字段 ${n.fields||0} ${rvObjectStatus(n)}</div>
   <div id="gd_desc" class="step" style="background:#F7F9FF;border-radius:6px;padding:8px 10px;border-bottom:0">说明加载中…</div>
   <div id="gd_iof"></div>${govNode(n)}
-  <h3 style="margin-top:10px" class="gd-h">绑定表(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">查数据↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">业务${KNM(n.kind)}节点 · 由流程/规则定义，不直接绑定数据表</div>`:'<div class="muted">无绑定表(纯概念节点)</div>'))+
+  <h3 style="margin-top:10px" class="gd-h">绑定表(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">查数据↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">业务${esc(KNM(n.kind))}节点 · 由流程/规则定义，不直接绑定数据表</div>`:'<div class="muted">无绑定表(纯概念节点)</div>'))+
   `<div id="gd_acts"></div><h3 style="margin-top:10px" class="gd-h">业务指标 <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">加载中…</div></div>
   <h3 style="margin-top:10px" class="gd-h">关系(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)}${r.role?' · '+esc(r.role):''} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc((EST[r.status]||{}).n||r.status)}</span></div>`).join('')||'<div class="muted">无</div>')+
   `<h3 style="margin-top:10px" class="gd-h">字段/属性 <span class="muted" id="gd_attr_n"></span></h3><div id="gd_attrs"><div class="muted">加载中…</div></div>
@@ -1658,20 +1526,20 @@ function dqMode(m){DQ_MODE=m;['deep','instant','report','diag'].forEach(x=>{cons
  $('#dqv_report').style.display=m==='report'?'block':'none';
  const inp=$('#chat_q');if(inp)inp.placeholder=m==='diag'?'例如，3 号线本周产出合格率下降，可能有哪些原因？':'请输入问题，可附 Excel、CSV 或 TXT 文件';
  if(m==='report')dqReport();}
-function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
+function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];disposeCharts(el);
  if(!conv||!(conv.turns||[]).length){el.innerHTML='<div class="dq-hero" style="height:auto;padding:70px 20px"><h1>智能报告</h1><p>先在「深度问数」里完成一次分析，这里会把整段对话自动汇编成结构化分析报告(含图表，可打印/导出 PDF)。</p></div>';return;}
  let html=`<div class="dq-report"><div class="rp-hd"><h1>${esc(conv.title||'数据分析报告')}</h1>
    <div class="rp-meta">COSMO DataMind · 深度问数报告 · 共 ${conv.turns.length} 轮分析 · ${new Date().toLocaleString('zh-CN')}</div></div>`;
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
-  (d.results||[]).forEach((r,j)=>{const cols=r.data.columns||[];
-   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据行数：${esc(dqRowSummary(r.data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
+  (d.results||[]).forEach((r,j)=>{const data=dqData(r),cols=data.columns;
+   html+=`<h3>${esc(r.title)}</h3><div class="chart" id="rpc_${i}_${j}"></div><div class="muted" style="font-size:12px;margin-top:4px">数据行数：${esc(dqRowSummary(data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
   html+=`</div>`;});
  html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
   <div style="margin-top:14px"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
  el.innerHTML=html;
  conv.turns.forEach((t,i)=>{((t.d&&t.d.results)||[]).forEach((r,j)=>{const c=el.querySelector('#rpc_'+i+'_'+j);if(c)dqChart(c,r);});});}
-function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
+function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;disposeCharts($('#dq_stream'));$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
  return String(name).replace(/_pct$/,"（%）").replace(/_元$/,"（元）").replace(/(^| · )(收入|毛利)_万$/,"$1$2（万元）");
@@ -1681,7 +1549,7 @@ function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.
  const rows=showAll||all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
  return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
-function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
+function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(r)};const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
  else if(ys.some(y=>/毛利率_pct$/.test(y))&&ys.some(y=>/_元$|^(收入|毛利)_万$/.test(y))){
   const cs=chartSeries(r.data,ch);
@@ -1725,7 +1593,7 @@ function dqChart(el,r){if(!r||!r.data||!r.data.rows.length)return;const ch=r.cha
   mk(el,{grid:{top:36,left:12,right:18,bottom:12,containLabel:true},legend:{type:'scroll',textStyle:{color:'#475569',fontSize:13}},
    tooltip:{trigger:'axis',confine:true},xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
    yAxis:{type:'value',...AX},series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type||'line',connectNulls:false}))});}}
-function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.steps.filter(s=>s.ok).length;const nres=(d.results||[]).length;
+function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.steps||[];const nres=(d.results||[]).length;
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧记录只沿用已保存的读表清单
  const coverage=d.answer_status;
  const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对'};
@@ -1740,11 +1608,10 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
  }
  html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?'内置模板 · 本地执行':'demo-deep-qa'}</span>
    <span class="dq-t ${origin==='history'?'warn':'idx'}">${origin==='history'?'历史回放':'本次实时分析'}</span>
-   <span class="dq-t idx">执行 ${d.steps.length} 步 · 成功 ${okN}</span>
+   <span class="dq-t idx">${dqStepSummary(steps)}</span>
    ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="未取得引擎生成的计划，请核对模板的适用范围和计算口径。">使用备用查询计划</span>':''}
    ${nres?`<span class="dq-t ok">${nres} 组结果</span>`:''}</div>`;
- html+=`<details class="dq-exec"${nres||coverage?.reason?'':' open'}><summary>执行记录（${d.steps.length}）</summary><div class="dq-log">`+
-  d.steps.map(s=>`<div class="dq-logstep"><span class="ck ${s.ok?'':'no'}">${s.ok?'✓':'✗'}</span><span>${s.ts?`<span class="muted">[${esc(s.ts)}]</span> `:''}<b>${esc(s.step)}</b>${s.info?' — '+esc(s.info):''}</span></div>`).join('')+`</div></details>`;
+ html+=`<details class="dq-exec"${nres||coverage?.reason?'':' open'}><summary>执行记录（${steps.length}）</summary><div class="dq-log">`+steps.map(dqStepHTML).join('')+`</div></details>`;
  if(d.narrative)html+=`<div class="dq-insight">${dqMD(d.narrative)}</div>`;
  if(d.evidence_card && window.renderEvidenceCard){
   (window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;
@@ -1764,20 +1631,20 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
     ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">该计算规则尚未核验，数值仅供参考</div>`:''}
     <div class="muted" style="margin-top:3px">来源　${m.table?`<code>${esc(m.table)}.${esc(m.col||'-')}</code>`:'派生/复合(见指标中心血缘)'}${m.unit?` · 单位 ${esc(m.unit)}`:''}
      <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">血缘↗</a></div></div>`).join('')+`</div>`;
- (d.results||[]).forEach((r,i)=>{const cols=r.data.columns||[];
+ (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}
    <div class="dq-overview"><div class="ov-hd">数据概览</div>
-    <div class="ov-row"><span class="ov-l">数据行数：</span>${esc(dqRowSummary(r.data))}</div>
+    <div class="ov-row"><span class="ov-l">数据行数：</span>${esc(dqRowSummary(data))}</div>
     <div class="ov-row"><span class="ov-l">数据列数：</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">列名：</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
-   <details ${cols.length===1?'open':''}><summary class="muted">数据预览${r.data.rows.length>12&&(cols.length!==1||r.data.rows.length>50)?'（首尾各 5 行）':''}</summary>${dqTable(r.data,cols.length===1&&r.data.rows.length<=50)}</details>
+   <details ${cols.length===1?'open':''}><summary class="muted">数据预览${rows.length>12&&(cols.length!==1||rows.length>50)?'（首尾各 5 行）':''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
    ${govCheckSummary(r)}<details><summary class="muted">查看 SQL</summary><pre>${esc(r.sql)}</pre></details></div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
  html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'本地查询'}</span>
    ${d.elapsed!=null?`<span>· 耗时 ${d.elapsed}s</span>`:''}${d.session?`<span>· 会话 ${esc(d.session)}</span>`:''}
    <span style="flex:1"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">+ 保存为技能</a>`:''}
-   <span class="dq-react"><span title="复制洞察" onclick="const t=this.closest('.dq-card').querySelector('.dq-insight');if(t){navigator.clipboard.writeText(t.innerText);toast&&toast('已复制洞察')}">复制</span><span title="有帮助" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">有用</span><span title="待改进" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">待改进</span></span></div>`;
+   <span class="dq-react"><button type="button" title="复制洞察" onclick="dqCopyInsight(this)">复制</button><span title="有帮助" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">有用</span><span title="待改进" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">待改进</span></span></div>`;
  card.innerHTML=html;card._d=d;
  (d.results||[]).forEach((r,i)=>{const el=card.querySelector('#dqc_'+uid+'_'+i);if(el)dqChart(el,r);});
  // DR-020 问数→动作：若答案使用的表关联动作类型，则提供发起入口。
@@ -1789,6 +1656,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const okN=d.ste
   if(el&&rel.length)el.innerHTML='<span class="muted" style="font-size:12px">相关动作(基于命中业务表):</span> '
    +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?'·须审批':''}</button>`).join(' ');
  }catch(_){}})();}
+function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,'洞察'):toast('这条回答没有可复制的结论。',false);}
 async function dqSaveSkill(a,q){const card=a.closest('.dq-card');const d=card&&card._d;if(!d||!(d.results||[]).length){toast&&toast('没有可保存的结果');return;}
  a.textContent='保存中…';try{const r=await J('/api/chat/save_skill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,results:d.results})});
   a.textContent=r.ok?`✓ 已保存(${r.count} 条SQL)`:'保存失败';}catch(e){a.textContent='保存失败';}}
@@ -2258,8 +2126,8 @@ async function cnApiFetch(id,btn){if(btn)btn.textContent='取数中…';   // C8
  const d=await J('/api/conn/api_fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(e=>({error:''+e}));
  if(btn)btn.textContent='取数';
  if(d.error){toast(d.error,false);return}
- if(d.truncated){toast(`已导入 ${esc(d.table)} · 仅前 ${d.rows} / ${d.total_rows} 行、${d.columns.length} / ${d.total_columns} 列(超出单次上限 5000 行 / 40 列,其余未导入)`,false);cnLoad();return}
- toast(`已导入 ${esc(d.table)} · ${d.rows} 行(问数/SQL 即可用)`,true);cnLoad();}
+ if(d.truncated){toast(`已导入 ${d.table} · 仅前 ${d.rows} / ${d.total_rows} 行、${d.columns.length} / ${d.total_columns} 列(超出单次上限 5000 行 / 40 列,其余未导入)`,false);cnLoad();return}
+ toast(`已导入 ${d.table} · ${d.rows} 行(问数/SQL 即可用)`,true);cnLoad();}
 async function cnDel(id){if(!confirm('移除该连接?'))return;
  await J('/api/build/connect/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
  if(CN_SRC===id){CN_SRC=null;$('#cn_browse').innerHTML='<h3>选择左侧「就绪」连接以浏览其数据表</h3>';$('#cn_preview').style.display='none';}cnLoad();}
@@ -2386,7 +2254,7 @@ function clawReadAttachment(file){
  });}
 async function clawAsk(){const q=$('#claw_q').value.trim();if(!q)return;$('#claw_q').value='';$('#claw_btn').disabled=true;
  const log=$('#claw_log');log.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(q)}</div>`);
- const hold=document.createElement('div');hold.className='msg-ai';hold.textContent='智能引擎处理中…';log.appendChild(hold);log.scrollTop=1e9;
+ const hold=document.createElement('div');hold.className='msg-ai';hold.textContent='正在处理…';log.appendChild(hold);log.scrollTop=1e9;
  try{if(!CLAW_ID){const c=await J('/api/ont/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:clawGraph()})});CLAW_ID=c.id;}
   const atts=[];
   for(const file of $('#claw_file').files)atts.push(await clawReadAttachment(file));
@@ -2464,7 +2332,7 @@ function routeHash(){if(window.RoboticsReview?.guardHash())return;const h=locati
  if(h){if(!goPage(h)){goPage('home');history.replaceState(null,'','#home');}}else goPage('home');}  // 未知 hash 回首页并纠正 URL，避免地址与页面不一致
 addEventListener('hashchange',()=>{ROUTED_BY_HASH=true;routeHash();});
 // 可访问性：让 onclick 的 div/span 可 Tab 聚焦 + Enter/Space 触发(键盘可操作)
-const A11Y_SEL=`.nav,.dq-mode,.eg,.pill:not(#rt_pill):not(button),.dq-sel,.dq-modal .mt,.dq-modal-hd .x,span[title="关闭"],.dq-att .x,.vz-card .x,.cn-row .x,tr[onclick],#cat_tags .tag,.nav-group .gh,.dq-collapse,.dq-hist .it,.ds-card,.sk-card,.dq-react span,.dq-tab .c,.bc-eg[onclick],.bc-srow[onclick],.bc-hist-pop .it,.bc-hist-pop .del,.bc-srow .x,.bc-srow .nm[onclick],.bc-chip .x,.cn-row`;
+const A11Y_SEL=`.nav,.dq-mode,.eg,.pill:not(#rt_pill):not(button),.dq-sel,.dq-modal .mt,.dq-modal-hd .x,span[title="关闭"],.dq-att .x,.vz-card .x,.cn-row .x,tr[onclick],#cat_tags .tag,.nav-group .gh,.dq-collapse,.ds-card,.sk-card,.dq-react span,.dq-tab .c,.bc-eg[onclick],.bc-srow[onclick],.bc-hist-pop .it,.bc-hist-pop .del,.bc-srow .x,.bc-srow .nm[onclick],.bc-chip .x,.cn-row`;
 function a11yScan(){
  // 没有 label 的输入框:用占位文字、提示文字或同一行前面的文字作为可读名称
  document.querySelectorAll('input,select,textarea').forEach(el=>{if(el.type==='hidden'||el.hasAttribute('aria-label')||el.hasAttribute('aria-labelledby')||(el.labels&&el.labels.length))return;

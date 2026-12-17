@@ -147,6 +147,7 @@ async function dqAsk(q, ac) {
   const live = [];
   let status = '正在连接引擎…';
   const pr = [];
+  let settled = false;
   const scroll = () => {
     if (!ac.signal.aborted) stream.scrollTop = 1e9;
   };
@@ -158,12 +159,7 @@ async function dqAsk(q, ac) {
   const renderLog = () => {
     if (!card.isConnected) return;
     lg.innerHTML =
-      live
-        .map(
-          (s) =>
-            `<div class="dq-logstep"><span class="ck ${s.ok ? '' : 'no'}">${s.ok ? '✓' : '✗'}</span><span>${s.ts ? `<span class="muted">[${esc(s.ts)}]</span> ` : ''}<b>${esc(s.step)}</b>${s.info ? ' — ' + esc(s.info) : ''}</span></div>`,
-        )
-        .join('') +
+      live.map(dqStepHTML).join('') +
       (status
         ? `<div class="dq-logstep"><span class="ck">⏳</span><span class="muted">${esc(status)}</span></div>`
         : '');
@@ -240,7 +236,11 @@ async function dqAsk(q, ac) {
     if (!done) throw new Error('问数服务未返回完整结果。');
     if (card.isConnected) {
       CHAT_HIST.push({ q, summary: done.summary || '' });
+      disposeCharts(card);
       dqRenderCard(card, q, done);
+      // 完成后停在这一轮的开头(提问与结论),不再滚到底部的最后一张图。
+      settled = true;
+      dqScrollToAnswer(stream, card);
       dqAncBar(done.anchor);
       const dT = {
         answer_status: done.answer_status,
@@ -273,5 +273,5 @@ async function dqAsk(q, ac) {
       else card.innerHTML = `<span class="dq-t warn">问数请求失败，请稍后重试。</span>`;
     }
   }
-  scroll();
+  if (!settled) scroll();
 }

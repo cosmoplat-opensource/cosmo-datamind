@@ -65,6 +65,9 @@
 
 ### 设计决定
 
+- [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
+- [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
+- [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）
 - [DR-195 · 字段标准、适用范围和关系分类](decisions/DR-195-field-governance.md)
 - [DR-194 · 公开文档不以本地文件作为证据](decisions/DR-194-local-evidence-citations.md)
 - [DR-193 · 决策记录交付状态只写状态值](decisions/DR-193-decision-status-format.md)
@@ -314,14 +317,15 @@
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
 - [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 209 个路由声明和 546 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
-## 应用契约与本体维护的交付记录
+## 应用契约与资产体验优化草案 2026-11-12
 
-各条记录中的用例数和覆盖率以当时的测试环境为准。当前版本的验证方法见上节。
+总方案，IR-025 T03 核心及全量回归已通过；IR-025 已于 2026-11-12 用户确认 delivered。
+T01 应用契约基础 v1：已冻结；T02 RED 评审。
 
-- [DR-153 应用契约注册与分层检查](decisions/DR-153-application-contract-registry.md) ／ [IR-025](iterations/IR-025-application-contract-registry.md)：delivered。2026-11-12 完成应用契约注册与分层检查的公共框架验收。
-- [DR-154 机器人应用检查与可追溯补全](decisions/DR-154-robotics-application-adaptation.md) ／ [IR-026](iterations/IR-026-robotics-application-adaptation.md)：delivered。2026-11-13 确认交付。自动匹配和人工处理例外均纳入验收。T05 的 57 项集成测试、70 项核心测试通过。T06 完成副本验证和 13 组回归检查，2,333 项通过，5 项按环境跳过，覆盖率 86.1%。
-- [DR-155 本体详情与应用修复体验](decisions/DR-155-ontology-detail-experience.md) ／ [IR-027](iterations/IR-027-ontology-detail-experience.md)：delivered。2026-11-16 确认交付。本体检查通过后直接进入任务对话，可查看只读历史并从详情页修复缺项。修复了历史读取锁冲突。14 组回归检查和 20 项副本验证均通过。
-- [DR-156 深度问数应用契约兼容](decisions/DR-156-deepqa-application-compatibility.md) ／ [IR-028](iterations/IR-028-deepqa-application-compatibility.md)：delivered。2026-11-16 完成 T06。修正原始问句计数和 SQL 用表说明，复核 8 道模型评测题、48 组协议与模式组合以及浏览器操作。14 组回归检查通过。
+- [DR-153 应用契约注册与分层检查](decisions/DR-153-application-contract-registry.md) ／ [IR-025](iterations/IR-025-application-contract-registry.md)：delivered（2026-11-12 用户确认）。
+- [DR-154 机器人应用检查与可追溯补全](decisions/DR-154-robotics-application-adaptation.md) ／ [IR-026](iterations/IR-026-robotics-application-adaptation.md)：T01 规约 已冻结，T05 集成 GREEN 的 57 项已审测试及全量 13 段通过，70 项核心仍绿；T06 真实副本验收 及全量 13 段已通过（2333 passed／5 可选跳过，覆盖率 86.1%），自动匹配与人工例外已纳入，2026-11-13 用户要求提交代码，确认 delivered。
+- [DR-155 本体详情与应用修复体验](decisions/DR-155-ontology-detail-experience.md) ／ [IR-027](iterations/IR-027-ontology-detail-experience.md)：delivered，T03 GREEN 及全量回归已通过；T04 集成 RED 已于 2026-11-16 获继续指令，T05 GREEN 已实现直达任务对话、只读历史与修复入口及历史读取锁冲突修复，14 段全量回归通过；T06 真实副本技术验证 20 项通过，已于 2026-11-16 获用户确认交付。
+- [DR-156 深度问数应用契约兼容](decisions/DR-156-deepqa-application-compatibility.md) ／ [IR-028](iterations/IR-028-deepqa-application-compatibility.md)：delivered；2026-11-16 用户确认后完成 T06，原句计数与实际 SQL 说明修复、8 道真实模型基线、48 组协议／模式复放和完整浏览器验收通过；最终全量 14 段完整退出 0。详见 T06 验收。
 - [DR-157 本体删除恢复与历史保留](decisions/DR-157-ontology-asset-lifecycle.md) ／ [IR-029](iterations/IR-029-ontology-asset-lifecycle.md)：delivered（2026-11-17 用户明确确认整个 IR 最终验收）；删除／恢复及精简 UI 完成，工作副本和浏览器验证通过，该阶段全量检查 14 段退出 0。详见 T06 验收。
 
 IR-025 的 T06 公共服务、HTTP、最小 UI 与生成守卫于 2026-11-12 经用户确认交付。

@@ -1,0 +1,37 @@
+"""界面修复的可执行行为测试:每个用例在 node:vm 里运行 ui/modules 的真实代码(tests/frontend/ui-fixes.cjs)。"""
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+CASES = [
+    "viewing_the_unfinished_attempt_keeps_progress_polling",
+    "starting_a_run_resets_the_attempt_toggle",
+    "a_stale_attempt_reply_is_dropped_after_the_page_reloads",
+    "a_failed_status_read_retries_with_backoff_and_recovers",
+    "a_rejected_run_reports_the_reason",
+    "results_without_data_are_stored_and_summarised_as_empty",
+    "steps_without_an_applicable_check_are_neutral_not_failed",
+    "copy_uses_the_clipboard_api_and_falls_back_on_plain_http",
+    "charts_are_disposed_before_their_container_is_cleared",
+    "a_finished_answer_scrolls_to_its_question_not_to_the_last_chart",
+    "scope_precheck_only_fires_for_a_limiting_phrase_and_not_twice_for_the_same_text",
+    "an_unrecognised_scope_says_the_whole_database_will_be_built",
+    "a_failed_scope_check_on_send_tells_the_user_and_does_not_build",
+    "readable_view_keeps_the_hub_and_its_neighbours_whole_and_inside_the_graph",
+    "graph_view_fits_when_legible_and_a_resize_never_overrides_the_user",
+    "review_rows_demote_delete_and_keep_focus_on_the_toggled_checkbox",
+    "a_running_task_refresh_keeps_unsaved_answers_and_backs_off_on_failure",
+]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_ui_fix_behavior(case):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for executable frontend behavior tests")
+    result = subprocess.run([node, str(ROOT / "tests/frontend/ui-fixes.cjs"), case],
+                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr

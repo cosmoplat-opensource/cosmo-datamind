@@ -1,24 +1,41 @@
 """Task, completion and optional OWL import HTTP composition — DR-145 / DR-148."""
 import io
+import logging
 import sqlite3
 import threading
 
 from flask import Blueprint, jsonify, request, send_file
-from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
-from domain_runs.build_service import BuildRequestError
+import bp_robotics_common as common
 from domain_runs.robotics_task_service import TaskError, TaskService
 from domain_runs.robotics_task_history import TaskHistory
 from domains.robotics.task_model import ModelClient, ModelError
 
 # 同步构建演示示例时，进程内同时只允许一次。
 _DEMO_SLOTS = threading.BoundedSemaphore(1)
+_LOG = logging.getLogger(__name__)
+TASK_STATUS = {'not_found': 404, 'session_conflict': 409, 'request_conflict': 409, 'task_busy': 409,
+    'stale_result': 409, 'no_candidate': 409, 'artifact_integrity': 409, 'save_failed': 503,
+    'invalid_answer': 422, 'invalid_ontology': 422, 'ontology_deleted': 409, 'stale_lifecycle': 409,
+    'demo_busy': 409, 'ontology_too_large': 413}
 
 
 def init_app(app, runtime):
     bp = Blueprint('robotics_task', __name__)
     if runtime.enabled:
-        TaskService(runtime.root)
+        try:
+            # 服务启动时对账:上次进程留下的 running 任务与悬空生成运行标为中断。
+            TaskService(runtime.root).recover_interrupted()
+        except (TaskError, OSError, sqlite3.Error):
+            _LOG.exception('机器人任务启动对账失败，将在下一次写操作或删除本体前修复')
+
+        def reconcile_tasks():
+            # 读任务不写库:无人处理的 running 由这里(删除/恢复本体前)和下一次写操作收尾,不挡删除。
+            if (runtime.root / 'domain.sqlite3').is_file():
+                TaskService(runtime.root).recover_interrupted()
+        import asset_lifecycle
+        asset_lifecycle.RECONCILERS[:] = [f for f in asset_lifecycle.RECONCILERS
+                                          if getattr(f, '__name__', '') != 'reconcile_tasks'] + [reconcile_tasks]
 
     def service(*, write=True):
         if write:
@@ -29,37 +46,9 @@ def init_app(app, runtime):
         options = {'max_triples': guards['max_triples']} if 'max_triples' in guards else {}
         return TaskService(runtime.root, generation_policy='offline', **options)
 
-    def body(required, optional=()):
-        data = request.get_json()
-        if not isinstance(data, dict) or not set(required) <= set(data) or set(data) - set(required) - set(optional):
-            raise TaskError('invalid_request', '请求字段不完整或包含不支持的字段。')
-        return data
-
-    @bp.errorhandler(TaskError)
-    @bp.errorhandler(ModelError)
-    def task_error(exc):
-        status = {'not_found': 404, 'session_conflict': 409, 'request_conflict': 409, 'task_busy': 409,
-            'stale_result': 409, 'no_candidate': 409, 'artifact_integrity': 409, 'save_failed': 503,
-            'invalid_answer': 422, 'invalid_ontology': 422,'ontology_deleted':409,'stale_lifecycle':409,
-            'demo_busy': 409, 'ontology_too_large': 413}.get(exc.code, 400)
-        return jsonify(error={'code': exc.code, 'message': str(exc)}), status
-
-    @bp.errorhandler(BuildRequestError)
-    def build_error(exc):
-        return jsonify(error={'code': exc.code, 'message': str(exc)}), exc.status_code
-
-    @bp.errorhandler(BadRequest)
-    def malformed(exc):
-        return task_error(TaskError('invalid_request', '请求格式不正确。'))
-
-    @bp.errorhandler(RequestEntityTooLarge)
-    def too_large(exc):
-        return jsonify(error={'code': 'file_too_large', 'message': '文件超过大小限制。'}), 413
-
-    @bp.errorhandler(OSError)
-    @bp.errorhandler(sqlite3.Error)
-    def unavailable(exc):
-        return jsonify(error={'code': 'storage_unavailable', 'message': '存储暂不可用，请稍后重试。'}), 503
+    body = common.json_object
+    common.install(bp, domain_errors=((TaskError, TASK_STATUS, 400), (ModelError, TASK_STATUS, 400)),
+                   too_large_message='文件超过大小限制。', malformed_message='请求格式不正确。')
 
     @bp.get('/api/robotics/task-capabilities')
     def capabilities():
@@ -122,9 +111,12 @@ def init_app(app, runtime):
 
     @bp.get('/api/robotics/tasks/<session_id>/candidate')
     def download(session_id):
-        if set(request.args) != {'revision'} or len(request.args.getlist('revision')) != 1 or not request.args['revision'].isdigit():
+        raw = request.args.get('revision', '')
+        # “²”之类字符能通过 isdigit 却不能转成整数:只接受 ASCII 十进制。
+        if (set(request.args) != {'revision'} or len(request.args.getlist('revision')) != 1
+                or not raw.isascii() or not raw.isdigit() or len(raw) > 10):
             raise TaskError('invalid_request', '需要当前任务修订号。')
-        content = service(write=False).read_candidate(session_id, expected_revision=int(request.args['revision']))
+        content = service(write=False).read_candidate(session_id, expected_revision=int(raw))
         return send_file(io.BytesIO(content), mimetype='application/xml', as_attachment=True,
                          download_name='behavior-tree.xml', max_age=0)
 
@@ -137,7 +129,7 @@ def init_app(app, runtime):
             raise TaskError('invalid_request', '重复的表单字段。')
         content = request.files['file'].stream.read(runtime.limits['file_bytes'] + 1)
         if len(content) > runtime.limits['file_bytes']:
-            return too_large(None)
+            return common.failure('file_too_large', '文件超过大小限制。', 413)
         return jsonify(store.import_owl(content=content, **dict(request.form))), 201
 
     @bp.post('/api/robotics/task-demo')

@@ -1,37 +1,83 @@
 name: CI
 
+# 分支上的提交只通过 pull_request 触发一次；push 仅保留 master，避免同一提交跑两遍。
 on:
   push:
+    branches: [master]
   pull_request:
 
 permissions:
   contents: read
 
+# 同一 PR 的新提交取消上一轮；master 上的每次合入各自跑完，保留逐次结果。
 concurrency:
-  group: datamind-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: datamind-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  unit_tests:
-    name: 单元与前端行为（分组 ${{ matrix.shard }}）
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    outputs:
-      count: ${{ steps.checks.outputs.count }}
+  # 不依赖任何其他任务：单测失败时仍能看到 lint、类型和规约检查的结果。
+  static:
+    name: 静态检查（lint + 类型 + 规约）
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # tests/meta 中的界面安全检查需要 Node，缺失时会被跳过。
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: python -m pip install --upgrade pip==26.2
+      # 与测试任务安装同一组依赖，类型检查看到的第三方类型一致；不安装浏览器。
+      - run: pip install -r requirements-dev.txt -r requirements-ui.txt
+      - name: ruff
+        run: python -m ruff check .
+      - name: mypy
+        if: ${{ !cancelled() }}
+        run: python -m mypy .
+      - name: 规约检查（tests/meta）
+        if: ${{ !cancelled() }}
+        run: python -m pytest tests/meta -q -p no:cacheprovider
+
+  # 分组数只在 matrix.shard 一处修改，汇总任务通过 strategy.job-total 取得总数。
+  # 每个分组内由 scripts/check.py 以 pytest-xdist 并行（-n 不超过 4，--dist worksteal），
+  # pytest-cov 合并各进程的覆盖率后写入该分组的 coverage-data。
+  # pyproject.toml 已登记 slow 标记，目前没有用例使用。给耗时用例加上
+  # @pytest.mark.slow 后，可在 PR 上用 `pytest tests/ -m "not slow"` 先跑其余用例，
+  # 并在 master 或定时任务中跑全量；覆盖率下限仍须以全量结果计算。
+  unit_tests:
+    name: 单元与前端行为（分组 ${{ matrix.shard }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    outputs:
+      count: ${{ steps.checks.outputs.count }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - run: python -m pip install --upgrade pip==26.2
       - run: pip install -r requirements-dev.txt -r requirements-ui.txt
+      # 浏览器二进制按 Playwright 版本缓存；命中后 install 只补装系统依赖，不再下载。
+      - id: playwright
+        run: echo "version=$(python -c 'from importlib.metadata import version; print(version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
       - run: python -m playwright install --with-deps chromium
       - id: checks
         env:
@@ -48,8 +94,9 @@ jobs:
           path: ${{ runner.temp }}/datamind-results/
           if-no-files-found: error
 
+  # 只合并各分组与隔离 HTTP 回归的覆盖率并检查下限；lint 和类型检查在 static 任务中。
   unit:
-    name: 单元 + 前端行为 + 覆盖率 + lint + 类型
+    name: 覆盖率汇总与下限
     runs-on: ubuntu-24.04
     needs: [unit_tests, integration]
     if: ${{ !cancelled() }}
@@ -61,6 +108,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: python -m pip install --upgrade pip==26.2
       - run: pip install -r requirements-dev.txt -r requirements-ui.txt
       - uses: actions/download-artifact@v8
@@ -97,6 +146,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: python -m pip install --upgrade pip==26.2
       - run: pip install -r requirements-dev.txt
       - id: checks
@@ -118,6 +169,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt
       - name: 在独立工作目录部署并验证服务
         env:
@@ -147,8 +200,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: python -m pip install --upgrade pip==26.2
       - run: pip install -r requirements-dev.txt -r requirements-ui.txt
+      - id: playwright
+        run: echo "version=$(python -c 'from importlib.metadata import version; print(version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-all
       - run: python -m playwright install --with-deps chromium webkit firefox
       - id: checks
         run: python scripts/check.py --suite ui --report-dir "$RUNNER_TEMP/datamind-results"

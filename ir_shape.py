@@ -81,12 +81,14 @@ def rel_ref(r):
 
 def object_aliases(objects):
     """同名对象不能通过名称绑定，明确给出的对象主键优先。"""
-    by_name, ids = {}, {}
+    by_name: dict = {}
+    ids: dict = {}
     for obj in objects:
         key = obj.get("id") or obj.get("name")
         name = obj.get("name")
         if name:
-            by_name[name] = key if name not in by_name else None
+            # 同一对象重复出现(如迭代构建时提议与基线各一份)不算重名。
+            by_name[name] = key if by_name.get(name, key) == key else None
         if key:
             ids[key] = key
     return {**by_name, **ids}

@@ -67,6 +67,47 @@ function _g6layout(lay,n,governed=false,compact=false){const big=n>40;
  return lay==='dagre'?{type:'dagre',rankdir:'LR',align:'UL',nodesep:big?14:26,ranksep:governed?82:big?70:compact?52:72,controlPoints:true}
   :lay==='force'?{type:'force',preventOverlap:true,linkDistance:130,nodeStrength:-70,edgeStrength:.6}
   :lay==='circular'?{type:'circular'}:{type:'radial',unitRadius:130,preventOverlap:true,nodeSize:120};}
+// 图谱视图:整图缩放不低于 GV_LEGIBLE(16px 的字约 10px)时直接显示整图;更小就改用 GV_READ 打开局部。
+const GV_LEGIBLE=.62, GV_READ=.85, GV_FLOOR=.5;
+function gNodeBox(m){const w=m.size?m.size[0]:132,h=m.size?m.size[1]:42;
+ return {minX:m.x-w/2,maxX:m.x+w/2,minY:m.y-h/2,maxY:m.y+h/2};}
+function gBoxUnion(a,b){return a?{minX:Math.min(a.minX,b.minX),maxX:Math.max(a.maxX,b.maxX),minY:Math.min(a.minY,b.minY),maxY:Math.max(a.maxY,b.maxY)}:b;}
+/* 「可读」视图的缩放与中心(图坐标)。以连接最多的对象为核心,按由近到远收进放得下的邻居,
+   这些对象整个落在视口留白以内;窄屏上 GV_READ 一个邻居也放不下时降到 GV_LEGIBLE,
+   仍放不下就缩到刚好容下最近的一个邻居(不低于 GV_FLOOR),否则屏幕上只剩核心对象和几条断线。
+   中心先收回整张图的范围内(不让半个视口落在图外的空白上),再在小范围内微调,尽量不让别的对象被画布边缘切开。 */
+function gReadableView(focus,near,all,W,H,margin=24){
+ const core=gNodeBox(focus),w=W-2*margin,h=H-2*margin;
+ const sorted=[...near].sort((a,b)=>Math.hypot(a.x-focus.x,a.y-focus.y)-Math.hypot(b.x-focus.x,b.y-focus.y)).slice(0,8);
+ const grow=zoom=>{let box=core,count=0;
+  for(const m of sorted){const next=gBoxUnion(box,gNodeBox(m));
+   if((next.maxX-next.minX)*zoom<=w&&(next.maxY-next.minY)*zoom<=h){box=next;count++;}}
+  return {box,count,zoom};};
+ let pick=grow(GV_READ);
+ if(!pick.count&&sorted.length){
+  const pair=gBoxUnion(core,gNodeBox(sorted[0]));
+  const tight=Math.floor(Math.min(w/(pair.maxX-pair.minX),h/(pair.maxY-pair.minY))*100)/100;
+  for(const zoom of [GV_LEGIBLE,tight]){if(zoom<GV_FLOOR||pick.count)continue;const lower=grow(zoom);if(lower.count)pick=lower;}
+ }
+ const {box,zoom}=pick;
+ const whole=all.reduce((b,m)=>gBoxUnion(b,gNodeBox(m)),null);
+ const halfW=W/2/zoom,halfH=H/2/zoom,inner=margin/zoom;
+ const centre=(lo,hi,gLo,gHi,half)=>gHi-gLo<=2*half?(gLo+gHi)/2:Math.min(Math.max((lo+hi)/2,gLo+half),gHi-half);
+ const cx0=centre(box.minX,box.maxX,whole.minX,whole.maxX,halfW-inner),cy0=centre(box.minY,box.maxY,whole.minY,whole.maxY,halfH-inner);
+ // 被边缘切开的对象数:与视口相交但没有完整落在视口内
+ const boxes=all.map(gNodeBox);
+ const cut=(cx,cy)=>{const l=cx-halfW,r=cx+halfW,t=cy-halfH,b=cy+halfH;
+  return boxes.filter(n=>n.maxX>l&&n.minX<r&&n.maxY>t&&n.minY<b&&!(n.minX>=l&&n.maxX<=r&&n.minY>=t&&n.maxY<=b)).length;};
+ // 微调时核心对象组仍须留在留白以内
+ const keeps=(cx,cy)=>box.minX>=cx-halfW+inner-.5&&box.maxX<=cx+halfW-inner+.5&&box.minY>=cy-halfH+inner-.5&&box.maxY<=cy+halfH-inner+.5;
+ let best={cx:cx0,cy:cy0,n:cut(cx0,cy0),d:0};
+ for(let dx=-80;dx<=80&&best.n;dx+=8)for(let dy=-48;dy<=48;dy+=8){
+  const cx=cx0+dx,cy=cy0+dy,d=Math.abs(dx)+Math.abs(dy);
+  if(!keeps(cx,cy))continue;
+  const n=cut(cx,cy);
+  if(n<best.n||(n===best.n&&d<best.d))best={cx,cy,n,d};}
+ return {zoom,count:pick.count,cut:best.n,cx:best.cx,cy:best.cy};
+}
 function g6render(containerId,g,lay,opts){opts=opts||{};
  const c=$('#'+containerId);const {nodes,edges}=_g6build(g,opts.hl);
  const degrees={};for(const e of edges){degrees[e.source]=(degrees[e.source]||0)+1;degrees[e.target]=(degrees[e.target]||0)+1;}
@@ -90,12 +131,30 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
   const cols=Math.max(4,Math.floor((right-left)/colW));
   iso.forEach((n,i)=>graph.addItem('node',{...n,x:left+colW/2+(i%cols)*colW,y:y0+Math.floor(i/cols)*60}));};
  // 布局完成后再自适应,且缩放不超过 1:异步布局完成前调用 fitView 时内容尚未展开,会被放大到约 7 倍。
- // 聚焦不用动画:动画未完时 320 ms 后的第二次 fit 会打断它,视图停在空白处
- const fit=()=>{try{graph.fitView(g.nodes.some(n=>n.governance)?[15,15,15,15]:[24,48,24,48]);const z=graph.getZoom();
-  if(z>1){graph.zoomTo(1);graph.fitCenter();}
-  else if(graph.__view==='readable'&&nodes.length&&z<.85){graph.zoomTo(.85);const item=graph.findById(graph.__focusId);
-   if(item)graph.focusItem(item,false);else graph.fitCenter();}
- }catch(_){}};
+ // 整图缩进视口后字仍看得清(缩放不低于 GV_LEGIBLE)就显示整图;否则打开在连接最多的对象及其近邻上。
+ const pad=g.nodes.some(n=>n.governance)?[15,15,15,15]:[24,48,24,48];
+ const readable=()=>{
+  const models=graph.getNodes().map(x=>x.getModel()).filter(m=>Number.isFinite(m.x)&&Number.isFinite(m.y));
+  const focus=models.find(m=>m.id===graph.__focusId);
+  if(!focus){graph.zoomTo(GV_READ);const item=graph.findById(graph.__focusId);
+   if(item)graph.focusItem(item,false);else graph.fitCenter();return;}
+  const linked=new Set(edges.flatMap(e=>e.source===focus.id?[e.target]:e.target===focus.id?[e.source]:[]));
+  const W=graph.getWidth(),H=graph.getHeight();
+  const view=gReadableView(focus,models.filter(m=>linked.has(m.id)),models,W,H);
+  graph.zoomTo(view.zoom);
+  const at=graph.getCanvasByPoint(view.cx,view.cy);
+  graph.translate(W/2-at.x,H/2-at.y);
+ };
+ // force=true 来自「可读」「全图」按钮;其余是自动适配,用户平移或缩放过之后不再覆盖他的视图。
+ const fit=force=>{if(graph.__userView&&!force)return;
+  graph.__auto=true;
+  try{graph.fitView(pad);const z=graph.getZoom();
+   if(z>1){graph.zoomTo(1);graph.fitCenter();}
+   else if(graph.__view==='readable'&&nodes.length&&z<(force?GV_READ:GV_LEGIBLE))readable();
+  }catch(_){}
+  graph.__auto=false;graph.__userView=false;};
+ graph.__setView=view=>{graph.__view=view;fit(true);};
+ graph.on('viewportchange',()=>{if(!graph.__auto)graph.__userView=true;});
  graph.on('afterlayout',()=>{
   // 分层布局的控制点按端点生成。平行边改用按角色分配的偏移量。
   if(lay==='dagre'&&edges.some(e=>e.curveOffset!=null))for(const edge of graph.getEdges()){
@@ -104,7 +163,7 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
   addIsolated();fit();graph.__layoutReady=true;
  });
  graph.data({nodes:gridIso?nodes.filter(n=>degrees[n.id]):nodes,edges});graph.render();
- fit();setTimeout(fit,320);
+ fit();setTimeout(()=>fit(),320);
  if(nodes.length>40){const show=(e,v)=>{try{graph.updateItem(e.item,{labelCfg:{style:{opacity:v,background:{fill:'#fff',padding:[2,4,2,4],radius:3,opacity:v}}}});}catch(_){}};
   graph.on('edge:mouseenter',e=>show(e,1));graph.on('edge:mouseleave',e=>show(e,0));}
  if(opts.onNode)graph.on('node:click',e=>opts.onNode(e.item.getModel()._n));
@@ -112,7 +171,7 @@ function g6render(containerId,g,lay,opts){opts=opts||{};
  if(typeof ResizeObserver==='function'){let width=c.clientWidth,height=c.clientHeight;
   const observer=new ResizeObserver(()=>{if(graph.get('destroyed')||!c.isConnected){observer.disconnect();return;}
    if(c.clientWidth>0&&c.clientHeight>0&&(c.clientWidth!==width||c.clientHeight!==height)){
-    width=c.clientWidth;height=c.clientHeight;graph.changeSize(width,height);fit();}});
+    width=c.clientWidth;height=c.clientHeight;graph.__auto=true;graph.changeSize(width,height);graph.__auto=false;fit();}});
   observer.observe(c);graph.on('beforedestroy',()=>observer.disconnect());}
  return graph;
 }

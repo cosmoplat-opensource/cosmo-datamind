@@ -118,3 +118,96 @@ def test_concurrent_update_is_atomic(tmp_path):
     for t in threads:
         t.join()
     assert s.load()["n"] == 200   # 4×50,无丢更新 → 锁生效
+
+
+def test_bom_file_is_valid_content(tmp_path):
+    p = tmp_path / "x.json"
+    p.write_bytes(b"\xef\xbb\xbf" + json.dumps({"key": "sk-1"}).encode())
+    s = store.JsonStore(str(p), default={})
+    assert s.load() == {"key": "sk-1"}
+    assert s.update(lambda d: {**d, "model": "m"}) == {"key": "sk-1", "model": "m"}
+    assert json.loads(p.read_text(encoding="utf-8")) == {"key": "sk-1", "model": "m"}
+
+
+def test_empty_placeholder_file_can_be_saved(tmp_path):
+    p = tmp_path / "x.json"
+    p.touch()                               # 部署时预先建好的空文件:没有内容可丢,允许写入
+    s = store.JsonStore(str(p), default={})
+    assert s.load() == {} and s.save({"a": 1}) == {"a": 1} and s.load() == {"a": 1}
+
+
+@pytest.mark.parametrize("content", [b"{ broken", b" ", b"\xff\xfe\x00"])
+def test_corrupt_file_is_never_overwritten(tmp_path, content):
+    """读不出来的文件,load() 退回默认值;随后的保存如果照写,就把原有内容(可能含密钥)清掉了。"""
+    p = tmp_path / "x.json"
+    p.write_bytes(content)
+    s = store.JsonStore(str(p), default={})
+    assert s.load() == {}
+    with pytest.raises(store.StoreCorruptError) as exc:
+        s.save({"model": "m"})
+    assert "x.json" in str(exc.value) and str(tmp_path) not in str(exc.value)
+    with pytest.raises(store.StoreCorruptError):
+        s.update(lambda d: {**d, "model": "m"})
+    assert p.read_bytes() == content
+    assert [f.name for f in tmp_path.iterdir()] == ["x.json"]
+    p.unlink()                              # 人工移走坏文件后恢复正常
+    assert s.save({"model": "m"}) == {"model": "m"}
+
+
+def test_unreadable_file_is_not_overwritten(tmp_path, monkeypatch):
+    p = tmp_path / "x.json"
+    p.write_text("{}", encoding="utf-8")
+    s = store.JsonStore(str(p), default={})
+    monkeypatch.setattr(s, "_read", lambda: (_ for _ in ()).throw(PermissionError("denied")))
+    assert s.load() == {}
+    with pytest.raises(store.StoreCorruptError):
+        s.save({"a": 1})
+    assert p.read_text(encoding="utf-8") == "{}"
+
+
+def test_temp_file_is_private_from_creation_and_unpredictable(tmp_path, monkeypatch):
+    import os
+    import stat
+    p = tmp_path / "secret.json"
+    planted = tmp_path / "victim.txt"
+    planted.write_text("keep", encoding="utf-8")
+    os.symlink(planted, str(p) + ".tmp")                 # 旧实现固定用这个名字,会顺着链接写进别的文件
+    seen = []
+    real_open, real_replace = os.open, os.replace
+
+    def spy_open(path, flags, mode=0o777, **kw):
+        fd = real_open(path, flags, mode, **kw)
+        if str(path).endswith(".tmp"):
+            seen.append((os.path.basename(path), flags, stat.S_IMODE(os.fstat(fd).st_mode)))
+        return fd
+
+    def spy_replace(src, dst):
+        seen.append(("replace", stat.S_IMODE(os.stat(src).st_mode)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(store.os, "open", spy_open)
+    monkeypatch.setattr(store.os, "replace", spy_replace)
+    old_mask = os.umask(0)
+    try:
+        store.JsonStore(str(p), default={}, mode=0o600).save({"key": "sk-1"})
+        store.JsonStore(str(p), default={}, mode=0o600).save({"key": "sk-2"})
+        store.JsonStore(str(tmp_path / "wide.json"), default={}, mode=0o640).save({})
+    finally:
+        os.umask(old_mask)
+    opens = [entry for entry in seen if entry[0] != "replace"]
+    assert len({name for name, _, _ in opens}) == 3 and all(name != "secret.json.tmp" for name, _, _ in opens)
+    assert all(flags & os.O_EXCL and flags & os.O_NOFOLLOW for _, flags, _ in opens)
+    assert [mode for _, _, mode in opens] == [0o600, 0o600, 0o640]      # 创建那一刻就是目标权限
+    assert [entry[1] for entry in seen if entry[0] == "replace"] == [0o600, 0o600, 0o640]
+    assert planted.read_text(encoding="utf-8") == "keep"
+    assert json.loads(p.read_text(encoding="utf-8")) == {"key": "sk-2"}
+
+
+def test_failed_write_leaves_target_and_no_leftover(tmp_path, monkeypatch):
+    p = tmp_path / "x.json"
+    s = store.JsonStore(str(p), default={})
+    s.save({"a": 1})
+    monkeypatch.setattr(store.os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        s.save({"a": 2})
+    assert s.load() == {"a": 1} and [f.name for f in tmp_path.iterdir()] == ["x.json"]

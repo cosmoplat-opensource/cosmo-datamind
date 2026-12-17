@@ -30,6 +30,8 @@ def request_json(service, url, method, payload, timeout, headers=None):
         # 上游返回体可能含栈/路径,不该原样转给 Agent。
         try:
             msg = json.loads(e.read().decode()).get("error")
+            if isinstance(msg, dict):       # 统一错误格式 {"error":{"code","message"}}:只取给人看的那句
+                msg = msg.get("message")
             return None, (str(msg)[:200] if msg else f"HTTP {e.code}")
         except Exception:
             return None, f"HTTP {e.code}"
@@ -38,8 +40,19 @@ def request_json(service, url, method, payload, timeout, headers=None):
         return None, "DataMind 服务不可达(%s);请确认服务已启动、DATAMIND_URL 配置正确" % type(e).__name__
 
 
+_INVALID = {"code": -32600, "message": "invalid request: expected a JSON-RPC request object"}
+
+
+def _write(payload):
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
 def serve(service, title, tools, call_tool):
-    """Handle one JSON-RPC message per line, without replying to notifications."""
+    """Handle one JSON-RPC message (or batch array) per line, without replying to notifications.
+
+    批量(JSON-RPC 2.0 / MCP 2025-03-26):逐个处理,所有应答合成一个数组写在同一行;
+    全是通知时不写任何东西;空数组或非对象元素按规范答 -32600。"""
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -47,53 +60,63 @@ def serve(service, title, tools, call_tool):
         try:
             msg = json.loads(line)
         except Exception:
-            continue  # 解析失败取不到 id,JSON-RPC 规定无从应答
-        if not isinstance(msg, dict):
+            # 解析失败取不到 id:按规范以 id=null 答 Parse error,否则对方会一直等
+            _write({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
             continue
-        mid, method = msg.get("id"), msg.get("method", "")
-        params = msg.get("params", {})
-
-        def reply(result=None, error=None, mid=mid):  # mid 默认参数绑定当轮消息 id
-            if mid is None:  # notification,不回
-                return
-            out = {"jsonrpc": "2.0", "id": mid}
-            if error is not None:
-                out["error"] = error
-            else:
-                out["result"] = result
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
-
-        if not isinstance(params, dict):
-            reply(error={"code": -32602, "message": "params must be an object"})
-            continue
-
-        if method == "initialize":
-            want = params.get("protocolVersion")
-            reply(
-                {
-                    "protocolVersion": want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0],
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": service, "title": title, "version": "0.1.0"},
-                }
-            )
-        elif method in ("notifications/initialized", "initialized"):
-            pass
-        elif method == "ping":
-            reply({})
-        elif method == "tools/list":
-            reply({"tools": tools})
-        elif method == "tools/call":
-            name = params.get("name", "")
-            args = params.get("arguments", {})
-            if not isinstance(args, dict):
-                reply(error={"code": -32602, "message": "arguments must be an object"})
+        if isinstance(msg, list):
+            if not msg:
+                _write({"jsonrpc": "2.0", "id": None, "error": _INVALID})
                 continue
-            try:
-                text, is_err = call_tool(name, args)
-            except Exception as e:
-                _log(f"[{service}] 工具 {name} 执行异常 {e!r}")
-                text, is_err = "工具执行异常(%s),详见服务端日志" % type(e).__name__, True
-            reply({"content": [{"type": "text", "text": text}], "isError": bool(is_err)})
+            replies = [r for r in (_handle(service, title, tools, call_tool, m) for m in msg) if r is not None]
+            if replies:
+                _write(replies)
+            continue
+        reply = _handle(service, title, tools, call_tool, msg)
+        if reply is not None:
+            _write(reply)
+
+
+def _handle(service, title, tools, call_tool, msg):
+    """处理一条消息,返回应答对象;通知返回 None。"""
+    if not isinstance(msg, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
+    mid, method = msg.get("id"), msg.get("method", "")
+    params = msg.get("params", {})
+
+    def reply(result=None, error=None):
+        if mid is None:  # notification,不回
+            return None
+        out = {"jsonrpc": "2.0", "id": mid}
+        if error is not None:
+            out["error"] = error
         else:
-            reply(error={"code": -32601, "message": f"method not found: {method}"})
+            out["result"] = result
+        return out
+
+    if not isinstance(params, dict):
+        return reply(error={"code": -32602, "message": "params must be an object"})
+    if method == "initialize":
+        want = params.get("protocolVersion")
+        return reply({
+            "protocolVersion": want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": service, "title": title, "version": "0.1.0"},
+        })
+    if method in ("notifications/initialized", "initialized"):
+        return None
+    if method == "ping":
+        return reply({})
+    if method == "tools/list":
+        return reply({"tools": tools})
+    if method == "tools/call":
+        name = params.get("name", "")
+        args = params.get("arguments", {})
+        if not isinstance(args, dict):
+            return reply(error={"code": -32602, "message": "arguments must be an object"})
+        try:
+            text, is_err = call_tool(name, args)
+        except Exception as e:
+            _log(f"[{service}] 工具 {name} 执行异常 {e!r}")
+            text, is_err = "工具执行异常(%s),详见服务端日志" % type(e).__name__, True
+        return reply({"content": [{"type": "text", "text": text}], "isError": bool(is_err)})
+    return reply(error={"code": -32601, "message": f"method not found: {method}"})

@@ -154,7 +154,8 @@ def test_corruption_after_admission_fails_without_partial_application_version(tm
     assert result['status'] == 'failed' and result['output_asset_ref'] is None
     assert any(i['code'] == 'execution.source_integrity' for i in result['result']['issues'])
     assert len(assets.list_versions(ref['ontology_id'])) == count
-    assert RunStore(tmp_path).artifacts(queued['run_id']) == []
+    # 失败只留下失败说明与清单(与设计/构建失败一致),不留下任何适配产物
+    assert sorted(a['name'] for a in RunStore(tmp_path).artifacts(queued['run_id'])) == ['failure.json', 'manifest.json']
 
 
 def test_failed_version_write_rolls_back_blobs_and_allows_explicit_retry(tmp_path):
@@ -165,8 +166,10 @@ def test_failed_version_write_rolls_back_blobs_and_allows_explicit_retry(tmp_pat
     assets = AssetStore(tmp_path); count = len(assets.list_versions(ref['ontology_id'])); files = blob_bytes(tmp_path)
     failed = service(tmp_path).execute(queued['run_id'])
     assert failed['status'] == 'failed' and failed['output_asset_ref'] is None
-    assert len(assets.list_versions(ref['ontology_id'])) == count and blob_bytes(tmp_path) == files
-    assert RunStore(tmp_path).artifacts(queued['run_id']) == []
+    run_files = f"artifacts/{queued['run_id']}/"
+    after = {k: v for k, v in blob_bytes(tmp_path).items() if not k.startswith(run_files)}
+    assert len(assets.list_versions(ref['ontology_id'])) == count and after == files
+    assert sorted(a['name'] for a in RunStore(tmp_path).artifacts(queued['run_id'])) == ['failure.json', 'manifest.json']
     with sqlite3.connect(tmp_path / 'domain.sqlite3') as conn: conn.execute('DROP TRIGGER reject_application_version')
     state = service(tmp_path).get(queued['adaptation_id'])
     retry = submit(tmp_path, state, request_id='explicit-retry')

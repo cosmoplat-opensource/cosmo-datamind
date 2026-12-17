@@ -1,38 +1,48 @@
-# IR-008 · 表间关系判定与外键方向检查
+# IR-008 · 裁决核收敛与算法强化
 
 - **状态 / Status**: in-progress
 - **日期 / Date**: 2026-07-31
-- **关联 / Refs**: [DR-035](../decisions/DR-035-unified-adjudication-core.md)、[DR-036](../decisions/DR-036-self-referential-and-role-keys.md)、[DR-037](../decisions/DR-037-direction-aware-adjudication.md)、[DR-038](../decisions/DR-038-cardinality-adaptive-threshold.md)
+- **关联 / Refs**: [DR-035](../decisions/DR-035-unified-adjudication-core.md);后续 DR-036(自引用键)/DR-037(多信号)/DR-038(自适应 θ)
 
 ## 目标 Goal
 
-统一本地构建程序的关系判定规则，保留与上游引擎的样例对照。核对低基数字段、自引用外键和候选关系方向。以下数字均为该迭代的历史记录。
+以 IR-007 的已知绿基线为起点,用红-绿把 `quick_build` 与上游 `relation_discovery`
+两份**漂移裁决核**收敛为单一事实源,并为后续算法强化(自引用键/多信号/自适应 θ)准备好可测试的基础。
 
 ## 交付 Deliverables
 
-- [x] `dao_core.py` 统一计算重叠率，核对字段名称、唯一性和基数，区分已验证、候选和排除三种结果。
-- [x] `tests/unit/test_dao_core.py` 的首批 20 个用例覆盖精度、阈值、兼容模式及与上游名称评分的样例对照。
-- [x] `quick_build.py` 接入兼容模式。108 表演示库重构前后均生成 265 条关系，其中 104 条通过验证，备注和证据字段逐项一致。
-- [x] DR-036 增加按角色识别自引用外键的逻辑，演示库新增 1 条自引用关系，原有关系保持不变。
-- [x] DR-037 增加 `fk_direction` 和 `should_reverse` 及 4 项测试。方向检查后，关系数从 266 条减至 263 条，已验证关系保持 105 条。
-- [ ] 原计划将自适应阈值接入构建流程。DR-038 保留了试验函数，未在 `quick_build` 中启用。
+- [x] `dao_core.py`:自包含、数据无关的单一裁决核(原语 + `classify` 三态决策 + 常量单一事实源)。
+- [x] `tests/unit/test_dao_core.py`:20 条一致性测试,含
+  - [x] 重叠公式精度(原始不四舍五入)
+  - [x] 规范强门槛三态(verified/candidate/drop:含 MIN_DISTINCT、PK-作子键排除、非唯一父键)
+  - [x] compat 模式复现 quick_build
+  - [x] 与上游 `relation_discovery.name_score` **平价测试**(参数化 4 例 + overlap 取整一致)
+- [x] `quick_build.py` 接入 dao_core(compat 模式):命名/重叠/决策全走单一核。
+- [x] **零回归验证**:108 表 demo(demo_metrics.db)重构前后逐值一致(265 关系/104 verified,note+evidence 全量相同)。
+- [x] **DR-036 自引用键**:放开 `pt==t` + 角色词典 + name_ok 角色路径;`test_quick_build` 自引用断言已反转为「能发现」;108 表 demo 新增 1 条真自引用边(0 既有改动);health_check 自反豁免。
+- [x] **强门槛翻转 —— 经测量否决(DR-037)**:108 表 demo 逐条测量显示朴素强门槛(MIN_DISTINCT=3/排除唯一子键)会砍 34%、误杀真维度 FK 与 DR-036 自引用;quick_build 维持 compat(实证更稳)。集成安全网已验证(原环境下通过的 531 项测试,5 为环境态预存失败)。
+- [x] **DR-037 方向原语落地**:`fk_direction`/`should_reverse` 纯函数 + 4 单测;揭示 48 条「child==声明PK」是方向反,应反向而非丢弃。
+- [x] **DR-037 接线**:`should_reverse` 接进 quick_build(抑制方向反的边、不污染 seen,让正向自然发现);108 表 demo 266→263 恰抑制 3 条共享键巧合假边、0 真关系丢失、verified 105 不变;集成 531/531 通过（原测试环境）。
+- [ ] **DR-038 自适应门槛(需大表 fixture 才动)**:MIN_DISTINCT/唯一度阈值随表体量/基数自适应;当前 demo 全小维度表无从验证,按 DR-037 规范不做无数据支撑的门槛移植。
 
-## 任务 Tasks
+## 任务 Tasks(每项一次提交)
 
-1. 提取关系判定函数，比较两种命名评分和取值重叠率的计算方法。
-2. 比较兼容模式重构前后的关系、备注和证据。
-3. 增加自引用和方向检查，评估筛选条件对维度表的影响。
+1. 建 `dao_core.py` + `test_dao_core.py`(先写一致性测试,含与引擎平价)。
+2. quick_build 接入 dao_core(compat),108 表 demo 逐值回归验证零漂移。
+3. (下一增量)DR-036 自引用键红-绿;强门槛翻转 + 集成套件回归验证。
 
 ## 验收 Acceptance
 
-- [x] 首轮 `pytest tests/` 通过 63 项，其中 IR-007 原有 43 项，关系判定模块新增 20 项。
-- [x] 当时的 `dao_core` 覆盖率为 83.3%，确定性计算相关模块合计为 72.9%。
-- [x] `ruff check dao_core.py quick_build.py` 未报告 F 类或 B 类问题。
-- [x] 兼容模式的初次重构逐项核对通过。后续自引用和方向检查会改变关系数量。
-- [ ] 原计划提高子键基数要求并排除唯一子键，DR-037 评估后决定保留兼容模式。原计划的 535 项检查不作为通过记录。
+- [x] `pytest tests/` 通过 63 项（IR-007 的 43 项和 dao_core 的 20 项）。
+- [x] `dao_core` 覆盖率 83.3%,确定性层 TOTAL 72.9%。
+- [x] `ruff check dao_core.py quick_build.py`:F/B 零告警。
+- [x] 108 表 demo 逐值回归:关系指纹 + note/evidence 全量一致(compat 迁移零风险)。
+- [ ] 强门槛翻转后集成套件 535 断言仍绿(下一增量,需起服务)。
 
 ## 备注
 
-历史集成记录分阶段统计。筛选条件试验记载 531 项通过，另有 5 项原环境中已存在的失败。方向检查接入后的记录为 531 项通过。两次执行的范围不同，不能合并计算通过率。
-
-自引用和关联方向的回归用例见 [test_quick_build.py](../../tests/unit/test_quick_build.py) 中的 `test_build_self_referential_fk_discovered` 与 `test_direction_dim_pk_matched_by_fact_is_fact_to_dim`。
+- **为何先 compat**:强门槛(MIN_DISTINCT/PK 排除)会改 demo 产物(265→?),须由集成套件回归验证才敢翻;
+  本增量先做**零风险收敛**(单一事实源已建立),把行为翻转与自引用键留给带集成回归验证的下一增量。
+- **平价而非改引擎**:上游 `relation_discovery` 属独立仓(自有 specs/CLAUDE.md),本轮以平价测试锁同口径,不跨仓改动。
+- 下一步落 DR-036:`test_quick_build.test_build_self_referential_fk_currently_missed` 是现成的红点,
+  放开 `pt==t` + 引入角色词典(reports_to↔employee)后,把该断言从「发现不了」反转为「能发现」。

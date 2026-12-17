@@ -1,6 +1,7 @@
 """Persistent, revision-bound robot design; model waits hold no write locks — DR-152."""
 from copy import deepcopy
 import json
+import logging
 import sqlite3
 import time
 import uuid
@@ -15,6 +16,9 @@ from .build_service import BuildRequestError, existing_admission, submission_fin
 from .robotics_build_routing import resolve_route, require_same_route
 from . import robotics_design_contracts as contracts
 from .store import RunStore, _run, _now
+
+
+_LOG = logging.getLogger(__name__)
 
 
 def _error(code, message, status=409, *, issues=None):
@@ -301,6 +305,7 @@ class DesignService:
             expected_revision=expected_revision, snapshot_sha256=snapshot_sha256)
 
     def retry(self, session_id, *, request_id, expected_revision, failed_run_id):
+        valid_text(failed_run_id, 'failed_run_id')  # dict/list 不能作为运行编号进入查询。
         with self.storage.transaction(write=True) as conn:
             record = self._get(conn, session_id)
             fingerprint, replay = self._request(conn, session_id, request_id, 'retry',
@@ -364,6 +369,7 @@ class DesignService:
         message = {'source_integrity': '来源缺失或损坏，原设计已保留。',
             'configuration_changed': '模型身份已变化，请恢复原配置或新建设计。',
             'design_timeout': '本轮设计超过时间预算，原有效修订已保留，可显式重试。',
+            'storage_error': '保存设计结果时存储暂时不可用，原有效修订已保留，可稍后显式重试。',
             'unsupported_source': 'XML 包含当前抽取器不支持的结构。'}.get(code, '本轮设计失败，原有效修订已保留，可显式重试。')
         issues = deepcopy(getattr(exc, 'issues', None) or []) if code == 'unsupported_source' else []
         if code == 'model_format' and isinstance(exc, ModelingError):
@@ -440,11 +446,25 @@ class DesignService:
                     self._finish_abox(conn, current, run, product, ontology)
                 self._put(conn, current)
                 return run
-        except (OSError, sqlite3.Error):
-            # Failed writes may make recording failure impossible. Keep running until explicit recovery.
-            raise
+        except (OSError, sqlite3.Error) as exc:
+            # 存储抖动:有限次重试“记录失败”,让运行经正常完成路径结束(带失败清单),会话可显式重试。
+            # 始终写不进去才上抛,由执行宿主在下一轮对账时标为中断。
+            _LOG.warning('设计运行保存失败，尝试记录为失败 run=%s (%s)', run_id, type(exc).__name__)
+            return self._fail_durably(initial, _error('storage_error', '设计结果保存失败。'))
         except (ValueError, KeyError) as exc:
             return self._fail(initial, exc)
+        except Exception:
+            _LOG.exception('设计运行出现未预期的错误 run=%s', run_id)
+            return self._fail_durably(initial, _error('internal_error', '设计运行内部错误。'))
+
+    def _fail_durably(self, initial, error, *, attempts=3, delay=.2):
+        for attempt in range(attempts):
+            try:
+                return self._fail(initial, error)
+            except (OSError, sqlite3.Error):
+                if attempt == attempts - 1:
+                    raise
+                time.sleep(delay * (attempt + 1))
 
     def _finish_abox(self, conn, record, run, product, ontology):
         last = record['last_asset_ref']
