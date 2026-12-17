@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题 / Security vulnerability
+    url: https://github.com/cosmoplat-opensource/cosmo-datamind/security/advisories/new
+    about: 请私下报告，不要公开提交 / Report privately, not in a public issue
+  - name: 文档目录 / Documentation
+    url: https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guide/README.md
+    about: 安装、问数、本体构建与接口说明 / Installation, Q&A, ontology building and APIs

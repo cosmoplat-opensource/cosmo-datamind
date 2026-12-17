@@ -4,7 +4,9 @@
 
 COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
 
-[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md)
+**中文** · [English](README.en.md)
+
+[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md) · [参与贡献](CONTRIBUTING.md)
 
 [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
 
@@ -22,6 +24,8 @@ python server.py
 ```
 
 打开 [本地工作台](http://127.0.0.1:8092)，在“本体图谱”中选择对象查看绑定的数据表，点击连线查看连接键与验证依据。示例库含 108 张合成数据表，覆盖销售、采购、生产、质量和能耗等业务。本机后台运行可用 `./start.sh`，用 `./status.sh` 查看状态，`./stop.sh` 停止服务。向其他用户开放访问时，需在反向代理上配置身份认证和 TLS。[示例数据说明](examples/README-demo.md) · [部署指南](INSTALL.md) · [安全说明](SECURITY.md)
+
+也可以用 Docker 运行：`docker build -t cosmo-datamind .`，再执行 `docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind`。
 
 ## 从六张表追溯一次毛利率变化
 
@@ -57,6 +61,6 @@ python server.py
 
 ## 开发与许可
 
-后端使用 Python 和 Flask，前端使用原生 JavaScript。提交代码前可用 `python scripts/check.py --suite unit` 执行单元测试、前端行为测试、HTTP 回归和静态检查。全库 Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收可单独运行。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
+后端使用 Python 和 Flask，前端使用原生 JavaScript。欢迎提交 issue 和 PR，流程见[参与贡献](CONTRIBUTING.md)。提交代码前可用 `python scripts/check.py --suite unit` 执行单元测试、前端行为测试、HTTP 回归和静态检查。全库 Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收可单独运行。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
 
 项目采用 Apache License 2.0。随仓分发的第三方组件及标准资源保留各自许可。[许可证](LICENSE) · [第三方署名](NOTICE) · [标准资源与许可](ontology/standards/README.md)

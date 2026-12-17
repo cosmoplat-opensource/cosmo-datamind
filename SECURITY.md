@@ -62,5 +62,6 @@ export ANTHROPIC_API_KEY=...
 可运行 `python scripts/check.py --suite all` 复现项目检查。审查报告与逐次运行记录保留在本地或 CI 附件中，
 须区分模拟网络、真实浏览器与未覆盖部署边界，不把通过测试表述为“所有漏洞已排除”。
 
-发现安全问题请**不要**提交公开 issue。请通过仓库主页列出的联系方式私下报告,
+发现安全问题请**不要**提交公开 issue。请在仓库的 Security 页点击「Report a vulnerability」
+私下报告（[入口](https://github.com/cosmoplat-opensource/cosmo-datamind/security/advisories/new)），
 并附上复现步骤与影响范围。我们会在确认后修复并在发布说明中致谢。

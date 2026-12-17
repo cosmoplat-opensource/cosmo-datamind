@@ -90,6 +90,20 @@ python server.py           # 前台开发
 
 修改配置后运行 `.venv/bin/python scripts/service.py restart`。如果初次启动时指定了 `--port` 或 `--env-file`，重启时请传入相同参数。停止服务用 `./stop.sh`。
 
+## 用 Docker 运行
+
+镜像默认打开随仓提供的制造运营示例库。请在干净的克隆目录中构建，以免把本机 `workdir/` 中的运行数据打进镜像。
+
+```bash
+docker build -t cosmo-datamind .
+docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind
+```
+
+- 换用自己的 SQLite 库时，挂载文件并设置 `DATAMIND_DB`，例如 `-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`。
+- 配置模型端点、外部数据库等，用 `-e` 或 `--env-file` 传入与 `.env.example` 相同的变量。不要把 `.env` 复制进镜像。
+- 容器内监听所有网卡，访问范围由 `-p` 的映射地址决定。服务只接受 `localhost` 与 `127.0.0.1` 作为 Host；用其他域名访问时，设置 `DATAMIND_TRUSTED_HOSTS` 或 `DATAMIND_PUBLIC_ORIGIN`，并按下文“生产部署”配置身份认证和 TLS。
+- 推送 `v` 开头的标签后，CI 会把镜像发布到 `ghcr.io/cosmoplat-opensource/cosmo-datamind`。
+
 ## 部署后自检
 
 ```bash
