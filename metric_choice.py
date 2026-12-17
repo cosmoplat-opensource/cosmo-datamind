@@ -131,7 +131,8 @@ def followup(prior, reply, ir):
 
 def scoped(question, pairs, ir=None):
     """按问题写明(或默认)的统计范围,给登记了范围选项的指标加上对应过滤条件。
-    返回 (加了范围的归一指标列表, 问题里用到的范围叫法)。范围的过滤条件不合法时抛 ValueError。"""
+    返回 (加了范围的归一指标列表, 问题里用到的范围叫法, 过滤条件不合法的「指标·范围」)。
+    不合法的范围只报名称,不带校验异常的原文。"""
     text = _compact(question)
     chosen, words = None, []
     for raw, _c in pairs:
@@ -141,12 +142,16 @@ def scoped(question, pairs, ir=None):
                 chosen = s["name"]
                 words.append(hit)
                 break
-    out = []
+    out, bad = [], []
     for raw, c in pairs:
         options = _scopes(raw)
         pick = next((s for s in options if s["name"] == chosen), None) or next(
             (s for s in options if s.get("default")), None)
         if pick and pick.get("filters"):
-            c = metric_contract.normalize({**raw, "filters": [*(raw.get("filters") or []), *pick["filters"]]}, ir)
+            try:
+                c = metric_contract.normalize({**raw, "filters": [*(raw.get("filters") or []), *pick["filters"]]}, ir)
+            except ValueError:
+                bad.append(f"「{c['name']}」的「{pick['name']}」")
+                continue
         out.append({**c, "scope": pick["name"] if pick else "", "scope_said": bool(pick) and pick["name"] == chosen})
-    return out, list(dict.fromkeys(words))
+    return out, list(dict.fromkeys(words)), bad

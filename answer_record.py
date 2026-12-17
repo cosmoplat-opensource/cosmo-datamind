@@ -27,7 +27,27 @@ import time
 MAX_ROWS = 2000              # 参与核对的行数上限
 MAX_PAIR_ROWS = 60           # 计算差与增长率时每列最多取的行数
 _DATE = re.compile(r"(?<!\d)\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?|(?<!\d)\d{1,2}月\d{1,2}[日号]?|(?<!\d)\d{1,2}:\d{2}(?::\d{2})?")
-_NUM = re.compile(r"(?<![A-Za-z0-9_.\-/])-?\d[\d,]*(?:\.\d+)?%?(?![A-Za-z0-9_/\-])")
+# 数字串先整段取出(匹配一旦从数字开始就不会失败,不回溯),再在 _num_spans 里按「后面不能紧跟字母、数字、
+# 下划线、斜杠或连字符」取最长的合法前缀。等价于在正则末尾加否定前瞻,但不会因前瞻失败而反复回溯。
+_NUM_RUN = re.compile(r"(?<![A-Za-z0-9_.\-/])-?\d[\d,]*(?:\.\d+)?%?")
+_NUM_BAD_NEXT = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_/-")
+
+
+def _num_spans(text):
+    """文字里的数字片段 [(起点, 终点, 原文)]。"""
+    out, pos = [], 0
+    while (m := _NUM_RUN.search(text, pos)):
+        tok, start = m.group(0), m.start()
+        cut = next((k for k in range(len(tok), 0, -1)
+                    if tok[:k] != "-" and tok[k - 1] not in ".-" and (k == len(tok) or tok[k] in ",.%")
+                    and (k == len(tok) or tok[k - 1] != "%")
+                    and text[start + k:start + k + 1] not in _NUM_BAD_NEXT), 0)
+        if cut:
+            out.append((start, start + cut, tok[:cut]))
+            pos = start + cut
+        else:
+            pos = start + 1
+    return out
 _UNITS = {"万": 1e4, "亿": 1e8}
 _DOWN = re.compile(r"下降|减少|降低|下滑|下跌|回落|缩减|亏损|提前|不足|缺口|负|跌|降|少|低|早|欠|缺")
 _CLAUSE = re.compile(r"[，。；;\n！？!?]|,(?!\d)")
@@ -78,11 +98,10 @@ def numbers_in(text, ignore=""):
 def _numbers(text, ignore=""):
     """同 numbers_in,另带:紧跟的单位(万 / 亿)、是否写了负号、前后有没有表示减少的词、所在的那一句。"""
     cleaned = _DATE.sub(lambda m: " " * len(m.group(0)), str(text or ""))
-    skip = {m.group(0).rstrip("%").replace(",", "") for m in _NUM.finditer(_DATE.sub(" ", str(ignore or "")))}
+    skip = {tok.rstrip("%").replace(",", "") for _s, _e, tok in _num_spans(_DATE.sub(" ", str(ignore or "")))}
     bounds = [0] + [m.end() for m in _CLAUSE.finditer(cleaned)] + [len(cleaned)]
     out, seen = [], set()
-    for m in _NUM.finditer(cleaned):
-        tok = m.group(0)
+    for m_start, m_end, tok in _num_spans(cleaned):
         val = _num(tok)
         body = tok.rstrip("%").replace(",", "")
         if val is None or body in skip or tok in seen:
@@ -90,17 +109,17 @@ def _numbers(text, ignore=""):
         if not ("." in body or tok.endswith("%") or "," in tok or abs(val) >= 100):
             continue
         seen.add(tok)
-        after = cleaned[m.end():m.end() + 3].lstrip()
+        after = cleaned[m_end:m_end + 3].lstrip()
         unit = next((u for u in _UNITS if after.startswith(u)), "") if not tok.endswith("%") else ""
-        start = max(x for x in bounds if x <= m.start())
-        end = min(x for x in bounds if x >= m.end())
+        start = max(x for x in bounds if x <= m_start)
+        end = min(x for x in bounds if x >= m_end)
         out.append({"token": tok, "value": val, "decimals": _decimals(tok), "percent": tok.endswith("%"), "unit": unit,
                     "negative": tok.startswith("-"),
-                    "down": bool(_DOWN.search(cleaned[max(start, m.start() - 10):m.start()] + cleaned[m.end():min(end, m.end() + 5)])),
-                    "range": not re.search(r"[从由自]\s*-?\d[\d,.]*%?\s*\S{0,3}?\s*(?:到|至)", cleaned[start:end])
-                             and bool(re.search(r"\d%?\s*(?:[–—~～-]|至|到)\s*$", cleaned[max(start, m.start() - 4):m.start()])
-                                  or re.match(r"\s*(?:[–—~～-]|至|到)\s*-?\d", cleaned[m.end():m.end() + 4])),
-                    "clause": str(text or "")[start:end], "pos": m.start() - start})
+                    "down": bool(_DOWN.search(cleaned[max(start, m_start - 10):m_start] + cleaned[m_end:min(end, m_end + 5)])),
+                    "range": not re.search(r"[从由自]\s{0,3}-?\d[\d,.]{0,30}%?\s{0,3}\S{0,3}?\s{0,3}(?:到|至)", cleaned[start:end])
+                             and bool(re.search(r"\d%?\s{0,3}(?:[–—~～-]|至|到)$", cleaned[max(start, m_start - 4):m_start].rstrip())
+                                  or re.match(r"(?:[–—~～-]|至|到)\s{0,3}-?\d", cleaned[m_end:m_end + 4].lstrip())),
+                    "clause": str(text or "")[start:end], "pos": m_start - start})
     return out
 
 

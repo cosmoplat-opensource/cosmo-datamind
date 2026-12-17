@@ -240,3 +240,12 @@ def test_production_share_must_belong_to_the_named_line_id():
     assert all(i["kind"] == "other_row" for i in wrong["issues"])
     assert ar.check_narrative("产线ID 13.53%。", data)["issues"]
     assert ar.check_narrative("产线ID 9 为 13.53%。", data)["issues"]
+
+
+def test_number_spans_keep_the_longest_prefix_not_followed_by_letters_or_digits():
+    import answer_record as ar
+    assert [t for *_s, t in ar._num_spans("12,34abc 1.5abc 100%x 5%3 2026-x 7")] == ["12", "1", "100", "5", "3", "7"]
+    assert ar._num_spans("123abc -x") == []
+    # 长串数字或空白不会让扫描变慢(此前的写法在失败时反复回溯)
+    assert ar._num_spans("0" * 20000 + "x") == []
+    assert ar._numbers("从1" + "\t" * 20000) == []

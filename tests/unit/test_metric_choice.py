@@ -79,14 +79,15 @@ def test_followup_merges_a_reply_and_ignores_anything_else():
 def test_scoped_contracts_add_the_chosen_filters():
     ir = _ir()
     pairs = [(raw, c) for raw, c in server.metric_contract.registered(ir) if c["name"] in ("销售额", "实际毛利率")]
-    scoped, words = choice.scoped("各产品线已交付的销售额和实际毛利率", pairs, ir)
+    scoped, words, bad = choice.scoped("各产品线已交付的销售额和实际毛利率", pairs, ir)
+    assert bad == []
     assert words == ["已交付"]
     assert [(c["scope"], c["filters"]) for c in scoped] == [("已交付订单", DELIVERED["filters"])] * 2
-    default, words = choice.scoped("各产品线的销售额", pairs[:1], ir)
+    default, words, _bad = choice.scoped("各产品线的销售额", pairs[:1], ir)
     assert words == [] and default[0]["scope"] == "全部订单" and default[0]["filters"] == []
-    bad = [(raw, c) for raw, c in server.metric_contract.registered(ir) if c["name"] == "坏范围"]
-    with pytest.raises(ValueError):
-        choice.scoped("坏范围合计", bad, ir)
+    broken = [(raw, c) for raw, c in server.metric_contract.registered(ir) if c["name"] == "坏范围"]
+    out, _words, bad = choice.scoped("坏范围合计", broken, ir)
+    assert out == [] and len(bad) == 1 and bad[0].startswith("「坏范围」")
 
 
 def test_direct_plan_asks_and_the_reply_is_answered_from_contracts(shop, monkeypatch):

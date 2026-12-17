@@ -3666,10 +3666,9 @@ def fallback_plan(question, ir=None, focus_tables=None):
     named, remaining, gaps = _monthly_contracts(compact, ir, focused)
     if gaps:
         return {"analyses": [], "note": note, "unavailable": "；".join(gaps) + "。请核对数据源或本体中的指标登记。"}
-    try:
-        named, scope_words = _scoped_contracts(compact, named, ir)
-    except ValueError as exc:
-        return {"analyses": [], "note": note, "unavailable": f"统计范围的登记不合法：{exc}"}
+    named, scope_words, bad = _scoped_contracts(compact, named, ir)
+    if bad:
+        return {"analyses": [], "note": note, "unavailable": _bad_scope_text(bad)}
     for word in scope_words:
         remaining = remaining.replace(word, "")
     span, remaining = _period_span(remaining)
@@ -3816,10 +3815,9 @@ def _grouped_plan(question, ir, focused):
     if gaps:
         return {"analyses": [], "unavailable": "；".join(gaps) + "。请核对数据源或本体中的指标登记。"}
     rest = rest.replace("\0", "")
-    try:
-        named, scope_words = _scoped_contracts(question, named, ir)
-    except ValueError as exc:
-        return {"analyses": [], "unavailable": f"统计范围的登记不合法：{exc}"}
+    named, scope_words, bad = _scoped_contracts(question, named, ir)
+    if bad:
+        return {"analyses": [], "unavailable": _bad_scope_text(bad)}
     for word in scope_words:
         rest = rest.replace(word, "")
     span, rest = _period_span(rest, years=True)
@@ -3890,6 +3888,10 @@ def _grouped_plan(question, ir, focused):
                       "scope": "、".join(x for x in (period, c.get("scope")) if x)})
     reason = "；".join(dict.fromkeys(blocked))
     return {"analyses": plans, "unavailable": reason or ("" if plans else "所问指标均未通过数据质量规则。")}
+
+
+def _bad_scope_text(bad):
+    return "统计范围的登记不合法：" + "、".join(bad) + "的过滤条件无法通过校验。请在本体中核对该范围登记的列、算子和取值。"
 
 
 def _scoped_contracts(question, named, ir):
