@@ -7,6 +7,7 @@ import pytest
 import answer_record as ar
 import intent_check
 import qa_measure as measure
+from tests.unit.demo_metrics import SALES as SALES_SOURCE, with_metrics
 
 TODAY = dt.date(2025, 4, 9)
 IR = {
@@ -17,6 +18,7 @@ IR = {
         {"name": "daily", "cn": "生产日汇总", "table": "dws_production_daily", "aliases": ["产量", "生产日报"]},
     ]
 }
+IR = with_metrics(IR)
 MARCH = "order_date >= '2025-03-01' AND order_date < '2025-04-01'"
 SALES = "SELECT SUM(amount) FROM fact_sales_order WHERE " + MARCH
 OUT = "SELECT SUM(quantity) FROM fact_production_output"
@@ -67,8 +69,8 @@ def test_only_a_single_whole_month_is_constrained(question, expected):
 
 
 def test_threshold_question_is_not_read_as_last_month():
-    assert measure.source("销售额在100万元以上月份有哪些", IR) is None
-    assert measure.source("上月销售额", IR) == measure.SALES
+    assert measure.month("销售额在100万元以上月份有哪些", IR, None, today=TODAY) is None
+    assert measure.source("上月销售额", IR) == SALES_SOURCE
 
 
 CASES = [
@@ -157,7 +159,8 @@ CASES = [
     ("报工记录有多少条", "SELECT COUNT(*) FROM fact_production_output", True),
     ("报工记录数量是多少", "SELECT COUNT(*) FROM dws_production_daily", False),
     ("报工记录数量和总产量", "SELECT COUNT(*), SUM(quantity) FROM fact_production_output", True),
-    ("报工记录数量和总产量", "SELECT COUNT(*) FROM fact_production_output", False),
+    # 多部分问题:只计条数的查询回答的是「记录数量」这一部分;总产量缺失由作答完整性(partial)另行说明
+    ("报工记录数量和总产量", "SELECT COUNT(*) FROM fact_production_output", True),
     ("产出记录的产出数量合计", "SELECT COUNT(*) FROM fact_production_output", False),
     ("全厂总产量", OUT, True),
     ("全厂总产量", "SELECT SUM(actual_quantity) FROM dws_production_daily", False),
@@ -200,8 +203,8 @@ def test_unit_question_is_not_a_unit_requirement_and_empty_period_is_stated():
     assert measure.requested_unit("工厂一共生产了多少吨产品？") == "吨"
     assert measure.requested_unit("产量单位为吨，全厂总产量") == "吨"
     for rows in ([], [{"total": None}]):
-        text = measure.unit_summary([{"data": {"rows": rows}}], "吨")
-        assert text == "所查范围内没有产出记录，无法给出产量。"
+        text = measure.unit_summary([{"data": {"rows": rows}}], "吨", measure.source("全厂总产量", IR))
+        assert text == "所查范围内没有产量的明细记录，无法给出结果。"
     assert "1,234.5 吨" in measure.unit_summary([{"data": {"rows": [{"total": 1234.5}]}}], "吨")
     assert "见查询结果" in measure.unit_summary([{"data": {"rows": [{"total": 1}, {"total": None}]}}], "吨")
     assert "见查询结果" in measure.unit_summary([{"data": {"rows": [{"line": "甲线"}]}}], "吨")

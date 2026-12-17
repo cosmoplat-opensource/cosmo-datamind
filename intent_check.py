@@ -29,26 +29,31 @@ def declared_intent(question, ir):
     tables = {object_key(o, i): (o.get("table") or "").lower()
               for i, o in enumerate(ir.get("objects", []))}
     objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
-    # “产量”等宽泛别名不能把已指定的明细来源改成日汇总表。问题点名的汇总表（“和月销售汇总对比”）要保留。
-    src = qa_measure.source(q, ir)
+    # 指标登记了来源表时,同一个词(「产量」)若又是别的对象(如日汇总表)的别名,以指标登记的来源表为准;
+    # 问题直接点名的对象(「和月销售汇总对比」)保留。不按表名前缀猜哪张是汇总表。
+    measures = qa_measure.sources(q, ir)
+    words = [w.lower() for src in measures for w in src.words]
+    # 问题用对象自己的名称、表名或别名点到了它,且这个词不是登记指标名的一部分(「生产日报」「月销售汇总」):
+    # 视为点名,保留;只靠指标名(「产量」)碰上的别名不算
     named = set()
     for i, o in enumerate(ir.get("objects", [])):
-        names = [o.get("cn"), o.get("name"), o.get("table")]
-        names += [a for a in o.get("aliases") or [] if re.search(r"汇总|日报|周报|月报|报表|统计表", str(a))]
-        if any(len(str(n)) >= 2 and str(n).lower() in q for n in names if n):
+        names = [o.get("cn"), o.get("name"), o.get("table"), *(o.get("aliases") or [])]
+        if any(len(str(n)) >= 2 and str(n).lower() in q and not any(str(n).lower() in w for w in words)
+               for n in names if n):
             named.add(object_key(o, i))
-    if src:
-        objs = [o for o in objs if not o["table"].startswith("dws_") or o["key"] in named]
-        # 问题同时问到另一种明细口径(「总产量和销售额」)时,两张明细表都是所问对象
-        other = qa_measure.companion(q, src, ir)
-        for measure in (src, other) if other else (src,):
-            hit = next((o for o in objs if o["table"] == measure.table), None)
+    homes = {src.table for src in measures}
+    if measures:
+        objs = [o for o in objs if o["key"] in named or o["table"] in homes
+                or not any(str(o.get("matched") or "").lower() in w for w in words)]
+        several = len(homes) > 1
+        for src in measures:
+            hit = next((o for o in objs if o["table"] == src.table), None)
             if hit is None:
-                key = next((k for k, t in tables.items() if t == measure.table), None)
+                key = next((k for k, t in tables.items() if t == src.table), None)
                 if key is not None:
-                    hit = {"key": key, "cn": measure.label, "table": measure.table, "matched": measure.label}
+                    hit = {"key": key, "cn": src.label, "table": src.table, "matched": src.label}
                     objs.append(hit)
-            if hit is not None and other:
+            if hit is not None and several:
                 hit["measure"] = True      # 多指标问题里的一项指标:各条查询分别负责其中一项
     metrics = []
     seen = {o["key"] for o in objs}
@@ -57,10 +62,11 @@ def declared_intent(question, ir):
             if m and len(m) >= 2 and m.lower() in q:
                 if m not in metrics:
                     metrics.append(m)
-                # 问题点名了对象登记的指标(如「销售额」),该对象就是所问对象之一,不必另登同义词;
-                # 汇总表仍按上面的规则,只在问题点名时计入
+                # 问题点名了对象登记的指标(如「销售额」),该对象就是所问对象之一,不必另登同义词
                 key, table = object_key(o, i), (o.get("table") or "").lower()
-                if key not in seen and (not table.startswith("dws_") or key in named):
+                if measures and key not in named and table not in homes and any(m.lower() in w for w in words):
+                    continue               # 这个指标名已登记在别的来源表上,以登记为准
+                if key not in seen:
                     seen.add(key)
                     objs.append({"key": key, "cn": o.get("cn") or o.get("name") or key, "table": table, "matched": m})
     return {"objects": objs, "metrics": metrics}

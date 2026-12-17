@@ -178,6 +178,7 @@ def test_a_metric_registered_on_an_object_identifies_that_object_without_synonym
         {"name": "DailyContract", "cn": "合同日汇总", "table": "dws_contract_day", "supported_metrics": ["签约金额"]},
     ]}
     declared = intent_check.declared_intent("今年签约金额是多少", ir)
-    assert [o["table"] for o in declared["objects"]] == ["contracts"]     # 汇总表未被点名,不计入
-    assert intent_check.cross_check("今年签约金额是多少", "SELECT SUM(amount) FROM contracts", ir)["verdict"] == "aligned"
+    # 两个对象都登记了这个指标名:都算所问对象(不按表名前缀猜哪张是汇总表),查询任一张都不算答非所问
+    assert [o["table"] for o in declared["objects"]] == ["contracts", "dws_contract_day"]
+    assert intent_check.cross_check("今年签约金额是多少", "SELECT SUM(amount) FROM contracts", ir)["verdict"] != "mismatch"
     assert intent_check.cross_check("今年签约金额是多少", "SELECT COUNT(*) FROM customers", ir)["verdict"] == "mismatch"

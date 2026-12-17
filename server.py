@@ -2322,9 +2322,10 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         window = _data_window()
         if window:
             lines.append(window)
-        src = qa_measure.source(question, ir, _table_cols)
-        if src and src.table in {t.lower() for t in tables}:
-            lines.append(qa_measure.guidance(src, _requested_month(question, ir)))
+        selected_tables = {t.lower() for t in tables}
+        for src in qa_measure.sources(question, ir, _table_cols):
+            if src.table in selected_tables:
+                lines.append(qa_measure.guidance(src, _requested_month(question, ir)))
         lines.extend(_glossary_block(picked))
         selected = {t.lower() for t in tables}
         for item in _standards[:12]:
@@ -3092,7 +3093,10 @@ def _measure_problem(question, sql, ir):
     if not src:
         return ""
     src = qa_measure.checked_source(question, sql, src, ir, _table_cols)
-    return qa_measure.problem(question, sql, src, _requested_month(question, ir), date_only=not _date_has_time(src))
+    # 同一问题里问到的、同一来源表上的其他指标:这条查询算其中任一个即可
+    siblings = [o for o in qa_measure.sources(question, ir, _table_cols) if o.table == src.table and o != src]
+    return qa_measure.problem(question, sql, src, _requested_month(question, ir), date_only=not _date_has_time(src),
+                              siblings=siblings)
 
 
 def _label_columns(data, sql, ir):
@@ -3458,13 +3462,14 @@ def _direct_plan(question,ir,focus_tables=None):
     src = qa_measure.source(question, ir, _table_cols)
     if src:
         if focus_tables and src.table not in {t.lower() for t in focus_tables}:
-            return {"analyses": [], "unavailable": f"所选范围未包含{src.label}明细表 {src.table}。"}
+            return {"analyses": [], "unavailable": f"所选范围未包含{src.label}登记的来源表 {src.table}。"}
         first = _requested_month(question, ir)
         if first:
             # 空月份不能由模型改成最新月份，也不能把空集上的 COALESCE(SUM(...), 0) 当作实际金额。
             try:
                 end = qa_measure.next_month(first)
-                rows = q(f"SELECT 1 FROM {src.table} WHERE {src.date} >= '{first}' AND {src.date} < '{end}' LIMIT 1")
+                rows = q(f"SELECT 1 FROM {_quote_ident(src.table)} WHERE {_quote_ident(src.date)} >= '{first}' "
+                         f"AND {_quote_ident(src.date)} < '{end}' LIMIT 1")
             except (OSError, sqlite3.Error):
                 return {"analyses": [], "unavailable": f"无法核对{src.label}的日期范围，请检查数据源。"}
             if not rows["rows"]:
@@ -6632,40 +6637,45 @@ class _PlanReview:
     unresolved: list = dataclasses.field(default_factory=list)
     blocked: list = dataclasses.field(default_factory=list)
     output_unit: str | None = None
+    output_source = None
 
     def check_units(self, plan, clean):
-        """量词不能代替计量单位。单位不一致时只展示原始量，混合单位不能合计。"""
+        """量词不能代替计量单位。单位以指标登记为准:登记了 unit_query 时按数据核对(单位不一致不能合计),
+        否则用登记的 unit;都没有时不能把结果标成所问的单位。"""
         requested = qa_measure.requested_unit(self.question)
         if not plan.get("analyses") or (not requested and not qa_measure.plant_total(self.question)):
             return
         src = qa_measure.source(self.question, self.ir, _table_cols)
-        if src not in (qa_measure.OUTPUT, qa_measure.SAMPLE_OUTPUT):
+        if src is None or src.agg != "sum":
             return
-        sql = qa_measure.UNIT_SQL
-        rows = []
-        # 单位核对语句是服务端写死的,不是模型生成的:不套用户所选表范围。否则只选了产出表时,
-        # 查单位要关联的工单表、产品表不在范围内,核对被拒,单位被误报成「无法核实」。
-        if src == qa_measure.OUTPUT and _checked_plan_sql("", sql, self.ir, strict=True)[0]:
-            try:
-                # 同理按「确定性读取」过闸(只核对本体依据未变),不按用户所选表范围做查询准入
-                with self.gate.reading():
-                    rows = q(sql, clean=clean)["rows"]
-            except (OSError, sqlite3.Error):
-                rows = []
-        if len(rows) > 1:
-            plan.update(analyses=[], unavailable="产出明细的计量单位不一致或有缺失，请先按产品核对单位。")
+        self.output_source = src
+        units = [src.unit] if src.unit else []
+        if src.unit_query:
+            rows = None
+            # 单位核对语句来自本体登记,不是模型生成的:按「确定性读取」过闸(只核对本体依据未变),
+            # 不按用户所选表范围做查询准入,否则只选了明细表时,核对要关联的表不在范围内,单位被误报成「无法核实」
+            if sql_is_readonly(src.unit_query) and _checked_plan_sql("", src.unit_query, self.ir, strict=True)[0]:
+                try:
+                    with self.gate.reading():
+                        rows = q(src.unit_query, clean=clean, limit=3)["rows"]
+                except (OSError, sqlite3.Error):
+                    rows = None
+            if rows is not None:
+                units = sorted({str(r.get("unit") or "").strip() for r in rows})
+        if len(units) > 1 or units == [""]:
+            plan.update(analyses=[], unavailable=f"{src.label}的计量单位不一致或有缺失，请先核对单位。")
             return
-        unit = (rows[0]["unit"] or "") if rows else ""
+        unit = units[0] if units else ""
         if not requested:
             # 全厂合计也应注明已核实的单位。缺少单位时保留原始结果。
             self.output_unit = unit or None
             return
         self.output_unit = unit
         if unit != requested:
-            reason = (f"产品按{self.output_unit}计量，缺少换算依据，无法按{requested}统计。" if self.output_unit
-                      else f"当前数据无法核实产量单位，不能将结果标为{requested}。")
+            reason = (f"{src.label}按{unit}计量，缺少换算依据，无法按{requested}统计。" if unit
+                      else f"当前数据无法核实{src.label}单位，不能将结果标为{requested}。")
             self.blocked.append("证据核验 · " + reason)
-        plan["note"] = "产量按原始记录汇总，未作单位换算。"
+        plan["note"] = f"{src.label}按原始记录汇总，未作单位换算。"
 
     def validate(self, sql):
         return _checked_plan_sql(self.question, sql, self.ir, strict=self.strict,
@@ -6884,7 +6894,7 @@ def _chat_impl():
                 steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, [])})
     if results:
-        text = (qa_measure.unit_summary(results, review.output_unit) if review.output_unit is not None
+        text = (qa_measure.unit_summary(results, review.output_unit, review.output_source) if review.output_unit is not None
                 else _rule_summary(results) if exact
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
         text += _dimension_caveat(review.dimensions)
@@ -7105,7 +7115,7 @@ def chat_stream():
             yield {"type": "status", "text": "正在整理查询结果…"}
             def summarize(emit):
                 if review.output_unit is not None:
-                    return qa_measure.unit_summary(results, review.output_unit)
+                    return qa_measure.unit_summary(results, review.output_unit, review.output_source)
                 return narrative_llm(question, results, steps, emit=emit)
 
             for event in _worker_events(summarize, 55, 55):

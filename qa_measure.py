@@ -1,15 +1,22 @@
-"""制造业示例库的明细口径。约束原始查询、改写和复用的 SQL，不依赖表别名权重。"""
+"""按本体登记的指标口径核对问数查询:来源明细表、度量列、聚合方式与时间列都取自指标契约,
+不写死任何库的表名或字段名。约束原始查询、改写和复用的 SQL,不依赖表别名权重。
+
+参与核对的是声明了聚合方式的指标(metric_layers 中带 measure.agg 的契约,已停用或复算未通过的除外)。
+问题里出现指标名或同义词即按该指标核对;同名时取更长的指标名(「计划产量」不会被当作「产量」)。
+指标可选登记:unit(计量单位)、unit_query(核对单位的只读查询,返回 unit 列)、guidance(给模型的补充说明)。
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field as _field
 
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, build_scope
 
+import metric_contract
 import qa_decision
 import query_evidence as evidence
 
@@ -20,11 +27,13 @@ class Source:
     date: str
     value: str
     label: str
+    agg: str = "sum"
+    unit: str = ""
+    unit_query: str = ""
+    guidance: str = ""
+    words: tuple = _field(default=(), compare=False)
 
 
-SALES = Source("fact_sales_order", "order_date", "amount", "销售订单")
-OUTPUT = Source("fact_production_output", "output_date", "quantity", "生产产出记录")
-SAMPLE_OUTPUT = Source(OUTPUT.table, "stat_date", "qty_actual", OUTPUT.label)
 # “100万元以上月份”里的“上月”不是上个月，前面是“以”“之”时不算。
 _MONTH = re.compile(r"本(?:自然)?月|这个月|当前(?:自然)?月(?:份)?|当月|(?<![以之])上(?:一?个|一自然)?月")
 _ABSOLUTE = re.compile(r"(?<!\d)(\d{4})年(1[0-2]|0?[1-9])月")
@@ -43,54 +52,104 @@ _UNIT_WORD = r"(?:千克|公斤|吨|件|台|套|个|批)"
 _UNIT_ASKED = re.compile(rf"单位[为是]?\s*{_UNIT_WORD}\s*(?:吗|么|[?？])|{_UNIT_WORD}\s*(?:还是|或者?是?)\s*{_UNIT_WORD}")
 # 问记录条数时用计数回答，不要求对数量字段求和。
 _RECORD_COUNT = re.compile(r"记录的?(?:总数|条数|数量|数)|条数|笔数|次数|多少[条笔次]|几[条笔次]")
-_OUTPUT_TOTAL = re.compile(r"产量|累计|总产出|产出最多|合计|生产了?(?:多少|几)|数量")
 # 差值、占比由多个合计再运算得到，合计不一定直接出现在结果列。
 _RATIO = re.compile(r"占比|比例|比重|同比|环比|对比|相比|比较|增长|增速|增幅|差")
-# 同一问题还问了别的指标时，该指标可以单独成一条查询。
-_MAIN_ALIAS = re.compile(r"销售|金额|收入|营收|amount|sales|revenue", re.I)
-_COUNT_MEASURE = re.compile(r"订单数|订单量|笔数|单数|客户数|数量|多少[笔单条个]")
-_OTHER_MEASURE = re.compile(r"毛利|利润|成本|订单数|订单量|笔数|单数|数量|销量|客户数|折扣")
+# 问的是条数、笔数这类计数时，可以用计数回答，不要求对度量列求和(与具体业务无关的通用问法)。
+_COUNT_ASKED = re.compile(r"多少[笔单条个件次人]|几[笔单条个件次人]|[单户人笔条次]数")
+# 问题由几个并列部分组成(「销售额和毛利分别是多少」):其中一条查询可以只回答另一部分
+_MULTI_PART = re.compile(r"[和与及、]|以及|分别|并且|同时")
+# 明确要列明细、清单的问题:不聚合的查询如实列出记录,不要求求和
+_DETAIL_ASKED = re.compile(r"明细|清单|列表|列出|逐笔|逐条")
+_TOTAL_ASKED = re.compile(r"合计|总|一共|共计|累计|多少|几|最[高低多少大小]|排名|前\s*\d|top", re.I)
+# 平均、比率、增速等由合计再运算得到的问法，不要求结果列直接是合计。
+_DERIVED = re.compile(r"平均|均价|均值|[年季月周日天人户台次笔]均|每笔|单笔|每[个件单次]|占比|比例|比重|增速|增长率|[^\s]率")
+
+
+def _metric_source(m, ir):
+    """指标契约 → 口径;缺来源表、度量列或时间列,或聚合方式不是可核对的合计/计数类时返回 None。"""
+    if not metric_contract.is_contract(m) or metric_contract.suspension(m):
+        return None
+    try:
+        c = metric_contract.normalize(m, ir)
+    except ValueError:
+        return None
+    agg, value, table, date = c["measure"]["agg"], c["measure"]["col"], c["table"], c["time"]["col"]
+    if agg not in ("sum", "count", "count_distinct", "avg", "min", "max") or not table or not date or (agg != "count" and not value):
+        return None
+    words = tuple(w for w in [c["name"], *c["synonyms"]] if isinstance(w, str) and len(w.strip()) >= 2)
+    return Source(table.lower(), date.lower(), (value or "").lower(), c["name"], agg, c["unit"],
+                  str(m.get("unit_query") or "").strip(), str(m.get("guidance") or "").strip()[:400], words)
+
+
+def _metric_words(ir):
+    """本体里全部指标的名称与同义词(含尚无计算规则的指标),用于最长匹配:「计划产量」不会被当作「产量」。"""
+    out = []
+    for arr in ((ir or {}).get("metric_layers") or {}).values():
+        for m in arr if isinstance(arr, list) else []:
+            if isinstance(m, dict):
+                for w in [m.get("name"), *(m.get("synonyms") or m.get("aliases") or [])]:
+                    if isinstance(w, str) and len(w.strip()) >= 2:
+                        out.append((w.strip(), m))
+    return out
+
+
+def _usable(src, columns):
+    """登记的列在当前库里都存在。columns 未给出时不核对。"""
+    if src is None or not columns:
+        return src is not None
+    try:
+        fields = {c.lower() for c in columns(src.table)}
+    except Exception:                                           # noqa: BLE001 —— 读不到列时不据此核对
+        return False
+    return bool(fields) and {src.date, *([src.value] if src.value else [])} <= fields
+
+
+def sources(question, ir, columns=None):
+    """问题提到的、可按登记口径核对的指标,按在问题中出现的先后排列。
+    同一处文字只归属匹配最长的指标名;一样长时,可在当前库核对的契约优先于只有名称的指标。
+    columns(table) 给出时,登记的列在库里不存在的指标不参与核对。"""
+    q = re.sub(r"\s+", "", question or "")
+    hits: list[tuple[int, int, int, Source | None]] = []
+    for word, m in _metric_words(ir):
+        pattern = (r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])") if word.isascii() else re.escape(word)
+        src = _metric_source(m, ir)
+        usable = _usable(src, columns)
+        hits.extend((h.start(), h.end(), 0 if usable else 1, src if usable else None) for h in re.finditer(pattern, q, re.I))
+    hits.sort(key=lambda h: (-(h[1] - h[0]), h[2], h[0]))
+    taken: list[tuple[int, int]] = []
+    chosen: list[tuple[int, Source | None]] = []
+    for a, b, _rank, src in hits:
+        if any(a < y and x < b for x, y in taken):
+            continue
+        taken.append((a, b))
+        chosen.append((a, src))
+    out = []
+    elsewhere = _named_other_sources(q, ir)
+    for _, src in sorted(chosen, key=lambda h: h[0]):
+        if src is not None and src not in out and not (elsewhere - {src.table}):
+            out.append(src)
+    return out
+
+
+def _named_other_sources(q, ir):
+    """问题直接点名的、自身登记了指标的表(「查询生产日汇总表产量」):用户已选定来源,不按别处登记的口径改写。"""
+    homes = {str(m.get("table") or m.get("bound_table") or "").lower()
+             for arr in ((ir or {}).get("metric_layers") or {}).values() for m in (arr if isinstance(arr, list) else [])
+             if isinstance(m, dict)} - {""}
+    q = q.lower()
+    named = set()
+    for o in (ir or {}).get("objects", []):
+        table = str(o.get("table") or "").lower()
+        if table and table in homes and any(len(str(n)) >= 2 and str(n).lower() in q
+                                  for n in (o.get("cn"), o.get("name"), o.get("table")) if n):
+            named.add(table)
+    return named
 
 
 def source(question, ir, columns=None):
-    """只在具备相应业务表的本体中识别明细口径。工单、计划和报工分开处理。"""
-    q = re.sub(r"\s+", "", question)
-    tables = {(o.get("table") or "").lower() for o in (ir or {}).get("objects", [])}
-    if OUTPUT.table in tables:
-        detail = re.search(r"(?:生产产出|报工|产出|生产实绩)(?:的)?(?:明细|记录)|fact_production_output", q, re.I)
-        plant = re.search(r"全厂|工厂|产线|生产线", q)
-        production = re.search(
-            r"生产产出|生产产量|实际产量|总产量|生产了?(?:多少|几)(?:件|吨|台|个|套|批|千克|公斤)", q
-        ) or (plant and "产量" in q[plant.end() :])
-        if detail or (production and not re.search(r"计划|工单|生产订单|日汇总|预测|目标|产能", q)):
-            if columns:
-                fields = {c.lower() for c in columns(OUTPUT.table)}
-                if {SAMPLE_OUTPUT.date, SAMPLE_OUTPUT.value} <= fields and OUTPUT.value not in fields:
-                    return SAMPLE_OUTPUT
-            return OUTPUT
-    if SALES.table in tables:
-        if re.search(r"(?:销售(?:订单|单)?|销单)的?(?:明细|记录)|fact_sales_order", q, re.I):
-            return SALES
-        if (_MONTH.search(q) or _ABSOLUTE.search(q)) and re.search(
-            r"销售(?:额|收入|订单|金额|单)|销单|营收|销售总额|销售总收入|订单总金额", q
-        ):
-            return SALES
-    return None
-
-
-_SALES_MEASURE = re.compile(r"销售(?:总?额|总?收入|金额)|营收|订单(?:总)?金额")
-
-
-def companion(question, src, ir, columns=None):
-    """同一问题里同时问到的另一种明细口径(如「总产量和销售额分别是多少」)。没有时返回 None。
-    主口径只有一个;问到的另一个指标由各自的明细表计算,按那张表的口径核对,不能拿主口径去拒绝它。"""
-    tables = {(o.get("table") or "").lower() for o in (ir or {}).get("objects", [])}
-    if src in (OUTPUT, SAMPLE_OUTPUT):
-        return SALES if SALES.table in tables and _SALES_MEASURE.search(question) else None
-    if src == SALES:
-        other = source(_SALES_MEASURE.sub("", question), ir, columns)
-        return other if other in (OUTPUT, SAMPLE_OUTPUT) else None
-    return None
+    """问题的主口径:最先提到的可核对指标。没有时返回 None。"""
+    found = sources(question, ir, columns)
+    return found[0] if found else None
 
 
 def reads(sql, src):
@@ -103,11 +162,10 @@ def reads(sql, src):
 
 
 def checked_source(question, sql, src, ir, columns=None):
-    """这条查询应按哪个明细口径核对:不读主口径明细、而读同时问到的另一口径明细时,按后者核对。"""
-    other = companion(question, src, ir, columns) if src else None
-    if other and not reads(sql, src) and reads(sql, other):
-        return other
-    return src
+    """这条查询应按哪个口径核对:不读主口径的来源表、而读同时问到的另一指标的来源表时,按后者核对。"""
+    if not src or reads(sql, src):
+        return src
+    return next((other for other in sources(question, ir, columns) if other.table != src.table and reads(sql, other)), src)
 
 
 def month(question, ir, connect, today=None):
@@ -136,15 +194,15 @@ def next_month(first):
     return qa_decision._month_range(first, 0)[1] + dt.timedelta(days=1)
 
 
+_AGG_TEXT = {"sum": "求和", "count": "计数", "count_distinct": "去重计数", "avg": "取平均", "min": "取最小值", "max": "取最大值"}
+
+
 def guidance(src, first):
-    msg = f"按{src.label}明细计算，直接查询 {src.table}，数值字段为 {src.value}。不得用日汇总代替。"
-    if src == SAMPLE_OUTPUT:
-        msg += "产量按 qty_actual 求和，按产线统计使用产出记录的 line_id。"
-    elif src == OUTPUT:
-        msg += (
-            "产量按 quantity 求和。按产线分析时，从产出记录经 order_id 关联生产工单，再经 line_id 关联产线。"
-            "全厂合计无需关联厂区。不得按地点、仓库或名称推测归属。若查询最高产线的月度趋势，按 output_date 的年月分组，并用子查询筛选产线。"
-        )
+    """写给模型的口径说明,全部来自指标登记:来源表、度量列、聚合方式、时间列和登记的补充说明。"""
+    measure = f"按 {src.value} {_AGG_TEXT[src.agg]}" if src.value else _AGG_TEXT[src.agg]
+    msg = f"「{src.label}」按本体登记的口径计算：直接查询 {src.table}，{measure}，不得改用其他表或汇总表代替。"
+    if src.guidance:
+        msg += src.guidance
     if first:
         after = next_month(first)
         msg += f"每项查询的日期范围均为 {src.date} >= '{first}' AND {src.date} < '{after}'。无记录时说明缺数。"
@@ -306,14 +364,12 @@ def _total_column(field, scope, src, divisor=None):
     return bool(found and found[0] and abs(found[1] * (divisor or 1) - 1) < 1e-9)
 
 
-def _sums(block, src, divisor=None, *, rank_only=False, anywhere=False, other=""):
-    """主指标字段须在结果中求和。同一明细上的其他聚合（毛利、订单数）不受限制。"""
+def _sums(block, src, divisor=None, *, rank_only=False, anywhere=False):
+    """登记的度量列须在结果中求和。"""
     node = block.expression
     if isinstance(node, exp.SetOperation):
-        return all(
-            _sums(part, src, divisor, rank_only=rank_only, anywhere=anywhere, other=other)
-            for part in block.union_scopes
-        )
+        parts = (_sums(part, src, divisor, rank_only=rank_only, anywhere=anywhere) for part in block.union_scopes)
+        return any(parts) if anywhere else all(parts)
     if any(_total_column(field, block, src, divisor) for field in node.expressions):
         return True
     # 只问排名第一的产线名称时，求和可以只出现在排序条件中。
@@ -326,16 +382,6 @@ def _sums(block, src, divisor=None, *, rank_only=False, anywhere=False, other=""
         _total_column(total, scope, src, divisor) for scope in block.traverse() for total in scope.find_all(exp.Sum)
     ):
         return True
-    if other:
-        # 多指标问题里这条 SQL 只算另一个指标(毛利、订单数)。结果列不得冒用主指标的名称，
-        # 只有计数时问题须确实问到了计数类指标。
-        fields = [field for field in node.expressions if field.find(exp.AggFunc)]
-        totals = [total for field in fields for total in field.find_all(exp.AggFunc)]
-        return bool(totals) and not any(
-            column.name.lower() == src.value for total in totals for column in total.find_all(exp.Column)
-        ) and not any(_MAIN_ALIAS.search(field.alias_or_name or "") for field in fields) and (
-            not all(isinstance(total, exp.Count) for total in totals) or bool(_COUNT_MEASURE.search(other))
-        )
     return False
 
 
@@ -372,11 +418,6 @@ def _grouped_by_month(node, date_column):
     return False
 
 
-# 从实际报工记录核对单位。保留未关联到工单或产品的行，避免仅凭部分产品推断全厂单位。
-UNIT_SQL = """SELECT DISTINCT TRIM(p.unit) AS unit
-    FROM fact_production_output o
-    LEFT JOIN fact_production_order po ON po.order_id=o.order_id
-    LEFT JOIN dim_product p ON p.prod_id=po.prod_id LIMIT 2"""
 _UNIT = re.compile(r"(?:多少|几|单位[为是]?|以|按)\s*(千克|公斤|吨|件|台|套|个|批)")
 
 
@@ -387,23 +428,25 @@ def requested_unit(question):
     return match[1] if match else ""
 
 
-def unit_summary(results, unit):
-    """只解释已经核对过的原始产量，避免模型将提问中的量词当成数据单位。"""
+def unit_summary(results, unit, src=None):
+    """只解释已经核对过的原始合计，避免模型将提问中的量词当成数据单位。"""
+    label = src.label if src else "该指标"
     row = results[0]["data"]["rows"]
-    # 没有行，或空集上的合计为空值，都是该范围没有产出记录，不能只说“见查询结果”。
+    # 没有行，或空集上的合计为空值，都是该范围没有明细记录，不能只说“见查询结果”。
     if not row or (len(row) == 1 and len(row[0]) == 1 and next(iter(row[0].values())) is None):
-        return "所查范围内没有产出记录，无法给出产量。"
+        return f"所查范围内没有{label}的明细记录，无法给出结果。"
     if len(row) == 1 and len(row[0]) == 1:
         value = next(iter(row[0].values()))
         if isinstance(value, (int, float)):
             amount = f"{value:,}".removesuffix(".0")
-            return f"按产出明细汇总，产量为 {amount}{' ' + unit if unit else ''}。"
-    return f"产出明细的计量单位为{unit}，各项产量见查询结果。" if unit else "产出明细的原始统计值见查询结果。"
+            return f"按明细汇总，{label}为 {amount}{' ' + unit if unit else ''}。"
+    return f"{label}的计量单位为{unit}，各项结果见查询结果。" if unit else f"{label}的原始统计值见查询结果。"
 
 
 def plant_total(question):
+    """问的是不分组的总计(「全厂一共」「合计」),不是分组、排名或趋势。只认通用问法。"""
     return bool(
-        re.search(r"全厂|一共|总产量|全部生产产出", question)
+        re.search(r"全厂|全公司|全部|一共|总计|合计|总[^\s体]{0,4}(?:是多少|多少)", question)
         and not re.search(r"按|各|分别|分组|每|排名|最高|最低|最多|最少|趋势|对比", question)
     )
 
@@ -412,31 +455,62 @@ def analysis_problem(sql, title, results, question, ir, columns=None, unit=None)
     """校验子分析的粒度。改写不能把分组结果替换成总计或第一名。"""
     if any(item["sql"].strip().rstrip(";") == sql.strip().rstrip(";") for item in results):
         return "该查询与已有结果重复，请保留子分析要求的分组和筛选条件。"
-    src = source(question, ir, columns)
-    if src in (OUTPUT, SAMPLE_OUTPUT):
-        src = checked_source(question, sql, src, ir, columns)
-    if src not in (OUTPUT, SAMPLE_OUTPUT):
+    src = checked_source(question, sql, source(question, ir, columns), ir, columns)
+    if src is None:
         return ""
-    if requested_unit(question):
-        # 型号、包装和件重均未给出时，不允许模型自行缩放产量，或给结果列标注推测的单位。
+    if requested_unit(question) and src.agg == "sum":
+        # 未登记换算依据时，不允许模型自行缩放合计，或给结果列标注推测的单位。
         tree = evidence.parse(sql)
         if not any(isinstance(evidence._main_measure(x), exp.Sum) for x in tree.expressions):
-            return "请直接汇总产出数量，不得自行换算单位。"
+            return f"请直接汇总{src.label}，不得自行换算单位。"
         labels = re.findall(r"[件吨](?=数)|(?<=[（(])(?:件|吨|千克|台|个|批|套|公斤)(?=[)）])", title + sql)
         if any(label != unit for label in labels):
             return "请去掉未经核实的计量单位。"
     if not results and plant_total(question) and evidence.parse(sql).args.get("group"):
-        return "请先按全部产出明细给出合计，分组结果不能替代总产量。"
+        return f"请先按全部{src.label}明细给出合计，分组结果不能替代总计。"
     if re.search(r"月度|按月|各月|每月|逐月", title):
         if not _grouped_by_month(evidence.parse(sql), src.date):
-            return f"按月统计产量须按产出日期 {src.date} 的年月分组。"
+            return f"按月统计{src.label}须按 {src.date} 的年月分组。"
     return ""
 
 
-def problem(question, sql, src, first, *, date_only=True):
+_AGG_NODE = {"count": exp.Count, "count_distinct": exp.Count, "avg": exp.Avg, "min": exp.Min, "max": exp.Max}
+
+
+def _aggregates(block, src):
+    """非求和类指标:结果里有与登记聚合方式相同、且作用在登记度量列上的聚合。"""
+    kind = _AGG_NODE[src.agg]
+    for scope in block.traverse():
+        for node in scope.expression.find_all(kind):
+            if node.find_ancestor(exp.Select) is not scope.expression or node.find_ancestor(exp.Where, exp.Having):
+                continue                    # 别的查询块里的,或只是筛选条件里的聚合,不是结果
+            inner = node.this
+            distinct = isinstance(inner, exp.Distinct)
+            if src.agg == "count_distinct" and not distinct:
+                continue
+            if distinct:
+                inner = inner.expressions[0] if inner.expressions else None
+            if src.agg == "count" and (inner is None or isinstance(inner, exp.Star)) and _reads(scope, src):
+                return True
+            if inner is not None and _trace(inner, scope, src):
+                return True
+    return False
+
+
+def _claims(block, src):
+    """结果列以该指标的名称或同义词命名(冒用指标名):这一列必须确实按登记口径计算。"""
+    node = block.expression
+    if not isinstance(node, exp.Select):
+        return []
+    names = {w.lower() for w in src.words}
+    return [f for f in node.expressions if (f.alias or "").lower() in names]
+
+
+def problem(question, sql, src, first, *, date_only=True, siblings=()):
     """以结果的物理来源和实际聚合字段为准，防止 CTE、注释或空关联冒充明细。
-    date_only=False 表示日期字段带时间部分，此时“<= 月末日”会漏掉月末当天，不予接受。"""
-    reason = f"请直接使用{src.label}明细表 {src.table}，核对统计口径。"
+    date_only=False 表示日期字段带时间部分，此时“<= 月末日”会漏掉月末当天，不予接受。
+    siblings 是同一问题里问到的、同一来源表上的其他指标:这条查询算的是其中任一个即可。"""
+    reason = f"请直接使用{src.label}登记的来源表 {src.table}，核对统计口径。"
     try:
         block = build_scope(evidence.parse(sql))
         if not block or not _reads(block, src):
@@ -450,24 +524,62 @@ def problem(question, sql, src, first, *, date_only=True):
                 for alias in _aliases(inputs, src):
                     if not _matches_month(scope.expression, alias, src, first, len(inputs) == 1, date_only):
                         return f"请按 {src.table}.{src.date} 限定 {first:%Y年%m月}，不得改用其他月份。"
-            if (
-                src == SALES
-                and re.search(r"销售(?:总?额|总?收入|金额)|营收|订单(?:总)?金额", question)
-                and not re.search(r"平均|均价|每笔|单笔|占比|增速|增长率|毛利率", question)
-            ):
-                # “超过100万元”是筛选条件，不是要求的金额单位。
-                unit = re.search(r"(?<![\d.一二三四五六七八九十百千两几])([万亿])元", question)
-                divisor = {"亿": 100000000, "万": 10000}[unit[1]] if unit else None
-                if not _sums(block, src, divisor, other=question if _OTHER_MEASURE.search(question) else ""):
-                    return "请按销售订单的 amount 字段求和，并核对金额单位。"
-        if src in (OUTPUT, SAMPLE_OUTPUT) and _OUTPUT_TOTAL.search(_RECORD_COUNT.sub("", question)):
-            if not _sums(
-                block,
-                src,
-                rank_only=bool(re.search(r"最高|最多|最大", question)),
-                anywhere=bool(_RATIO.search(question)),
-            ):
-                return f"产量应按 {src.table}.{src.value} 对产出记录求和。"
+        q = _RECORD_COUNT.sub("", question)
+        if _DERIVED.search(q):
+            return ""                       # 平均、占比、增速:由合计再运算,不要求结果列直接是合计
+        # “超过100万元”是筛选条件，不是要求的金额单位。
+        unit = re.search(r"(?<![\d.一二三四五六七八九十百千两几])([万亿])元", question)
+        divisor = {"亿": 100000000, "万": 10000}[unit[1]] if unit else None
+        # 问题没有指定单位时,合计按万、亿换算显示也算同一口径;指定了单位就必须按该单位
+        scales = (divisor,) if divisor else (None, 10000, 100000000)
+        rank_only = bool(re.search(r"最高|最多|最大", question))
+        anywhere = bool(_RATIO.search(question))
+
+        def computed(target):
+            if target.agg == "sum":
+                return any(_sums(block, target, d, rank_only=rank_only, anywhere=anywhere) for d in scales)
+            return _aggregates(block, target)
+        # 求和类指标:以指标名命名的结果列须确实是登记度量列的合计(不能把别的量冒充成「销售额」)
+        claimed = [f for f in _claims(block, src)
+                   if src.agg == "sum" and not any(_total_column(f, block, src, d) for d in scales)]
+        if claimed:
+            return f"结果列「{claimed[0].alias}」须按登记口径计算{src.label}。"
+        if computed(src) or any(computed(other) for other in siblings):
+            return ""
+        if (not src.agg.startswith("count") and (_COUNT_ASKED.search(question) or _RECORD_COUNT.search(question))
+                and _counts(block) and not _claims(block, src)):
+            return ""                       # 问的是笔数、条数:计数回答,不必求和
+        if _MULTI_PART.search(q) and _answers_another_part(block, src, question):
+            return ""
+        if (_DETAIL_ASKED.search(q) and not _TOTAL_ASKED.search(q)
+                and not any(scope.expression.find(exp.AggFunc) for scope in scopes)):
+            return ""                       # 列明细(「报工明细」):没有问合计,也没有聚合
+        if src.agg == "sum":
+            return f"{src.label}应按 {src.table}.{src.value} 字段求和{'，并核对金额单位' if divisor else ''}。"
+        return f"{src.label}应按 {src.table}.{src.value or '记录'} {_AGG_TEXT[src.agg]}。"
     except (SqlglotError, ValueError, RecursionError):
         return reason
-    return ""
+
+
+def _answers_another_part(block, src, question):
+    """多部分问题里,这条查询只算另一部分:有聚合结果,且既不碰登记的度量列,也不以本指标命名;
+    只有计数时,问题须确实问了条数、笔数一类计数。"""
+    node = block.expression
+    if not isinstance(node, exp.Select) or _claims(block, src):
+        return False
+    fields = [f for f in node.expressions if f.find(exp.AggFunc)]
+    if not fields:
+        return False
+    for scope in block.traverse():
+        for column in scope.expression.find_all(exp.Column):
+            if column.name.lower() == src.value and _trace(column, scope, src) is not None:
+                return False
+    aggregates = [a for f in fields for a in f.find_all(exp.AggFunc)]
+    if all(isinstance(a, exp.Count) for a in aggregates):
+        return bool(_COUNT_ASKED.search(question) or _RECORD_COUNT.search(question))
+    return True
+
+
+def _counts(block):
+    node = block.expression
+    return isinstance(node, exp.Select) and any(f.find(exp.Count) for f in node.expressions)

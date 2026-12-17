@@ -414,8 +414,9 @@ def test_month_check_is_stricter_when_dates_carry_a_time_part(make_sqlite, monke
     monkeypatch.setattr(server, "DB", db)
     monkeypatch.setattr(server, "_DATE_TIME_CACHE", {})
     seen = []
-    monkeypatch.setattr(qa_measure, "source", lambda *a: qa_measure.SALES)
-    monkeypatch.setattr(qa_measure, "problem", lambda q, sql, src, first, *, date_only=True: seen.append(date_only) or "")
+    sales = qa_measure.Source("fact_sales_order", "order_date", "amount", "销售额")
+    monkeypatch.setattr(qa_measure, "source", lambda *a: sales)
+    monkeypatch.setattr(qa_measure, "problem", lambda q, sql, src, first, *, date_only=True, siblings=(): seen.append(date_only) or "")
     monkeypatch.setattr(server, "_requested_month", lambda *a: None)
     server._measure_problem("3月销售额", "SELECT 1", {})
     with sqlite3.connect(db) as con:
@@ -423,7 +424,7 @@ def test_month_check_is_stricter_when_dates_carry_a_time_part(make_sqlite, monke
     server._measure_problem("3月销售额", "SELECT 1", {})
     assert seen == [True, False] and len(server._DATE_TIME_CACHE) == 2
     monkeypatch.setattr(server, "DB", db + ".absent")
-    assert server._date_has_time(qa_measure.SALES) is False and len(server._DATE_TIME_CACHE) == 2
+    assert server._date_has_time(sales) is False and len(server._DATE_TIME_CACHE) == 2
     monkeypatch.setattr(qa_measure, "source", lambda *a: None)
     assert server._measure_problem("客户数", "SELECT 1", {}) == ""
 
