@@ -9,7 +9,7 @@ COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。�
 
 **中文** · [English](README.en.md)
 
-[快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md) · [参与贡献](CONTRIBUTING.md)
+[文档站](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md) · [参与贡献](CONTRIBUTING.md)
 
 [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
 

@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[中文](README.md) · **English**
+[中文](README.md) · **English** · [Documentation site](https://cosmoplat-opensource.github.io/cosmo-datamind/en/)
 
 ![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo.gif)
 
