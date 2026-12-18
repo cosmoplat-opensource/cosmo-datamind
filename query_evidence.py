@@ -350,6 +350,7 @@ def _measure_columns(expr):
             yield from _measure_columns(operand)
 
 
+
 def _fanout_problem(node, parents):
     for agg in node.find_all(exp.Sum, exp.Avg, exp.Count):
         if agg.find_ancestor(exp.Select) is not node or isinstance(agg.this, exp.Distinct):
@@ -359,6 +360,7 @@ def _fanout_problem(node, parents):
             parent = parents.get(c.table.lower())
             if not parent:
                 continue
+
             # An order quantity times a customer rate is an order-level value.
             product = c.find_ancestor(exp.Mul)
             if (
@@ -367,11 +369,22 @@ def _fanout_problem(node, parents):
                 and any(v.table and v.table.lower() not in parents for v in _measure_columns(product))
             ):
                 continue
+
+            if isinstance(agg, exp.Count):
+                recommendation = (
+                    f"去重计数可用 COUNT(DISTINCT {c.table}.{c.name})"
+                )
+            else:
+                recommendation = (
+                    "请先按键汇总子表再关联，避免父侧指标被重复计算"
+                )
+
             return (
                 f"扇出风险，聚合父侧表 {parent} 的 {c.name} 会按子表行数放大。"
-                f"请先按键汇总子表再关联，去重计数可用 COUNT(DISTINCT {c.table}.{c.name})"
+                f"{recommendation}"
             )
     return ""
+
 
 
 def _join_source(source):

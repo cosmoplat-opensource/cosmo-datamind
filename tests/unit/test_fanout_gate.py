@@ -1,6 +1,9 @@
+
 # -*- coding: utf-8 -*-
 """扇出关卡(DR-055):1:N JOIN 后对父侧列求和/求均/计数即拦截;COUNT(DISTINCT)、MIN/MAX、子表列不拦。"""
 import server
+import sqlglot
+import query_evidence
 
 IR = {
     "objects": [{"id": "order", "table": "fact_sales_order"}, {"id": "customer", "table": "dim_customer"}],
@@ -43,6 +46,7 @@ def test_reversed_join_order_still_detects_parent():
     ok, why = _v("SELECT AVG(c.credit_limit) FROM dim_customer c "
                  "JOIN fact_sales_order o ON c.cust_id = o.cust_id")
     assert not ok and "扇出风险" in why
+    assert "先在子表按 dim_customer 的键聚合再 JOIN" in why
 
 
 def test_unqualified_columns_are_not_guessed(monkeypatch):
@@ -252,3 +256,27 @@ def test_the_reason_names_the_child_tables_of_the_block_even_when_aliases_are_re
     ok, why = _p("WITH x AS (SELECT t.order_no FROM orders t) SELECT SUM(t.hours) FROM orders o "
                  "JOIN tasks t ON t.order_no = o.order_no JOIN occupancy q ON q.order_no = o.order_no")
     assert not ok and "扇出风险" in why and "tasks" in why and "orders 的每一行" not in why
+
+
+# ── Direct tests for query_evidence._fanout_problem ──────────────────────────
+
+def _direct_fanout(sql):
+    node = sqlglot.parse_one(sql)
+    return query_evidence._fanout_problem(node, {"c": "dim_customer"})
+
+
+def test_direct_sum_fanout_suggests_pre_aggregation():
+    why = _direct_fanout("SELECT SUM(c.credit_limit) FROM dim_customer c")
+    assert "COUNT(DISTINCT" not in why
+    assert "先按键汇总子表再关联" in why
+
+
+def test_direct_avg_fanout_suggests_pre_aggregation():
+    why = _direct_fanout("SELECT AVG(c.credit_limit) FROM dim_customer c")
+    assert "COUNT(DISTINCT" not in why
+    assert "先按键汇总子表再关联" in why
+
+
+def test_direct_count_fanout_suggests_distinct_count():
+    why = _direct_fanout("SELECT COUNT(c.credit_limit) FROM dim_customer c")
+    assert "COUNT(DISTINCT c.credit_limit)" in why
