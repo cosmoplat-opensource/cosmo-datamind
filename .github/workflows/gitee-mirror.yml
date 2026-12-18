@@ -1,11 +1,12 @@
 name: 同步到 Gitee 镜像
 
 # master 有新提交或推送标签时，把 master 和全部标签推到 Gitee 镜像仓库。
+# 官方镜像 cosmoplat-opensource/cosmo-datamind 总是同步；变量 GITEE_MIRROR 可再列出
+# 其他镜像路径(空格分隔，如 owner/cosmo-datamind)，重复的路径只推一次。
 # 需要在仓库 Settings → Secrets and variables → Actions 里配置：
-#   变量 GITEE_MIRROR：镜像仓库路径，如 owner/cosmo-datamind
-#   变量 GITEE_USER：拥有镜像仓库写权限的 Gitee 用户名
+#   变量 GITEE_USER：对上述镜像都有写权限的 Gitee 用户名
 #   密钥 GITEE_TOKEN：该用户在 Gitee「设置 → 私人令牌」生成的令牌，只勾选 projects 权限
-# 三项缺任何一项时跳过，不报错。
+# 缺 GITEE_USER 或 GITEE_TOKEN 时跳过(例如 fork 仓库)，不报错。
 on:
   push:
     branches: [master]
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   mirror:
     name: 推送到 Gitee
-    if: ${{ vars.GITEE_MIRROR != '' && vars.GITEE_USER != '' }}
+    if: ${{ vars.GITEE_USER != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -38,6 +39,11 @@ jobs:
         run: |
           if [ -z "$GITEE_TOKEN" ]; then echo "未配置 GITEE_TOKEN，跳过"; exit 0; fi
           git fetch --tags --force origin
-          remote="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${GITEE_MIRROR}.git"
-          git push --force "$remote" "refs/remotes/origin/master:refs/heads/master"
-          git push --force "$remote" --tags
+          targets=$(printf '%s\n' cosmoplat-opensource/cosmo-datamind $GITEE_MIRROR | awk 'NF && !seen[$0]++')
+          for mirror in $targets; do
+            case "$mirror" in */*) ;; *) echo "镜像路径须形如 owner/repo：$mirror" >&2; exit 1 ;; esac
+            echo "同步到 gitee.com/$mirror"
+            remote="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${mirror}.git"
+            git push --force "$remote" "refs/remotes/origin/master:refs/heads/master"
+            git push --force "$remote" --tags
+          done
