@@ -1686,7 +1686,9 @@ chk("AO46 本次实时分析不混入历史栏且历史续问自动分支",
     and "dqRenderCard(card, t.q, t.d, 'history')" in _qa_hist
     and "dqBeginQuestion()" in _qa_stream)
 chk("AO34 连接中断时保留已返回的步骤和图表并提示结果不完整",
-    "以上为已收到的部分结果" in _qa_stream and "if(live.length||pr.length)" in _stream_code
+    "tx('qa.run.interrupted')" in _qa_stream
+    and "以上为已收到的部分结果" in open(_os.path.join(_os.path.dirname(__file__), "ui", "modules", "i18n.js"), encoding="utf-8").read()
+    and "if(live.length||pr.length)" in _stream_code
     and "rs.insertAdjacentHTML(" in _stream_code.partition("if(live.length||pr.length)")[2])
 chk("AO33 回退提示显示在锚定条头部(默认可见,不藏在折叠区)",
     "${a.fallback?`<span class=\"qa-proof-alert\"" in _qa_anchor)
