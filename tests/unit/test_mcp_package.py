@@ -5,6 +5,9 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "packaging" / "mcp"
@@ -19,6 +22,7 @@ def _load_cli():
 
 def test_entry_points_log_then_serve(monkeypatch):
     cli = _load_cli()
+    monkeypatch.setattr(sys, "argv", ["mcp"])
     calls = []
 
     class Fake:
@@ -40,6 +44,36 @@ def test_entry_points_log_then_serve(monkeypatch):
     assert calls[0] == ("log", "datamind-actions MCP server 启动 · BASE=http://x:1")
     assert calls[2] == ("log", "datamind-build MCP server 启动 · BASE=http://x:1")
     assert calls.count(("main",)) == 2
+
+
+def test_version_uses_transport_without_starting_server(monkeypatch, capsys):
+    cli = _load_cli()
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "argv", ["mcp", "--version"])
+    monkeypatch.setitem(sys.modules, "mcp_transport", SimpleNamespace(__version__="9.8.7"))
+    monkeypatch.setitem(sys.modules, "mcp_action_server", None)
+    monkeypatch.setitem(sys.modules, "mcp_build_server", None)
+    for entry in (cli.actions, cli.build):
+        entry()
+        out, err = capsys.readouterr()
+        assert out.strip() == "9.8.7"
+        assert not err
+
+
+@pytest.mark.parametrize("entry, registration", [
+    ("actions", "claude mcp add datamind -- uvx cosmo-datamind-mcp"),
+    ("build", "claude mcp add datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp"),
+])
+def test_help_shows_registration_without_loading_server(entry, registration, monkeypatch, capsys):
+    cli = _load_cli()
+    monkeypatch.setattr(sys, "argv", ["mcp", "--help"])
+    monkeypatch.setattr(cli, "_load", lambda name: pytest.fail(f"unexpected import: {name}"))
+    getattr(cli, entry)()
+    out, err = capsys.readouterr()
+    assert registration in out
+    assert "DATAMIND_URL" in out and "http://localhost:8092" in out
+    assert "--version" in out and "--help" in out
+    assert not err
 
 
 def test_load_puts_package_dir_first_so_flat_imports_resolve(tmp_path, monkeypatch):

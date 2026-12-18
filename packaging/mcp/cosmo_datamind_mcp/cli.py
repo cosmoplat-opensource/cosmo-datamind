@@ -15,15 +15,31 @@ def _load(name):
     return importlib.import_module(name)
 
 
-def _run(name, label):
+def _run(name, label, purpose, registration):
+    if sys.argv[1:] == ["--version"]:
+        print(_load("mcp_transport").__version__)
+        return
+    if sys.argv[1:] == ["--help"]:
+        print(f"{label} · {purpose}")
+        print("不带参数时通过标准输入输出运行 MCP 服务。")
+        print("--version  显示版本号。\n--help     显示帮助。")
+        print("DATAMIND_URL 指定 DataMind 服务地址，默认为 http://localhost:8092。")
+        print(f"在 Claude Code 中注册服务，请运行以下命令。\n{registration}")
+        return
     mod = _load(name)
     mod._log(f"{label} MCP server 启动 · BASE=" + mod.BASE)
     mod.main()
 
 
 def actions():
-    _run("mcp_action_server", "datamind-actions")
+    _run(
+        "mcp_action_server", "datamind-actions", "查询业务概念和指标、检查 SQL 并提交动作。",
+        "claude mcp add datamind -- uvx cosmo-datamind-mcp",
+    )
 
 
 def build():
-    _run("mcp_build_server", "datamind-build")
+    _run(
+        "mcp_build_server", "datamind-build", "启动本体构建并查看构建进度和质量。",
+        "claude mcp add datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp",
+    )
