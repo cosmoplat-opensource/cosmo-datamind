@@ -11,6 +11,13 @@ class TestToolDeclarations:
             "action_id", "params", "operator"}
         assert by["get_action_status"]["inputSchema"]["required"] == ["id"]
 
+    def test_all_tool_params_have_descriptions(self):
+        for tool in mcp.TOOLS:
+            for name, schema in tool["inputSchema"]["properties"].items():
+                description = schema.get("description", "")
+                assert isinstance(description, str) and description.strip(), (
+                    f"{tool['name']}.{name} has no parameter description")
+
     def test_read_only_tools_are_annotated_as_such(self):
         """注解让客户端能做审批分流:读工具免打扰,写工具才需要提示用户。"""
         by = {t["name"]: t["annotations"] for t in mcp.TOOLS}
