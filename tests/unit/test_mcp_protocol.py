@@ -10,6 +10,7 @@ import pytest
 
 import mcp_action_server as actions
 import mcp_build_server as builds
+import mcp_transport
 
 
 @pytest.mark.parametrize("module", [actions, builds])
@@ -203,3 +204,13 @@ def test_upstream_structured_error_shows_its_message(monkeypatch):
     assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409")
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": "参数不对"}))
     assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "参数不对")
+
+
+@pytest.mark.parametrize("module", [actions, builds])
+def test_initialize_reports_current_server_version(module, monkeypatch, capsys):
+    request = {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request) + "\n"))
+    module.main()
+    info = json.loads(capsys.readouterr().out)["result"]["serverInfo"]
+    assert info["version"] == mcp_transport.__version__
+    assert info["version"] != "0.1.0"

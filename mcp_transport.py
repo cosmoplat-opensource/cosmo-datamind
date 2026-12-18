@@ -7,6 +7,8 @@ import urllib.error
 import urllib.request
 
 SUPPORTED_PROTOS = ("2025-06-18", "2025-03-26", "2024-11-05")
+# MCP 客户端与目录从 initialize 读取此版本；发版时与 git 标签同步更新。
+__version__ = "1.1.1"
 _LOG_CTRL = re.compile(r"\r\n|[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -102,7 +104,7 @@ def _handle(service, title, tools, call_tool, msg):
         return reply({
             "protocolVersion": want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": service, "title": title, "version": "0.1.0"},
+            "serverInfo": {"name": service, "title": title, "version": __version__},
         })
     if method in ("notifications/initialized", "initialized"):
         return None
