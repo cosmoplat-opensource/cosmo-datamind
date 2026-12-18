@@ -114,6 +114,7 @@ def test_owl_import_with_new_request_id_reuses_same_content(tmp_path):
 # 问题 3：三元组上限在推理校验前拒绝
 
 def test_owl_import_rejects_too_many_triples_before_validation(tmp_path, monkeypatch):
+    fresh_payload('real')  # 先生成并缓存负载：它本身要走发布校验，不能在下面替换函数之后才首次生成
     called = []
     monkeypatch.setattr(consumer, 'load_ontology_bytes', lambda *a, **k: called.append(1))
     with http_app(tmp_path, DATAMIND_ROBOTICS_MAX_TRIPLES=10) as (_, client, _, root):
@@ -123,6 +124,7 @@ def test_owl_import_rejects_too_many_triples_before_validation(tmp_path, monkeyp
 
 
 def test_review_rejects_too_many_triples_before_shacl(tmp_path, monkeypatch):
+    fresh_payload('real')  # 先生成并缓存负载：它本身要走发布校验，不能在下面替换函数之后才首次生成
     called = []
     monkeypatch.setattr(consumer, 'validate_graph', lambda *a, **k: called.append(1))
     with http_app(tmp_path, DATAMIND_ROBOTICS_MAX_TRIPLES=10) as (_, client, _, root):
