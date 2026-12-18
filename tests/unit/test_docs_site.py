@@ -117,13 +117,16 @@ def test_stage_replaces_old_output_and_writes_robots_with_sitemap(tmp_path, caps
     assert not (out / "stale.md").exists()
     assert (out / "robots.txt").read_text(encoding="utf-8") == (
         f"User-agent: *\nAllow: /\nSitemap: {site.SITE_URL}sitemap.xml\n")
+    assert (out / site.GOOGLE_VERIFICATION_FILE).read_text(encoding="utf-8") == (
+        f"google-site-verification: {site.GOOGLE_VERIFICATION_FILE}")
     assert "staged 16 pages" in capsys.readouterr().out
 
 
 def test_site_verification_meta_is_optional_and_injected_from_environment():
     config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    for name in ("GOOGLE", "BING", "BAIDU"):
+    for name in ("GOOGLE", "BAIDU"):
         assert f"!ENV [{name}_SITE_VERIFICATION, \"\"]" in config
+    assert '!ENV [BING_SITE_VERIFICATION, "26857B445F72860DD264DB0DBAC9A2F1"]' in config
     template = (ROOT / "docs/site-overrides/main.html").read_text(encoding="utf-8")
     assert '{% if v.bing %}<meta name="msvalidate.01"' in template
     assert '{% if v.google %}<meta name="google-site-verification"' in template

@@ -10,7 +10,8 @@ MkDocs builds from:
 - relative links to images are kept and the image is copied;
 - relative links to anything else in the repository (source, specs, LICENSE)
   become absolute GitHub URLs, so the site has no dead links;
-- robots.txt points crawlers at the sitemap MkDocs writes.
+- robots.txt points crawlers at the sitemap MkDocs writes;
+- the Google Search Console verification file is written at the site root.
 
 Usage:
     python scripts/build_docs_site.py            # stage into .site-src/
@@ -28,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_URL = "https://github.com/cosmoplat-opensource/cosmo-datamind"
 SITE_URL = "https://cosmoplat-opensource.github.io/cosmo-datamind/"
 DEFAULT_OUT = ROOT / ".site-src"
+# Google Search Console HTML-file verification for SITE_URL. The token is public by design
+# (anyone can fetch the file); the Bing code is the default of BING_SITE_VERIFICATION in mkdocs.yml.
+GOOGLE_VERIFICATION_FILE = "googlefdaed46da297ec41.html"
 
 # Repository path -> path inside the site. Order does not matter; the nav lives in mkdocs.yml.
 PAGES = {
@@ -117,6 +121,8 @@ def stage(out: Path = DEFAULT_OUT, root: Path = ROOT) -> list[str]:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / source, target)
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n", encoding="utf-8")
+    (out / GOOGLE_VERIFICATION_FILE).write_text(
+        f"google-site-verification: {GOOGLE_VERIFICATION_FILE}", encoding="utf-8")
     return sorted(PAGES.values())
 
 

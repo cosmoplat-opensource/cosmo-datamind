@@ -45,10 +45,11 @@ markdown_extensions:
       slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
 
 extra:
-  # 搜索引擎站点验证码，由工作流从仓库变量注入；为空时不输出对应 meta
+  # 搜索引擎站点验证码，可由工作流从仓库变量注入；为空时不输出对应 meta。
+  # Bing 的验证码是公开值，直接作为默认值；Google 用站点根目录的验证文件(见 scripts/build_docs_site.py)。
   site_verification:
     google: !ENV [GOOGLE_SITE_VERIFICATION, ""]
-    bing: !ENV [BING_SITE_VERIFICATION, ""]
+    bing: !ENV [BING_SITE_VERIFICATION, "26857B445F72860DD264DB0DBAC9A2F1"]
     baidu: !ENV [BAIDU_SITE_VERIFICATION, ""]
   social:
     - icon: fontawesome/brands/github
