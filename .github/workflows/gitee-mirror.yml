@@ -5,6 +5,9 @@ name: 同步到 Gitee 镜像
 # 官方仓库 gitee.com/cosmoplat-opensource/cosmo-datamind 不在这里推送：它在 Gitee「仓库镜像管理」
 # 里配置了从 GitHub 拉取，由 GitHub 上的 webhook 触发，数据在两边服务器之间传输。
 # 从 GitHub 托管机直接推送完整历史到 Gitee 太慢，首次推送会超时。
+# webhook 偶尔因 Gitee 响应慢而超时，官方仓库就不会拉取。所以最后一步核对官方仓库的 master：
+# 等 3 分钟仍未跟上时，改为直接推送。官方仓库已有完整历史，这时只推增量，很快完成。
+# 官方仓库路径可用变量 GITEE_PULL_MIRROR 覆盖。
 # 需要在仓库 Settings → Secrets and variables → Actions 里配置：
 #   变量 GITEE_USER：对上述镜像都有写权限的 Gitee 用户名
 #   密钥 GITEE_TOKEN：该用户在 Gitee「设置 → 私人令牌」生成的令牌，只勾选 projects 权限
@@ -64,3 +67,25 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "未同步：$failed" >&2; exit 1; fi
+      - name: 核对官方仓库已拉取，未跟上时直接推送
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USER: ${{ vars.GITEE_USER }}
+          OFFICIAL: ${{ vars.GITEE_PULL_MIRROR || 'cosmoplat-opensource/cosmo-datamind' }}
+        run: |
+          if [ -z "$GITEE_TOKEN" ]; then echo "未配置 GITEE_TOKEN，跳过"; exit 0; fi
+          git fetch --tags --force origin
+          want=$(git rev-parse refs/remotes/origin/master)
+          url="https://gitee.com/${OFFICIAL}.git"
+          for i in $(seq 1 18); do
+            have=$(timeout 60 git ls-remote "$url" refs/heads/master | cut -f1)
+            if [ "$have" = "$want" ]; then echo "官方仓库已拉取到 ${want:0:8}"; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::官方仓库 3 分钟内未拉取到 ${want:0:8}(当前 ${have:0:8})，改为直接推送"
+          git config http.postBuffer 524288000
+          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+          remote="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${OFFICIAL}.git"
+          timeout 600 git push --progress --force "$remote" "refs/remotes/origin/master:refs/heads/master"
+          timeout 600 git push --progress --force "$remote" --tags
+          echo "已推送到 gitee.com/$OFFICIAL"
