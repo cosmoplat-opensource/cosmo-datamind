@@ -46,6 +46,10 @@ jobs:
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
           BAIDU_SITE_VERIFICATION: ${{ vars.BAIDU_SITE_VERIFICATION }}
         run: |
+          # 未设置的仓库变量会以空字符串传入，空值会盖掉 mkdocs.yml 里的默认值，先去掉。
+          for v in GOOGLE_SITE_VERIFICATION BING_SITE_VERIFICATION BAIDU_SITE_VERIFICATION; do
+            if [ -z "${!v}" ]; then unset "$v"; fi
+          done
           python scripts/build_docs_site.py
           mkdocs build --strict
           test -s .site/sitemap.xml && test -s .site/robots.txt
