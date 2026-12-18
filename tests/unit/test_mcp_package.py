@@ -1,0 +1,91 @@
+"""PyPI 包 cosmo-datamind-mcp 与 MCP 注册表条目(packaging/mcp、server.json)。"""
+import importlib.util
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PKG = ROOT / "packaging" / "mcp"
+
+
+def _load_cli():
+    spec = importlib.util.spec_from_file_location("cosmo_datamind_mcp_cli", PKG / "cosmo_datamind_mcp" / "cli.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_entry_points_log_then_serve(monkeypatch):
+    cli = _load_cli()
+    calls = []
+
+    class Fake:
+        BASE = "http://x:1"
+
+        @staticmethod
+        def _log(msg):
+            calls.append(("log", msg))
+
+        @staticmethod
+        def main():
+            calls.append(("main",))
+
+    loaded = []
+    monkeypatch.setattr(cli, "_load", lambda name: loaded.append(name) or Fake)
+    cli.actions()
+    cli.build()
+    assert loaded == ["mcp_action_server", "mcp_build_server"]
+    assert calls[0] == ("log", "datamind-actions MCP server 启动 · BASE=http://x:1")
+    assert calls[2] == ("log", "datamind-build MCP server 启动 · BASE=http://x:1")
+    assert calls.count(("main",)) == 2
+
+
+def test_load_puts_package_dir_first_so_flat_imports_resolve(tmp_path, monkeypatch):
+    pkg = tmp_path / "cosmo_datamind_mcp"
+    pkg.mkdir()
+    shutil.copy(PKG / "cosmo_datamind_mcp" / "cli.py", pkg / "cli.py")
+    (pkg / "flat_helper_xyz.py").write_text("VALUE = 7\n")
+    (pkg / "flat_user_xyz.py").write_text("from flat_helper_xyz import VALUE\n")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    spec = importlib.util.spec_from_file_location("cli_copy", pkg / "cli.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    try:
+        assert cli._load("flat_user_xyz").VALUE == 7
+        assert sys.path[0] == str(pkg)
+        cli._load("flat_user_xyz")
+        assert sys.path.count(str(pkg)) == 1
+    finally:
+        for name in ("flat_user_xyz", "flat_helper_xyz"):
+            sys.modules.pop(name, None)
+
+
+def test_packaged_modules_exist_and_need_only_stdlib():
+    text = (PKG / "pyproject.toml").read_text(encoding="utf-8")
+    sources = re.findall(r'^"\.\./\.\./([\w.]+)" = "cosmo_datamind_mcp/\1"$', text, re.M)
+    assert sorted(set(sources)) == ["mcp_action_server.py", "mcp_build_server.py", "mcp_transport.py", "runtime_settings.py"]
+    assert re.search(r"^dependencies = \[\]$", text, re.M)
+    local = {Path(s).stem for s in sources}
+    for src in set(sources):
+        for mod in re.findall(r"^(?:from|import) ([\w.]+)", (ROOT / src).read_text(encoding="utf-8"), re.M):
+            top = mod.split(".")[0]
+            assert top in local or top in sys.stdlib_module_names or top == "__future__", (src, mod)
+
+
+def test_server_json_matches_package():
+    server = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    pyproject = (PKG / "pyproject.toml").read_text(encoding="utf-8")
+    readme = (PKG / "README.md").read_text(encoding="utf-8")
+    name = re.search(r'^name = "(.+)"$', pyproject, re.M).group(1)
+    version = re.search(r'^version = "(.+)"$', pyproject, re.M).group(1)
+    assert server["name"] == "io.github.cosmoplat-opensource/cosmo-datamind"
+    assert f"<!-- mcp-name: {server['name']} -->" in readme
+    assert len(server["description"]) <= 100
+    (package,) = server["packages"]
+    assert package["registryType"] == "pypi" and package["identifier"] == name
+    assert server["version"] == package["version"] == version
+    assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL"]
+    for script in re.findall(r'^[\w-]+ = "cosmo_datamind_mcp\.cli:(\w+)"$', pyproject, re.M):
+        assert hasattr(_load_cli(), script)
