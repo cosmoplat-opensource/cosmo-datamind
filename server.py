@@ -249,6 +249,23 @@ _PUBLIC_ORIGIN, _TRUSTED_HOSTS = _origin_policy(
 )
 
 
+def _frame_ancestors(value):
+    # 允许嵌入本页的外站(空格或逗号分隔的 https 源)。缺省为空:只允许同源嵌入。
+    # 用于托管演示(如 Hugging Face Spaces 把应用放在 huggingface.co 页面的 iframe 里)。
+    origins = []
+    for part in re.split(r"[\s,]+", value.strip()):
+        if not part:
+            continue
+        parsed = _origin_tuple(part.rstrip("/"))
+        if parsed is None or parsed[0] != "https" or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", parsed[1]):
+            raise ValueError("DATAMIND_FRAME_ANCESTORS 只接受 https 源，不含路径、通配符或凭据")
+        origins.append("https://" + parsed[1] + ("" if parsed[2] == 443 else f":{parsed[2]}"))
+    return tuple(dict.fromkeys(origins))
+
+
+_FRAME_ANCESTORS = _frame_ancestors(os.environ.get("DATAMIND_FRAME_ANCESTORS") or "")
+
+
 @app.before_request
 def _host_guard():
     # DNS rebinding can make Origin and Host agree on an attacker's hostname.
@@ -316,9 +333,11 @@ def _security_headers(resp):
     # 基线响应头:禁止类型嗅探、禁止被其他站点嵌入、不向外站带来源地址。页面大量使用内联事件处理,
     # 所以内容安全策略只限制嵌入方,不限制脚本来源。
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    # 配置了 DATAMIND_FRAME_ANCESTORS 时只发 CSP:X-Frame-Options 无法列出外站,会把允许的嵌入方也挡掉。
+    if not _FRAME_ANCESTORS:
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
-    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+    resp.headers.setdefault("Content-Security-Policy", " ".join(("frame-ancestors 'self'",) + _FRAME_ANCESTORS))
     return resp
 
 

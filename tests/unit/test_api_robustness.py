@@ -179,6 +179,20 @@ def test_responses_carry_baseline_security_headers():
         assert h["Referrer-Policy"] == "same-origin" and "frame-ancestors 'self'" in h["Content-Security-Policy"]
 
 
+def test_frame_ancestors_allowlist_only_relaxes_embedding_for_listed_https_origins(monkeypatch):
+    assert server._frame_ancestors("") == ()
+    assert server._frame_ancestors(" https://huggingface.co, https://Example.com:8443/ https://huggingface.co ") == (
+        "https://huggingface.co", "https://example.com:8443")
+    for bad in ("http://huggingface.co", "https://*.hf.space", "https://huggingface.co/spaces", "huggingface.co",
+                "https://u:p@huggingface.co"):
+        with pytest.raises(ValueError, match="DATAMIND_FRAME_ANCESTORS"):
+            server._frame_ancestors(bad)
+    monkeypatch.setattr(server, "_FRAME_ANCESTORS", ("https://huggingface.co",))
+    h = client.get("/api/health").headers
+    assert "X-Frame-Options" not in h
+    assert h["Content-Security-Policy"] == "frame-ancestors 'self' https://huggingface.co"
+
+
 @pytest.mark.parametrize('function',['zeroblob','randomblob'])
 def test_python310_blob_fallback_checks_before_allocation_and_keeps_small_values(make_sqlite,monkeypatch,function):
     db=make_sqlite({'t':('id INTEGER',[(1,)])})
