@@ -5101,6 +5101,17 @@
         "tests/unit/test_ui_i18n.py::test_both_languages_have_the_same_keys",
         "tests/unit/test_ui_i18n.py::test_backend_data_is_not_passed_through_the_dictionary"
       ]
+    },
+    {
+      "id": "MCP-CLI-01",
+      "decision": "DR-209",
+      "status": "implemented",
+      "criterion": "两个 MCP 命令都能单独查询版本或帮助并退出。版本来自传输模块，帮助包含服务地址配置和各自的 Claude Code 注册命令。无参数时照常启动服务。",
+      "tests": [
+        "tests/unit/test_mcp_package.py::test_version_uses_transport_without_starting_server",
+        "tests/unit/test_mcp_package.py::test_help_shows_registration_without_loading_server",
+        "tests/unit/test_mcp_package.py::test_entry_points_log_then_serve"
+      ]
     }
   ],
   "planned_requirements": []
