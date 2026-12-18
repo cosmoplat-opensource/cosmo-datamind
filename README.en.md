@@ -1,21 +1,103 @@
+<div align="center">
+
 # COSMO DataMind
+
+**Register metric definitions once, ask before guessing, and show the SQL behind every answer.**
+
+[中文](README.md) · **English**
 
 [![CI](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
 [![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[中文](README.md) · **English** · [Documentation site](https://cosmoplat-opensource.github.io/cosmo-datamind/en/)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**MCP Server**](docs/guides/mcp-claude-code.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+
+</div>
 
 ![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo.gif)
 
-COSMO DataMind is a workbench for modelling industrial data as an ontology and asking questions about it. You map business objects (orders, products, production lines) to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
+COSMO DataMind is an open-source workbench for modelling industrial data as an ontology and asking questions about it. You map business objects such as orders, products and production lines to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
 
-The UI opens in English when your browser prefers English. You can also switch with the 中文 / EN button in the top bar, or open the page with `?lang=en`. The top bar, menu, overview and question pages are translated so far; other pages and most docs are still in Chinese. Help with English is welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+It comes as a web app, a Docker image, and an MCP server for agents such as Claude Code, Cursor and VS Code. The repository ships a synthetic manufacturing database with 108 tables, so you can try it without a model key.
 
-## Try it locally
+## Highlights
 
-Python 3.10+ on macOS or Linux. The repository includes a synthetic manufacturing database, so you don't need a model key to try it.
+**Model**
+
+- Browse the data catalog and infer relationships between objects from the schema and the values in it; each relationship carries the evidence that verified it, and people review candidates, names and definitions
+- Business documents and industry standards can inform the model; export RDF and JSON-LD, and query the graph with SPARQL
+
+**Ask**
+
+- Register a metric's aggregation, filters and time column once; questions about it compile to SQL with that definition
+- When a question is ambiguous, it asks first (which margin, which orders) instead of picking one silently
+- Before SQL runs, it is checked against the ontology for scope, join conditions and double counting; summing after a one-to-many join is stopped with a hint to aggregate first
+
+**Check**
+
+- Every answer expands to the SQL that ran, the tables it chose, why it chose them and how they were joined
+- Before changing a column or a definition, see which metrics and data products depend on it; compare results for the same questions before and after
+- Human decisions, ontology versions and action approvals are recorded
+
+**Connect**
+
+- Two MCP servers: agents can look up concepts and metrics, check SQL before it runs, start ontology builds and follow their progress
+- Agents can propose and read, but not approve: verified relationships, certified metrics and approved actions come only from replayable data evidence or a person in the UI
+- The UI switches between Chinese and English; optional modelling skills cover manufacturing, energy and carbon, and robotics
+
+The top bar, menu, overview and question pages are translated so far; other pages and most docs are still in Chinese. Help with English is welcome.
+
+## Examples
+
+The screenshots show the Chinese UI.
+
+<div align="center">
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Ontology of a six-table sample</strong><br />
+      <p>Six object types and six relationships. Grey solid lines were verified against the data; orange dashed lines are candidates waiting for review.</p>
+      <img src="docs/img/01-ontology-graph.png" alt="Ontology graph of the six-table sample, with verified relationships as grey solid lines and candidates as orange dashed lines" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>"Gross margin by order month"</strong><br />
+      <p>Answered without a model: the question matches a registered metric, and the SQL is one click away. March 2026 is 34.10%, April 14.97%.</p>
+      <img src="docs/img/03-qa-result.png" alt="Line chart of monthly gross margin, with a data summary and a button to view the SQL" width="400" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Which tables the answer used</strong><br />
+      <p>From the question to the ontology scope, the candidate tables and the final SQL: why each table was chosen, which candidates were left out, and how tables were joined.</p>
+      <img src="docs/img/04-anchor-chain.png" alt="Answer evidence in four steps: question, ontology scope, candidate tables and final SQL, with table selection reasons and joins" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Impact before a change</strong><br />
+      <p>Enter the columns you plan to change and see the published metrics and data products that depend on them. Nothing in the schema is modified.</p>
+      <img src="docs/img/governance-batch-impact.png" alt="Batch change impact: downstream metrics and data products for two columns" width="400" />
+    </td>
+  </tr>
+</table>
+</div>
+
+The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the build and question steps are in the [quick start](QUICKSTART.md) (Chinese).
+
+## Use it
+
+### Docker
+
+No clone needed:
+
+```bash
+docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+```
+
+Open http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page. To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
+
+### From source
+
+Python 3.10+ on macOS or Linux:
 
 ```bash
 git clone https://github.com/cosmoplat-opensource/cosmo-datamind.git
@@ -26,54 +108,75 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-Open http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see the tables bound to it, or click an edge to see the join keys and the evidence that verified it. The sample database has 108 synthetic tables covering sales, purchasing, production, quality and energy use.
+Use `./start.sh` to run it in the background, `./status.sh` to check it and `./stop.sh` to stop it.
 
-With Docker, no clone needed:
+### In your AI agent (MCP)
 
-```bash
-docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+MCP (Model Context Protocol) is how AI agents call outside tools. Start the workbench with either method above, then add this to your client's MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "datamind": {
+      "command": "uvx",
+      "args": ["cosmo-datamind-mcp"]
+    }
+  }
+}
 ```
 
-To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
+In VS Code or Cursor, one click adds it: [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%257D) [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXX0%3D)
 
-The service has no built-in login. Before exposing it to other users, put it behind a reverse proxy with authentication and TLS. See [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md).
+For Claude Code (`--scope user` makes it available in every project):
 
-## What it does
+```bash
+claude mcp add --scope user datamind -- uvx cosmo-datamind-mcp
+claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
+```
 
-- **Data catalog and ontology building.** Browse tables and columns, and infer object relationships from the database schema and the values in it. Business documents and industry standards can inform the model; people review the candidate relationships, names and definitions.
-- **Metrics and question answering.** Define a metric's aggregation, filters and time column once, then compile and check the SQL. Each question is checked against the chosen ontology for scope, join conditions and double-counting risk, and the answer shows how it was calculated.
-- **Review and maintenance.** Detect changes in data sources, inspect relationship evidence, record human decisions and version the ontology. A fixed set of questions can compare results before and after a change.
-- **Standards and integration.** Export RDF and JSON-LD, query the graph with SPARQL, and let external agents start builds, follow progress or check a SQL statement before it runs, through MCP servers and an HTTP API.
-- **Domain applications.** Optional skills for manufacturing and energy/carbon modelling. A robotics example builds OWL from behaviour-tree XML and node models.
+Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
+
+- `datamind`: `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
+- `datamind-build`: `list_build_sources` and `list_build_skills` show data sources and build skills, `start_build`, `wait_build` and `get_build` start and follow ontology builds, `get_quality` and `review_queue` show quality and items to review, and `list_built_graphs` lists built graphs
+
+For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
+
+### Compared with asking a model for SQL
+
+| Situation | Model writes SQL on its own | DataMind |
+|---|---|---|
+| "Gross margin", and the company has several definitions | The model picks one | **Asks which one, then uses the registered definition** |
+| Summing after a one-to-many join | Numbers can be counted twice | **Stopped before it runs, with a hint to aggregate first** |
+| You want to check the answer | You get a number | **SQL, tables used and why they were chosen** |
+| An agent wants to mark a relationship as verified | Depends on the permissions you gave it | **It can only propose; a person verifies and approves** |
+| No model key | Does not work | **Registered metrics and template questions still answer** |
 
 ## With or without a model
 
-Without a model, you can build ontologies, browse graphs, run read-only SQL, and get answers to questions that match a built-in template or a registered metric. For other questions, add an OpenAI-compatible endpoint under 引擎设置 (engine settings) and the model will write the SQL. The generated SQL goes through the same checks. See [INSTALL.md](INSTALL.md).
+Without a model, you can build ontologies, browse graphs, run read-only SQL, and get answers to questions that match a built-in template or a registered metric. For other questions, add an OpenAI-compatible endpoint under 引擎设置 (engine settings) and the model writes the SQL; that SQL goes through the same checks. See [INSTALL.md](INSTALL.md).
 
-## Use it from an agent (MCP)
+## Self-host
 
-Two stdio MCP servers ship with the repository:
-
-- `mcp_build_server.py` lists data sources, starts ontology builds, follows their progress and reads the review queue.
-- `mcp_action_server.py` looks up concepts and metric definitions, checks SQL before it runs, and records proposed decisions; high-risk proposals go to a human approval queue.
-
-Agents can propose and read, but not approve. No tool marks a relationship as verified, certifies a metric or approves an action: those come only from replayable data evidence or from a person in the UI.
-
-```bash
-claude mcp add datamind -- python3 /absolute/path/to/mcp_action_server.py
-claude mcp add datamind-build -- python3 /absolute/path/to/mcp_build_server.py
-```
-
-Set `DATAMIND_URL` if the service is not on `http://localhost:8092`. For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md). The servers are listed on [Glama](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind), where you can browse the tools and their quality score.
-
-## Development
-
-The backend uses Python and Flask; the frontend is plain JavaScript. Run `python scripts/check.py --suite unit` before opening a pull request. It runs lint, type checks, unit tests, frontend behaviour tests and an isolated HTTP regression. Combined statement and branch coverage of production Python code must stay at or above 99%. Design decisions are recorded under [specs/decisions](specs/map.md). See [CONTRIBUTING.md](CONTRIBUTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+| Option | Notes |
+|---|---|
+| Docker | The `docker run` above; tags `latest`, `1.1` and each version, for amd64 and arm64 |
+| Source | The steps above; `./start.sh` runs it in the background |
+| Open to other users | There is no built-in login. Put it behind a reverse proxy with authentication and TLS; see [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md) |
 
 ## Recognition
 
 Selected for the 2026 OSCAR "AI + Software" peak practice list, in the AI-native software category. See [docs/awards](docs/awards/README.md).
 
-## License
+## Contributing and support
+
+- Questions and ideas: open a [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues). To start contributing, pick one labelled [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22); see [CONTRIBUTING.md](CONTRIBUTING.md)
+- The backend uses Python and Flask; the frontend is plain JavaScript. Run `python scripts/check.py --suite unit` before opening a pull request. It runs lint, type checks, unit tests, frontend behaviour tests and an isolated HTTP regression, and combined statement and branch coverage of production Python code must stay at or above 99%. Design decisions are recorded under [specs/decisions](specs/map.md); see also [ARCHITECTURE.md](ARCHITECTURE.md)
+- If the project is useful to you, a star helps others find it
 
 Apache License 2.0. Third-party components and standard resources shipped with the repository keep their own licenses. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [ontology/standards](ontology/standards/README.md).
+
+<div align="center">
+
+[![Star History Chart](https://api.star-history.com/svg?repos=cosmoplat-opensource/cosmo-datamind&type=date&legend=top-left)](https://www.star-history.com/#cosmoplat-opensource/cosmo-datamind&type=date&legend=top-left)
+
+</div>

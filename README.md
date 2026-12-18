@@ -1,22 +1,99 @@
+<div align="center">
+
 # COSMO DataMind
 
-[![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
-[![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
-[![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
-
-COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
-
-![问“2025 年各产品线的销售额和毛利率”，系统先追问用哪种毛利率、统计哪些订单，确认后给出各产品线的结果和执行的 SQL](docs/img/clarify-demo.gif)
+**口径先登记，说不清先追问，答案附 SQL 和取数依据。**
 
 **中文** · [English](README.en.md)
 
-[文档站](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [快速入门](QUICKSTART.md) · [文档目录](docs/guide/README.md) · [安装部署](INSTALL.md) · [入选与获奖记录](docs/awards/README.md) · [参与贡献](CONTRIBUTING.md)
+[![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
+[![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
+[![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
+[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**MCP 服务**](docs/guides/mcp-claude-code.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
-## 在本机运行
+</div>
 
-在 macOS 或 Linux 上安装 Python 3.10 或更高版本，在终端执行以下命令。第一次试用可直接打开随仓库提供的制造运营示例库，无需配置模型密钥。
+![问“2025 年各产品线的销售额和毛利率”，系统先追问用哪种毛利率、统计哪些订单，确认后给出各产品线的结果和执行的 SQL](docs/img/clarify-demo.gif)
+
+COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。先把订单、产品、产线等业务对象映射到源表和字段，登记对象之间的关系和每个指标的算法；之后业务人员用中文提问，答案里同时给出查询结果、实际执行的 SQL 和用到的数据表，数字可以复算。
+
+提供网页工作台、Docker 镜像，以及供 Claude Code、Cursor、VS Code 等智能体调用的 MCP 服务。仓库自带 108 张表的合成制造数据库，不配置模型密钥也能试用。
+
+## 亮点
+
+**建模**
+
+- 浏览数据目录，按库结构和字段取值推断对象之间的关系，每条关系附验证依据；候选关系、名称和定义由人复核
+- 可引入业务文档和行业标准辅助建模；导出 RDF、JSON-LD，用 SPARQL 查询图谱
+
+**问数**
+
+- 指标的聚合、过滤条件和时间字段登记一次，问到时按登记的口径编译 SQL
+- 问题说得不清楚时先追问，比如用哪种毛利率、统计哪些订单，而不是自己挑一种
+- 执行前按本体检查取数范围、连接条件和重复计数风险；一对多关联后再求和会被拦下并提示先汇总
+
+**核对**
+
+- 每个答案都能展开看执行的 SQL、选了哪些表、为什么选、怎么连接
+- 字段或口径要改时，先看哪些指标和数据产品依赖它；用同一组问题比较修改前后的结果
+- 人工判断、本体版本和动作审批都有记录
+
+**接入**
+
+- 两个 MCP 服务：智能体可以查概念和指标、执行前检查 SQL、发起本体构建、查看进度
+- 智能体只能提议和读取，不能批准：关系的认证、指标的认定和动作的审批只来自可重放的数据证据或界面上的人
+- 界面支持中英文切换；制造、能碳和机器人领域有可选的建模技能
+
+## 示例
+
+<div align="center">
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>六张表的本体图谱</strong><br />
+      <p>六个对象类型、六条关系。灰色实线是数据验证过的关系，橙色虚线是待复核的候选关系。</p>
+      <img src="docs/img/01-ontology-graph.png" alt="六表示例的本体图谱，灰色实线是已验证的关系，橙色虚线是待复核的候选关系" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>问“按订单月份统计销售毛利率”</strong><br />
+      <p>不配置模型也能答：命中已登记的指标，给出月度结果，可展开查看 SQL。2026 年 3 月 34.10%，4 月 14.97%。</p>
+      <img src="docs/img/03-qa-result.png" alt="按订单月份统计的销售毛利率折线图，下方是数据概览和查看 SQL" width="400" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>这个答案用了哪些表</strong><br />
+      <p>从问题到本体范围、候选表、结果 SQL 逐步展开：每张表为什么被选中，哪些候选表没用上，表之间怎么连接。</p>
+      <img src="docs/img/04-anchor-chain.png" alt="取数依据：问题、本体范围、候选表和结果 SQL 四步，以及选表依据和表间连接" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>改字段之前先看影响</strong><br />
+      <p>输入要变更的字段，列出依赖它们的已发布指标和数据产品，不修改表结构。</p>
+      <img src="docs/img/governance-batch-impact.png" alt="批量变更影响分析：两个字段对应的下游指标和数据产品" width="400" />
+    </td>
+  </tr>
+</table>
+</div>
+
+六表示例的建表脚本和数据在 [examples/sample_db.sql](examples/sample_db.sql)，构建和问数的完整步骤见[快速入门](QUICKSTART.md)。
+
+## 用起来
+
+### Docker
+
+不用克隆仓库，一条命令：
+
+```bash
+docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+```
+
+打开 [http://127.0.0.1:8092](http://127.0.0.1:8092)，在“本体图谱”里选一个对象查看绑定的数据表，点击连线查看连接键与验证依据，再到“深度问数”提问。从源码构建镜像见[部署指南](INSTALL.md#用-docker-运行)。
+
+### 从源码运行
+
+macOS 或 Linux，Python 3.10 或更高版本：
 
 ```bash
 git clone https://github.com/cosmoplat-opensource/cosmo-datamind.git
@@ -27,31 +104,62 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-打开 [本地工作台](http://127.0.0.1:8092)，在“本体图谱”中选择对象查看绑定的数据表，点击连线查看连接键与验证依据。示例库含 108 张合成数据表，覆盖销售、采购、生产、质量和能耗等业务。本机后台运行可用 `./start.sh`，用 `./status.sh` 查看状态，`./stop.sh` 停止服务。向其他用户开放访问时，需在反向代理上配置身份认证和 TLS。[示例数据说明](examples/README-demo.md) · [部署指南](INSTALL.md) · [安全说明](SECURITY.md)
+后台运行用 `./start.sh`，`./status.sh` 查看状态，`./stop.sh` 停止。[示例数据说明](examples/README-demo.md)
 
-也可以直接用已发布的镜像运行，不用克隆仓库：`docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`。从源码构建见[部署指南](INSTALL.md#用-docker-运行)。
+### 在智能体里用（MCP）
 
-## 从六张表追溯一次毛利率变化
+MCP（Model Context Protocol）是智能体调用外部工具的协议。先按上面任一方式启动工作台，再把下面的配置加到客户端的 MCP 配置里：
 
-快速入门使用独立的六表制造业示例。订单表里有日期、金额和成本。按月汇总后，以“（订单金额合计 − 成本合计）÷ 订单金额合计”计算，2026 年 3 月毛利率为 **34.10%**，4 月为 **14.97%**，下降 **19.13 个百分点**。数据由脚本预置，可用只读 SQL 复算。[建表与数据脚本](examples/sample_db.sql) · [构建与问数步骤](QUICKSTART.md)
+```json
+{
+  "mcpServers": {
+    "datamind": {
+      "command": "uvx",
+      "args": ["cosmo-datamind-mcp"]
+    }
+  }
+}
+```
 
-![六表示例的本体图谱。灰色实线表示已验证的表间关系，橙色虚线表示待复核的候选关系。](docs/img/01-ontology-graph.png)
+VS Code 或 Cursor 可一键添加：[![在 VS Code 中安装](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%257D) [![添加到 Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXX0%3D)
 
-六张示例表对应六个对象类型。六条关系中，四条通过数据验证，两条待复核。产品编号的范围为 101 至 105，产出记录编号的范围为 1 至 910。虽然每个产品编号都能匹配到同值的产出记录编号，二者却分别标识产品和产出记录，不能据此关联订单和生产批次。
+Claude Code 用一条命令（`--scope user` 表示在所有项目里可用）：
 
-从图谱进入“深度问数”，输入“按订单月份统计销售毛利率”，即可在未配置模型的情况下查看查询结果和 SQL。[模型配置与问数教程](docs/TUTORIAL-llm-build-qa.md)
+```bash
+claude mcp add --scope user datamind -- uvx cosmo-datamind-mcp
+claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
+```
 
-## 主要功能
+工作台不在 `http://localhost:8092` 时设置环境变量 `DATAMIND_URL`。两个服务的工具：
 
-- **数据目录与本体构建。** 浏览表和字段，从数据库结构与取值推断对象关系。可引入业务文档和行业标准辅助建模，由业务人员复核候选关系、名称和定义。
-- **指标与问数。** 定义指标的聚合、过滤条件与时间范围，编译并核验 SQL。问数时按所选本体检查取数范围、连接条件和重复计数风险，在答案中查看计算依据。
-- **评审与维护。** 检查数据源变化，查看关系证据，记录人工判断，管理本体版本。可用同一组问题比较修改前后的查询结果。
-- **标准与系统接入。** 导出 RDF、JSON-LD 等格式，通过 SPARQL 查询图谱。外部智能体可按授权发起构建、查询进度，或提交 SQL 获取执行前的检查结果，见 [在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。MCP 服务已在 [Glama](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind) 收录，可在那里查看工具列表和质量评分。
-- **领域应用。** 制造与能碳建模可选用领域技能。机器人示例从行为树 XML 和节点模型构建 OWL，根据任务生成候选行为树，供离线校验。
+- `datamind`：`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
+- `datamind-build`：`list_build_sources`、`list_build_skills` 查看可用的数据源和构建技能，`start_build`、`wait_build`、`get_build` 发起和跟踪本体构建，`get_quality`、`review_queue` 查看质量和待复核项，`list_built_graphs` 列出已建图谱
+
+带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
+
+### 和只让模型写 SQL 相比
+
+| 情况 | 只让模型写 SQL | DataMind |
+|---|---|---|
+| 问“毛利率”，公司有几种算法 | 模型自己挑一种 | **先追问用哪种，按登记的口径算** |
+| 一对多关联后再求和 | 数字可能被重复计算 | **执行前拦下，提示先按键汇总** |
+| 想核对答案 | 只有一个数 | **附执行的 SQL、用到的表和选表理由** |
+| 智能体想把关系标成已验证 | 取决于你给它的权限 | **只能提议，认证和审批只能由人完成** |
+| 没有模型密钥 | 用不了 | **已登记的指标和模板问题照样能答** |
 
 ## 两种运行方式
 
-本地模式可构建本体、浏览图谱、执行只读 SQL，并按内置模板查询结构匹配的数据。需要按其他业务问题生成 SQL 时，可在“引擎设置”中配置 OpenAI 兼容端点。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
+不配置模型时，可以构建本体、浏览图谱、执行只读 SQL，命中内置模板或已登记指标的问题照样能答。需要按其他问题生成 SQL 时，在“引擎设置”里配置 OpenAI 兼容端点，模型生成的 SQL 同样要经过上面的检查。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
+
+## 部署
+
+| 方式 | 说明 |
+|---|---|
+| Docker | 上面的 `docker run`；镜像标签有 `latest`、`1.1` 和具体版本号，支持 amd64 与 arm64 |
+| 源码 | 上面的步骤；`./start.sh` 后台运行 |
+| 对其他用户开放 | 工作台没有内置登录，需放在配置了身份认证和 TLS 的反向代理后面，见[部署指南](INSTALL.md)和[安全说明](SECURITY.md) |
+
+更多文档：[文档目录](docs/guide/README.md) · [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
 
 ## 软件入选与相关项目获奖
 
@@ -63,8 +171,16 @@ python server.py
 
 <a name="测试"></a>
 
-## 开发与许可
+## 参与和支持
 
-后端使用 Python 和 Flask，前端使用原生 JavaScript。欢迎提交 issue 和 PR，流程见[参与贡献](CONTRIBUTING.md)。提交代码前可用 `python scripts/check.py --suite unit` 执行单元测试、前端行为测试、HTTP 回归和静态检查。全库 Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收耗时较长，CI 中改为在 Actions 页手动触发（Run workflow），本地可单独运行。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
+- 问题和建议：提 [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)；想上手贡献，可以从标了 [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 的开始，流程见[参与贡献](CONTRIBUTING.md)
+- 后端用 Python 和 Flask，前端是原生 JavaScript。提交前运行 `python scripts/check.py --suite unit`，包括静态检查、单元测试、前端行为测试和 HTTP 回归；Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收耗时较长，CI 中改为在 Actions 页手动触发。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
+- 觉得有用，欢迎点个 Star
 
 项目采用 Apache License 2.0。随仓分发的第三方组件及标准资源保留各自许可。[许可证](LICENSE) · [第三方署名](NOTICE) · [标准资源与许可](ontology/standards/README.md)
+
+<div align="center">
+
+[![Star History Chart](https://api.star-history.com/svg?repos=cosmoplat-opensource/cosmo-datamind&type=date&legend=top-left)](https://www.star-history.com/#cosmoplat-opensource/cosmo-datamind&type=date&legend=top-left)
+
+</div>
