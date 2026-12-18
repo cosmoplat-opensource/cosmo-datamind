@@ -1,12 +1,14 @@
 name: 同步到 Gitee 镜像
 
 # master 有新提交或推送标签时，把 master 和全部标签推到 Gitee 镜像仓库。
-# 官方镜像 cosmoplat-opensource/cosmo-datamind 总是同步；变量 GITEE_MIRROR 可再列出
-# 其他镜像路径(空格分隔，如 owner/cosmo-datamind)，重复的路径只推一次。
+# 镜像路径由变量 GITEE_MIRROR 列出(空格分隔，如 owner/cosmo-datamind)，重复的路径只推一次。
+# 官方仓库 gitee.com/cosmoplat-opensource/cosmo-datamind 不在这里推送：它在 Gitee「仓库镜像管理」
+# 里配置了从 GitHub 拉取，由 GitHub 上的 webhook 触发，数据在两边服务器之间传输。
+# 从 GitHub 托管机直接推送完整历史到 Gitee 太慢，首次推送会超时。
 # 需要在仓库 Settings → Secrets and variables → Actions 里配置：
 #   变量 GITEE_USER：对上述镜像都有写权限的 Gitee 用户名
 #   密钥 GITEE_TOKEN：该用户在 Gitee「设置 → 私人令牌」生成的令牌，只勾选 projects 权限
-# 缺 GITEE_USER 或 GITEE_TOKEN 时跳过(例如 fork 仓库)，不报错。
+# 缺 GITEE_USER、GITEE_TOKEN 或 GITEE_MIRROR 时跳过(例如 fork 仓库)，不报错。
 on:
   push:
     branches: [master]
@@ -38,14 +40,14 @@ jobs:
           GITEE_MIRROR: ${{ vars.GITEE_MIRROR }}
           GITEE_USER: ${{ vars.GITEE_USER }}
         run: |
-          if [ -z "$GITEE_TOKEN" ]; then echo "未配置 GITEE_TOKEN，跳过"; exit 0; fi
+          if [ -z "$GITEE_TOKEN" ] || [ -z "$GITEE_MIRROR" ]; then echo "未配置 GITEE_TOKEN 或 GITEE_MIRROR，跳过"; exit 0; fi
           git fetch --tags --force origin
           # 推送包超过 http.postBuffer(默认 1 MB)时 git 改用分块传输上传，Gitee 对此会一直挂起不返回：
           # 增量推送很小不受影响，向空镜像首次推送完整历史时卡死到超时。调大缓冲区，整包一次发送。
           git config http.postBuffer 524288000
           # 连续 60 秒低于 1 KB/s 视为卡住，立即失败并报错，而不是空等到任务超时。
           export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
-          targets=$(printf '%s\n' cosmoplat-opensource/cosmo-datamind $GITEE_MIRROR | awk 'NF && !seen[$0]++')
+          targets=$(printf '%s\n' $GITEE_MIRROR | awk 'NF && !seen[$0]++')
           failed=""
           for mirror in $targets; do
             case "$mirror" in */*) ;; *) echo "镜像路径须形如 owner/repo：$mirror" >&2; exit 1 ;; esac
