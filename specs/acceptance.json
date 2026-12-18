@@ -5089,6 +5089,18 @@
         "tests/unit/test_ontology_detail_ui.py::test_structure_status_requires_an_explicit_result",
         "tests/unit/test_ontology_detail_ui.py::test_multiple_class_memberships_and_literal_metadata"
       ]
+    },
+    {
+      "id": "UI-I18N-01",
+      "decision": "DR-207",
+      "status": "implemented",
+      "criterion": "顶栏、菜单、总览页和深度问数页可在中文与英文之间切换。选择保存在浏览器中，地址栏 ?lang=en 或 ?lang=zh 优先，未选择时跟随浏览器语言。标记和脚本用到的词条两种语言都有，后端返回的数据不经词典翻译。",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
+        "tests/unit/test_ui_i18n.py::test_every_key_used_in_markup_and_scripts_exists_in_both_languages",
+        "tests/unit/test_ui_i18n.py::test_both_languages_have_the_same_keys",
+        "tests/unit/test_ui_i18n.py::test_backend_data_is_not_passed_through_the_dictionary"
+      ]
     }
   ],
   "planned_requirements": []

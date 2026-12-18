@@ -2,7 +2,7 @@
 
 [中文](mcp-claude-code.md) · **English**
 
-DataMind ships two stdio MCP servers that any MCP client can use. This guide uses Claude Code and the bundled demo database to walk through looking up a business concept, reading a metric definition, and checking SQL before it runs. The tool output below was captured on the demo database; the UI and tool messages are in Chinese for now, so English glosses are given after each block.
+DataMind ships two stdio MCP servers that any MCP client can use. This guide uses Claude Code and the bundled demo database to walk through looking up a business concept, reading a metric definition, and checking SQL before it runs. The tool output below was captured on the demo database; the tool messages are in Chinese for now, so English glosses are given after each block.
 
 Both servers use only the Python standard library. They call a running DataMind instance over HTTP, so start DataMind first.
 

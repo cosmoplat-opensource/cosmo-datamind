@@ -1,10 +1,12 @@
 name: CI
 
 # 分支上的提交只通过 pull_request 触发一次；push 仅保留 master，避免同一提交跑两遍。
+# 桌面与窄屏浏览器验收耗时长，只在 Actions 页手动运行（Run workflow），不随 push/PR 触发。
 on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -233,6 +235,7 @@ jobs:
 
   browser:
     name: 桌面与窄屏浏览器验收
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:

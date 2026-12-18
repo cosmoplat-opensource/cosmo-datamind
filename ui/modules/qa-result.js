@@ -26,13 +26,13 @@ function dqStepCounts(steps) {
 
 function dqStepSummary(steps) {
   const c = dqStepCounts(steps);
-  return `执行 ${c.total} 步 · 成功 ${c.ok}` + (c.failed ? ` · 失败 ${c.failed}` : '') + (c.skipped ? ` · 不适用 ${c.skipped}` : '')
-    + (c.awaiting ? ` · 待确认 ${c.awaiting}` : '');
+  return tx('qa.step.summary', {total: c.total, ok: c.ok}) + (c.failed ? tx('qa.step.failed_n', {n: c.failed}) : '')
+    + (c.skipped ? tx('qa.step.skipped_n', {n: c.skipped}) : '') + (c.awaiting ? tx('qa.step.awaiting_n', {n: c.awaiting}) : '');
 }
 
 function dqStepHTML(step) {
   const state = dqStepState(step);
-  const mark = { ok: ['', '✓', '成功'], skipped: ['na', '–', '不适用'], awaiting: ['na', '?', '待确认'], failed: ['no', '✗', '失败'] }[state];
+  const mark = { ok: ['', '✓', tx('qa.step.ok')], skipped: ['na', '–', tx('qa.step.skipped')], awaiting: ['na', '?', tx('qa.step.awaiting')], failed: ['no', '✗', tx('qa.step.failed')] }[state];
   return `<div class="dq-logstep"><span class="ck ${mark[0]}" title="${mark[2]}">${mark[1]}</span><span>` +
     (step.ts ? `<span class="muted">[${esc(step.ts)}]</span> ` : '') + `<b>${esc(step.step)}</b>` +
     (step.info ? ' — ' + esc(step.info) : '') + '</span></div>';

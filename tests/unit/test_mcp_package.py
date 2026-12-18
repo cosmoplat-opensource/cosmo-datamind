@@ -86,6 +86,9 @@ def test_server_json_matches_package():
     (package,) = server["packages"]
     assert package["registryType"] == "pypi" and package["identifier"] == name
     assert server["version"] == package["version"] == version
+    # initialize 返回的 serverInfo.version 与包版本同源,避免发版后仍报旧版本(#22)
+    import mcp_transport
+    assert mcp_transport.__version__ == version
     assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL"]
     for script in re.findall(r'^[\w-]+ = "cosmo_datamind_mcp\.cli:(\w+)"$', pyproject, re.M):
         assert hasattr(_load_cli(), script)

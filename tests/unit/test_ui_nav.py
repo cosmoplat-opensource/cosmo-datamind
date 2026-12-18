@@ -37,7 +37,7 @@ def _groups():
     rest = aside
     for gm in re.finditer(r'<div class="nav-group">(.*?)</div></div>', aside, re.S):
         blk = gm.group(1)
-        name = re.search(r'class="gh"[^>]*>([^<]+)', blk)
+        name = re.search(r'class="gh"[^>]*>(?:<span[^>]*>)?([^<]+)', blk)   # 组名可包在 data-i18n 的 span 里(DR-207)
         items = re.findall(r'class="nav"\s+data-p="([a-z_-]+)"', blk)
         out.append(((name.group(1).strip() if name else "?"), items))
         rest = rest.replace(gm.group(0), "")     # 摘掉分组块,余下才是顶层项
@@ -195,4 +195,4 @@ def test_qa_input_chips_stay_on_one_line():
     assert "flex-wrap:wrap" in css
     assert "white-space:nowrap" in css[css.index(".dq-sel{"):]
     module = (UI_DIR / "modules" / "qa-ontology.js").read_text(encoding="utf-8")
-    assert "本体「" in module and "title" in module[module.index("const el = $('#dq_src_lbl')"):]
+    assert "tx('qa.source_one'" in module and "title" in module[module.index("const el = $('#dq_src_lbl')"):]

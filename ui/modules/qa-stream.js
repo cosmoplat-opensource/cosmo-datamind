@@ -77,8 +77,8 @@ async function diagAsk(q, ac) {
   DQ_ANC_LAST = null;
   dqAncBar(null); // 诊断不沿用上一轮问数的分析范围。
   const { stream, card } = dqQuestionCard(q);
-  card.innerHTML = `<div class="dq-tags"><span class="dq-t idx">根因诊断</span><span class="dq-t def">限定在本体范围内</span></div>
-  <details class="dq-exec" open><summary>执行记录</summary><div class="dq-log" id="_dglog"></div></details><div id="_dgres"></div>`;
+  card.innerHTML = `<div class="dq-tags"><span class="dq-t idx">${tx('qa.diag.tag')}</span><span class="dq-t def">${tx('qa.diag.scope_tag')}</span></div>
+  <details class="dq-exec" open><summary>${tx('qa.run.exec_log')}</summary><div class="dq-log" id="_dglog"></div></details><div id="_dgres"></div>`;
   const log = card.querySelector('#_dglog');
   const res = card.querySelector('#_dgres');
   try {
@@ -89,7 +89,7 @@ async function diagAsk(q, ac) {
       body: JSON.stringify({ q }),
     });
     if (!resp.ok) {
-      res.textContent = '诊断请求失败（HTTP ' + resp.status + '）。';
+      res.textContent = tx('qa.diag.http_failed', {status: resp.status});
       return;
     }
     for await (const d of dqStreamEvents(resp, ac.signal)) {
@@ -132,28 +132,28 @@ async function diagAsk(q, ac) {
         return;
       }
     }
-    if (!ac.signal.aborted) res.textContent = '诊断服务未返回完整结果。';
+    if (!ac.signal.aborted) res.textContent = tx('qa.diag.incomplete');
   } catch (e) {
     if (ac.signal.aborted) return;
-    res.textContent = '诊断请求失败，请稍后重试。';
+    res.textContent = tx('qa.diag.failed');
   }
   stream.scrollTop = 1e9;
 }
 async function dqAsk(q, ac) {
   const started = dqBeginQuestion(),
     myConv = started.conv;
-  if (started.branched) toast('已从历史记录新建分析，原记录保持不变', true);
+  if (started.branched) toast(tx('qa.run.branched'), true);
   const { stream, card } = dqQuestionCard(q);
   const live = [];
-  let status = '正在连接引擎…';
+  let status = tx('qa.run.connecting');
   const pr = [];
   let settled = false;
   const scroll = () => {
     if (!ac.signal.aborted) stream.scrollTop = 1e9;
   };
   card.innerHTML =
-    `<div class="dq-tags"><span class="dq-t idx">本次新分析 · 引擎运行中</span><span class="dq-t def">demo-deep-qa</span></div>` +
-    `<details class="dq-exec" open><summary>执行记录</summary><div class="dq-log" id="_dqlog"></div></details><div id="_dqanc"></div><div id="_dqres"></div>`;
+    `<div class="dq-tags"><span class="dq-t idx">${tx('qa.run.live_tag')}</span><span class="dq-t def">demo-deep-qa</span></div>` +
+    `<details class="dq-exec" open><summary>${tx('qa.run.exec_log')}</summary><div class="dq-log" id="_dqlog"></div></details><div id="_dqanc"></div><div id="_dqres"></div>`;
   const lg = card.querySelector('#_dqlog'),
     rs = card.querySelector('#_dqres');
   const renderLog = () => {
@@ -187,7 +187,7 @@ async function dqAsk(q, ac) {
       }),
     });
     if (!resp.ok) {
-      card.innerHTML = `<span class="dq-t warn">请求失败: HTTP ${resp.status}</span>`;
+      card.innerHTML = `<span class="dq-t warn">${tx('qa.run.http_failed', {status: resp.status})}</span>`;
       return;
     }
     let done = null;
@@ -205,7 +205,7 @@ async function dqAsk(q, ac) {
         const cid = '_pc' + pr.length;
         rs.insertAdjacentHTML(
           'beforeend',
-          `<div class="dq-res"><h4>${esc(r.title)} <span class="dq-t ok" style="font-size:12px">新生成</span></h4><div class="chart" id="${cid}"></div></div>`,
+          `<div class="dq-res"><h4>${esc(r.title)} <span class="dq-t ok" style="font-size:12px">${tx('qa.run.new_result')}</span></h4><div class="chart" id="${cid}"></div></div>`,
         );
         const el = rs.querySelector('#' + cid);
         if (el) dqChart(el, r);
@@ -233,7 +233,7 @@ async function dqAsk(q, ac) {
       }
     }
     if (ac.signal.aborted) return;
-    if (!done) throw new Error('问数服务未返回完整结果。');
+    if (!done) throw new Error(tx('qa.run.incomplete'));
     if (card.isConnected) {
       CHAT_HIST.push({ q, summary: done.summary || '' });
       disposeCharts(card);
@@ -268,9 +268,9 @@ async function dqAsk(q, ac) {
       if (live.length || pr.length)
         rs.insertAdjacentHTML(
           'beforeend',
-          `<div class="dq-t warn" style="display:block;margin-top:8px">连接中断，以上为已收到的部分结果。</div>`,
+          `<div class="dq-t warn" style="display:block;margin-top:8px">${tx('qa.run.interrupted')}</div>`,
         );
-      else card.innerHTML = `<span class="dq-t warn">问数请求失败，请稍后重试。</span>`;
+      else card.innerHTML = `<span class="dq-t warn">${tx('qa.run.failed')}</span>`;
     }
   }
   if (!settled) scroll();

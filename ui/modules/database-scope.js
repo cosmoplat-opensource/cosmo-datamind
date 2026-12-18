@@ -87,6 +87,25 @@ function appRestoreDraft() {
   if(typeof VZ_BOARD!=='undefined' && Array.isArray(draft.board))VZ_BOARD=draft.board;
 }
 
+// 侧栏数据库下拉与状态行;切换界面语言时按同一份数据重画(DR-207)
+let APP_SOURCE_VIEW = null;
+function appSourceStatus() {
+  const select = document.getElementById('app_source'), status = document.getElementById('app_source_status');
+  const view = APP_SOURCE_VIEW;
+  if (!view || !select || !status) return;
+  status.removeAttribute('data-i18n');
+  if (!view.ready) {
+    status.textContent = view.error || tx('side.source_failed');
+    select.innerHTML = `<option value="">${tx('side.source_unavailable')}</option>`;
+    return;
+  }
+  const context = window.APP_DATA.context, value = select.value;
+  select.innerHTML = view.ready.map(s => `<option value="${esc(s.id)}">${tx('side.source_option', {name: esc(sourceLabel(s, view.ready)), tables: s.tables})}</option>`).join('');
+  if (value) select.value = value;
+  status.textContent = tx('side.source_status', {tables: context.tables, graphs: context.graphs.length})
+    + (view.replaced ? tx('side.source_replaced') : '');
+}
+
 async function appSourceInit() {
   const select = document.getElementById('app_source');
   const status = document.getElementById('app_source_status');
@@ -106,11 +125,10 @@ async function appSourceInit() {
     if (context.error) throw new Error(context.error);
     window.APP_DATA.context = context;
     window.APP_DATA.ready = true;
-    select.innerHTML = ready.map(s => `<option value="${esc(s.id)}">${esc(sourceLabel(s, ready))} · ${s.tables} 表</option>`).join('');
+    APP_SOURCE_VIEW = {ready, replaced: !!(wanted && wanted !== source.id), error: ''};
+    appSourceStatus();
     select.value = source.id; select.disabled = false; select.title = source.name;
-    status.textContent = `${context.tables} 表 · ${context.graphs.length} 个本体`;
     if (wanted && wanted !== source.id) {
-      status.textContent += ' · 原数据源不可用，已改选';
       toast('原数据源已不可用，当前已切换至「' + source.name + '」', false);
     }
     try { localStorage.setItem('datamind_source', source.id); } catch (_) {}
@@ -137,8 +155,8 @@ async function appSourceInit() {
     return true;
   } catch (error) {
     window.APP_DATA.id = ''; window.APP_DATA.ready = false;
-    status.textContent = error.message || '数据源初始化失败';
-    select.innerHTML = '<option value="">数据库不可用</option>';
+    APP_SOURCE_VIEW = {ready: null, replaced: false, error: error.message || ''};
+    appSourceStatus();
     select.disabled = true;
     return false;
   }
@@ -151,6 +169,7 @@ function appOverviewCharts(data) {
   const colors = ['#4A5FF3', '#4ade80', '#f59e0b'];
   [['#c_trend', 'home_trend_title'], ['#c_prod', 'home_prod_title']].forEach(([selector, title], i) => {
     const chart = charts[i];
+    document.getElementById(title).removeAttribute('data-i18n');   // 标题改由数据决定,切换语言时不再被换回占位文字
     if (chart && (chart.rows || []).length) {
       document.getElementById(title).textContent = chart.title;
       mk($(selector), {grid:{top:30,left:12,right:20,bottom:30,containLabel:true},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
@@ -160,7 +179,7 @@ function appOverviewCharts(data) {
       return;
     }
     const field = i ? 'cols' : 'rows';
-    document.getElementById(title).textContent = i ? '各表字段数（同组表）' : '各表记录数（前 12 表）';
+    document.getElementById(title).textContent = tx(i ? 'home.chart.cols' : 'home.chart.rows');
     mk($(selector), {grid:{top:20,left:12,right:20,bottom:12,containLabel:true},tooltip:{trigger:'axis'},
       xAxis:{type:'category',data:rows.map(r=>r.cn||r.name),axisLabel:{rotate:35,fontSize:11}},
       yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
@@ -190,4 +209,4 @@ function sourceLabel(s, all) {
   const hint = base(s) && !peers.some(x => base(x) === base(s)) ? base(s) : s.id;
   return `${name}（${hint}）`;
 }
-Object.assign(window, {sourceLabel, appSourceId, appSourceStorageKey, appRequestOptions, appFetch, appSourceChange, appSourceInit});
+Object.assign(window, {sourceLabel, appSourceStatus, appSourceId, appSourceStorageKey, appRequestOptions, appFetch, appSourceChange, appSourceInit});

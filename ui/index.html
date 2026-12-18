@@ -19,6 +19,7 @@ body{font-family:"Helvetica Neue",Helvetica,-apple-system,"PingFang SC","Hiragin
 .pill.rt-status{background:#F1F3F9;border-color:#DCE1EC;color:#334155;border-radius:9999px;cursor:default;display:inline-flex;align-items:center;gap:6px}
 .pill.rt-status::before{content:"";width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:0 0 auto}
 .pill.rt-status[data-state=ok]::before{background:#15803d} .pill.rt-status[data-state=local]::before{background:#b45309}
+.pill.lang-toggle{color:#64748b;border-color:#DCE1EC} .pill.lang-toggle .on{color:var(--acc);font-weight:600}
 .topbar .av{width:30px;height:30px;border-radius:50%;background:var(--acc2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
 .shell{flex:1;display:flex;overflow:hidden}
 aside{width:210px;background:#fff;border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
@@ -205,54 +206,55 @@ a{color:var(--acc)}
 .sk-card .ds{font-size:12px;color:var(--sub);margin-top:4px}
 </style><link rel="stylesheet" href="/assets/styles/governance.css?v=2"><link rel="stylesheet" href="/assets/styles/responsive.css?v=5"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=3"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=17"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=1"></head><body>
 <header class="topbar">
- <div class="wm">◈ COSMO DataMind <small>数据智脑 · 治理 × 本体 × 问数</small></div>
+ <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">数据智脑 · 治理 × 本体 × 问数</small></div>
  <div class="tools">
-  <button type="button" class="pill nav-toggle" aria-controls="app_sidebar" aria-expanded="false" onclick="toggleMobileMenu()">菜单</button>
-  <span class="pill" onclick="location.hash='chat'">深度问数</span>
-  <span class="pill rt-status" id="rt_pill" role="status" title="当前模型运行时">读取中…</span>
+  <button type="button" class="pill nav-toggle" aria-controls="app_sidebar" aria-expanded="false" onclick="toggleMobileMenu()" data-i18n="top.menu">菜单</button>
+  <span class="pill" onclick="location.hash='chat'" data-i18n="top.ask">深度问数</span>
+  <span class="pill rt-status" id="rt_pill" role="status" title="当前模型运行时" data-i18n-title="top.runtime_title" data-i18n="top.loading">读取中…</span>
+  <button type="button" class="pill lang-toggle" id="lang_toggle" onclick="I18N.toggle()" title="切换界面语言" data-i18n-title="lang.switch" data-i18n-aria-label="lang.switch" aria-label="切换界面语言"><span data-lang-option="zh">中文</span> / <span data-lang-option="en">EN</span></button>
   <span class="av">IM</span>
  </div>
 </header>
 <div class="shell">
 <aside id="app_sidebar">
- <div class="database-switch"><label for="app_source">当前数据库</label><select id="app_source" disabled onchange="appSourceChange(this.value)"><option>读取数据源…</option></select><div class="muted" id="app_source_status" role="status">切换后各页面默认使用所选库；已保存的问数历史按库保留。</div></div>
- <div class="ucard"><div class="av">◈</div><div class="nm">COSMO 工作区</div><div class="rl">数据智脑 · 治理×本体×问数</div><div class="bar"></div></div>
- <div class="nav on" data-p="home">总览驾驶舱</div>
-<div class="nav" data-p="viz">数据可视化</div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">数据资产 <span class="ar">▾</span></div>
-  <div class="nav" data-p="conn">数据连接</div>
-  <div class="nav" data-p="catalog">数据目录</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">本体工程 <span class="ar">▾</span></div>
-  <div class="nav" data-p="graph">本体图谱</div>
-  <div class="nav" data-p="build">本体构建</div>
-  <div class="nav" data-p="claw">本体对话</div>
-  <div class="nav" data-p="review">本体评审</div>
-  <div class="nav" data-p="ontquality">元数据覆盖</div>
-  <div class="nav" data-p="library">本体库</div>
-  <div class="nav" data-p="robotics-view" hidden>机器人本体视图</div>
-  <div class="nav" data-p="sparql">SPARQL 查询</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">指标平台 <span class="ar">▾</span></div>
-  <div class="nav" data-p="metrics">指标中心</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">数据治理 <span class="ar">▾</span></div>
-  <div class="nav" data-p="quality">数据质量</div>
-  <div class="nav" data-p="glossary">术语管理</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">本体应用 <span class="ar">▾</span></div>
-  <div class="nav" data-p="chat">深度问数</div>
-  <div class="nav" data-p="robotics-task">行为树生成</div>
-  <div class="nav" data-p="qaeval">问数评测</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">动作执行 <span class="ar">▾</span></div>
-  <div class="nav" data-p="actioncenter">动作中心</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">开发 <span class="ar">▾</span></div>
-  <div class="nav" data-p="sqldev">SQL 工作台</div></div>
-<div class="nav-group"><div class="gh" onclick="dqGroup(this)">运维管理 <span class="ar">▾</span></div>
-  <div class="nav" data-p="jobs">机器人运行</div>
-  <div class="nav" data-p="enginecfg">引擎设置</div></div>
-<div style="flex:1"></div><div class="muted" style="padding-left:8px">模型运行时 · 多智能体编排</div>
+ <div class="database-switch"><label for="app_source" data-i18n="side.database">当前数据库</label><select id="app_source" disabled onchange="appSourceChange(this.value)"><option data-i18n="side.source_loading">读取数据源…</option></select><div class="muted" id="app_source_status" role="status" data-i18n="side.source_hint">切换后各页面默认使用所选库；已保存的问数历史按库保留。</div></div>
+ <div class="ucard"><div class="av">◈</div><div class="nm" data-i18n="side.workspace">COSMO 工作区</div><div class="rl" data-i18n="side.workspace_sub">数据智脑 · 治理×本体×问数</div><div class="bar"></div></div>
+ <div class="nav on" data-p="home" data-i18n="nav.home">总览驾驶舱</div>
+<div class="nav" data-p="viz" data-i18n="nav.viz">数据可视化</div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.assets">数据资产</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="conn" data-i18n="nav.conn">数据连接</div>
+  <div class="nav" data-p="catalog" data-i18n="nav.catalog">数据目录</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.ontology">本体工程</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="graph" data-i18n="nav.graph">本体图谱</div>
+  <div class="nav" data-p="build" data-i18n="nav.build">本体构建</div>
+  <div class="nav" data-p="claw" data-i18n="nav.claw">本体对话</div>
+  <div class="nav" data-p="review" data-i18n="nav.review">本体评审</div>
+  <div class="nav" data-p="ontquality" data-i18n="nav.ontquality">元数据覆盖</div>
+  <div class="nav" data-p="library" data-i18n="nav.library">本体库</div>
+  <div class="nav" data-p="robotics-view" data-i18n="nav.robotics_view" hidden>机器人本体视图</div>
+  <div class="nav" data-p="sparql" data-i18n="nav.sparql">SPARQL 查询</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.metrics">指标平台</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="metrics" data-i18n="nav.metrics">指标中心</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.governance">数据治理</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="quality" data-i18n="nav.quality">数据质量</div>
+  <div class="nav" data-p="glossary" data-i18n="nav.glossary">术语管理</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.apps">本体应用</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="chat" data-i18n="nav.chat">深度问数</div>
+  <div class="nav" data-p="robotics-task" data-i18n="nav.robotics_task">行为树生成</div>
+  <div class="nav" data-p="qaeval" data-i18n="nav.qaeval">问数评测</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.actions">动作执行</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="actioncenter" data-i18n="nav.actioncenter">动作中心</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.dev">开发</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="sqldev" data-i18n="nav.sqldev">SQL 工作台</div></div>
+<div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.ops">运维管理</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="jobs" data-i18n="nav.jobs">机器人运行</div>
+  <div class="nav" data-p="enginecfg" data-i18n="nav.enginecfg">引擎设置</div></div>
+<div style="flex:1"></div><div class="muted" style="padding-left:8px" data-i18n="side.footer">模型运行时 · 多智能体编排</div>
 </aside>
 <main>
- <div class="page on" id="p_home"><h2>总览驾驶舱</h2><div class="kpis" id="kpis"></div>
-  <div class="grid2"><div class="card"><h3 id="home_trend_title">指标趋势</h3><div id="c_trend" class="chart"></div></div>
-  <div class="card"><h3 id="home_prod_title">指标趋势</h3><div id="c_prod" class="chart"></div></div></div></div>
+ <div class="page on" id="p_home"><h2 data-i18n="home.title">总览驾驶舱</h2><div class="kpis" id="kpis"></div>
+  <div class="grid2"><div class="card"><h3 id="home_trend_title" data-i18n="home.trend">指标趋势</h3><div id="c_trend" class="chart"></div></div>
+  <div class="card"><h3 id="home_prod_title" data-i18n="home.trend">指标趋势</h3><div id="c_prod" class="chart"></div></div></div></div>
 
  <div class="page" id="p_catalog"><h2>数据目录</h2>
   <div class="row" style="margin-bottom:10px"><input id="cat_q" placeholder="搜索表名 / 中文注释…" style="width:300px" oninput="catRender()">
@@ -429,38 +431,38 @@ a{color:var(--acc)}
   </div></div>
  <div class="page" id="p_chat">
   <div class="dq-tabbar">
-   <span class="dq-collapse" onclick="dqToggleSide()" title="折叠/展开会话栏">☰</span>
-   <span class="dq-tab">深度问数 <span class="c" onclick="dqNew()" title="新对话">＋</span></span>
+   <span class="dq-collapse" onclick="dqToggleSide()" title="折叠/展开会话栏" data-i18n-title="qa.collapse">☰</span>
+   <span class="dq-tab"><span data-i18n="qa.tab">深度问数</span> <span class="c" onclick="dqNew()" title="新对话" data-i18n-title="qa.new_chat">＋</span></span>
   </div>
   <div class="dq">
    <div class="dq-side" id="dq_side">
-    <div class="dq-mode on" id="mode_deep" onclick="dqMode('deep')">深度问数</div>
-    <div class="dq-mode" id="mode_diag" onclick="dqMode('diag')">根因诊断</div>
-    <div class="dq-mode" id="mode_instant" onclick="dqMode('instant')">即时问数</div>
-    <div class="dq-mode" id="mode_report" onclick="dqMode('report')">智能报告</div>
-    <div class="dq-hist-hd"><span>历史对话</span><a href="#" onclick="dqNew();return false">+ 新对话</a></div>
+    <div class="dq-mode on" id="mode_deep" onclick="dqMode('deep')" data-i18n="qa.mode.deep">深度问数</div>
+    <div class="dq-mode" id="mode_diag" onclick="dqMode('diag')" data-i18n="qa.mode.diag">根因诊断</div>
+    <div class="dq-mode" id="mode_instant" onclick="dqMode('instant')" data-i18n="qa.mode.instant">即时问数</div>
+    <div class="dq-mode" id="mode_report" onclick="dqMode('report')" data-i18n="qa.mode.report">智能报告</div>
+    <div class="dq-hist-hd"><span data-i18n="qa.history">历史对话</span><a href="#" onclick="dqNew();return false" data-i18n="qa.new_chat_link">+ 新对话</a></div>
     <div class="dq-hist" id="dq_hist"></div>
    </div>
    <div class="dq-main">
     <div class="dq-view" id="dqv_deep" style="display:flex;flex-direction:column;flex:1;min-height:0">
      <div class="dq-ancbar" id="dq_ancbar" style="display:none"></div>
      <div class="dq-stream" id="dq_stream"></div>
-     <div id="dq_save_warning" role="alert" hidden>会话未保存到浏览器。请在离开前复制答案，或腾出存储空间后<button type="button" class="ghost" onclick="dqSaveConv()">重试保存</button>。</div>
+     <div id="dq_save_warning" role="alert" hidden><span data-i18n="qa.save_warning">会话未保存到浏览器。请在离开前复制答案，或腾出存储空间后</span><button type="button" class="ghost" onclick="dqSaveConv()" data-i18n="qa.save_retry">重试保存</button>。</div>
      <div class="dq-inputbar">
-      <textarea id="chat_q" aria-label="数据分析问题" placeholder="请输入问题，可附 Excel、CSV 或 TXT 文件" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();ask()}"></textarea>
+      <textarea id="chat_q" aria-label="数据分析问题" placeholder="请输入问题，可附 Excel、CSV 或 TXT 文件" data-i18n-aria-label="qa.input_label" data-i18n-placeholder="qa.input_placeholder" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();ask()}"></textarea>
       <div class="dq-atts" id="dq_atts"></div>
       <div class="dq-tools">
        <span class="dq-sel" id="dq_skill_chip" onclick="dqOpenSkill()"><span id="dq_skill_lbl">技能 demo-deep-qa</span></span>
-       <span class="dq-sel" id="dq_src_chip" onclick="dqOpenDs()"><span id="dq_src_lbl">数据源: 全部</span></span>
-       <label class="dq-icon" title="上传 Excel/CSV/TXT">附件<input type="file" id="dq_file" class="vh" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" aria-label="上传 Excel、CSV 或 TXT 附件" onchange="dqUpload(this)"></label>
+       <span class="dq-sel" id="dq_src_chip" onclick="dqOpenDs()"><span id="dq_src_lbl">数据源：全部</span></span>
+       <label class="dq-icon" title="上传 Excel/CSV/TXT" data-i18n-title="qa.attach_title"><span data-i18n="qa.attach">附件</span><input type="file" id="dq_file" class="vh" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" aria-label="上传 Excel、CSV 或 TXT 附件" data-i18n-aria-label="qa.attach_label" onchange="dqUpload(this)"></label>
        <span style="flex:1"></span>
-       <button class="dq-send" id="chat_btn" onclick="ask()">发送</button>
+       <button class="dq-send" id="chat_btn" onclick="ask()" data-i18n="qa.send">发送</button>
       </div>
      </div>
     </div>
     <div class="dq-view" id="dqv_instant" style="display:none;flex:1;overflow:auto">
-     <div class="card"><h3>即时问数 <span class="muted">指标秒查 · 不调大语言模型 · 直接出图</span></h3><div class="row">
-      <select id="iq_sel" style="width:320px"></select><button class="ghost" onclick="instantQ()">秒查</button>
+     <div class="card"><h3><span data-i18n="qa.instant_title">即时问数</span> <span class="muted" data-i18n="qa.instant_sub">指标秒查 · 不调大语言模型 · 直接出图</span></h3><div class="row">
+      <select id="iq_sel" style="width:320px"></select><button class="ghost" onclick="instantQ()" data-i18n="qa.instant_run">秒查</button>
       <span class="muted" id="iq_info"></span></div>
       <div id="iq_chart" class="chart" style="display:none"></div></div>
     </div>
@@ -470,18 +472,18 @@ a{color:var(--acc)}
   <!-- 数据源弹窗 -->
   <div class="dq-modal" id="dq_dsmodal" style="display:none">
    <div class="dq-modal-box">
-    <div class="dq-modal-hd"><span>数据源</span><span class="x" onclick="dqDsCancel()">✕</span></div>
-    <div class="dq-modal-tabs"><span class="mt on" id="dstab_graph" onclick="dqDsTab('graph')">本体图谱</span><span class="mt" id="dstab_table" onclick="dqDsTab('table')">数据表</span></div>
+    <div class="dq-modal-hd"><span data-i18n="qa.ds.title">数据源</span><span class="x" onclick="dqDsCancel()">✕</span></div>
+    <div class="dq-modal-tabs"><span class="mt on" id="dstab_graph" onclick="dqDsTab('graph')" data-i18n="qa.ds.tab_graph">本体图谱</span><span class="mt" id="dstab_table" onclick="dqDsTab('table')" data-i18n="qa.ds.tab_table">数据表</span></div>
     <div class="dq-modal-body" id="dq_ds_body"></div>
-    <div class="dq-modal-ft"><button class="ghost" onclick="dqDsCancel()">取消</button><button onclick="dqDsConfirm()">确定</button></div>
+    <div class="dq-modal-ft"><button class="ghost" onclick="dqDsCancel()" data-i18n="common.cancel">取消</button><button onclick="dqDsConfirm()" data-i18n="common.confirm">确定</button></div>
    </div>
   </div>
   <!-- 技能弹窗 -->
   <div class="dq-modal" id="dq_skmodal" style="display:none">
    <div class="dq-modal-box sm">
-    <div class="dq-modal-hd"><span>选择分析技能</span><span class="x" onclick="dqCloseModal('dq_skmodal')">✕</span></div>
+    <div class="dq-modal-hd"><span data-i18n="qa.sk.title">选择分析技能</span><span class="x" onclick="dqCloseModal('dq_skmodal')">✕</span></div>
     <div class="dq-modal-body" id="dq_sk_body"></div>
-    <div class="dq-modal-ft"><button class="ghost" onclick="dqSkillPick('');dqCloseModal('dq_skmodal')">不选(自动匹配)</button><button onclick="dqCloseModal('dq_skmodal')">确认</button></div>
+    <div class="dq-modal-ft"><button class="ghost" onclick="dqSkillPick('');dqCloseModal('dq_skmodal')" data-i18n="qa.sk.none">不选(自动匹配)</button><button onclick="dqCloseModal('dq_skmodal')" data-i18n="qa.sk.confirm">确认</button></div>
    </div>
   </div></div>
 
@@ -635,6 +637,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
+<script src="/assets/modules/i18n.js?v=1"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>
@@ -780,10 +783,10 @@ function mk(el,opt){const old=echarts.getInstanceByDom(el);if(old)old.dispose();
  return c}
 const AX={axisLine:{lineStyle:{color:'#dbe4fb'}},axisLabel:{color:'#64748b'},splitLine:{lineStyle:{color:'#eef2ff'}}};
 async function home(){const d=await J('/api/overview');
- if(d.error||!d.kpi){$('#kpis').innerHTML='<div class="kpi" style="grid-column:1/-1"><div class="l" style="color:#b91c1c">'+esc(d.error||'总览数据不可用')+'</div></div>';return;}
+ if(d.error||!d.kpi){$('#kpis').innerHTML='<div class="kpi" style="grid-column:1/-1"><div class="l" style="color:#b91c1c">'+esc(d.error||tx('home.unavailable'))+'</div></div>';return;}
  const k=d.kpi;   // 守卫在前：后端故障时 d.kpi 为空，直接取 k.rows 会抛 TypeError 导致整页空白
- $('#kpis').innerHTML=[['数据表',k.tables],['总行数',k.rows.toLocaleString()],['指标',k.metrics],['本体对象',k.objects],['本体关系',k.links]]
-  .map(([l,n])=>`<div class="kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+ $('#kpis').innerHTML=[['tables',k.tables],['rows',k.rows.toLocaleString()],['metrics',k.metrics],['objects',k.objects],['links',k.links]]
+  .map(([l,n])=>`<div class="kpi"><div class="n">${n}</div><div class="l" data-i18n="home.kpi.${l}">${tx('home.kpi.'+l)}</div></div>`).join('');
  appOverviewCharts(d);}
 async function objDetail(k,oid){const d=await J('/api/ont/object/'+encodeURIComponent(k)+'/'+encodeURIComponent(oid));
  const w=window.open('','_blank');w.document.write(`<style>body{font-family:sans-serif;padding:20px;background:#f5f7fb}table{border-collapse:collapse}td,th{border:1px solid #dbe4fb;padding:4px 8px}</style>
@@ -1177,15 +1180,15 @@ async function acmSubmit(){if(!ACM)return;
 // ── 引擎设置(DR-017)：运行时/模型/Key 实时切换；先测后切 ──
 let EG=null;
 // 注册状态只能说明可以选择该运行时，连接情况由用户发起测试。
-function showRuntime(rt){
+let RT_LAST;function showRuntime(rt){
  const driver=rt?.current||rt?.effective_driver||rt?.driver;
  const known=driver&&Array.isArray(rt.runtimes);
  const registered=known&&rt.current_ready!==false&&rt.runtimes.includes(driver);
- const label=registered?({hermes:'Hermes','claude-code':'Claude Code',claude:'Claude Code',openclaw:'OpenClaw',openai:'兼容端点'}[driver]||driver)
-                       :known?'本地模式':'状态未知';
+ const label=registered?({hermes:'Hermes','claude-code':'Claude Code',claude:'Claude Code',openclaw:'OpenClaw',openai:tx('rt.compat')}[driver]||driver)
+                       :known?tx('rt.local'):tx('rt.unknown');
  const pill=$('#rt_pill');
  pill.textContent=$('#bc_engine').textContent=label;pill.dataset.state=registered?'ok':known?'local':'unknown';
- pill.title=registered?'当前模型运行时：'+driver:known?'运行时 '+driver+' 未注册，使用本地规则':'未能读取模型运行时';
+ pill.removeAttribute('data-i18n');pill.removeAttribute('data-i18n-title');pill.title=registered?tx('rt.title_ok',{driver}):known?tx('rt.title_local',{driver}):tx('rt.title_unknown');RT_LAST=rt;
 }
 async function refreshRuntime(){showRuntime(await J('/api/ont/runtimes').catch(()=>null));}
 async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e}));
@@ -1478,34 +1481,34 @@ addEventListener('click',e=>{const p=$('#bc_hist_pop');if(p&&p.style.display!=='
 async function dqOpenDs(){dqDsBegin();$('#dq_dsmodal').style.display='flex';dqDsTab('graph');}
 let DQ_DS_SEQ=0;async function dqDsTab(t){const seq=++DQ_DS_SEQ;   // 连续切换页签时,只渲染最后一次切换的结果:晚到的本体列表不能盖掉数据表列表
  $('#dstab_graph').classList.toggle('on',t==='graph');$('#dstab_table').classList.toggle('on',t==='table');
- const body=$('#dq_ds_body');body.innerHTML='<div class="muted">加载中…</div>';
+ const body=$('#dq_ds_body');body.innerHTML=`<div class="muted">${tx('common.loading')}</div>`;
  if(t==='graph'){
   if(!DQ_GRAPHS)DQ_GRAPHS=await JL('/api/graphs');if(seq!==DQ_DS_SEQ)return;
-  if(!DQ_GRAPHS){body.innerHTML='<div class="muted">本体列表加载失败，请关闭后重试</div>';return;}
+  if(!DQ_GRAPHS){body.innerHTML=`<div class="muted">${tx('qa.ds.graph_failed')}</div>`;return;}
   const sel=new Set(DQ_DS.graphs);
   const qgs=DQ_GRAPHS.filter(g=>g.queryable);
-  body.innerHTML=`<label style="display:block;margin-bottom:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_all_g" ${qgs.length&&qgs.every(g=>sel.has(g.id))?'checked':''} onchange="dqDsAllG(this.checked)"> 全选可问数图谱 (已选择 <b id="ds_gcount">${sel.size}</b> 个)</label>
-   <div class="muted" style="font-size:12px;margin-bottom:10px">只有绑定表已接入当前查询连接的本体可用于问数；其余本体仍可浏览与治理。</div>
-   <div class="ds-grid">`+DQ_GRAPHS.map(g=>`<div class="ds-card ${sel.has(g.id)?'sel':''}" data-g="${esc(g.id)}" onclick="dqDsToggleG(${esc(JSON.stringify(g.id))})" style="${g.queryable?'':'opacity:.58;cursor:not-allowed'}" title="${esc(g.reason||'')}"><div class="ck">${g.queryable?'✓':'—'}</div><div class="nm">${esc(g.name)}</div><div class="ds">${g.nodes} 对象 / ${g.edges} 关系 · ${g.queryable?`可问数 ${g.available_table_count||0} 张表`:'不可问数'}</div></div>`).join('')+`</div>`;
+  body.innerHTML=`<label style="display:block;margin-bottom:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_all_g" ${qgs.length&&qgs.every(g=>sel.has(g.id))?'checked':''} onchange="dqDsAllG(this.checked)"> ${tx('qa.ds.all_graphs',{n:`<b id="ds_gcount">${sel.size}</b>`})}</label>
+   <div class="muted" style="font-size:12px;margin-bottom:10px">${tx('qa.ds.graph_hint')}</div>
+   <div class="ds-grid">`+DQ_GRAPHS.map(g=>`<div class="ds-card ${sel.has(g.id)?'sel':''}" data-g="${esc(g.id)}" onclick="dqDsToggleG(${esc(JSON.stringify(g.id))})" style="${g.queryable?'':'opacity:.58;cursor:not-allowed'}" title="${esc(g.reason||'')}"><div class="ck">${g.queryable?'✓':'—'}</div><div class="nm">${esc(g.name)}</div><div class="ds">${tx('qa.ds.graph_meta',{nodes:g.nodes,edges:g.edges})} · ${g.queryable?tx('qa.ds.queryable',{n:g.available_table_count||0}):tx('qa.ds.not_queryable')}</div></div>`).join('')+`</div>`;
  }else{
   if(!DQ_TABLES)DQ_TABLES=await JL('/api/tables');if(seq!==DQ_DS_SEQ)return;
-  if(!DQ_TABLES){body.innerHTML='<div class="muted">数据表列表加载失败，请关闭后重试</div>';return;}
+  if(!DQ_TABLES){body.innerHTML=`<div class="muted">${tx('qa.ds.table_failed')}</div>`;return;}
   const sel=new Set(DQ_DS.tables);
-  body.innerHTML=`<label style="display:block;margin-bottom:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_notable" ${DQ_DS.allTables?'checked':''} onchange="dqDsSetAllTables(this.checked)"> 不指定表(分析所有表)</label>
-   <input id="ds_tsearch" aria-label="搜索表名" placeholder="搜索表名…" oninput="dqDsTblFilter()">
-   <div class="ds-grid" id="ds_tgrid">`+DQ_TABLES.map(t=>`<div class="ds-card ${sel.has(t.name)?'sel':''}" data-t="${esc(t.name)}" role="button" tabindex="0" aria-pressed="${sel.has(t.name)}" onclick="dqDsToggleT(${esc(JSON.stringify(t.name))})"><div class="ck" aria-hidden="true">✓</div><div class="nm">${esc(t.name)}</div><div class="ds">${t.rows??'-'} 行 · ${t.cols??'-'} 列</div></div>`).join('')+`</div>`;
+  body.innerHTML=`<label style="display:block;margin-bottom:10px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_notable" ${DQ_DS.allTables?'checked':''} onchange="dqDsSetAllTables(this.checked)"> ${tx('qa.ds.no_table')}</label>
+   <input id="ds_tsearch" aria-label="${tx('qa.ds.search_label')}" placeholder="${tx('qa.ds.search')}" oninput="dqDsTblFilter()">
+   <div class="ds-grid" id="ds_tgrid">`+DQ_TABLES.map(t=>`<div class="ds-card ${sel.has(t.name)?'sel':''}" data-t="${esc(t.name)}" role="button" tabindex="0" aria-pressed="${sel.has(t.name)}" onclick="dqDsToggleT(${esc(JSON.stringify(t.name))})"><div class="ck" aria-hidden="true">✓</div><div class="nm">${esc(t.name)}</div><div class="ds">${tx('qa.ds.table_meta',{rows:t.rows??'-',cols:t.cols??'-'})}</div></div>`).join('')+`</div>`;
  }}
 function dqDsConfirm(){dqDsCommit();}
-async function dqOpenSkill(){$('#dq_skmodal').style.display='flex';const body=$('#dq_sk_body');body.innerHTML='<div class="muted">加载中…</div>';
+async function dqOpenSkill(){$('#dq_skmodal').style.display='flex';const body=$('#dq_sk_body');body.innerHTML=`<div class="muted">${tx('common.loading')}</div>`;
  let sinked=[];try{sinked=await J('/api/chat/skills');}catch(e){}
- const cards=[{id:'demo-deep-qa',name:'demo-deep-qa',builtin:true,desc:'基于示例应用本体图谱的深度问数编排。就毛利/收入/产量/成本/费用/目标达成等业务指标提问时启用。'}]
-  .concat((sinked||[]).map(s=>({id:s.id,name:(s.question||s.id).slice(0,24),desc:'保存自问数 · '+(s.analyses?s.analyses.length:0)+' 条SQL',used:s.analyses?s.analyses.length:0})));
- body.innerHTML=cards.map(c=>`<div class="sk-card ${DQ_SKILL===c.id?'sel':''}" onclick="dqSkillPick(${esc(JSON.stringify(c.id))})"><div style="flex:1"><div class="nm">${esc(c.name)}${c.builtin?'<span class="badge">内置</span>':'<span class="badge">保存</span>'}</div><div class="ds">${esc(c.desc)}</div></div></div>`).join('')
-  +`<div class="muted" style="text-align:center;margin-top:8px">单选：不选则自动匹配最优技能</div>`;}
-function dqSkillPick(id){DQ_SKILL=id;$('#dq_skill_lbl').textContent='技能 '+(id||'自动匹配');$('#dq_skill_chip').title=$('#dq_skill_lbl').textContent;document.querySelectorAll('#dq_sk_body .sk-card').forEach(c=>c.classList.remove('sel'));if($('#dq_skmodal').style.display!=='none')dqOpenSkill();}
+ const cards=[{id:'demo-deep-qa',name:'demo-deep-qa',builtin:true,desc:tx('qa.sk.demo_desc')}]
+  .concat((sinked||[]).map(s=>({id:s.id,name:(s.question||s.id).slice(0,24),desc:tx('qa.sk.saved_desc',{n:s.analyses?s.analyses.length:0}),used:s.analyses?s.analyses.length:0})));
+ body.innerHTML=cards.map(c=>`<div class="sk-card ${DQ_SKILL===c.id?'sel':''}" onclick="dqSkillPick(${esc(JSON.stringify(c.id))})"><div style="flex:1"><div class="nm">${esc(c.name)}<span class="badge">${tx(c.builtin?'qa.sk.builtin':'qa.sk.saved')}</span></div><div class="ds">${esc(c.desc)}</div></div></div>`).join('')
+  +`<div class="muted" style="text-align:center;margin-top:8px">${tx('qa.sk.single')}</div>`;}
+function dqSkillPick(id){DQ_SKILL=id;$('#dq_skill_lbl').textContent=tx('qa.skill',{name:id||tx('qa.skill_auto')});$('#dq_skill_chip').title=$('#dq_skill_lbl').textContent;document.querySelectorAll('#dq_sk_body .sk-card').forEach(c=>c.classList.remove('sel'));if($('#dq_skmodal').style.display!=='none')dqOpenSkill();}
 function dqHero(){
  if(typeof dqHeroScoped==='function')return dqHeroScoped();
- return `<div class="dq-hero"><h1>深度问数</h1><p>问数模块未完整加载，请刷新页面后重试。</p>`
+ return `<div class="dq-hero"><h1>${tx('qa.hero.title')}</h1><p>${tx('qa.hero.broken')}</p>`
   +`<div class="egs">${EG_Q.map(q=>`<span class="eg" onclick="dqAskEg(${esc(JSON.stringify(q))})">${esc(q)}</span>`).join('')}</div></div>`;
 }
 function dqAskEg(q){$('#chat_q').value=q;ask();}
@@ -1518,10 +1521,10 @@ function dqMode(m){DQ_MODE=m;['deep','instant','report','diag'].forEach(x=>{cons
  if(m==='diag'&&typeof dqAncBar==='function'){DQ_ANC_LAST=null;dqAncBar(null);}
  $('#dqv_instant').style.display=m==='instant'?'block':'none';
  $('#dqv_report').style.display=m==='report'?'block':'none';
- const inp=$('#chat_q');if(inp)inp.placeholder=m==='diag'?'例如，3 号线本周产出合格率下降，可能有哪些原因？':'请输入问题，可附 Excel、CSV 或 TXT 文件';
+ const inp=$('#chat_q');if(inp)inp.setAttribute('data-i18n-placeholder',m==='diag'?'qa.diag_placeholder':'qa.input_placeholder');inp.placeholder=tx(inp.getAttribute('data-i18n-placeholder'));
  if(m==='report')dqReport();}
 function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];disposeCharts(el);
- if(!conv||!(conv.turns||[]).length){el.innerHTML='<div class="dq-hero" style="height:auto;padding:70px 20px"><h1>智能报告</h1><p>先在「深度问数」里完成一次分析，这里会把整段对话自动汇编成结构化分析报告(含图表，可打印/导出 PDF)。</p></div>';return;}
+ if(!conv||!(conv.turns||[]).length){el.innerHTML=`<div class="dq-hero" style="height:auto;padding:70px 20px"><h1>${tx('qa.mode.report')}</h1><p>${tx('qa.report.empty')}</p></div>`;return;}
  let html=`<div class="dq-report"><div class="rp-hd"><h1>${esc(conv.title||'数据分析报告')}</h1>
    <div class="rp-meta">COSMO DataMind · 深度问数报告 · 共 ${conv.turns.length} 轮分析 · ${new Date().toLocaleString('zh-CN')}</div></div>`;
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
@@ -1590,22 +1593,22 @@ function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(
 function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.steps||[];const nres=(d.results||[]).length;
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧记录只沿用已保存的读表清单
  const coverage=d.answer_status;
- const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对',awaiting_choice:'待确认口径'};
+ const stateLabel=Object.fromEntries(['answered','partial','unanswered','unconfirmed','awaiting_choice'].map(k=>[k,tx('qa.state.'+k)]));
  let html='';
  if(coverage){
-  const label=coverage.basis==='plan'&&coverage.state==='answered'?'查询已执行':(stateLabel[coverage.state]||'待核对');
+  const label=coverage.basis==='plan'&&coverage.state==='answered'?tx('qa.state.executed'):(stateLabel[coverage.state]||tx('qa.state.pending'));
   const parts=[`<b>${esc(label)}</b>`];
-  if(coverage.requested?.length)parts.push((coverage.basis==='plan'?'查询计划':'所问指标')+'：'+esc(coverage.requested.join('、')));
-  if(coverage.computed?.length)parts.push('已计算：'+esc(coverage.computed.join('、')));
+  if(coverage.requested?.length)parts.push(tx(coverage.basis==='plan'?'qa.cov.plan':'qa.cov.requested')+esc(coverage.requested.join('、')));
+  if(coverage.computed?.length)parts.push(tx('qa.cov.computed')+esc(coverage.computed.join('、')));
   if(coverage.reason&&!d.narrative?.includes(coverage.reason))parts.push(esc(coverage.reason));
   html=`<div class="step">${parts.join(' · ')}</div>`;
  }
- html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?'内置模板 · 本地执行':'demo-deep-qa'}</span>
-   <span class="dq-t ${origin==='history'?'warn':'idx'}">${origin==='history'?'历史回放':'本次实时分析'}</span>
+ html+=`<div class="dq-tags"><span class="dq-t def">${d.note?.includes('内置模板')?tx('qa.card.template'):'demo-deep-qa'}</span>
+   <span class="dq-t ${origin==='history'?'warn':'idx'}">${tx(origin==='history'?'qa.card.replay':'qa.card.live')}</span>
    <span class="dq-t idx">${dqStepSummary(steps)}</span>
-   ${d.cached?'<span class="dq-t ok">缓存结果</span>':''}${d.degraded?'<span class="dq-t warn" title="未取得引擎生成的计划，请核对模板的适用范围和计算口径。">使用备用查询计划</span>':''}
-   ${nres?`<span class="dq-t ok">${nres} 组结果</span>`:''}</div>`;
- html+=`<details class="dq-exec"${nres||coverage?.reason?'':' open'}><summary>执行记录（${steps.length}）</summary><div class="dq-log">`+steps.map(dqStepHTML).join('')+`</div></details>`;
+   ${d.cached?`<span class="dq-t ok">${tx('qa.card.cached')}</span>`:''}${d.degraded?`<span class="dq-t warn" title="${tx('qa.card.fallback_title')}">${tx('qa.card.fallback')}</span>`:''}
+   ${nres?`<span class="dq-t ok">${tx('qa.card.results',{n:nres})}</span>`:''}</div>`;
+ html+=`<details class="dq-exec"${nres||coverage?.reason?'':' open'}><summary>${tx('qa.run.exec_log_n',{n:steps.length})}</summary><div class="dq-log">`+steps.map(dqStepHTML).join('')+`</div></details>`;
  if(d.narrative)html+=`<div class="dq-insight">${dqMD(d.narrative)}</div>`;
  if(d.evidence_card && window.renderEvidenceCard){
   (window.EVC_HOSTS=window.EVC_HOSTS||{}).dq=dqAskEg;
@@ -1627,18 +1630,18 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
      <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">血缘↗</a></div></div>`).join('')+`</div>`;
  (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}
-   <div class="dq-overview"><div class="ov-hd">数据概览</div>
-    <div class="ov-row"><span class="ov-l">数据行数：</span>${esc(dqRowSummary(data))}</div>
-    <div class="ov-row"><span class="ov-l">数据列数：</span>${cols.length}</div>
-    <div class="ov-row"><span class="ov-l">列名：</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
-   <details ${cols.length===1?'open':''}><summary class="muted">数据预览${rows.length>12&&(cols.length!==1||rows.length>50)?'（首尾各 5 行）':''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
-   ${govCheckSummary(r)}<details><summary class="muted">查看 SQL</summary><pre>${esc(r.sql)}</pre></details></div>`;});
+   <div class="dq-overview"><div class="ov-hd">${tx('qa.card.overview')}</div>
+    <div class="ov-row"><span class="ov-l">${tx('qa.card.rows')}</span>${esc(dqRowSummary(data))}</div>
+    <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
+    <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
+   <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
+   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details></div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
- html+=`<div class="dq-foot"><span>${d.cached?'缓存命中':'本地查询'}</span>
-   ${d.elapsed!=null?`<span>· 耗时 ${d.elapsed}s</span>`:''}${d.session?`<span>· 会话 ${esc(d.session)}</span>`:''}
+ html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
+   ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
    <span style="flex:1"></span>
-   ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">+ 保存为技能</a>`:''}
-   <span class="dq-react"><button type="button" title="复制洞察" onclick="dqCopyInsight(this)">复制</button><span title="有帮助" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">有用</span><span title="待改进" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">待改进</span></span></div>`;
+   ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">${tx('qa.card.save_skill')}</a>`:''}
+   <span class="dq-react"><button type="button" title="${tx('qa.card.copy_title')}" onclick="dqCopyInsight(this)">${tx('qa.card.copy')}</button><span title="${tx('qa.card.useful_title')}" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">${tx('qa.card.useful')}</span><span title="${tx('qa.card.needs_work')}" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">${tx('qa.card.needs_work')}</span></span></div>`;
  card.innerHTML=html;card._d=d;
  (d.results||[]).forEach((r,i)=>{const el=card.querySelector('#dqc_'+uid+'_'+i);if(el)dqChart(el,r);});
  // DR-020 问数→动作：若答案使用的表关联动作类型，则提供发起入口。
@@ -2359,4 +2362,8 @@ modalA11y();
 new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{childList:true,subtree:true});
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
+// 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+ const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
+dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>
