@@ -1,5 +1,7 @@
 # cosmo-datamind-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-cosmoplat-opensource-cosmo-datamind-601aa102/badge.svg)](https://www.tensorblock.co/mcp/servers/github-cosmoplat-opensource-cosmo-datamind-601aa102)
+
 MCP servers for [COSMO DataMind](https://github.com/cosmoplat-opensource/cosmo-datamind), an open-source ontology modelling and data Q&A workbench for industrial databases.
 
 <!-- mcp-name: io.github.cosmoplat-opensource/cosmo-datamind -->
