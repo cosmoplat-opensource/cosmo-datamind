@@ -25,7 +25,8 @@ jobs:
     name: 推送到 Gitee
     if: ${{ vars.GITEE_USER != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 平时是增量推送，半分钟内完成；向空镜像首次推送完整历史(约 500 MB)要几十分钟，10 分钟会被中途终止。
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
