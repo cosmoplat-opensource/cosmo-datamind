@@ -25,7 +25,8 @@ jobs:
     name: 推送到 Gitee
     if: ${{ vars.GITEE_USER != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 平时是增量推送，半分钟内完成；向空镜像首次推送完整历史(打包约 50 MB)留足时间。
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,11 +40,25 @@ jobs:
         run: |
           if [ -z "$GITEE_TOKEN" ]; then echo "未配置 GITEE_TOKEN，跳过"; exit 0; fi
           git fetch --tags --force origin
+          # 推送包超过 http.postBuffer(默认 1 MB)时 git 改用分块传输上传，Gitee 对此会一直挂起不返回：
+          # 增量推送很小不受影响，向空镜像首次推送完整历史时卡死到超时。调大缓冲区，整包一次发送。
+          git config http.postBuffer 524288000
+          # 连续 60 秒低于 1 KB/s 视为卡住，立即失败并报错，而不是空等到任务超时。
+          export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
           targets=$(printf '%s\n' cosmoplat-opensource/cosmo-datamind $GITEE_MIRROR | awk 'NF && !seen[$0]++')
+          failed=""
           for mirror in $targets; do
             case "$mirror" in */*) ;; *) echo "镜像路径须形如 owner/repo：$mirror" >&2; exit 1 ;; esac
-            echo "同步到 gitee.com/$mirror"
+            echo "::group::同步到 gitee.com/$mirror"
             remote="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${mirror}.git"
-            git push --force "$remote" "refs/remotes/origin/master:refs/heads/master"
-            git push --force "$remote" --tags
+            # 各镜像互不影响：一个失败时继续推其余镜像，最后统一报错。
+            if timeout 900 git push --progress --force "$remote" "refs/remotes/origin/master:refs/heads/master" \
+               && timeout 600 git push --progress --force "$remote" --tags; then
+              echo "已同步 gitee.com/$mirror"
+            else
+              echo "::error::同步 gitee.com/$mirror 失败"
+              failed="$failed $mirror"
+            fi
+            echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then echo "未同步：$failed" >&2; exit 1; fi

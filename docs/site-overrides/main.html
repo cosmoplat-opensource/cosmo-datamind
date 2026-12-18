@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{# 搜索引擎站点验证(DR-208)：值来自 mkdocs.yml 的 extra.site_verification，为空则不输出 #}
+{% block extrahead %}
+  {% set v = config.extra.site_verification or {} %}
+  {% if v.google %}<meta name="google-site-verification" content="{{ v.google }}">{% endif %}
+  {% if v.bing %}<meta name="msvalidate.01" content="{{ v.bing }}">{% endif %}
+  {% if v.baidu %}<meta name="baidu-site-verification" content="{{ v.baidu }}">{% endif %}
+{% endblock %}

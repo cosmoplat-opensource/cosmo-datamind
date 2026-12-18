@@ -47,6 +47,14 @@ python scripts/check.py --suite all
 
 Python 生产代码的综合覆盖率下限为 **99%**。分子为已执行的语句数与已覆盖的分支出口数之和，分母为全部可执行语句数与分支出口数之和。统计范围包括服务、部署入口和运行时加载的 Python 技能脚本。测试代码、样例数据生成脚本和开发检查工具不参与统计。浏览器测试单独报告运行结果，前端 JavaScript 执行情况不计入该百分比。具体范围见 [覆盖率配置](../../pyproject.toml)。
 
+README、快速入门、部署说明和使用指南另外发布为[文档站](https://cosmoplat-opensource.github.io/cosmo-datamind/)，由 [文档站工作流](../../.github/workflows/docs-site.yml) 在 master 更新后构建，页面范围见 `scripts/build_docs_site.py`。本地预览：
+
+```bash
+python -m pip install -r requirements-docs.txt
+python scripts/build_docs_site.py
+mkdocs serve
+```
+
 隔离检查的本地报告默认写入 `.check-results/`。要单独比对合成数据库场景与参考答案，可运行 `python scripts/scenario_bench.py`。[CI 工作流](../../.github/workflows/ci.yml) · [场景基准](../../specs/decisions/DR-067-scenario-regression-benchmark.md)
 
 要核对保存上限、会话并发、局部切库、服务恢复、CSV 回读和键盘导航，可单独运行状态切换回归。

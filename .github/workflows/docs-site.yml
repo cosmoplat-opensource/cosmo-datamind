@@ -1,0 +1,71 @@
+name: 文档站
+
+# 把 README、快速入门、部署和使用指南整理成文档站，发布到 GitHub Pages(DR-208)。
+# PR 中只构建并检查链接与锚点(--strict)，不发布；master 有新提交或手动运行时发布。
+# 首次发布前需由仓库管理员在 Settings → Pages 把 Source 设为「GitHub Actions」。
+# 搜索引擎站点验证码可放在仓库变量 GOOGLE_SITE_VERIFICATION、BING_SITE_VERIFICATION、
+# BAIDU_SITE_VERIFICATION 中，未设置时不输出。
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - "*.md"
+      - "docs/**"
+      - "examples/README-demo.md"
+      - "mkdocs.yml"
+      - "requirements-docs.txt"
+      - "scripts/build_docs_site.py"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建文档站
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - run: pip install -r requirements-docs.txt
+      - name: 整理页面并构建(链接或锚点失效即失败)
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+          BAIDU_SITE_VERIFICATION: ${{ vars.BAIDU_SITE_VERIFICATION }}
+        run: |
+          python scripts/build_docs_site.py
+          mkdocs build --strict
+          test -s .site/sitemap.xml && test -s .site/robots.txt
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: .site
+
+  deploy:
+    name: 发布到 GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -117,3 +117,7 @@ workdir/built_*.json
 /docs/*.doc
 /docs/*.docx
 !/docs/TUTORIAL-llm-build-qa.md
+
+# ── 文档站构建产物(DR-208) ─────────────────────────────
+/.site-src/
+/.site/
