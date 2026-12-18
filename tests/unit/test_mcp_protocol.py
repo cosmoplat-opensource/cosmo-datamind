@@ -84,9 +84,9 @@ def test_certified_metric_query_and_error_propagation(monkeypatch):
     args = {"name": "销量"}
     text, failed = actions.call_tool("query_metric", args)
     assert not failed and "12" in text
-    assert not actions.call_tool("search_concept", {})[1]
-    for tool in ("query_metric", "describe_metric", "search_concept"):
-        assert actions.call_tool(tool, args)[1]
+    assert not actions.call_tool("search_concept", {"q": "销量"})[1]
+    for tool, tool_args in (("query_metric", args), ("describe_metric", args), ("search_concept", {"q": "销量"})):
+        assert actions.call_tool(tool, tool_args)[1]
 
 
 def test_build_job_request_and_error_events(monkeypatch):
