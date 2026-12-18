@@ -2,7 +2,7 @@ name: 同步到 Gitee 镜像
 
 # master 有新提交或推送标签时，把 master 和全部标签推到 Gitee 镜像仓库。
 # 镜像路径由变量 GITEE_MIRROR 列出(空格分隔，如 owner/cosmo-datamind)，重复的路径只推一次。
-# 官方仓库 gitee.com/cosmoplat-opensource/cosmo-datamind 不在这里推送：它在 Gitee「仓库镜像管理」
+# 官方仓库 gitee.com/cosmoplat-opensource/cosmo-datamind 平时不在这里推送：它在 Gitee「仓库镜像管理」
 # 里配置了从 GitHub 拉取，由 GitHub 上的 webhook 触发，数据在两边服务器之间传输。
 # 从 GitHub 托管机直接推送完整历史到 Gitee 太慢，首次推送会超时。
 # webhook 偶尔因 Gitee 响应慢而超时，官方仓库就不会拉取。所以最后一步核对官方仓库的 master：
