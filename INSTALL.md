@@ -98,7 +98,7 @@ python server.py           # 前台开发
 docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
-固定版本时把 `latest` 换成版本号，如 `1.1.1`。从源码构建时，请在干净的克隆目录中执行，以免把本机 `workdir/` 中的运行数据打进镜像：
+固定版本时把 `latest` 换成版本号，如 `1.1.2`。从源码构建时，请在干净的克隆目录中执行，以免把本机 `workdir/` 中的运行数据打进镜像：
 
 ```bash
 docker build -t cosmo-datamind .
