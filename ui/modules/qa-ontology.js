@@ -37,20 +37,20 @@ function dqScopeAvailable(scope) {
 
 function dqScopeReportName(scope) {
   const names = dqScopeNames(scope || dqScopeSnapshot());
-  return names.length ? names.map(n => `「${n}」`).join('、') : '示例本体图谱';
+  return names.length ? names.map(n => `「${n}」`).join('、') : tx('qa.scope_sample');
 }
 
 function dqUpdateSourceLabel() {
   const ng = DQ_DS.graphs.length, nt = DQ_DS.tables.length;
-  let label = '全部';
-  if (ng === 1 && !nt) label = `本体「${dqScopeNames(DQ_DS)[0]}」`;
-  else if (ng && !nt) label = `本体 ${ng} 个`;
-  else if (nt && !ng) label = `数据表 ${nt} 张`;
-  else if (ng && nt) label = `本体 ${ng} 个 + 表 ${nt} 张`;
+  let label = tx('qa.source_all');
+  if (ng === 1 && !nt) label = tx('qa.source_one', {name: dqScopeNames(DQ_DS)[0]});
+  else if (ng && !nt) label = tx('qa.source_graphs', {n: ng});
+  else if (nt && !ng) label = tx('qa.source_tables', {n: nt});
+  else if (ng && nt) label = tx('qa.source_both', {g: ng, t: nt});
   const el = $('#dq_src_lbl');
-  if (el) el.textContent = '数据源：' + label;
+  if (el) el.textContent = tx('qa.source', {label});
   const chip = $('#dq_src_chip');
-  if (chip) chip.title = '数据源：' + label;           // 标签过长省略时,悬停可看全名
+  if (chip) chip.title = tx('qa.source', {label});           // 标签过长省略时,悬停可看全名
 }
 
 function dqRestoreScope(conv) {
@@ -79,20 +79,20 @@ function dqRestoreScope(conv) {
 function dqHeroScoped() {
   const graphs = (DQ_DS && DQ_DS.graphs) || [];
   if (!graphs.length && window.APP_DATA && APP_DATA.ready && appSourceId() !== 'demo') {
-    return `<div class="dq-hero"><h1>深度问数</h1><p>当前数据库「${esc(APP_DATA.context.source.name)}」尚未构建可查询本体。目录、SQL 工作台和可视化可直接使用；自然语言问数需先完成本体构建。</p><button class="ghost" onclick="goPage('build');location.hash='build'">基于当前数据库构建</button></div>`;
+    return `<div class="dq-hero"><h1>${tx('qa.hero.title')}</h1><p>${tx('qa.hero.no_ontology', {name: esc(APP_DATA.context.source.name)})}</p><button class="ghost" onclick="goPage('build');location.hash='build'">${tx('qa.hero.build')}</button></div>`;
   }
   const names = dqScopeNames(DQ_DS);
-  const title = names.length === 1 ? `基于「${esc(names[0])}」深度问数` : '深度问数';
-  const source = names.length ? names.map(esc).join('、') : '示例本体图谱';
+  const title = names.length === 1 ? tx('qa.hero.title_one', {name: esc(names[0])}) : tx('qa.hero.title');
+  const source = names.length ? names.map(esc).join('、') : tx('qa.scope_sample');
   const usable = dqScopeAvailable(DQ_DS);
   const status = names.length
-    ? `<div class="step" style="display:inline-block;text-align:left;margin:8px auto 14px"><b>当前本体：</b>${source}`
-      + (usable == null ? ' · 绑定表状态将在数据源列表加载后更新。' : ` · <b>${esc(String(usable))}</b> 张绑定表可查询。`)   // 数量可能来自浏览器里保存的会话,同样转义
-      + `新对话沿用该本体。</div>`
+    ? `<div class="step" style="display:inline-block;text-align:left;margin:8px auto 14px"><b>${tx('qa.hero.current')}</b>${source}`
+      + (usable == null ? tx('qa.hero.pending_tables') : tx('qa.hero.tables', {n: esc(String(usable))}))   // 数量可能来自浏览器里保存的会话,同样转义
+      + `${tx('qa.hero.keep')}</div>`
     : '';
   const examples = names.length ? '' : `<div class="egs">${EG_Q.map(q => `<span class="eg" onclick="dqAskEg(${esc(JSON.stringify(q))})">${esc(q)}</span>`).join('')}</div>`;
   return `<div class="dq-hero"><h1>${title}</h1>`
-    + `<p>输入问题后，可在结果中查看查询语句、数据来源和计算过程。</p>`
+    + `<p>${tx('qa.hero.lead')}</p>`
     + status + examples + `</div>`;
 }
 

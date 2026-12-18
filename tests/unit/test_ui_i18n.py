@@ -1,0 +1,106 @@
+# -*- coding: utf-8 -*-
+"""界面中英文切换(DR-207):词典完整、选择会保留、?lang= 可直接打开英文界面。"""
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from tests.unit.ui_source_limits import INDEX_HTML_MAX_LINES
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+UI = ROOT / "ui"
+HARNESS = ROOT / "tests/frontend/i18n-ui.cjs"
+CASES = ["defaults_follow_the_browser_language", "automated_browsers_keep_the_chinese_default",
+         "the_choice_persists_across_page_loads", "url_parameter_overrides_saved_and_browser_language",
+         "apply_translates_marked_text_and_attributes", "placeholders_are_filled_and_missing_keys_are_visible",
+         "without_a_browser_the_module_loads_in_chinese"]
+# 首页与问数页的脚本:其中 tx('...') 用到的 key 必须两种语言都有
+SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js"]
+# 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa)(?:\.[a-z0-9_]+)+)'")
+CJK = re.compile(r"[　-〿一-鿿＀-￯]")
+
+
+def node():
+    path = shutil.which("node")
+    if not path:
+        pytest.skip("未安装 node")
+    return path
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_language_switch_behaviour(case):
+    result = subprocess.run([node(), str(HARNESS), case], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr or result.stdout
+
+
+@pytest.fixture(scope="module")
+def dictionaries():
+    result = subprocess.run([node(), str(HARNESS), "keys_for_tests"], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_both_languages_have_the_same_keys(dictionaries):
+    assert set(dictionaries["zh"]) == set(dictionaries["en"])
+
+
+def test_every_key_used_in_markup_and_scripts_exists_in_both_languages(dictionaries):
+    used = set()
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    used |= set(re.findall(r'data-i18n(?:-placeholder|-title|-aria-label)?="([^"$]+)"', index))
+    for path in SCRIPTS:
+        used |= set(KEY_LITERAL.findall(path.read_text(encoding="utf-8")))
+    # 拼接出来的 key(如 'home.kpi.'+l)单独列出
+    used |= {f"home.kpi.{k}" for k in ("tables", "rows", "metrics", "objects", "links")}
+    used |= {f"qa.state.{k}" for k in ("answered", "partial", "unanswered", "unconfirmed", "awaiting_choice")}
+    assert len(used) > 80
+    for lang in ("zh", "en"):
+        assert not used - set(dictionaries[lang]), lang
+
+
+def test_english_copy_is_plain(dictionaries):
+    for key, text in dictionaries["en"].items():
+        assert not CJK.search(text), key
+        assert "—" not in text and "–" not in text, key
+
+
+def test_chinese_copy_matches_the_original_markup(dictionaries):
+    # 中文界面保持原样:静态标记里的中文就是词典里的中文
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    for key, text in re.findall(r'data-i18n="([^"$]+)"[^>]*>([^<$]+)<', index):
+        assert dictionaries["zh"][key] == text, key
+
+
+def test_page_loads_the_dictionary_before_other_modules_and_shows_the_toggle():
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    assert len(index.splitlines()) <= INDEX_HTML_MAX_LINES
+    first_module = index.index('<script src="/assets/modules/')
+    assert index.index('/assets/modules/i18n.js') == first_module + len('<script src="')
+    assert "<script>I18N.apply()</script>" in index
+    toggle = re.search(r'<button[^>]*id="lang_toggle"[^>]*>(.*?)</button>', index)
+    assert toggle and 'onclick="I18N.toggle()"' in toggle.group(0)
+    assert 'data-lang-option="zh"' in toggle.group(1) and 'data-lang-option="en"' in toggle.group(1)
+    assert "addEventListener('datamind:langchange'" in index
+
+
+def test_backend_data_is_not_passed_through_the_dictionary():
+    # 表名、本体名、指标名和答案来自后端,只能作为变量填进文字,不能当 key 查词典
+    for path in SCRIPTS:
+        for arg in re.findall(r"\btx\(\s*([^'\s][^,)]*)", path.read_text(encoding="utf-8")):
+            assert arg.startswith(("inp.getAttribute(", "'home.kpi.'", "c.builtin?", "i ?",
+                                   "origin===", "d.cached?", "coverage.basis===")), (path.name, arg)
+
+
+def test_translated_scripts_still_parse(tmp_path):
+    # 引号写错(单引号字符串里放 ${tx(...)})只会在浏览器里整段脚本失效,这里先用 node 检查语法
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    start = index.index("<script>const $=")
+    inline = tmp_path / "inline.js"
+    inline.write_text(index[start + len("<script>"):index.index("</script>", start)], encoding="utf-8")
+    for path in (inline, UI / "modules/i18n.js", *SCRIPTS[1:]):
+        result = subprocess.run([node(), "--check", str(path)], capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, (path.name, result.stderr)

@@ -3,13 +3,14 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('n
 const root=path.resolve(__dirname,'../..');
 function fixture(){
  const elements=new Map(),saved=new Map(),messages=[];
- const $=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',textContent:'',style:{},disabled:false,querySelectorAll:()=>[]});return elements.get(id);};
+ const $=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',textContent:'',style:{},disabled:false,querySelectorAll:()=>[],removeAttribute(){}});return elements.get(id);};
  const c={console,Headers,URL,Response,document:{getElementById:id=>$('#'+id)},$,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
   location:{href:'http://localhost/#catalog',assign(url){this.assigned=url;}},toast:(m)=>messages.push(m),
   esc:x=>String(x??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),
   fetch:async()=>{throw Error('unexpected network');},J:async()=>({}),DQ_CONV:null,dqRenderHist:()=>{},DQ_DS:{graphs:[],tables:[]},BC:{},EG_Q:[],DQ_SKILL:'',
   mk:()=>{},AX:{},echarts:{getInstanceByDom:()=>null},COLZ:['blue'],cell:String};
  c.window=c;const ctx=vm.createContext(c);
+ vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/i18n.js'),'utf8'),ctx);   // 界面文字词典(DR-207),缺省中文
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/database-scope.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/qa-history.js'),'utf8'),ctx);
  const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');

@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 UI = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
 QA_UI = (ROOT / "ui" / "modules" / "qa-ontology.js").read_text(encoding="utf-8")
 QA_HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8")
+I18N = (ROOT / "ui" / "modules" / "i18n.js").read_text(encoding="utf-8")   # 界面文字词典(DR-207)
 
 
 @pytest.fixture
@@ -108,5 +109,5 @@ def test_ui_has_direct_entry_dynamic_scope_and_conversation_snapshot():
     assert "graphNames: dqScopeNames(DQ_DS)" in QA_UI
     assert "availableCount: dqScopeAvailable(DQ_DS)" in QA_UI
     assert "anchor.ontology.names" in QA_UI
-    assert "新对话沿用该本体" in QA_UI
-    assert "全选可问数图谱" in UI
+    assert "tx('qa.hero.keep')" in QA_UI and "'qa.hero.keep': '新对话沿用该本体。'" in I18N
+    assert "tx('qa.ds.all_graphs'" in UI and "全选可问数图谱" in I18N

@@ -31,7 +31,7 @@ function fixture(files, extra = {}) {
     setTimeout: (fn, ms) => { state.timers.push({fn, ms}); return state.timers.length; }, clearTimeout: id => { if (state.timers[id - 1]) state.timers[id - 1].cleared = true; },
     appSourceId: () => 'demo', URLSearchParams, ...extra});
   ctx.window = ctx.window || ctx;
-  for (const f of files) vm.runInContext(read(f), ctx, {filename: f});
+  for (const f of ['ui/modules/i18n.js', ...files]) vm.runInContext(read(f), ctx, {filename: f});   // 界面文字词典(DR-207),缺省中文
   const live = () => state.timers.filter(t => !t.cleared && !t.fired);
   const fire = async () => { const t = live()[0]; assert.ok(t, '没有待触发的定时器'); t.fired = true; await t.fn(); };
   return {ctx, $, state, live, fire, run: code => vm.runInContext(code, ctx)};

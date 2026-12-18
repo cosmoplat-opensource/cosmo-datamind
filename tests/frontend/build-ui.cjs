@@ -46,6 +46,7 @@ function fixture() {
   context.bcRefsText = () => '测试参照';
   context.bcRefsApply = x => { state.references = x; };
   const ctx = vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/i18n.js'), 'utf8'), ctx);   // 界面文字词典(DR-207),缺省中文
   const streamPath = path.join(root, 'ui/modules/build-stream.js');
   if (fs.existsSync(streamPath)) vm.runInContext(fs.readFileSync(streamPath, 'utf8'), ctx);
   vm.runInContext(ui.slice(ui.indexOf('function rvSemanticHTML('),ui.indexOf('function rvWho()')),ctx);
