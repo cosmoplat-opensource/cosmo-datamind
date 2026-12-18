@@ -23,14 +23,21 @@ python server.py          # http://127.0.0.1:8092, demo database, no model key n
 
 ## 2. Register the servers in Claude Code
 
-From the repository directory:
+No clone needed: run the published package [`cosmo-datamind-mcp`](https://pypi.org/project/cosmo-datamind-mcp/) with [uv](https://docs.astral.sh/uv/):
+
+```bash
+claude mcp add datamind -- uvx cosmo-datamind-mcp
+claude mcp add datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp   # only if you want builds
+```
+
+From a clone of the repository you can also run the scripts directly:
 
 ```bash
 claude mcp add datamind -- python3 "$PWD/mcp_action_server.py"
-claude mcp add datamind-build -- python3 "$PWD/mcp_build_server.py"   # only if you want builds
+claude mcp add datamind-build -- python3 "$PWD/mcp_build_server.py"
 ```
 
-If DataMind is not on `http://localhost:8092`, pass the address with `-e DATAMIND_URL=http://host:port`. Run `/mcp` inside Claude Code to confirm `datamind` is connected. Other MCP clients use the same command (`python3` plus the absolute script path) and the optional `DATAMIND_URL` variable.
+If DataMind is not on `http://localhost:8092`, pass the address with `-e DATAMIND_URL=http://host:port`. Run `/mcp` inside Claude Code to confirm `datamind` is connected. Other MCP clients use the same command (`uvx cosmo-datamind-mcp`, or `python3` plus the absolute script path) and the optional `DATAMIND_URL` variable.
 
 ## 3. Look up a concept
 

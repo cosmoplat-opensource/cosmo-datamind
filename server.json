@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.cosmoplat-opensource/cosmo-datamind",
+  "title": "COSMO DataMind",
+  "description": "Ontology-grounded data Q&A: metric definitions, certified-metric queries, SQL checks.",
+  "repository": {
+    "url": "https://github.com/cosmoplat-opensource/cosmo-datamind",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.en.md",
+  "version": "1.1.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "cosmo-datamind-mcp",
+      "version": "1.1.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DATAMIND_URL",
+          "description": "Base URL of a running DataMind instance",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "http://localhost:8092"
+        }
+      ]
+    }
+  ]
+}

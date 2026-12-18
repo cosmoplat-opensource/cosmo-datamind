@@ -1,0 +1,47 @@
+# 把 MCP 服务(mcp_action_server / mcp_build_server)单独打成 PyPI 包,供 uvx / pipx 一行安装。
+# 只含三个仅依赖标准库的模块,源码仍以仓库根目录为准,构建时原样复制进包内(见 force-include)。
+# 版本号在打 v* 标签时由 .github/workflows/publish-mcp.yml 按标签改写。
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cosmo-datamind-mcp"
+version = "1.1.1"
+description = "MCP server for COSMO DataMind: look up business concepts and metric definitions, query certified metrics, and check agent-written SQL before it runs."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Jinze Yu" }]
+keywords = ["mcp", "model-context-protocol", "ontology", "text-to-sql", "semantic-layer", "data-governance"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Database",
+  "Intended Audience :: Developers",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/cosmoplat-opensource/cosmo-datamind"
+Documentation = "https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.en.md"
+Issues = "https://github.com/cosmoplat-opensource/cosmo-datamind/issues"
+
+[project.scripts]
+cosmo-datamind-mcp = "cosmo_datamind_mcp.cli:actions"
+cosmo-datamind-build-mcp = "cosmo_datamind_mcp.cli:build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cosmo_datamind_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"../../mcp_action_server.py" = "cosmo_datamind_mcp/mcp_action_server.py"
+"../../mcp_build_server.py" = "cosmo_datamind_mcp/mcp_build_server.py"
+"../../mcp_transport.py" = "cosmo_datamind_mcp/mcp_transport.py"
+"../../runtime_settings.py" = "cosmo_datamind_mcp/runtime_settings.py"
+
+[tool.hatch.build.targets.sdist.force-include]
+"../../mcp_action_server.py" = "cosmo_datamind_mcp/mcp_action_server.py"
+"../../mcp_build_server.py" = "cosmo_datamind_mcp/mcp_build_server.py"
+"../../mcp_transport.py" = "cosmo_datamind_mcp/mcp_transport.py"
+"../../runtime_settings.py" = "cosmo_datamind_mcp/runtime_settings.py"

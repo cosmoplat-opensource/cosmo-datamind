@@ -27,12 +27,13 @@ python server.py
 
 Open http://127.0.0.1:8092. In the ontology graph (本体图谱), select an object to see the tables bound to it, or click an edge to see the join keys and the evidence that verified it. The sample database has 108 synthetic tables covering sales, purchasing, production, quality and energy use.
 
-With Docker:
+With Docker, no clone needed:
 
 ```bash
-docker build -t cosmo-datamind .
-docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind
+docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
+
+To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
 
 The service has no built-in login. Before exposing it to other users, put it behind a reverse proxy with authentication and TLS. See [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md).
 
