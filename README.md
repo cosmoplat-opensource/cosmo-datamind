@@ -28,7 +28,7 @@ python server.py
 
 打开 [本地工作台](http://127.0.0.1:8092)，在“本体图谱”中选择对象查看绑定的数据表，点击连线查看连接键与验证依据。示例库含 108 张合成数据表，覆盖销售、采购、生产、质量和能耗等业务。本机后台运行可用 `./start.sh`，用 `./status.sh` 查看状态，`./stop.sh` 停止服务。向其他用户开放访问时，需在反向代理上配置身份认证和 TLS。[示例数据说明](examples/README-demo.md) · [部署指南](INSTALL.md) · [安全说明](SECURITY.md)
 
-也可以用 Docker 运行：`docker build -t cosmo-datamind .`，再执行 `docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind`。
+也可以直接用已发布的镜像运行，不用克隆仓库：`docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`。从源码构建见[部署指南](INSTALL.md#用-docker-运行)。
 
 ## 从六张表追溯一次毛利率变化
 
