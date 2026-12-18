@@ -1,6 +1,7 @@
 # COSMO DataMind
 
 [![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
+[![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
 [![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
 COSMO DataMind 是面向工业数据的开源本体建模与分析工作台。工作台记录订单、产品和产线等业务对象与源表、源字段的映射，以及业务关系和指标口径。业务人员用中文提问后，可以核对查询结果、实际执行的 SQL 和引用的数据表。
