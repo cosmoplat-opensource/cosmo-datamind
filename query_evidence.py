@@ -400,6 +400,25 @@ def _join_source(source):
     return table, mapped
 
 
+def _grouped_on(source, joined):
+    """Prove at most one child row per match, using names before lineage tracing."""
+    if not isinstance(source, Scope):
+        return False
+    group = source.expression.args.get("group")
+    # Extra grouping levels (ROLLUP, CUBE, GROUPING SETS) can repeat the key.
+    if not group or not group.expressions or set(group.args) != {"expressions"}:
+        return False
+    projections = source.expression.expressions
+    names = [p.alias_or_name.lower() for p in projections]
+    if len(set(names)) != len(names) or any(p.is_star for p in projections):
+        return False
+    covered = {
+        p.unalias().name.lower() for p in projections
+        if p.alias_or_name.lower() in joined and isinstance(p.unalias(), exp.Column)
+    }
+    return all(isinstance(key, exp.Column) and key.name.lower() in covered for key in group.expressions)
+
+
 def relation_keys(child, parent, evidence):
     """Emit oriented keys with every required column, including verified alternative roles."""
     for spec in [evidence, *(evidence.get("role_keys") or [])]:
@@ -431,7 +450,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
             if not isinstance(node, exp.Select) or not node.args.get("joins"):
                 continue
             src = _sources(node)
-            physical = {k.lower(): _join_source(v) for k, (_, v) in block.selected_sources.items()}
+            sources = {k.lower(): v for k, (_, v) in block.selected_sources.items()}
+            physical = {k: _join_source(v) for k, v in sources.items()}
             aliases = {k: v[0] for k, v in physical.items()}
 
             def column(alias, key, physical=physical):
@@ -458,7 +478,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     keys.update(
                         (next(iter(seen)), u.name.lower(), u.name.lower()) for u in join.args["using"]
                     )
-                keys = {(a, column(a, x), column(right, y)) for a, x, y in keys}
+                projected_keys = keys
+                keys = {(a, column(a, x), column(right, y)) for a, x, y in projected_keys}
                 valid = False
                 for a, x, y in keys:
                     pair = (aliases[a], x, aliases[right], y)
@@ -484,7 +505,10 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     reverse = (pair[2], pair[3], pair[0], pair[1])
                     parent = parents.get(pair) or parents.get(reverse)
                     if parent:
-                        bound_parents[right if aliases[right] == parent else a] = parent
+                        owner, child = (right, a) if aliases[right] == parent else (a, right)
+                        joined = {l if child == a else r for alias, l, r in projected_keys if alias == a}
+                        if not _grouped_on(sources[child], joined):
+                            bound_parents[owner] = parent
                     if matched is not None:
                         matched.add(pair)
                     valid = True
