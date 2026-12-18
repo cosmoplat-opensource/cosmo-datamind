@@ -10,7 +10,7 @@
 
 COSMO DataMind is a workbench for modelling industrial data as an ontology and asking questions about it. You map business objects (orders, products, production lines) to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
 
-The UI and most docs are in Chinese for now. Help with English is welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+The UI opens in English when your browser prefers English. You can also switch with the 中文 / EN button in the top bar, or open the page with `?lang=en`. The top bar, menu, overview and question pages are translated so far; other pages and most docs are still in Chinese. Help with English is welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Try it locally
 
@@ -25,7 +25,7 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-Open http://127.0.0.1:8092. In the ontology graph (本体图谱), select an object to see the tables bound to it, or click an edge to see the join keys and the evidence that verified it. The sample database has 108 synthetic tables covering sales, purchasing, production, quality and energy use.
+Open http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see the tables bound to it, or click an edge to see the join keys and the evidence that verified it. The sample database has 108 synthetic tables covering sales, purchasing, production, quality and energy use.
 
 With Docker, no clone needed:
 
