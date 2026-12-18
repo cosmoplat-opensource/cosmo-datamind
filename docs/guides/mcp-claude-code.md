@@ -23,11 +23,18 @@ python server.py          # 默认 http://127.0.0.1:8092，打开示例库，不
 
 ## 2. 在 Claude Code 里登记 MCP 服务
 
-在另一个终端，进入仓库目录执行：
+不需要克隆仓库，用 [uv](https://docs.astral.sh/uv/) 直接运行已发布的包 [`cosmo-datamind-mcp`](https://pypi.org/project/cosmo-datamind-mcp/)：
+
+```bash
+claude mcp add datamind -- uvx cosmo-datamind-mcp
+claude mcp add datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp   # 需要发起构建时再加
+```
+
+已经克隆了仓库时，也可以在仓库目录直接运行脚本：
 
 ```bash
 claude mcp add datamind -- python3 "$PWD/mcp_action_server.py"
-claude mcp add datamind-build -- python3 "$PWD/mcp_build_server.py"   # 需要发起构建时再加
+claude mcp add datamind-build -- python3 "$PWD/mcp_build_server.py"
 ```
 
 DataMind 不在 `http://localhost:8092` 时，用 `-e` 传地址：
@@ -36,7 +43,7 @@ DataMind 不在 `http://localhost:8092` 时，用 `-e` 传地址：
 claude mcp add datamind -e DATAMIND_URL=http://127.0.0.1:18093 -- python3 "$PWD/mcp_action_server.py"
 ```
 
-启动 Claude Code 后输入 `/mcp`，能看到 `datamind` 处于已连接状态即可。其他 MCP 客户端的配置方式相同：命令是 `python3`，参数是脚本的绝对路径，环境变量 `DATAMIND_URL` 可选。
+启动 Claude Code 后输入 `/mcp`，能看到 `datamind` 处于已连接状态即可。其他 MCP 客户端的配置方式相同：命令是 `uvx`、参数是 `cosmo-datamind-mcp`，或者命令是 `python3`、参数是脚本的绝对路径；环境变量 `DATAMIND_URL` 可选。
 
 ## 3. 查业务概念
 
