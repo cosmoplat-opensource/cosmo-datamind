@@ -367,10 +367,13 @@ def _fanout_problem(node, parents):
                 and any(v.table and v.table.lower() not in parents for v in _measure_columns(product))
             ):
                 continue
-            return (
+            hint = (
                 f"扇出风险，聚合父侧表 {parent} 的 {c.name} 会按子表行数放大。"
-                f"请先按键汇总子表再关联，去重计数可用 COUNT(DISTINCT {c.table}.{c.name})"
+                "请先按键汇总子表再关联"
             )
+            if isinstance(agg, exp.Count):
+                return hint + f"，去重计数可用 COUNT(DISTINCT {c.table}.{c.name})"
+            return hint
     return ""
 
 
