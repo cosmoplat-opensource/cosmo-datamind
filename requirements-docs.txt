@@ -1,0 +1,6 @@
+# Builds the documentation site (DR-208); not needed to run or test the service.
+mkdocs==1.6.1
+mkdocs-material==9.8.3
+pymdown-extensions==14.0
+# Chinese word segmentation for the site search index.
+jieba==0.42.1

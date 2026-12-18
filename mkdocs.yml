@@ -1,0 +1,79 @@
+# 文档站(DR-208)。页面源文件留在仓库原处；先运行 scripts/build_docs_site.py
+# 把页面整理到 .site-src/，再 `mkdocs build` 生成 .site/。由 .github/workflows/docs-site.yml 发布到 GitHub Pages。
+site_name: COSMO DataMind
+site_description: 工业数据本体建模与问数工作台：口径先登记，说不清先追问，答案附 SQL 和取数依据。Ontology-grounded data Q&A for industrial databases.
+site_url: https://cosmoplat-opensource.github.io/cosmo-datamind/
+repo_url: https://github.com/cosmoplat-opensource/cosmo-datamind
+repo_name: cosmoplat-opensource/cosmo-datamind
+edit_uri: ""
+copyright: Apache-2.0 · 卡奥斯工业智能研究院（青岛）有限公司
+docs_dir: .site-src
+site_dir: .site
+
+# --strict 下这些都算错误：页面间链接或锚点失效时构建失败
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn
+
+theme:
+  name: material
+  language: zh
+  custom_dir: docs/site-overrides
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  # 安装 jieba 后，搜索插件在构建时自动给中文分词(DR-208)
+  - search:
+      lang: [zh, en]
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences
+  - pymdownx.details
+  - toc:
+      permalink: true
+      # 保留中文标题作锚点，与 GitHub 上的链接 #开发与测试 等一致
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+
+extra:
+  # 搜索引擎站点验证码，由工作流从仓库变量注入；为空时不输出对应 meta
+  site_verification:
+    google: !ENV [GOOGLE_SITE_VERIFICATION, ""]
+    bing: !ENV [BING_SITE_VERIFICATION, ""]
+    baidu: !ENV [BAIDU_SITE_VERIFICATION, ""]
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/cosmoplat-opensource/cosmo-datamind
+    - icon: fontawesome/solid/code-branch
+      link: https://gitee.com/cosmoplat-opensource/cosmo-datamind
+      name: Gitee
+
+nav:
+  - 首页: index.md
+  - 快速入门: QUICKSTART.md
+  - 安装部署: INSTALL.md
+  - 模型配置与问数教程: docs/TUTORIAL-llm-build-qa.md
+  - 使用指南:
+      - 在 Claude Code 里通过 MCP 使用: docs/guides/mcp-claude-code.md
+      - 本体术语和指标口径: docs/guides/ontology-contracts.md
+      - 字段标准、质量检查与指标溯源: docs/guides/field-governance.md
+      - 治理台账与变更影响分析: docs/guides/governance-review.md
+      - 示例数据说明: examples/README-demo.md
+  - 开发:
+      - 文档目录与开发测试: docs/guide/index.md
+      - 系统架构: ARCHITECTURE.md
+      - 参与贡献: CONTRIBUTING.md
+      - 安全说明: SECURITY.md
+  - 入选与获奖: docs/awards/index.md
+  - English:
+      - Overview: en.md
+      - Use DataMind over MCP: docs/guides/mcp-claude-code.en.md
