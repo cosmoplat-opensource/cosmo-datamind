@@ -1,0 +1,43 @@
+name: 同步到 Gitee 镜像
+
+# master 有新提交或推送标签时，把 master 和全部标签推到 Gitee 镜像仓库。
+# 需要在仓库 Settings → Secrets and variables → Actions 里配置：
+#   变量 GITEE_MIRROR：镜像仓库路径，如 owner/cosmo-datamind
+#   变量 GITEE_USER：拥有镜像仓库写权限的 Gitee 用户名
+#   密钥 GITEE_TOKEN：该用户在 Gitee「设置 → 私人令牌」生成的令牌，只勾选 projects 权限
+# 三项缺任何一项时跳过，不报错。
+on:
+  push:
+    branches: [master]
+    tags: ["*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: 推送到 Gitee
+    if: ${{ vars.GITEE_MIRROR != '' && vars.GITEE_USER != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 推送 master 与标签
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_MIRROR: ${{ vars.GITEE_MIRROR }}
+          GITEE_USER: ${{ vars.GITEE_USER }}
+        run: |
+          if [ -z "$GITEE_TOKEN" ]; then echo "未配置 GITEE_TOKEN，跳过"; exit 0; fi
+          git fetch --tags --force origin
+          remote="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${GITEE_MIRROR}.git"
+          git push --force "$remote" "refs/remotes/origin/master:refs/heads/master"
+          git push --force "$remote" --tags

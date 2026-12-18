@@ -17,6 +17,14 @@ function fixture(){
  return {c,ctx,$,saved,messages,run:s=>vm.runInContext(s,ctx)};
 }
 const cases={
+ async overview_charts_reserve_room_for_long_axis_labels(){
+  const f=fixture(),opts=[];f.c.mk=(el,o)=>opts.push(o);
+  f.c.appOverviewCharts({charts:[{title:'销售额月度趋势',series:['销售额'],rows:[{m:'2025-01',销售额:30000000}]}],
+   table_distribution:[{name:'t',rows:1,cols:2}]});
+  assert.equal(opts.length,2);
+  for(const o of opts)assert.equal(o.grid.containLabel,true);   // 千万级纵轴数字不被裁掉
+  assert.equal(f.c.vzChartOption({rows:[{x:'a',y:30000000}]},'bar','x',['y']).grid.containLabel,true);
+ },
  async explicit_graph_link_never_falls_back_to_another_source(){
   const f=fixture(),drawn=[],scopes=[];let destroyed=0;
   const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');

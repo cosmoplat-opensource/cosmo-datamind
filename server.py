@@ -3503,6 +3503,9 @@ def _record_answer_status(resp, question, plan, blocked=(), ir=None):
         status.update(state="partial" if resp["results"] else "unanswered",reason=reason)
         resp["narrative"]=(resp["narrative"]+"\n\n" if resp["results"] else "")+status["reason"]
         resp["evidence_issues"]=issues
+    if plan.get("choices") and not resp["results"]:
+        # 等使用者选口径时不算「未回答」:答案卡显示「待确认口径」,追问原文即说明
+        status.update(state="awaiting_choice", reason=plan.get("unavailable") or status.get("reason", ""))
     resp['answer_status'] = status
     observability.count('qa.answer_status', state=status['state'])
     if not issues and status['state'] != 'answered' and status.get('metrics'):
@@ -7249,6 +7252,9 @@ def _chat_impl():
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
         steps.append({"step": "clarify", "ok": False, "info": "需要使用者指明要统计的表"})
+    elif plan.get("choices"):
+        text = plan["unavailable"]
+        steps.append({"step": "clarify", "ok": False, "info": text, "status": "awaiting"})
     else:
         text = plan.get("unavailable") or "未能完成查询。请核对问题中的指标、数据表和字段。"
     summary = _qa_history_summary(results)
@@ -7480,6 +7486,10 @@ def chat_stream():
         elif review.unresolved or review.blocked:
             text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)      # DR-073 不给不可靠的答案,请使用者指明
             yield push("clarify", False, "需要使用者指明要统计的表")
+        elif plan.get("choices"):
+            # 口径有多种登记、问题没说清:这是等使用者选择,不是失败(status="awaiting",界面不计入失败步骤)
+            text = plan["unavailable"]
+            yield push("clarify", False, text, "awaiting")
         else:
             text = plan.get("unavailable") or "未能完成查询。请核对问题中的指标、数据表和字段。"
             yield push("review", False, text)

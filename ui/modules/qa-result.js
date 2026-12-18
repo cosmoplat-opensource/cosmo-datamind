@@ -7,29 +7,32 @@ function dqData(result) {
   return { ...data, columns: Array.isArray(data.columns) ? data.columns : [], rows: Array.isArray(data.rows) ? data.rows : [] };
 }
 
-// 步骤三态:ok / skipped / failed。「字段质量 · 未检查」表示没有适用规则,不是失败;
+// 步骤四态:ok / skipped / awaiting / failed。「字段质量 · 未检查」表示没有适用规则,不是失败;
 // 服务端若给出 status:"skipped" 以它为准,否则只对这一种已知情形按不适用处理。
+// status:"awaiting" 是在等使用者选口径(追问),也不算失败。
 function dqStepState(step) {
   if (!step) return 'failed';
   if (step.status === 'skipped') return 'skipped';
+  if (step.status === 'awaiting') return 'awaiting';
   if (step.ok) return 'ok';
   return step.step === 'data_check' && /未检查/.test(step.info || '') ? 'skipped' : 'failed';
 }
 
 function dqStepCounts(steps) {
-  const counts = { total: 0, ok: 0, skipped: 0, failed: 0 };
+  const counts = { total: 0, ok: 0, skipped: 0, awaiting: 0, failed: 0 };
   for (const step of steps || []) { counts.total++; counts[dqStepState(step)]++; }
   return counts;
 }
 
 function dqStepSummary(steps) {
   const c = dqStepCounts(steps);
-  return `执行 ${c.total} 步 · 成功 ${c.ok}` + (c.failed ? ` · 失败 ${c.failed}` : '') + (c.skipped ? ` · 不适用 ${c.skipped}` : '');
+  return `执行 ${c.total} 步 · 成功 ${c.ok}` + (c.failed ? ` · 失败 ${c.failed}` : '') + (c.skipped ? ` · 不适用 ${c.skipped}` : '')
+    + (c.awaiting ? ` · 待确认 ${c.awaiting}` : '');
 }
 
 function dqStepHTML(step) {
   const state = dqStepState(step);
-  const mark = { ok: ['', '✓', '成功'], skipped: ['na', '–', '不适用'], failed: ['no', '✗', '失败'] }[state];
+  const mark = { ok: ['', '✓', '成功'], skipped: ['na', '–', '不适用'], awaiting: ['na', '?', '待确认'], failed: ['no', '✗', '失败'] }[state];
   return `<div class="dq-logstep"><span class="ck ${mark[0]}" title="${mark[2]}">${mark[1]}</span><span>` +
     (step.ts ? `<span class="muted">[${esc(step.ts)}]</span> ` : '') + `<b>${esc(step.step)}</b>` +
     (step.info ? ' — ' + esc(step.info) : '') + '</span></div>';
