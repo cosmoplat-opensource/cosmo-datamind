@@ -306,6 +306,10 @@ def test_ci_runs_each_branch_commit_once_and_reports_static_checks_independently
     for name in ('static', 'unit_tests', 'unit', 'integration', 'deployment_smoke', 'browser'):
         setup = next(step for step in ci_jobs[name]['steps'] if step.get('uses', '').startswith('actions/setup-python@'))
         assert setup['with']['cache'] == 'pip', name
+    # 浏览器验收耗时长，只在手动触发时运行；其余任务照常随 push/PR 运行
+    assert 'workflow_dispatch' in triggers
+    assert ci_jobs['browser']['if'] == "${{ github.event_name == 'workflow_dispatch' }}"
+    assert all('if' not in ci_jobs[name] for name in ('static', 'unit_tests', 'integration', 'container'))
     for name in ('unit_tests', 'browser'):
         cache = next(step for step in ci_jobs[name]['steps'] if step.get('uses', '').startswith('actions/cache@'))
         assert cache['with']['path'] == '~/.cache/ms-playwright'
