@@ -70,7 +70,7 @@
 - [DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译](decisions/DR-203-contract-dimensions.md)（proposed）
 - [DR-204 · 口径确认：可选口径与统计范围改由本体登记，取代产品线专用流程](decisions/DR-204-metric-choice.md)（proposed；取代 DR-195 中的分产品线流程）
 - [DR-205 · 首次试用的观感：追问不算失败、图表留出坐标轴、随仓数据只留示例](decisions/DR-205-first-run-polish.md)（proposed）
-- [DR-206 · MCP 服务单独发布到 PyPI 与 MCP 官方注册表](decisions/DR-206-mcp-package-and-registry.md)（proposed）
+- [DR-206 · 降低首次试用门槛：直接拉镜像、MCP 一行安装、在线演示](decisions/DR-206-mcp-package-and-registry.md)（proposed）
 - [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
 - [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
 - [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）
