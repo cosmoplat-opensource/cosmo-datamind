@@ -10,6 +10,8 @@ function load() {
   const styles = [], win = {};
   const ctx = vm.createContext({window: win, location: {hash: ''},
     document: {createElement: () => ({textContent: ''}), head: {appendChild: el => styles.push(el)}}});
+  vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/i18n.js'), 'utf8'), ctx);
+  ctx.tx = win.tx;
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/evidence-card.js'), 'utf8'), ctx);
   return {win, ctx, styles};
 }

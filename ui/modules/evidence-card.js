@@ -4,7 +4,19 @@
 (function(){
 'use strict';
 const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KIND = {rule:'规则', constraint:'约束', sql:'查询', action:'动作', lighting:'数据', metric:'指标', relation:'关系', caveat:'提醒'};
+function kindLabel(kind){
+  switch(kind){
+    case 'rule': return tx('qa.evc.rule');
+    case 'constraint': return tx('qa.evc.constraint');
+    case 'sql': return tx('qa.evc.sql');
+    case 'action': return tx('qa.evc.action');
+    case 'lighting': return tx('qa.evc.lighting');
+    case 'metric': return tx('qa.evc.metric');
+    case 'relation': return tx('qa.evc.relation');
+    case 'caveat': return tx('qa.evc.caveat');
+    default: return kind;
+  }
+}
 const TYPE_COLOR = {lookup:'#4A5FF3', judge:'#7A4FD6', whatif:'#D9772B', explain:'#2E8B62', trace:'#005AAA', unlit:'#C0392B', monitor:'#7A4FD6', clarify:'#8A8F99'};
 let STYLED = false;
 function style(){
@@ -21,20 +33,20 @@ function style(){
 .evc .evc-p{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.evc .evc-p code{white-space:pre-wrap;max-width:100%;padding:0 5px}`;
   const el = document.createElement('style'); el.textContent = css; document.head.appendChild(el);
 }
-function trace(t){ return (t||[]).map(c => `${e(c.field)} ${e(c.op)} ${e(JSON.stringify(c.expect !== undefined ? c.expect : c.value))}(实际 ${e(JSON.stringify(c.actual))})`).join(';'); }
+function trace(t){ return (t||[]).map(c => `${e(c.field)} ${e(c.op)} ${e(JSON.stringify(c.expect !== undefined ? c.expect : c.value))}(${e(tx('qa.evc.actual', {value:JSON.stringify(c.actual) ?? ''}))})`).join(';'); }
 function params(p){ const kv = Object.entries(p || {}); return kv.length ? `<div class="evc-p">${kv.map(([x, y]) => `<code>${e(x)}=${e(y)}</code>`).join('')}</div>` : ''; }
 function basis(b){
-  const k = `<span class="evc-k">${e(KIND[b.kind] || b.kind)}</span>`;
-  if(b.kind === 'sql') return b.text ? `<li>${k}${e(b.title || '')}${b.result_id ? ` <span class="evc-ev" title="表格、文字说明与本卡引用的是同一个结果">结果 ${e(b.result_id)}</span>` : ''}<details><summary>SQL</summary><pre>${e(b.text)}</pre></details></li>` : '';
-  if(b.kind === 'rule') return `<li>${k}<b>${e(b.cn || b.id)}</b> <code>${e(b.id || '')}</code>:${e(b.text)}${b.count != null ? ` · 命中 ${e(b.count)}` : ''}${b.trace ? `<div class="evc-ev">例:${trace(b.trace)}</div>` : ''}</li>`;
-  if(b.kind === 'constraint') return `<li>${k}<b>${e(b.cn)}</b>:${e(b.text)}${params(b.params)}${b.evidence ? `<div class="evc-ev">依据 ${e(b.evidence)}</div>` : ''}</li>`;
-  if(b.kind === 'action') return `<li>${k}<b>${e(b.cn)}</b>${b.record_id ? ` · 记录 <code>${e(b.record_id)}</code>` : ''}${b.mode === 'simulate' ? ' <span class="evc-ev">只读试算 · 未写回业务系统</span>' : (b.real_writeback === true ? ' <span class="evc-ev">已写回业务系统</span>' : '')}${params(b.params)}
+  const k = `<span class="evc-k">${e(kindLabel(b.kind))}</span>`;
+  if(b.kind === 'sql') return b.text ? `<li>${k}${e(b.title || '')}${b.result_id ? ` <span class="evc-ev" title="${e(tx('qa.evc.same_result'))}">${e(tx('qa.evc.result', {id:b.result_id}))}</span>` : ''}<details><summary>SQL</summary><pre>${e(b.text)}</pre></details></li>` : '';
+  if(b.kind === 'rule') return `<li>${k}<b>${e(b.cn || b.id)}</b> <code>${e(b.id || '')}</code>:${e(b.text)}${b.count != null ? ` · ${e(tx('qa.evc.matches', {count:b.count}))}` : ''}${b.trace ? `<div class="evc-ev">${e(tx('qa.evc.example'))}${trace(b.trace)}</div>` : ''}</li>`;
+  if(b.kind === 'constraint') return `<li>${k}<b>${e(b.cn)}</b>:${e(b.text)}${params(b.params)}${b.evidence ? `<div class="evc-ev">${e(tx('qa.evc.evidence', {value:b.evidence}))}</div>` : ''}</li>`;
+  if(b.kind === 'action') return `<li>${k}<b>${e(b.cn)}</b>${b.record_id ? ` · ${e(tx('qa.evc.record'))} <code>${e(b.record_id)}</code>` : ''}${b.mode === 'simulate' ? ` <span class="evc-ev">${e(tx('qa.evc.simulation'))}</span>` : (b.real_writeback === true ? ` <span class="evc-ev">${e(tx('qa.evc.written'))}</span>` : '')}${params(b.params)}
     ${(b.notes || []).length ? `<div class="evc-ev">${e(b.notes.join(';'))}</div>` : ''}
     ${(b.path || []).length ? `<ol>${b.path.map(p => `<li>${e(p.check)}:<b>${e(p.result)}</b>${p.constraint ? ` <span class="evc-ev">(${e(p.constraint)})</span>` : ''}${(p.detail || []).length ? `<div class="evc-ev">${e(p.detail.slice(0,4).join(';'))}</div>` : ''}</li>`).join('')}</ol>` : ''}
     ${b.validation ? `<div class="evc-ev">${e(b.validation)}</div>` : ''}</li>`;
-  if(b.kind === 'lighting') return `<li>${k}尚未接入:${e(b.text)} · 需要 <b>${e(b.needs)}</b>${b.why ? `<div class="evc-ev">${e(b.why)}</div>` : ''}</li>`;
-  if(b.kind === 'metric') return `<li>${k}<b>${e(b.name)}</b>:${e(b.text || '')} <span class="evc-ev">状态 ${e(b.status || '未标注')}</span></li>`;
-  if(b.kind === 'relation') return `<li>${k}${e(b.text)} <span class="evc-ev">${e(b.status)}${b.overlap != null ? ' · 重叠 ' + e(b.overlap) + '%' : ''}</span></li>`;
+  if(b.kind === 'lighting') return `<li>${k}${e(tx('qa.evc.missing', {source:b.text ?? ''}))} <b>${e(b.needs)}</b>${b.why ? `<div class="evc-ev">${e(b.why)}</div>` : ''}</li>`;
+  if(b.kind === 'metric') return `<li>${k}<b>${e(b.name)}</b>:${e(b.text || '')} <span class="evc-ev">${e(tx('qa.evc.status', {value:b.status || tx('qa.evc.unspecified')}))}</span></li>`;
+  if(b.kind === 'relation') return `<li>${k}${e(b.text)} <span class="evc-ev">${e(b.status)}${b.overlap != null ? ' · ' + e(tx('qa.evc.overlap', {value:b.overlap})) : ''}</span></li>`;
   return `<li>${k}${e(b.text)}</li>`;
 }
 window.EVC_HOSTS = window.EVC_HOSTS || {};
@@ -58,10 +70,10 @@ window.renderEvidenceCard = function(card, host){
   const bs = (card.basis || []).map(basis).join('');
   if(!card.conclusion && !card.kv?.length && !bs && !card.flags?.length && !nexts.length && !links.length) return '';
   style();
-  return `<div class="evc"><div class="evc-h"><span class="evc-t" style="background:${color}">依据卡 · ${e(card.type_cn || card.type)}</span><span class="evc-c">${e(card.conclusion).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</span></div>
+  return `<div class="evc"><div class="evc-h"><span class="evc-t" style="background:${color}">${e(tx('qa.evc.title', {type:card.type_cn || card.type}))}</span><span class="evc-c">${e(card.conclusion).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</span></div>
    ${(card.kv || []).length ? `<div class="evc-kv">${card.kv.map(([k, v]) => `<span>${e(k)}</span><span>${e(v)}</span>`).join('')}</div>` : ''}
    ${bs ? `<ul class="evc-b">${bs}</ul>` : ''}
    ${(card.flags || []).map(f => `<div class="evc-f">⚠ ${e(f)}</div>`).join('')}
-   ${nexts.length || links.length ? `<div class="evc-n"><span class="evc-ev">相关操作</span>${nexts.join('')}${links.join('')}</div>` : ''}</div>`;
+   ${nexts.length || links.length ? `<div class="evc-n"><span class="evc-ev">${e(tx('qa.evc.related'))}</span>${nexts.join('')}${links.join('')}</div>` : ''}</div>`;
 };
 })();

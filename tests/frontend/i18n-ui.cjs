@@ -33,6 +33,42 @@ function load({href = 'http://localhost/#home', store = new Map(), language = 'z
 }
 
 const cases = {
+  evidence_card_uses_the_current_language_and_preserves_data() {
+    const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
+    Object.assign(ctx.document, {createElement: () => ({}), head: {appendChild() {}}});
+    vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/evidence-card.js'), 'utf8'), ctx);
+    const card = {type: 'judge', basis: [
+      {kind: 'rule', id: 'r', count: 0, trace: [{field: 'n', op: '>', expect: 2, actual: 0}]},
+      {kind: 'sql', text: 'SELECT 1', result_id: 'R1'},
+      {kind: 'constraint', evidence: 'file:1'},
+      {kind: 'action', mode: 'simulate', record_id: 'A1'},
+      {kind: 'action', real_writeback: true},
+      {kind: 'lighting', text: 'feed', needs: 'input'},
+      {kind: 'metric', name: 'ratio'},
+      {kind: 'relation', overlap: 0},
+      {kind: 'caveat', text: 'note'},
+    ], links: [{href: '#home', label: 'Home'}]};
+    const render = () => ctx.renderEvidenceCard(card, 'dq');
+    const en = render();
+    assert.doesNotMatch(en, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]|qa\.evc\.|\{\w+\}/);
+    for (const s of ['Evidence card · judge', 'Rule', 'Matches: 0', 'Example:', 'actual 0', 'Result R1',
+                     'Evidence: file:1', 'Record <code>A1', 'Read-only simulation', 'Written to the business system',
+                     'Not connected: feed', 'Requires <b>input', 'Status: Unspecified', 'Overlap 0%', 'Related actions'])
+      assert.ok(en.includes(s), s);
+    I18N.set('zh');
+    const zh = render();
+    for (const s of ['依据卡 · judge', '规则', '命中 0', '例:n &gt; 2(实际 0)', '表格、文字说明与本卡引用的是同一个结果',
+                     '结果 R1', '依据 file:1', '记录 <code>A1', '只读试算 · 未写回业务系统', '已写回业务系统',
+                     '尚未接入:feed · 需要 <b>input', '状态 未标注', '重叠 0%', '相关操作'])
+      assert.ok(zh.includes(s), s);
+    I18N.set('en');
+    assert.equal(render(), en);
+    const data = ctx.renderEvidenceCard({type: 'lookup', type_cn: '后端字段', basis: [
+      {kind: 'nav.chat', text: '中文值'}, {kind: 'metric', status: '<tag>&'}, {kind: 'rule', count: 'qa.card.live'},
+    ]});
+    for (const s of ['后端字段', 'nav.chat', '中文值', 'Status: &lt;tag&gt;&amp;', 'Matches: qa.card.live'])
+      assert.ok(data.includes(s), s);
+  },
   defaults_follow_the_browser_language() {
     assert.equal(load({language: 'en-US'}).I18N.lang, 'en');
     assert.equal(load({language: 'en'}).I18N.lang, 'en');
