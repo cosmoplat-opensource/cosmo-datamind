@@ -199,10 +199,12 @@ def call_tool(name, args):
         return (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
                 + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(d)), False
     if name == "get_action_status":
+        action_id = str(args.get("id") or "").strip()
+        if not action_id: return "参数 id 必填", True
         d, err = _http("GET", "/api/action/log")
         if err: return err, True
-        it = next((x for x in d.get("items", []) if x.get("id") == args.get("id")), None)
-        if not it: return f"未找到动作记录 {args.get('id')}", True
+        it = next((x for x in d.get("items", []) if x.get("id") == action_id), None)
+        if not it: return f"未找到动作记录 {action_id}", True
         status = it.get("status") or "unknown"
         lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
                  f"发起人:{it.get('operator')} 时间:{it.get('ts')}",
@@ -226,8 +228,10 @@ def call_tool(name, args):
         return "\n".join(lines), False
     if name == "search_concept":
         from urllib.parse import quote
+        q = str(args.get("q") or "").strip()
+        if not q: return "参数 q 必填", True
         g = quote(str(args.get("graph") or "demo"))
-        d, err = _http("GET", f"/api/ont/profile?graph={g}&q={quote(str(args.get('q') or ''))}")
+        d, err = _http("GET", f"/api/ont/profile?graph={g}&q={quote(q)}")
         if err: return err, True
         if not d.get("hits"): return "未命中任何概念;换一个业务词或先列出图谱对象。", False
         return "\n\n".join(d.get("rendered") or []), False

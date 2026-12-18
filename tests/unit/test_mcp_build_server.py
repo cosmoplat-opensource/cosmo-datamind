@@ -149,6 +149,14 @@ class TestStartBuild:
         text, err = mcp.call_tool("wait_build", {"job_id": "bj_fake01", "timeout": 1})
         assert not err and "构建进行中" in text and time.time() - t0 < 5
 
+    @pytest.mark.parametrize("tool", ["get_build", "wait_build"])
+    @pytest.mark.parametrize("args", [{}, {"job_id": ""}, {"job_id": "   "}, {"job_id": "\t"}])
+    def test_build_status_tools_reject_blank_job_id_without_http(self, monkeypatch, tool, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or (None, "HTTP 404"))
+        text, err = mcp.call_tool(tool, args)
+        assert err is True and text == "参数 job_id 必填" and not calls
+
 
 class TestRenderers:
     """工具回文是模型唯一能读到的东西:参数名、状态、验收语义必须原样传达。"""

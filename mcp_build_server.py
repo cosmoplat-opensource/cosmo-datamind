@@ -350,9 +350,14 @@ def call_tool(name, args):
                 "用 wait_build(可重复调用,单次至多 %d 秒)或 get_build 跟踪。"
                 % (job_id, payload["source"], _WAIT_CAP_SECONDS)), False
     if name == "get_build":
-        return _render_job(str(args.get("job_id") or "").strip())
+        job_id = str(args.get("job_id") or "").strip()
+        if not job_id:
+            return "参数 job_id 必填", True
+        return _render_job(job_id)
     if name == "wait_build":
         job_id = str(args.get("job_id") or "").strip()
+        if not job_id:
+            return "参数 job_id 必填", True
         try:
             wait = min(max(1, int(args.get("timeout") or _WAIT_CAP_SECONDS)), _WAIT_CAP_SECONDS)
         except (TypeError, ValueError):

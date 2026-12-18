@@ -156,6 +156,13 @@ class TestCallToolRendering:
         text, err = mcp.call_tool("get_action_status", {"id": "nope"})
         assert err and "未找到" in text
 
+    @pytest.mark.parametrize("args", [{}, {"id": ""}, {"id": "   "}, {"id": "\t"}])
+    def test_status_rejects_blank_id_without_http(self, monkeypatch, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"items": []}, None))
+        text, err = mcp.call_tool("get_action_status", args)
+        assert err is True and text == "参数 id 必填" and not calls
+
     @pytest.mark.parametrize("tool,args", [
         ("list_actions", {}),
         ("invoke_action", {"action_id": "d", "params": {}, "operator": "x"}),
@@ -203,6 +210,13 @@ class TestSemanticReadTools:
             {"hits": [{"key": "order"}], "rendered": ["对象 销售订单(fact_sales_order)"]}, None))
         text, err = mcp.call_tool("search_concept", {"q": "订单"})
         assert not err and text.startswith("对象 销售订单")
+
+    @pytest.mark.parametrize("args", [{}, {"q": ""}, {"q": "   "}, {"q": "\t"}])
+    def test_search_concept_rejects_blank_q_without_http(self, monkeypatch, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"hits": []}, None))
+        text, err = mcp.call_tool("search_concept", args)
+        assert err is True and text == "参数 q 必填" and not calls
 
 
 # ── DR-134:check_sql 是只读工具,把 /api/ont/check 的结论和依据交给外部智能体 ──
