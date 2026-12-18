@@ -15,7 +15,7 @@ def _shipped():
 
 
 def test_every_shipped_graph_has_evidence_behind_its_verified_relations():
-    assert len(_shipped()) >= 10
+    assert len(_shipped()) >= 5   # 2026-12 清掉开发期的验证本体与重复构建后保留 7 份
     bad = {}
     for path in _shipped():
         with open(path, encoding="utf-8") as f:

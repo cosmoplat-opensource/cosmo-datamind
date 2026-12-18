@@ -522,3 +522,22 @@ def test_a_cancelled_bounded_call_stops_the_caller_instead_of_reporting_a_timeou
     with pytest.raises(server.QACancelled):
         server._bounded_ex(cancelled, 3, default="D")
     assert time.monotonic() - started < 1
+
+
+# ── 追问口径不是失败 ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_metric_choice_question_is_awaiting_not_failed(plant, monkeypatch, stream):
+    prompt = "请确认2025年统计口径，选择实际毛利率或标准毛利率。可直接回复“实际毛利率”。"
+    monkeypatch.setattr(server, "_direct_plan", lambda *a, **k: {
+        "analyses": [], "unavailable": prompt, "choices": ["实际毛利率", "标准毛利率"]})
+    engine = plan(("不该执行", "SELECT 1"))
+    monkeypatch.setattr(server, "agent_sql_plan", engine)
+    result = ask("2025年各产品线的毛利率", stream)
+    assert not result["results"] and result["choices"] == ["实际毛利率", "标准毛利率"]
+    assert result["answer_status"]["state"] == "awaiting_choice"
+    assert result["narrative"].strip() == prompt
+    asking = [s for s in result["steps"] if s.get("status") == "awaiting"]
+    assert [s["step"] for s in asking] == ["clarify"] and asking[0]["info"] == prompt
+    assert not any(s["step"] == "review" and not s["ok"] for s in result["steps"])
+    engine.assert_not_called()

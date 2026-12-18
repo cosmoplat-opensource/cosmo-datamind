@@ -162,6 +162,11 @@ const cases = {
     const failed = f.ctx.dqStepHTML(steps[2]);
     assert.match(failed, /class="ck no" title="失败">✗</); assert.match(failed, /\[10:01\]/); assert.ok(!failed.includes('<b>语法'));
     assert.ok(!f.ctx.dqStepHTML({step: 's', ok: true}).includes(' — '));
+    // 追问口径是在等使用者选择,不算失败
+    const asking = {step: 'clarify', ok: false, info: '请确认2025年统计口径', status: 'awaiting'};
+    assert.equal(f.ctx.dqStepState(asking), 'awaiting');
+    assert.equal(f.ctx.dqStepSummary([steps[0], asking]), '执行 2 步 · 成功 1 · 待确认 1');
+    assert.match(f.ctx.dqStepHTML(asking), /class="ck na" title="待确认">\?</);
   },
   async copy_uses_the_clipboard_api_and_falls_back_on_plain_http() {
     const mk = (navigator, exec) => {

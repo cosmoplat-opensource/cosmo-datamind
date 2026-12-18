@@ -1590,7 +1590,7 @@ function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(
 function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.steps||[];const nres=(d.results||[]).length;
  if(d.anchor)d.anchor=dqAnchorWithResults(d.anchor,d.results); // 旧记录只沿用已保存的读表清单
  const coverage=d.answer_status;
- const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对'};
+ const stateLabel={answered:'已回答',partial:'部分回答',unanswered:'未回答',unconfirmed:'口径待核对',awaiting_choice:'待确认口径'};
  let html='';
  if(coverage){
   const label=coverage.basis==='plan'&&coverage.state==='answered'?'查询已执行':(stateLabel[coverage.state]||'待核对');
@@ -2178,7 +2178,7 @@ function vzChartOption(data,type,x,ys){const rows=data.rows||[];const cats=rows.
   const slices=rows.map(r=>({name:r[x],value:vzNumber(r[y])})).filter(slice=>slice.value!==null);
   return {tooltip:{trigger:'item'},legend:{type:'scroll',bottom:0,textStyle:{color:'#64748b'}},series:[{type:'pie',radius:['38%','66%'],stillShowZeroSum:false,data:slices,label:{color:'#475569'}}]};}
  const COLZ=['#4A5FF3','#38bdf8','#4ade80','#f4b13d','#e05377','#7c50e6'];
- return {grid:{top:34,left:52,right:20,bottom:40},legend:{textStyle:{color:'#64748b'},top:4},tooltip:{trigger:'axis'},
+ return {grid:{top:34,left:12,right:20,bottom:12,containLabel:true},legend:{textStyle:{color:'#64748b'},top:4},tooltip:{trigger:'axis'},
   xAxis:{type:'category',data:cats,...AX,axisLabel:{...AX.axisLabel,rotate:cats.length>10?35:0}},yAxis:{type:'value',...AX},
   series:ys.map((y,i)=>({name:y,type:type==='bar'?'bar':'line',data:rows.map(r=>vzNumber(r[y])),smooth:type!=='bar',
    areaStyle:type==='area'?{opacity:.15}:undefined,itemStyle:{color:COLZ[i%COLZ.length]}}))};}

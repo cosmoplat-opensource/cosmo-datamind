@@ -26,34 +26,23 @@ DATAMIND_WORKDIR="$demo_dir/workdir" DATAMIND_DB="$PWD/examples/demo_metrics.db"
 
 ## 本体文件清单
 
-下表列出 `workdir/` 随仓提供的 18 份构建结果。对象数和关系数取自各文件保存的列表。关系数包含不同审核状态的记录，不能作为已核实的连接条件数。实际参与查询的表和连接以结果中的 SQL 为准。
+下表列出 `workdir/` 随仓提供的 7 份构建结果。对象数和关系数取自各文件保存的列表。关系数包含不同审核状态的记录，不能作为已核实的连接条件数。实际参与查询的表和连接以结果中的 SQL 为准。
 
 | 文件 | 对象数 | 关系数 |
 | --- | ---: | ---: |
-| `built_01fd30.json` | 8 | 0 |
-| `built_04f7b1.json` | 1 | 0 |
-| `built_05c8d1.json` | 49 | 0 |
-| `built_198e50.json` | 115 | 267 |
 | `built_1f2ee6.json` | 9 | 10 |
-| `built_2510b2.json` | 22 | 16 |
 | `built_2d74f0.json` | 108 | 265 |
-| `built_564f1f.json` | 1 | 0 |
-| `built_7e80b6.json` | 108 | 122 |
 | `built_8c3354.json` | 16 | 13 |
 | `built_9c3fd1.json` | 19 | 16 |
 | `built_a3d790.json` | 108 | 119 |
-| `built_a50793.json` | 8 | 0 |
-| `built_ba33bb.json` | 19 | 24 |
 | `built_bd2fec.json` | 10 | 9 |
-| `built_be59bc.json` | 109 | 124 |
-| `built_f450b6.json` | 23 | 23 |
 | `built_qsdemo.json` | 6 | 6 |
 
 `demo_ir.json` 和 `app_ontology_ir.json` 分别保存演示本体和应用本体，不计入上表。`edits_demo.json` 与 `edits_built_1f2ee6.json` 保存对象别名的编辑示例。复核历史图谱时，先检查原来绑定的表和字段是否仍然存在。能打开一个构建结果，不代表当前数据库可以重现当时的查询。
 
 ## 历史记录与本地配置
 
-- `ont_chats.json`、`action_log.json`、`qa_feedback.json` 和 `ont_usage.json` 保存历史会话、动作记录、问答反馈和使用统计。`eval_results.json` 与 `skill_compare.json` 是历史评测和技能对比记录。部分记录来自旧版数据库，不宜据此判断当前数据或模型性能。
+- `ont_chats.json`、`action_log.json`、`qa_feedback.json` 和 `ont_usage.json` 保存本体对话、动作记录、问答反馈和使用统计，随仓提供的是空文件，试用时从零开始记录。`eval_results.json` 与 `skill_compare.json` 是历史评测和技能对比记录。部分记录来自旧版数据库，不宜据此判断当前数据或模型性能。
 - `ont_rules.json`、`qa_skills.json` 和 `action_types.json` 提供规则、问数技能与动作类型示例。内置的[本体构建技能](../skills_seed/ontology-semi-auto/SKILL.md)可在没有上游本体引擎时使用。
 - 服务地址、访问凭据和上传文件由部署人员在本机管理。演示时使用新的工作目录或示例副本，避免覆盖已有的会话和编辑。
 
