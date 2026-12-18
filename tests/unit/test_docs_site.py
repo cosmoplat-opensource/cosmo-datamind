@@ -119,7 +119,7 @@ def test_stage_replaces_old_output_and_writes_robots_with_sitemap(tmp_path, caps
         f"User-agent: *\nAllow: /\nSitemap: {site.SITE_URL}sitemap.xml\n")
     assert (out / site.GOOGLE_VERIFICATION_FILE).read_text(encoding="utf-8") == (
         f"google-site-verification: {site.GOOGLE_VERIFICATION_FILE}")
-    assert "staged 16 pages" in capsys.readouterr().out
+    assert "staged 20 pages" in capsys.readouterr().out
 
 
 def test_site_verification_meta_is_optional_and_injected_from_environment():

@@ -11,7 +11,7 @@
 [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**MCP 服务**](docs/guides/mcp-claude-code.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**MCP 服务**](docs/guides/mcp-clients.md) · [**常见问题**](docs/guides/faq.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 
@@ -89,6 +89,8 @@ COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。�
 docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
+想让构建结果在重建容器后还在，用仓库里的 [docker-compose.yml](docker-compose.yml)：`docker compose up -d`。
+
 打开 [http://127.0.0.1:8092](http://127.0.0.1:8092)，在“本体图谱”里选一个对象查看绑定的数据表，点击连线查看连接键与验证依据，再到“深度问数”提问。从源码构建镜像见[部署指南](INSTALL.md#用-docker-运行)。
 
 ### 从源码运行
@@ -135,7 +137,7 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 - `datamind`：`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
 - `datamind-build`：`list_build_sources`、`list_build_skills` 查看可用的数据源和构建技能，`start_build`、`wait_build`、`get_build` 发起和跟踪本体构建，`get_quality`、`review_queue` 查看质量和待复核项，`list_built_graphs` 列出已建图谱
 
-带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
+Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里接入 DataMind](docs/guides/mcp-clients.md)，带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
 
 ### 和只让模型写 SQL 相比
 
@@ -156,6 +158,7 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 | 方式 | 说明 |
 |---|---|
 | Docker | 上面的 `docker run`；镜像标签有 `latest`、`1.1` 和具体版本号，支持 amd64 与 arm64 |
+| Docker Compose | `docker compose up -d`，工作目录存在卷里，升级用 `docker compose pull && docker compose up -d` |
 | 源码 | 上面的步骤；`./start.sh` 后台运行 |
 | 对其他用户开放 | 工作台没有内置登录，需放在配置了身份认证和 TLS 的反向代理后面，见[部署指南](INSTALL.md)和[安全说明](SECURITY.md) |
 
@@ -173,7 +176,7 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 
 ## 参与和支持
 
-- 问题和建议：提 [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)；想上手贡献，可以从标了 [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 的开始，流程见[参与贡献](CONTRIBUTING.md)
+- 常见问题见 [FAQ](docs/guides/faq.md)；问题和建议提 [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)；想上手贡献，可以从标了 [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 的开始，流程见[参与贡献](CONTRIBUTING.md)
 - 后端用 Python 和 Flask，前端是原生 JavaScript。提交前运行 `python scripts/check.py --suite unit`，包括静态检查、单元测试、前端行为测试和 HTTP 回归；Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收耗时较长，CI 中改为在 Actions 页手动触发。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
 - 觉得有用，欢迎点个 Star
 

@@ -11,7 +11,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**MCP Server**](docs/guides/mcp-claude-code.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 
@@ -93,6 +93,8 @@ No clone needed:
 docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
+To keep what you build when the container is recreated, use the repository's [docker-compose.yml](docker-compose.yml): `docker compose up -d`.
+
 Open http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page. To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
 
 ### From source
@@ -139,7 +141,7 @@ Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools
 - `datamind`: `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
 - `datamind-build`: `list_build_sources` and `list_build_skills` show data sources and build skills, `start_build`, `wait_build` and `get_build` start and follow ontology builds, `get_quality` and `review_queue` show quality and items to review, and `list_built_graphs` lists built graphs
 
-For a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
+Setup for Claude Desktop, Codex and other clients is in [Connect DataMind to your MCP client](docs/guides/mcp-clients.en.md); for a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
 
 ### Compared with asking a model for SQL
 
@@ -160,6 +162,7 @@ Without a model, you can build ontologies, browse graphs, run read-only SQL, and
 | Option | Notes |
 |---|---|
 | Docker | The `docker run` above; tags `latest`, `1.1` and each version, for amd64 and arm64 |
+| Docker Compose | `docker compose up -d`; the work directory lives in a volume, and `docker compose pull && docker compose up -d` upgrades |
 | Source | The steps above; `./start.sh` runs it in the background |
 | Open to other users | There is no built-in login. Put it behind a reverse proxy with authentication and TLS; see [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md) |
 
@@ -169,7 +172,7 @@ Selected for the 2026 OSCAR "AI + Software" peak practice list, in the AI-native
 
 ## Contributing and support
 
-- Questions and ideas: open a [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues). To start contributing, pick one labelled [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22); see [CONTRIBUTING.md](CONTRIBUTING.md)
+- Common problems: [FAQ](docs/guides/faq.en.md). Questions and ideas: open a [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues). To start contributing, pick one labelled [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22); see [CONTRIBUTING.md](CONTRIBUTING.md)
 - The backend uses Python and Flask; the frontend is plain JavaScript. Run `python scripts/check.py --suite unit` before opening a pull request. It runs lint, type checks, unit tests, frontend behaviour tests and an isolated HTTP regression, and combined statement and branch coverage of production Python code must stay at or above 99%. Design decisions are recorded under [specs/decisions](specs/map.md); see also [ARCHITECTURE.md](ARCHITECTURE.md)
 - If the project is useful to you, a star helps others find it
 

@@ -6,7 +6,9 @@
 
 | 使用场景 | 操作说明 |
 | --- | --- |
-| 打开制造运营演示库，查看已建好的本体 | [首页启动命令](../../README.md#在本机运行) · [演示库、图谱与历史记录说明](../../examples/README-demo.md) |
+| 打开制造运营演示库，查看已建好的本体 | [首页启动命令](../../README.md#用起来) · [演示库、图谱与历史记录说明](../../examples/README-demo.md) |
+| 用 Docker Compose 运行，重建容器后保留构建结果 | [docker-compose.yml](../../docker-compose.yml) · [常见问题](../guides/faq.md) |
+| 把 DataMind 接到 Claude Code、Claude Desktop、Cursor、VS Code 或 Codex | [在各个 MCP 客户端里接入](../guides/mcp-clients.md) · [在 Claude Code 里通过 MCP 使用](../guides/mcp-claude-code.md) |
 | 从六张 SQLite 表建本体，核对月度毛利率 | [快速入门](../../QUICKSTART.md) · [示例 SQL](../../examples/sample_db.sql) |
 | 用业务文档辅助建模、给对象加中文别名、用自然语言问数 | [模型配置与问数教程](../TUTORIAL-llm-build-qa.md) |
 | 配置数据源、工作目录、服务端口和反向代理 | [安装部署](../../INSTALL.md) · [配置示例](../../.env.example) · [安全说明](../../SECURITY.md) |

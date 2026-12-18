@@ -105,6 +105,7 @@ docker build -t cosmo-datamind .
 docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind
 ```
 
+- 需要在重建容器后保留本体、上传的表和审计记录时，用仓库根目录的 `docker-compose.yml`：`docker compose up -d`，工作目录保存在卷 `datamind-workdir` 中，升级用 `docker compose pull && docker compose up -d`。
 - 换用自己的 SQLite 库时，挂载文件并设置 `DATAMIND_DB`，例如 `-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`。
 - 配置模型端点、外部数据库等，用 `-e` 或 `--env-file` 传入与 `.env.example` 相同的变量。不要把 `.env` 复制进镜像。
 - 容器内监听所有网卡，访问范围由 `-p` 的映射地址决定。服务只接受 `localhost` 与 `127.0.0.1` 作为 Host；用其他域名访问时，设置 `DATAMIND_TRUSTED_HOSTS` 或 `DATAMIND_PUBLIC_ORIGIN`，并按下文“生产部署”配置身份认证和 TLS。

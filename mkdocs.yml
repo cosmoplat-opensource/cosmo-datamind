@@ -63,7 +63,9 @@ nav:
   - 快速入门: QUICKSTART.md
   - 安装部署: INSTALL.md
   - 模型配置与问数教程: docs/TUTORIAL-llm-build-qa.md
+  - 常见问题: docs/guides/faq.md
   - 使用指南:
+      - 在各个 MCP 客户端里接入: docs/guides/mcp-clients.md
       - 在 Claude Code 里通过 MCP 使用: docs/guides/mcp-claude-code.md
       - 本体术语和指标口径: docs/guides/ontology-contracts.md
       - 字段标准、质量检查与指标溯源: docs/guides/field-governance.md
@@ -77,4 +79,6 @@ nav:
   - 入选与获奖: docs/awards/index.md
   - English:
       - Overview: en.md
+      - Connect your MCP client: docs/guides/mcp-clients.en.md
       - Use DataMind over MCP: docs/guides/mcp-claude-code.en.md
+      - FAQ: docs/guides/faq.en.md

@@ -1,0 +1,18 @@
+# docker compose up -d 之后打开 http://127.0.0.1:8092 。
+# 本体、上传的表和审计记录保存在卷 datamind-workdir 里，升级镜像或重建容器后仍在。
+# 升级：docker compose pull && docker compose up -d
+services:
+  datamind:
+    image: ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+    ports:
+      - "127.0.0.1:8092:8092"
+    volumes:
+      - datamind-workdir:/app/workdir
+      # 换用自己的 SQLite 库：取消下一行注释，并在 environment 里设置 DATAMIND_DB=/data/data.db
+      # - /path/to/data.db:/data/data.db:ro
+    # 模型端点、外部数据库等配置，变量与 .env.example 相同。不要把 .env 提交到仓库。
+    # env_file: .env
+    restart: unless-stopped
+
+volumes:
+  datamind-workdir:
