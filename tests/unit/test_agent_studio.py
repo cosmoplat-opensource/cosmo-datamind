@@ -288,3 +288,137 @@ def test_http_trial_without_an_engine_is_503(studio, monkeypatch):
     r = client.post(f"/api/studio/agents/{a['id']}/run", json={"q": "你好"})
     assert r.status_code == 503 and r.get_json()["code"] == "engine_unavailable"
     assert client.post(f"/api/studio/agents/{a['id']}/run", json={"q": " "}).status_code == 400
+
+
+# ── 覆盖补充:MCP 入口与进程内调用的分支 ──
+
+def test_search_docs_passes_graph_and_clamps_limit(monkeypatch):
+    sent = []
+    monkeypatch.setattr(M, "_http", lambda method, path, payload=None: (sent.append(path) or {"rendered": ""}, None))
+    assert M.call_tool("search_docs", {"q": "点检", "graph": "g1", "limit": "x"}) == ("知识库里没有找到相关内容。", False)
+    M.call_tool("search_docs", {"q": "点检", "limit": 99})
+    assert "graph=g1" in sent[0] and "limit=5" in sent[0] and "limit=10" in sent[1] and "graph" not in sent[1]
+    monkeypatch.setattr(M, "_http", lambda *a, **k: (None, "HTTP 404"))
+    assert M.call_tool("search_docs", {"q": "点检", "agent": "agent_abcdef123456"}) == ("HTTP 404", True)
+
+
+def test_agent_profile_retries_until_the_workbench_answers(monkeypatch):
+    replies = [(None, "DataMind 服务不可达"), (PROFILE_VIEW, None)]
+    profile, err = M.agent_profile("agent_abcdef123456", http=lambda *a: replies.pop(0), attempts=3, wait=0)
+    assert profile == PROFILE_VIEW and err == ""
+
+
+def test_scoped_server_passes_non_object_arguments_through_for_the_usual_error():
+    tools, call = M.scoped(PROFILE_VIEW)
+    assert call("search_concept", "工单") == ("工具参数必须为 JSON 对象", True)
+
+
+@pytest.mark.parametrize("agent,profile,expect_tools,title", [
+    ("", None, None, "DataMind 动作层"),
+    ("agent_abcdef123456", PROFILE_VIEW, ["search_concept", "search_docs"], "DataMind 智能体 x"),
+    ("agent_abcdef123456", None, [], "DataMind 智能体 agent_abcdef123456"),
+])
+def test_main_serves_the_full_or_scoped_tool_set(monkeypatch, agent, profile, expect_tools, title):
+    served = {}
+    monkeypatch.setenv("DATAMIND_AGENT", agent)
+    monkeypatch.setattr(M, "agent_profile", lambda agent_id: (profile, "" if profile else "不可达"))
+    monkeypatch.setattr(M, "serve", lambda service, name, tools, call: served.update(name=name, tools=[t["name"] for t in tools]))
+    M.main()
+    assert served["name"] == title
+    assert served["tools"] == (expect_tools if expect_tools is not None else [t["name"] for t in M.TOOLS])
+
+
+def test_in_process_tool_calls_surface_server_errors():
+    import server
+    data, err = server._agent_inproc_http("GET", "/api/studio/agents/agent_zzzzzzzz/profile")
+    assert data is None and err == "智能体不存在"
+    assert server._agent_inproc_http("GET", "/api/studio/agents/agent_zzzzzzzz/nothing-here") == (None, "HTTP 404")
+    data, err = server._agent_inproc_http("GET", "/api/studio/agents")
+    assert err is None and "options" in data
+
+
+def test_trial_engine_lookup_failure_means_no_engine(monkeypatch):
+    import sys
+    import server
+    monkeypatch.setitem(sys.modules, "agent_runtime", None)
+    assert server._agent_llm("sid", "prompt") is None
+
+
+@pytest.mark.parametrize("body,field", [
+    ({"description": 3}, "description"),
+    ({"tools": [], "knowledge": {"ontology": False}}, "tools"),
+    ({"knowledge": {"docs": "制度.md"}}, "knowledge"),
+])
+def test_more_invalid_specs(body, field):
+    with pytest.raises(AS.AgentSpecError) as e:
+        _agent(**body)
+    assert e.value.field == field
+
+
+def test_non_object_body_and_document_limit():
+    with pytest.raises(AS.AgentSpecError):
+        AS.normalize([], graphs=GRAPHS, docs=set(), agent_id="agent_abcdef123456", now=NOW)
+    many = {f"d{i}.md" for i in range(AS.MAX_DOCS + 1)}
+    with pytest.raises(AS.AgentSpecError) as e:
+        AS.normalize({"name": "x", "graph": "g1", "knowledge": {"docs": sorted(many)}},
+                     graphs=GRAPHS, docs=many, agent_id="agent_abcdef123456", now=NOW)
+    assert e.value.field == "knowledge"
+
+
+def test_prompt_with_description_and_few_tools_and_empty_docs():
+    a = _agent(description="给车间主任用", tools=["check_sql"], knowledge={"docs": [], "ontology": False})
+    p = AS.system_prompt(a, {"objects": [], "metrics": []})
+    assert "给车间主任用" in p and "check_sql" in p and "search_concept" not in p and "query_metric" not in p
+    a = _agent(knowledge={"docs": ["制度.md"], "ontology": False})
+    assert AS.knowledge_chunks(a, lambda n: "  ", []) == []
+    assert AS.search([], "x") == [] and AS.render_hits([]).startswith("知识库里没有找到")
+
+
+def test_run_records_non_string_tool_names_as_blocked():
+    a = _agent()
+    llm, _ = _llm({"tool": 3, "args": []}, {"answer": "a", "sources": "x"})
+    out = AS.run(a, "P", M.TOOLS, "q", llm, lambda *x: pytest.fail("不应执行"), json.loads)
+    assert out["steps"][0]["tool"] == "3" and out["steps"][0]["error"] and out["sources"] == []
+
+
+def test_http_missing_agents_limits_and_option_errors(studio, monkeypatch):
+    import bp_agents
+    client, graph, work = studio
+    for path in ("harness", "export"):
+        assert client.get(f"/api/studio/agents/agent_zzzzzzzz/{path}").status_code == 404
+    assert client.post("/api/studio/agents/agent_zzzzzzzz/delete").status_code == 404
+    assert client.post("/api/studio/agents/agent_zzzzzzzz/run", json={"q": "x"}).status_code == 404
+    assert client.get("/api/knowledge/search?q=x&agent=agent_zzzzzzzz").status_code == 404
+    a = _create(client, graph)
+    assert client.post(f"/api/studio/agents/{a['id']}/run", json={"q": "长" * 2001}).status_code == 400
+    assert client.get("/api/knowledge/search?q=" + "长" * 501).status_code == 400
+    assert client.get("/api/knowledge/search?q=x&graph=missing").status_code == 400
+    r = client.get("/api/knowledge/search?q=工单关闭&limit=2").get_json()
+    assert r["hits"] and r["hits"][0]["source"] == "制度.md"
+    monkeypatch.setattr(bp_agents, "MAX_AGENTS", 1)
+    assert client.post("/api/studio/agents", json={"name": "x", "graph": graph}).status_code == 409
+    (work / "agents.json").write_text("{}", encoding="utf-8")
+    assert client.get("/api/studio/agents").status_code == 503
+
+
+def test_brief_skips_malformed_metrics(monkeypatch):
+    import bp_agents
+    ir = {"objects": [{"cn": "工单"}, "坏对象"], "metric_layers": {"a": [{"name": "良品率", "status": "certified"}, "坏", {}], "b": 3}}
+    monkeypatch.setitem(bp_agents._DEPS, "load_graph", lambda k: ir)
+    monkeypatch.setitem(bp_agents._DEPS, "list_graphs", lambda: [{"id": "g1", "name": "生产"}, {"id": "", "name": "无键"},
+                                                                {"id": "g2", "available": False}])
+    brief, _ = bp_agents._brief({"graph": "g1"})
+    assert brief == {"graph_name": "生产", "objects": ["工单"], "metrics": [("良品率", "certified")]}
+
+
+def test_sql_rule_can_be_dropped_and_other_tools_get_no_injected_arguments():
+    a = _agent(guardrails={"actions": "propose", "sql_check": False})
+    assert "给用户的任何 SQL" not in AS.system_prompt(a, BRIEF)
+    calls = []
+    llm, _ = _llm({"tool": "list_actions", "args": {}}, {"answer": "a"})
+    AS.run(a, "P", M.TOOLS, "q", llm, lambda n, args: (calls.append(args) or ("x", False)), json.loads)
+    assert calls == [{}]
+
+
+def test_null_optional_text_is_treated_as_empty():
+    assert _agent(description=None)["description"] == ""

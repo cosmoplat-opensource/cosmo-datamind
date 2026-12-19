@@ -345,12 +345,13 @@ def scoped(profile):
     def call(name, args):
         if name not in names:
             return f"工具 {name} 未对该智能体开放。", True
-        args = dict(args) if isinstance(args, dict) else args
-        if isinstance(args, dict):
-            if name in _GRAPH_ARG_TOOLS:
-                args["graph"] = profile["graph"]
-            if name == "search_docs":
-                args["agent"] = profile["id"]
+        if not isinstance(args, dict):
+            return call_tool(name, args)
+        args = dict(args)
+        if name in _GRAPH_ARG_TOOLS:
+            args["graph"] = profile["graph"]
+        if name == "search_docs":
+            args["agent"] = profile["id"]
         return call_tool(name, args)
     return allowed, call
 
