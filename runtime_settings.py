@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 from pathlib import Path
+
+_LOG = logging.getLogger("datamind")
 
 ROOT = Path(__file__).resolve().parent
 PATH_DEFAULTS = {
@@ -54,6 +57,23 @@ def listen_port():
     except ValueError:
         return 8092
     return port if 1 <= port <= 65535 else 8092
+
+
+def int_env(name, default, minimum=1, maximum=None):
+    """整数环境变量。未设置或空白用默认值且不告警;写错或越界时记警告并回退,不夹到边界上。"""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    text = raw.strip()
+    try:
+        value = int(text)
+    except ValueError:
+        _LOG.warning("环境变量 %s=%r 不是整数,改用默认值 %s", name, text, default)
+        return default
+    if value < minimum or (maximum is not None and value > maximum):
+        _LOG.warning("环境变量 %s=%s 超出允许范围,改用默认值 %s", name, value, default)
+        return default
+    return value
 
 
 def _default_base():

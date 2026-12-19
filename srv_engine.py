@@ -21,6 +21,7 @@ import re
 import urllib.parse
 
 import store
+from runtime_settings import int_env
 from srv_context import WORK
 
 # ── 引擎回复语义(跨簇共用:deepqa / 本体 / 构建 / engine 自测都要判「这条回复其实是错误」)──
@@ -52,7 +53,7 @@ def _drv_order(cands=("openai", "hermes", "claude-code", "openclaw")):
     if pin in cands:
         # DR-091 固定引擎:只用指定引擎,失败时同一引擎重试,不改用其他模型。
         # 评测与对比实验要求全程同一个模型;此前接口偶发失败会退到其他引擎,混入别的模型的答案
-        return (pin,) * max(1, int(os.environ.get("DATAMIND_PIN_RETRIES") or 3))
+        return (pin,) * int_env("DATAMIND_PIN_RETRIES", 3)
     pref = os.environ.get("CLAW_DRIVER") or "hermes"
     if pref in cands:
         return (pref,) + tuple(d for d in cands if d != pref)
