@@ -45,7 +45,7 @@ def build(ir):
                                         "direction": "in", "status": r.get("status")})
     metrics_by_table: dict = {}
     for arr in ((ir or {}).get("metric_layers") or {}).values() if isinstance((ir or {}).get("metric_layers"), dict) else []:
-        for m in (arr or []):
+        for m in (arr if isinstance(arr, list) else []):
             if isinstance(m, dict) and m.get("table"):
                 metrics_by_table.setdefault(str(m["table"]).lower(), []).append(
                     {"name": m.get("name"), "status": m.get("status") or ("candidate" if m.get("candidate", True) else ""),

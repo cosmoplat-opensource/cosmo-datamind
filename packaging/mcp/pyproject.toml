@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cosmo-datamind-mcp"
-version = "1.1.4"
+version = "1.1.5"
 description = "MCP server for COSMO DataMind: look up business concepts and metric definitions, query certified metrics, and check agent-written SQL before it runs."
 readme = "README.md"
 license = "Apache-2.0"

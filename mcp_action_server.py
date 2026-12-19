@@ -6,6 +6,11 @@
   - list_actions       读:动作类型目录(参数 schema / 风险级)
   - invoke_action      写(唯一):保存决策记录 —— 低风险直接登记,高风险进入人工审批队列
   - get_action_status  读:跟踪动作记录及人工审批结果
+  - search_docs        读:检索知识库(上传文档 + 本体概念画像,DR-210)
+
+设置 DATAMIND_AGENT=<智能体 id> 时进入智能体模式(DR-210):启动时向 DataMind 读取该智能体的
+工具白名单与图谱,只列出、只接受白名单内的工具,图谱参数和知识库固定为该智能体的;读取失败时
+不开放任何工具。
 
 没有配置执行器的动作只保存决策记录(decision_capture),不写回业务系统;此时 executed
 表示决策已登记,不表示设备动作或业务修改已执行。部署方为动作配置了执行器时,低风险动作
@@ -21,6 +26,7 @@
 环境变量:DATAMIND_URL;未设时由 DATAMIND_HOST/DATAMIND_PORT 组合(缺省 localhost:8092)
 """
 import json
+import os
 import urllib as urllib
 
 from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _log, request_json, serve
@@ -153,6 +159,19 @@ TOOLS = [
                         "required": ["sql"], "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
+    # ── 知识库检索(DR-210):上传文档与本体概念画像分块后按 BM25 检索,结果带出处 ──
+    {
+        "name": "search_docs",
+        "title": "检索知识库",
+        "description": "在知识库里检索制度、设计文档、口径说明等文字依据,返回最相关的片段及出处(文件 · 章节)。智能体模式下只检索该智能体勾选的文档和本体概念;否则检索全部上传文档和指定图谱的概念。引用时写明出处。",
+        "inputSchema": {"type": "object",
+                        "properties": {"q": {"type": "string", "description": "要找的内容,业务词或问题片段"},
+                                       "limit": {"type": "integer", "description": "返回片段数,1–10,缺省 5"},
+                                       "graph": {"type": "string", "description": "图谱键,缺省为示例本体;智能体模式下忽略"},
+                                       "agent": {"type": "string", "description": "智能体 id,只检索它的知识库;智能体模式下由服务固定"}},
+                        "required": ["q"], "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
 ]
 
 
@@ -160,12 +179,14 @@ def _http(method, path, payload=None):
     return request_json(_SERVICE, BASE + path, method, payload, 15)
 
 
-def call_tool(name, args):
-    """→ (text, is_error)"""
+def call_tool(name, args, http=None):
+    """→ (text, is_error)。http(method, path, payload)→(data, err) 缺省走 DATAMIND_URL;
+    工作台试聊在进程内调用时传入自己的实现,工具语义与 MCP 客户端看到的完全一致。"""
+    req = http or _http
     if not isinstance(args, dict):
         return "工具参数必须为 JSON 对象", True
     if name == "list_actions":
-        d, err = _http("GET", "/api/actions")
+        d, err = req("GET", "/api/actions")
         if err: return err, True
         out = [f"动作类型 {len(d.get('types', []))} 个 · 待人批 {d.get('pending', 0)} · 已登记 {d.get('executed', 0)}",
                _catalog_note(d.get("execution")), ""]
@@ -182,7 +203,7 @@ def call_tool(name, args):
             return "动作 params 必须为 JSON 对象", True
         payload = {"action_id": args.get("action_id"), "params": params,
                    "operator": args.get("operator")}
-        d, err = _http("POST", "/api/action/invoke", payload)
+        d, err = req("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
         status = d.get("status", "unknown")
         if status == "pending":
@@ -201,7 +222,7 @@ def call_tool(name, args):
     if name == "get_action_status":
         action_id = str(args.get("id") or "").strip()
         if not action_id: return "参数 id 必填", True
-        d, err = _http("GET", "/api/action/log")
+        d, err = req("GET", "/api/action/log")
         if err: return err, True
         it = next((x for x in d.get("items", []) if x.get("id") == action_id), None)
         if not it: return f"未找到动作记录 {action_id}", True
@@ -231,14 +252,14 @@ def call_tool(name, args):
         q = str(args.get("q") or "").strip()
         if not q: return "参数 q 必填", True
         g = quote(str(args.get("graph") or "demo"))
-        d, err = _http("GET", f"/api/ont/profile?graph={g}&q={quote(q)}")
+        d, err = req("GET", f"/api/ont/profile?graph={g}&q={quote(q)}")
         if err: return err, True
         if not d.get("hits"): return "未命中任何概念;换一个业务词或先列出图谱对象。", False
         return "\n\n".join(d.get("rendered") or []), False
     if name in ("describe_metric", "query_metric"):
         from urllib.parse import quote
         g, n = quote(str(args.get("graph") or "demo")), quote(str(args.get("name") or ""))
-        d, err = _http("GET", f"/api/metric/contract?graph={g}&name={n}")
+        d, err = req("GET", f"/api/metric/contract?graph={g}&name={n}")
         if err: return err, True
         m = d.get("metric") or {}
         st = m.get("status") or "candidate"
@@ -255,7 +276,7 @@ def call_tool(name, args):
             return "\n".join(lines), False
         if st != "certified":
             return f"拒绝取数:指标「{m.get('name')}」状态为 {st},只有 certified 指标可对外取数;请先在 DataMind 由业务确认计算规则。", True
-        d2, err = _http("GET", f"/api/metric/quick?graph={g}&name={n}")
+        d2, err = req("GET", f"/api/metric/quick?graph={g}&name={n}")
         if err: return err, True
         rows = d2.get("data", {}).get("rows") or []
         head = [f"指标「{d2.get('metric')}」 单位:{d2.get('unit') or '-'} 计算规则:{d2.get('agg_note')} SQL:{d2.get('sql')}"]
@@ -264,18 +285,87 @@ def call_tool(name, args):
         payload = {"sql": str(args.get("sql") or "")}
         if args.get("graph"): payload["graphs"] = [str(args["graph"])]
         if isinstance(args.get("tables"), list): payload["tables"] = [str(t) for t in args["tables"]]
-        d, err = _http("POST", "/api/ont/check", payload)
+        d, err = req("POST", "/api/ont/check", payload)
         if err: return f"检查失败:{err}", True
         joins = "; ".join(f"{j['left']} = {j['right']}({j.get('relation') or '未经验证'})" for j in d.get("joins") or [])
         lines = ["通过" if d.get("ok") else "不通过:" + (d.get("reason") or "原因未知")]
         if d.get("tables"): lines.append("读到的表:" + "、".join(d["tables"]))
         if joins: lines.append("连接条件:" + joins)
         return "\n".join(lines), False
+    if name == "search_docs":
+        from urllib.parse import quote
+        q = str(args.get("q") or "").strip()
+        if not q: return "参数 q 必填", True
+        agent = str(args.get("agent") or "").strip()
+        path = f"/api/knowledge/search?q={quote(q)}&limit={_limit(args.get('limit'))}"
+        if agent: path += "&agent=" + quote(agent)
+        elif args.get("graph"): path += "&graph=" + quote(str(args["graph"]))
+        d, err = req("GET", path)
+        if err: return err, True
+        return d.get("rendered") or "知识库里没有找到相关内容。", False
     return f"未知工具:{name}", True
 
 
+def _limit(value):
+    try:
+        return max(1, min(int(value), 10))
+    except (TypeError, ValueError):
+        return 5
+
+
+# ── 智能体模式(DR-210):设置 DATAMIND_AGENT 后只开放该智能体的工具,图谱固定 ──
+_GRAPH_ARG_TOOLS = ("search_concept", "describe_metric", "query_metric", "check_sql")
+
+
+def agent_profile(agent_id, http=None, attempts=3, wait=1.0):
+    """读取智能体的工具白名单与图谱。读不到时返回 (None, 原因),调用方须拒绝开放任何工具。"""
+    import time
+    from urllib.parse import quote
+    err = ""
+    for i in range(attempts):
+        d, err = (http or _http)("GET", f"/api/studio/agents/{quote(agent_id)}/profile")
+        if not err and isinstance(d, dict) and isinstance(d.get("tools"), list) and d.get("graph"):
+            return d, ""
+        err = err or "智能体配置不完整"
+        if i + 1 < attempts:
+            time.sleep(wait)
+    return None, err
+
+
+def scoped(profile):
+    """→ (tools, call_tool):只含白名单工具;图谱参数与知识库强制为该智能体的。
+    profile 为 None 时不开放任何工具(失败即关闭),调用时说明原因。"""
+    if profile is None:
+        def refuse(name, args):
+            return "智能体配置读取失败，本服务未开放任何工具。请确认 DataMind 正在运行且 DATAMIND_AGENT 正确，然后重启 MCP 服务。", True
+        return [], refuse
+    allowed = [t for t in TOOLS if t["name"] in set(profile["tools"])]
+    names = {t["name"] for t in allowed}
+
+    def call(name, args):
+        if name not in names:
+            return f"工具 {name} 未对该智能体开放。", True
+        if not isinstance(args, dict):
+            return call_tool(name, args)
+        args = dict(args)
+        if name in _GRAPH_ARG_TOOLS:
+            args["graph"] = profile["graph"]
+        if name == "search_docs":
+            args["agent"] = profile["id"]
+        return call_tool(name, args)
+    return allowed, call
+
+
 def main():
-    serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool)
+    agent_id = (os.environ.get("DATAMIND_AGENT") or "").strip()
+    if not agent_id:
+        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool)
+        return
+    profile, err = agent_profile(agent_id)
+    if profile is None:
+        _log(f"智能体 {agent_id} 配置读取失败({err}),不开放任何工具")
+    tools, call = scoped(profile)
+    serve(_SERVICE, "DataMind 智能体 " + ((profile or {}).get("name") or agent_id), tools, call)
 
 
 if __name__ == "__main__":

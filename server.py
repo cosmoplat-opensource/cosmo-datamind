@@ -13189,6 +13189,60 @@ from bp_semantic import bp_semantic as _bp_semantic, configure_semantic as _conf
 _configure_semantic(load_graph=_read_blueprint_graph, default_graph=_active_graph_key)
 app.register_blueprint(_bp_semantic)
 
+# ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
+from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402
+_AGENT_DOC_SKIP = ("png", "jpg", "jpeg", "gif", "svg", "wav", "mp3", "mp4", "zip")
+
+
+def _agent_docs():
+    names = [os.path.basename(p)[8:] for p in glob.glob(os.path.join(WORK, "uploads_*"))]
+    return [n for n in names if n and n.rsplit(".", 1)[-1].lower() not in _AGENT_DOC_SKIP]
+
+
+def _agent_llm(sid, prompt):
+    """试聊用的模型调用:按引擎优先序取第一个可用的;一个都没有时返回 None。"""
+    try:
+        from agent_runtime import available, get_runtime
+        engines = available()
+    except Exception:
+        return None
+    for driver in _drv_order():
+        if driver in engines:
+            return get_runtime(driver).run_turn(sid, prompt, timeout=110)
+    return None
+
+
+def _agent_inproc_http(method, path, payload=None):
+    """试聊的工具调用走进程内请求,与 MCP 客户端经 HTTP 调到的是同一组路由和守卫。"""
+    with app.test_client() as client:
+        resp = client.open(path, method=method, json=payload, base_url="http://localhost")
+    data = resp.get_json(silent=True)
+    if resp.status_code >= 400:
+        msg = data.get("error") if isinstance(data, dict) else None
+        if isinstance(msg, dict):
+            msg = msg.get("message")
+        return None, (str(msg)[:200] if msg else f"HTTP {resp.status_code}")
+    return data, None
+
+
+def _agent_tool(name, args):
+    import mcp_action_server
+    return mcp_action_server.call_tool(name, args, http=_agent_inproc_http)
+
+
+def _agent_graph_rows():
+    return graphs().get_json()
+
+
+import mcp_transport as _mcp_transport  # noqa: E402
+_configure_agents(store_path=lambda: os.path.join(WORK, "agents.json"), write_json=lambda path, value: _atomic_json(path, value),
+                  write_lock=_WRITE_LOCK, list_graphs=_agent_graph_rows,
+                  load_graph=lambda k: None if _bad_gkey(k) else (load_ir_edited(k) or load_ir(k)),
+                  list_docs=_agent_docs, read_doc=lambda n: _read_asset_text(n, cap=LONG_DOC_CAP),
+                  run_llm=_agent_llm, call_tool=_agent_tool, extract_json=llm_json.extract,
+                  mcp_version=_mcp_transport.__version__)
+app.register_blueprint(_bp_agents)
+
 # DR-145 / DR-146: independent robotics routes; no migration from catalog GETs.
 def _robotics_legacy_catalog():
     entries = {row["id"]: {"key": row["id"], "name": row["name"]} for row in graphs().get_json()}

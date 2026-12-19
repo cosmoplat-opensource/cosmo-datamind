@@ -67,6 +67,7 @@ nav:
   - 使用指南:
       - 在各个 MCP 客户端里接入: docs/guides/mcp-clients.md
       - 在 Claude Code 里通过 MCP 使用: docs/guides/mcp-claude-code.md
+      - 用智能体工坊搭业务智能体: docs/guides/agent-studio.md
       - 本体术语和指标口径: docs/guides/ontology-contracts.md
       - 字段标准、质量检查与指标溯源: docs/guides/field-governance.md
       - 治理台账与变更影响分析: docs/guides/governance-review.md
@@ -81,4 +82,5 @@ nav:
       - Overview: en.md
       - Connect your MCP client: docs/guides/mcp-clients.en.md
       - Use DataMind over MCP: docs/guides/mcp-claude-code.en.md
+      - Build agents in the agent studio: docs/guides/agent-studio.en.md
       - FAQ: docs/guides/faq.en.md

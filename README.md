@@ -134,10 +134,12 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 
 工作台不在 `http://localhost:8092` 时设置环境变量 `DATAMIND_URL`。两个服务的工具：
 
-- `datamind`：`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
+- `datamind`：`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`search_docs` 检索上传文档和本体概念，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
 - `datamind-build`：`list_build_sources`、`list_build_skills` 查看可用的数据源和构建技能，`start_build`、`wait_build`、`get_build` 发起和跟踪本体构建，`get_quality`、`review_queue` 查看质量和待复核项，`list_built_graphs` 列出已建图谱
 
 Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里接入 DataMind](docs/guides/mcp-clients.md)，带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
+
+想给某个业务角色配一个只开放部分工具、带专属知识库的智能体，用工作台里的智能体工坊，见[用智能体工坊搭业务智能体](docs/guides/agent-studio.md)。
 
 ### 和只让模型写 SQL 相比
 

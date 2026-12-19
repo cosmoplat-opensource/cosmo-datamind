@@ -54,6 +54,8 @@ PAGES = {
     "docs/guides/mcp-clients.en.md": "docs/guides/mcp-clients.en.md",
     "docs/guides/faq.md": "docs/guides/faq.md",
     "docs/guides/faq.en.md": "docs/guides/faq.en.md",
+    "docs/guides/agent-studio.md": "docs/guides/agent-studio.md",
+    "docs/guides/agent-studio.en.md": "docs/guides/agent-studio.en.md",
     "docs/guides/ontology-contracts.md": "docs/guides/ontology-contracts.md",
     "docs/guides/field-governance.md": "docs/guides/field-governance.md",
     "docs/guides/governance-review.md": "docs/guides/governance-review.md",

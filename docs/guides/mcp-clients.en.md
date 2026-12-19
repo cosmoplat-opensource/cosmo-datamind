@@ -95,7 +95,9 @@ Any client that supports the stdio transport works: the command is `uvx` and the
 
 - **The client cannot find `uvx`**: desktop apps may not see your shell's `PATH`. Run `which uvx` in a terminal and use the full path it prints as the command.
 - **Tools answer `DataMind 服务不可达` (service unreachable)**: the workbench is not running, or `DATAMIND_URL` is wrong. Opening that address in a browser should show the workbench.
-- **Pin a version**: replace `cosmo-datamind-mcp` with `cosmo-datamind-mcp==1.1.4`.
+- **Pin a version**: replace `cosmo-datamind-mcp` with `cosmo-datamind-mcp==1.1.5`.
 - **Can an agent approve an action or certify a metric?** No. The tools can propose and read; approval and certification happen only in the UI, by a person, and high-risk actions wait in a human approval queue.
+
+- **Expose only some tools to an agent**: build an agent in the workbench's agent studio and add the `DATAMIND_AGENT` environment variable when registering; the server then exposes only the tools that agent selected. See [Build business agents in the agent studio](agent-studio.en.md).
 
 More in the [FAQ](faq.en.md).
