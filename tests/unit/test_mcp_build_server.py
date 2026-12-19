@@ -213,6 +213,14 @@ class TestRenderers:
             text, err = mcp.call_tool(tool, {})
             assert err and "不可达" in text
 
+    @pytest.mark.parametrize("tool", ["get_quality", "review_queue"])
+    @pytest.mark.parametrize("args", [{}, {"graph": ""}, {"graph": "   "}, {"graph": "\t"}])
+    def test_quality_and_review_tools_reject_blank_graph_without_http(self, monkeypatch, tool, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({}, None))
+        text, err = mcp.call_tool(tool, args)
+        assert err is True and text == "参数 graph 必填" and not calls
+
 
 class TestLogSanitization:
     def test_control_characters_are_stripped(self, capsys):

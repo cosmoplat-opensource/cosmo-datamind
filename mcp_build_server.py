@@ -370,12 +370,16 @@ def call_tool(name, args):
                 return text, is_err
     if name == "get_quality":
         g = str(args.get("graph") or "").strip()
+        if not g:
+            return "参数 graph 必填", True
         d, err = _http("POST", "/api/build/quality", {"graph": g})
         if err:
             return err, True
         return _render_quality(d)
     if name == "review_queue":
         g = str(args.get("graph") or "").strip()
+        if not g:
+            return "参数 graph 必填", True
         d, err = _http("GET", "/api/ont/review?graph=" + urllib.parse.quote(g))
         if err:
             return err, True
