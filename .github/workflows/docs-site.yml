@@ -65,6 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -73,3 +74,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+      # 发布后把站点地图里的网址提交给 IndexNow(Bing、Yandex 等共用)。
+      # 密钥文件由 build_docs_site.py 写进站点根目录；提交失败只记警告，不影响发布。
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+      - name: 通知搜索引擎(IndexNow)
+        continue-on-error: true
+        run: python3 scripts/indexnow_ping.py

@@ -32,6 +32,9 @@ DEFAULT_OUT = ROOT / ".site-src"
 # Google Search Console HTML-file verification for SITE_URL. The token is public by design
 # (anyone can fetch the file); the Bing code is the default of BING_SITE_VERIFICATION in mkdocs.yml.
 GOOGLE_VERIFICATION_FILE = "googlefdaed46da297ec41.html"
+# IndexNow key (Bing, Yandex and others). Also public by design: the engines fetch
+# SITE_URL/<key>.txt to confirm that URL submissions come from the site owner.
+INDEXNOW_KEY = "efb324fd3592230fdfd5e45f03ac1cd6"
 
 # Repository path -> path inside the site. Order does not matter; the nav lives in mkdocs.yml.
 PAGES = {
@@ -127,6 +130,7 @@ def stage(out: Path = DEFAULT_OUT, root: Path = ROOT) -> list[str]:
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}sitemap.xml\n", encoding="utf-8")
     (out / GOOGLE_VERIFICATION_FILE).write_text(
         f"google-site-verification: {GOOGLE_VERIFICATION_FILE}", encoding="utf-8")
+    (out / f"{INDEXNOW_KEY}.txt").write_text(INDEXNOW_KEY, encoding="utf-8")
     return sorted(PAGES.values())
 
 
