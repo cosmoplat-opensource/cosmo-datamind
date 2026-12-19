@@ -242,3 +242,15 @@ def test_check_sql_upstream_errors_are_tool_errors(monkeypatch):
     monkeypatch.setattr(mcp, "_http", lambda *a, **k: (None, "DataMind 服务不可达"))
     text, err = mcp.call_tool("check_sql", {"sql": "SELECT 1"})
     assert err and "不可达" in text
+
+
+def test_status_not_found_with_truncated_log_hints_at_200_record_window(monkeypatch):
+    monkeypatch.setattr(mcp, "_http", lambda *a, **k: ({"items": [], "truncated": True}, None))
+    text, err = mcp.call_tool("get_action_status", {"id": "old1"})
+    assert err is True and "old1" in text and "200" in text and "可能在最近 200 条之外" in text
+
+
+def test_status_not_found_without_truncation_stays_plain(monkeypatch):
+    monkeypatch.setattr(mcp, "_http", lambda *a, **k: ({"items": [], "truncated": False}, None))
+    text, err = mcp.call_tool("get_action_status", {"id": "nope"})
+    assert err is True and text == "未找到动作记录 nope"
