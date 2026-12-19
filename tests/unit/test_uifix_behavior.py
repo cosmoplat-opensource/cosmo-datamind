@@ -7,6 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
+    "action_log_csv_escapes_formula_prefixes",
     "viewing_the_unfinished_attempt_keeps_progress_polling",
     "starting_a_run_resets_the_attempt_toggle",
     "a_stale_attempt_reply_is_dropped_after_the_page_reloads",
