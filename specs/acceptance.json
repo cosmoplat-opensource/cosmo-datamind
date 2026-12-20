@@ -5392,6 +5392,63 @@
         "tests/unit/test_docs_site.py::test_pages_workflow_builds_strictly_on_prs_and_deploys_only_from_master",
         "tests/unit/test_docs_site.py::test_docs_requirements_are_pinned_and_kept_out_of_service_requirements"
       ]
+    },
+    {
+      "id": "MCP-READY-01",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "MCP 的 initialize 结果带 instructions：动作服务按实际开放的工具说明推荐顺序和唯一的写操作，不提没开放的工具；构建服务说明构建顺序和状态边界；不提供说明时不出现该字段。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_initialize_carries_instructions_only_when_given",
+        "tests/unit/test_mcp_readiness.py::test_action_instructions_name_the_order_and_the_only_write",
+        "tests/unit/test_mcp_readiness.py::test_build_instructions_cover_every_build_tool_and_the_status_boundary",
+        "tests/unit/test_agent_studio.py::test_main_serves_the_full_or_scoped_tool_set"
+      ]
+    },
+    {
+      "id": "MCP-READY-02",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "check_readiness 第一行给出 ready=true 或 false；数据源读不了、没有表、图谱不存在或没有对象都是阻断项并写明处理办法；服务不可达时只报这一项；探查读取失败列为无法核实且不报就绪；没有 certified 指标只列为限制；智能体模式下图谱固定为该智能体的图谱。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_a_ready_deployment_says_so_on_the_first_line",
+        "tests/unit/test_mcp_readiness.py::test_a_graph_over_an_unreadable_source_is_not_ready",
+        "tests/unit/test_mcp_readiness.py::test_an_empty_source_and_an_empty_graph_are_blockers",
+        "tests/unit/test_mcp_readiness.py::test_an_unreachable_service_is_one_blocker_and_nothing_else_is_probed",
+        "tests/unit/test_mcp_readiness.py::test_a_graph_of_another_source_is_a_blocker",
+        "tests/unit/test_mcp_readiness.py::test_what_cannot_be_checked_is_not_reported_as_ready",
+        "tests/unit/test_mcp_readiness.py::test_no_certified_metric_limits_query_metric_but_does_not_block",
+        "tests/unit/test_mcp_readiness.py::test_readiness_runs_against_the_real_application_in_process",
+        "tests/unit/test_mcp_readiness.py::test_agent_mode_pins_the_graph_of_readiness"
+      ]
+    },
+    {
+      "id": "MCP-READY-03",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "query_metric 最后一行给出返回行数和 truncated 标记；只列出部分行或服务端已截断时为 true，并提醒不能据此给出排名、总数或全部类结论。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_query_metric_states_whether_the_rows_are_complete"
+      ]
+    },
+    {
+      "id": "MCP-READY-04",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "两个 MCP 服务的每个工具请求的方法和路径都能在 Flask 路由表里匹配到。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_every_route_an_mcp_tool_calls_exists_in_the_application"
+      ]
+    },
+    {
+      "id": "MCP-READY-05",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "CI 在 Python 3.10 下打出 MCP 的 wheel，装进仓库外的干净虚拟环境，两个入口的工具列表与源码一致且握手带说明。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_wheel_smoke_accepts_matching_entry_points_and_names_any_mismatch",
+        "tests/unit/test_mcp_readiness.py::test_ci_installs_the_wheel_outside_the_repository_on_python_3_10"
+      ]
     }
   ],
   "planned_requirements": []

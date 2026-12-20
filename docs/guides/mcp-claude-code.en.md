@@ -8,7 +8,7 @@ Both servers use only the Python standard library. They call a running DataMind 
 
 | File | Tools | Purpose |
 | --- | --- | --- |
-| `mcp_action_server.py` | `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `list_actions`, `invoke_action`, `get_action_status` | Look up the ontology and metrics, check SQL before it runs, record proposed actions |
+| `mcp_action_server.py` | `check_readiness`, `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `search_docs`, `list_actions`, `invoke_action`, `get_action_status` | Check readiness, look up the ontology and metrics, check SQL before it runs, search documents, record proposed actions |
 | `mcp_build_server.py` | `list_build_sources`, `start_build`, `get_build`, `wait_build`, `get_quality`, `review_queue`, and more | Start ontology builds, follow progress, read the review queue |
 
 ## 1. Start DataMind
@@ -39,7 +39,21 @@ claude mcp add datamind-build -- python3 "$PWD/mcp_build_server.py"
 
 If DataMind is not on `http://localhost:8092`, pass the address with `-e DATAMIND_URL=http://host:port`. Run `/mcp` inside Claude Code to confirm `datamind` is connected. Other MCP clients use the same command (`uvx cosmo-datamind-mcp`, or `python3` plus the absolute script path) and the optional `DATAMIND_URL` variable.
 
-## 3. Look up a concept
+On connect, both servers tell the agent the recommended call order, and which tool writes, in the `initialize` handshake.
+
+## 3. Check readiness first
+
+An ontology can look fine while its data source cannot be read. Metric queries and SQL checks then fail only when called, and an empty answer is easy to mistake for a misunderstood question. Have the agent call `check_readiness` first. On the sample database it returns:
+
+```text
+结论:ready=true(可以开始问数)
+服务可达:是 · 数据源可读:是 · 图谱「demo」存在:是(对象 108 个) · certified 指标:0 个
+限制:没有 certified 指标:query_metric 无法取数;describe_metric 仍可查看规则,计算规则须由业务在 DataMind 确认
+```
+
+The first line is always `ready=true` or `ready=false`. Each blocker says how to fix it. A probe that fails to read is listed as unverified, and then the result is not `ready=true` either.
+
+## 4. Look up a concept
 
 Ask "Which table holds product lines in DataMind, and what is it related to?" Claude Code calls `search_concept` with `{"q": "产品线"}`:
 
@@ -52,7 +66,7 @@ Ask "Which table holds product lines in DataMind, and what is it related to?" Cl
 
 The object `dim_product_line` has columns `prod_line_id` and `prod_line_name`, and `dim_product` belongs to it. `[verified]` means the relationship was checked against the data: every foreign key value exists in the referenced table, and the referenced key has no duplicates.
 
-## 4. Read a metric definition
+## 5. Read a metric definition
 
 Ask "How is actual gross margin calculated?" `describe_metric` returns (shortened):
 
@@ -70,7 +84,7 @@ The ratio sums numerator and denominator separately, and the status is `candidat
 
 This is deliberate. Only a person can certify a metric, in DataMind's ontology review page; no MCP tool can change a status. Once certified, `query_metric` compiles SQL from the registered definition and runs it read-only.
 
-## 5. Check SQL before running it
+## 6. Check SQL before running it
 
 When Claude Code writes its own SQL, ask it to call `check_sql` first. Sales by product line, joined order → product → product line:
 
@@ -103,7 +117,7 @@ When querying DataMind: find objects with search_concept and definitions with de
 pass any SQL you write to check_sql before running it, and rewrite it if the check fails.
 ```
 
-## 6. Actions and approval
+## 7. Actions and approval
 
 `invoke_action` is the only write in this server. It records a proposed decision, such as moving an order's due date. Low-risk actions are recorded directly; high-risk ones go to a human approval queue in DataMind's action center. Agents can propose but cannot approve. Unless an executor is configured for the action, nothing is written back to business systems.
 
