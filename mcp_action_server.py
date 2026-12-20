@@ -229,7 +229,11 @@ def call_tool(name, args, http=None):
         d, err = req("GET", "/api/action/log")
         if err: return err, True
         it = next((x for x in d.get("items", []) if x.get("id") == action_id), None)
-        if not it: return f"未找到动作记录 {action_id}", True
+        if not it:
+            if d.get("truncated"):
+                return (f"未在最近的动作记录中找到 {action_id}:接口只返回最近 200 条已了结记录"
+                        "(及全部未了结记录),该记录可能在最近 200 条之外,请在 DataMind 动作中心核对。"), True
+            return f"未找到动作记录 {action_id}", True
         status = it.get("status") or "unknown"
         lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
                  f"发起人:{it.get('operator')} 时间:{it.get('ts')}",

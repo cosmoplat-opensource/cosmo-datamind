@@ -54,7 +54,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, redirect, request
 
-from runtime_settings import configured_path, service_url
+from runtime_settings import configured_path, int_env, service_url
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,7 +66,7 @@ DATAMIND = service_url()
 MCP_SERVER = os.environ.get("DATAMIND_MCP_SERVER", str(ROOT / "mcp_build_server.py"))
 ORGANIZATION = os.environ.get("DATAMIND_ATH_ORGANIZATION", "COSMO DataMind")
 PROJECT_URL = os.environ.get("DATAMIND_ATH_PROJECT_URL", "https://github.com/cosmoplat-opensource/cosmo-datamind")
-PORT = int(os.environ.get("DATAMIND_ATH_PORT", "8093"))
+PORT = int_env("DATAMIND_ATH_PORT", 8093, maximum=65535)
 GATEWAY = os.environ.get("ATH_GATEWAY_URL", "http://localhost:3000").rstrip("/")
 AUTHORIZE_PARAMS = ("response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge",
                     "code_challenge_method", "resource")
