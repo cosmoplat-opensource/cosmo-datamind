@@ -146,6 +146,8 @@ Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools
 
 Setup for Claude Desktop, Codex and other clients is in [Connect DataMind to your MCP client](docs/guides/mcp-clients.en.md); for a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).
 
+Instructions written for agents are in [skills/](skills/README.md) (in Chinese): three skills for setup, querying with validation, and ontology building and review. They give the call order, which statuses can back an answer, and when to refuse.
+
 To give a business role its own agent with a subset of tools and its own knowledge base, use the agent studio in the workbench; see [Build business agents in the agent studio](docs/guides/agent-studio.en.md).
 
 ### Compared with asking a model for SQL

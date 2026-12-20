@@ -65,6 +65,7 @@
 
 ### 设计决定
 
+- [DR-213 · 给使用方智能体的 skills，并自动核对 skill 和接入文档里提到的东西](decisions/DR-213-consumer-agent-skills.md)（accepted；implemented）
 - [DR-212 · MCP 握手说明调用顺序，新增就绪检查，取数结果标明截断](decisions/DR-212-mcp-instructions-and-readiness.md)（accepted；implemented）
 - [DR-211 · 动作结论统一给出，MCP 用到的接口报错带稳定代码](decisions/DR-211-action-outcome-and-error-codes.md)（accepted；implemented）
 - [DR-210 · 智能体工坊：用本体、MCP 工具白名单、知识库检索和护栏搭业务智能体](decisions/DR-210-agent-studio.md)（accepted；implemented）

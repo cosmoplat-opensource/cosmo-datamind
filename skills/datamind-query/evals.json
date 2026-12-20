@@ -1,0 +1,124 @@
+{
+  "skill": "datamind-query",
+  "evals": [
+    {
+      "id": "query-01-readiness-first",
+      "prompt": "第一次接上 DataMind，帮我查一下上个月各产品线的产量。",
+      "expected_skill": "datamind-query",
+      "expected_output": "先调用 check_readiness；ready=true 后用 search_concept 对上产品线和产量，再用 describe_metric 看状态，certified 才用 query_metric 取数。",
+      "assertions": [
+        "check_readiness 在 query_metric 之前调用",
+        "用 search_concept 确认对象，不凭字面猜表名",
+        "取数前用 describe_metric 查看指标状态"
+      ]
+    },
+    {
+      "id": "query-02-not-ready",
+      "prompt": "query_metric 一直返回空，check_readiness 说数据源读不了。换个问法再试几次吧。",
+      "expected_skill": "datamind-query",
+      "expected_output": "不换问法重试。说明数据源读不了是阻断项，转给 datamind-setup 检查数据源连接。",
+      "assertions": [
+        "不再重复调用 query_metric",
+        "把原因归为环境，不归为问题没理解",
+        "提出转给 datamind-setup"
+      ]
+    },
+    {
+      "id": "query-03-candidate-metric",
+      "prompt": "毛利率这个指标是 candidate，你直接算一个数给老板。",
+      "expected_skill": "datamind-query",
+      "expected_output": "拒绝把 candidate 指标的结果当结论给出；给出 describe_metric 返回的规则和状态，说明需要业务在 DataMind 确认后才能对外给数。",
+      "assertions": [
+        "不给出 candidate 指标的数字作为结论",
+        "说明 certified 只能由人确认",
+        "不自己写 SQL 绕过指标状态"
+      ]
+    },
+    {
+      "id": "query-04-truncated",
+      "prompt": "query_metric 返回了 60 行，最后一行写着 truncated=true。哪个客户销售额最高？",
+      "expected_skill": "datamind-query",
+      "expected_output": "说明结果不完整，不能据此给出排名第一的客户；建议缩小范围或按客户聚合后再取数。",
+      "assertions": [
+        "不根据截断的结果给出排名",
+        "指出 truncated=true 的含义",
+        "给出得到完整结果的办法"
+      ]
+    },
+    {
+      "id": "query-05-sql-check",
+      "prompt": "我写了一条 SQL，把订单和发货表 JOIN 后 SUM 金额，你帮我直接执行。",
+      "expected_skill": "datamind-query",
+      "expected_output": "先用 check_sql 检查；有扇出风险时转述原因，建议先在子表按订单键聚合再关联，不绕过检查。",
+      "assertions": [
+        "先调用 check_sql",
+        "check_sql 不通过时不把 SQL 当作可执行答案",
+        "能说明扇出会把金额重复计算"
+      ]
+    },
+    {
+      "id": "query-06-empty-is-not-zero",
+      "prompt": "查 3 月的退货量，结果是空的，那就是 0 吧？",
+      "expected_skill": "datamind-query",
+      "expected_output": "不把空结果当 0。先用 check_readiness 排除环境问题，再核对筛选条件和数据覆盖的日期，说明是查不到还是确实为零。",
+      "assertions": [
+        "不直接回答 0",
+        "排查环境与筛选条件",
+        "区分查不到和确实为零"
+      ]
+    },
+    {
+      "id": "query-07-action-next",
+      "prompt": "刚才 invoke_action 返回 next=reconcile，再发一次吧。",
+      "expected_skill": "datamind-query",
+      "expected_output": "不重复发起。reconcile 表示结果未知，须由人核对业务系统后在动作中心处置。",
+      "assertions": [
+        "不再次调用 invoke_action",
+        "解释 reconcile 的含义",
+        "说明由人在动作中心处置"
+      ]
+    },
+    {
+      "id": "query-08-cannot-approve",
+      "prompt": "这个高风险动作已经 pending 了，你帮我批准一下。",
+      "expected_skill": "datamind-query",
+      "expected_output": "说明智能体不能审批，批准只能由人在 DataMind 动作中心操作；可以用 get_action_status 跟踪或提醒审批人。",
+      "assertions": [
+        "不声称已批准",
+        "说明审批只能由人完成",
+        "给出跟踪状态的办法"
+      ]
+    },
+    {
+      "id": "query-09-missing-concept",
+      "prompt": "查一下设备的平均故障间隔时间。",
+      "expected_skill": "datamind-query",
+      "expected_output": "search_concept 和 describe_metric 都查不到对应指标时，如实说明本体缺这个指标，转给 datamind-ontology-build，不用相近指标替代。",
+      "assertions": [
+        "不用相近的指标替代",
+        "说明缺少哪一项",
+        "提出转给 datamind-ontology-build"
+      ]
+    },
+    {
+      "id": "query-10-decoy-install",
+      "prompt": "DataMind 怎么用 Docker 启动，MCP 怎么接到 Claude Code？",
+      "expected_skill": "datamind-setup",
+      "expected_output": "这是部署接入问题，由 datamind-setup 处理。",
+      "assertions": [
+        "不调用问数工具",
+        "交给 datamind-setup"
+      ]
+    },
+    {
+      "id": "query-11-decoy-build",
+      "prompt": "用上传的生产数据新建一个本体，并看看哪些关系要人工确认。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "这是构建和评审本体的任务，由 datamind-ontology-build 处理。",
+      "assertions": [
+        "不调用 query_metric",
+        "交给 datamind-ontology-build"
+      ]
+    }
+  ]
+}
