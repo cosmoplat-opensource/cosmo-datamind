@@ -123,6 +123,8 @@ def test_server_json_matches_package():
     # initialize 返回的 serverInfo.version 与包版本同源,避免发版后仍报旧版本(#22)
     import mcp_transport
     assert mcp_transport.__version__ == version
+    root = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^version = "(.+)"$', root, re.M).group(1) == version     # 仓库版本与发布版本同号
     assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL"]
     for script in re.findall(r'^[\w-]+ = "cosmo_datamind_mcp\.cli:(\w+)"$', pyproject, re.M):
         assert hasattr(_load_cli(), script)

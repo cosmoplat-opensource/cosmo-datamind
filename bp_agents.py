@@ -80,7 +80,8 @@ def _brief(agent):
     names = {g["id"]: g["name"] for g in _graph_options()}
     objs = [o.get("cn") or o.get("name") or "" for o in (ir.get("objects") or []) if isinstance(o, dict)]
     metrics = []
-    layers = ir.get("metric_layers") if isinstance(ir.get("metric_layers"), dict) else {}
+    raw_layers = ir.get("metric_layers")
+    layers: dict = raw_layers if isinstance(raw_layers, dict) else {}
     for arr in layers.values():
         for m in arr if isinstance(arr, list) else []:
             if isinstance(m, dict) and m.get("name"):

@@ -7,6 +7,7 @@ Reports stay in .check-results; the server and runtime workdir are always cleane
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,14 @@ def unit_command(py, reports, workers):
     return command
 
 
+def missing_parallel_plugins(workers):
+    """并行跑单元测试要用的 pytest 插件里,当前环境缺少哪些。串行(workers=1)只要覆盖率插件。"""
+    needed = {"pytest_cov": "pytest-cov"}
+    if workers > 1:
+        needed["xdist"] = "pytest-xdist"
+    return [package for module, package in needed.items() if importlib.util.find_spec(module) is None]
+
+
 def run_check(name, args, env, reports, results):
     start = time.monotonic()
     # Hosted runners also verify the complete RDF build and validation paths under coverage.
@@ -114,6 +123,9 @@ def main():
     args = ap.parse_args()
     if (args.unit_shard or args.combine_unit) and args.suite != "unit":
         ap.error("partition options require --suite unit")
+    if args.suite in ("unit", "all") and not args.combine_unit and (missing := missing_parallel_plugins(args.workers)):
+        # 否则 pytest 只报 unrecognized arguments: -n,看不出是开发依赖没装全
+        ap.error("missing " + ", ".join(missing) + "; run: python -m pip install -r requirements-dev.txt")
     reports = args.report_dir.resolve()
     reports.mkdir(parents=True, exist_ok=True)
     results = []
