@@ -5112,6 +5112,64 @@
         "tests/unit/test_mcp_package.py::test_help_shows_registration_without_loading_server",
         "tests/unit/test_mcp_package.py::test_entry_points_log_then_serve"
       ]
+    },
+    {
+      "id": "AGS-01",
+      "decision": "DR-210",
+      "status": "implemented",
+      "criterion": "智能体配置只接受存在的本体、目录内的工具和已上传的文档，非法字段返回字段名。动作护栏为不发起时去掉全部动作工具，为可发起时同时开放查参数、发起和跟踪。配置文件读不出时报错，不覆盖原文件。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_invalid_specs_name_the_field",
+        "tests/unit/test_agent_studio.py::test_actions_off_removes_every_action_tool_even_if_ticked",
+        "tests/unit/test_agent_studio.py::test_actions_propose_opens_lookup_invoke_and_status_together",
+        "tests/unit/test_agent_studio.py::test_http_rejects_bad_specs_and_unknown_ids",
+        "tests/unit/test_agent_studio.py::test_http_corrupt_store_is_reported_not_overwritten"
+      ]
+    },
+    {
+      "id": "AGS-02",
+      "decision": "DR-210",
+      "status": "implemented",
+      "criterion": "知识库检索只在智能体勾选的文档和本体概念里进行，每条结果带出处；未勾选的文档不被读取。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_search_returns_cited_chunks_from_docs_and_ontology",
+        "tests/unit/test_agent_studio.py::test_unselected_documents_are_not_searched",
+        "tests/unit/test_agent_studio.py::test_http_knowledge_search_is_scoped_to_the_agent"
+      ]
+    },
+    {
+      "id": "AGS-03",
+      "decision": "DR-210",
+      "status": "implemented",
+      "criterion": "设置 DATAMIND_AGENT 的 MCP 服务只列出、只接受白名单内的工具，图谱和知识库固定为该智能体的；读不到智能体配置时不开放任何工具。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_scoped_server_lists_and_accepts_only_allowlisted_tools",
+        "tests/unit/test_agent_studio.py::test_scoped_server_fails_closed_when_the_profile_cannot_be_read"
+      ]
+    },
+    {
+      "id": "AGS-04",
+      "decision": "DR-210",
+      "status": "implemented",
+      "criterion": "工作台试聊只执行白名单内的工具并固定图谱，invoke_action 只回显参数、不产生动作记录；步数有上限，没有智能引擎时返回 503。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_run_executes_allowed_tools_with_the_pinned_graph",
+        "tests/unit/test_agent_studio.py::test_run_blocks_tools_outside_the_allowlist",
+        "tests/unit/test_agent_studio.py::test_trial_never_invokes_actions_even_for_action_agents",
+        "tests/unit/test_agent_studio.py::test_run_stops_after_the_step_limit_and_on_free_text",
+        "tests/unit/test_agent_studio.py::test_http_trial_runs_real_tools_in_process_and_never_invokes_actions",
+        "tests/unit/test_agent_studio.py::test_http_trial_without_an_engine_is_503"
+      ]
+    },
+    {
+      "id": "AGS-05",
+      "decision": "DR-210",
+      "status": "implemented",
+      "criterion": "导出包含系统提示词、引用它的 CLAUDE.md、带 DATAMIND_URL 和 DATAMIND_AGENT 的 .mcp.json，并固定支持智能体模式的 MCP 包最低版本。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version",
+        "tests/unit/test_agent_studio.py::test_http_create_update_profile_export_and_delete"
+      ]
     }
   ],
   "planned_requirements": []

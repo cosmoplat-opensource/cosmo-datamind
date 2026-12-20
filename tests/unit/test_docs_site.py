@@ -119,7 +119,9 @@ def test_stage_replaces_old_output_and_writes_robots_with_sitemap(tmp_path, caps
         f"User-agent: *\nAllow: /\nSitemap: {site.SITE_URL}sitemap.xml\n")
     assert (out / site.GOOGLE_VERIFICATION_FILE).read_text(encoding="utf-8") == (
         f"google-site-verification: {site.GOOGLE_VERIFICATION_FILE}")
-    assert "staged 20 pages" in capsys.readouterr().out
+    assert re.fullmatch(r"[0-9a-f]{32}", site.INDEXNOW_KEY)
+    assert (out / f"{site.INDEXNOW_KEY}.txt").read_text(encoding="utf-8") == site.INDEXNOW_KEY
+    assert "staged 22 pages" in capsys.readouterr().out
 
 
 def test_site_verification_meta_is_optional_and_injected_from_environment():
@@ -146,7 +148,11 @@ def test_pages_workflow_builds_strictly_on_prs_and_deploys_only_from_master():
     upload = next(s for s in build["steps"] if s.get("uses", "").startswith("actions/upload-pages-artifact@"))
     assert upload["if"] == "github.event_name != 'pull_request'" and upload["with"]["path"] == ".site"
     assert deploy["if"] == "github.event_name != 'pull_request'" and deploy["needs"] == "build"
-    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    assert deploy["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+    # IndexNow 通知在发布之后，失败不影响发布
+    names = [s.get("id") or s.get("name") for s in deploy["steps"]]
+    ping = next(s for s in deploy["steps"] if "indexnow_ping.py" in s.get("run", ""))
+    assert names.index("deployment") < names.index(ping["name"]) and ping["continue-on-error"] is True
     assert deploy["environment"]["name"] == "github-pages"
 
 
@@ -163,3 +169,16 @@ def test_staged_paths_are_relative_and_inside_the_output():
     for source, staged in site.PAGES.items():
         assert not Path(source).is_absolute() and not Path(staged).is_absolute()
         assert ".." not in Path(staged).parts
+
+
+def test_indexnow_payload_keeps_only_this_sites_urls():
+    ping = import_module("scripts.indexnow_ping")
+    xml = (f"<urlset><url><loc>{site.SITE_URL}</loc></url><url><loc> {site.SITE_URL}en/ </loc></url>"
+           "<url><loc>https://example.com/x</loc></url></urlset>")
+    urls = ping.sitemap_urls(xml)
+    assert urls == [site.SITE_URL, f"{site.SITE_URL}en/"]
+    body = ping.payload(urls)
+    assert body["host"] == "cosmoplat-opensource.github.io"
+    assert body["key"] == site.INDEXNOW_KEY
+    assert body["keyLocation"] == f"{site.SITE_URL}{site.INDEXNOW_KEY}.txt"
+    assert body["urlList"] == urls

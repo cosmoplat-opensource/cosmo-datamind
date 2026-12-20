@@ -9,7 +9,7 @@ import urllib.request
 SUPPORTED_PROTOS = ("2025-06-18", "2025-03-26", "2024-11-05")
 # MCP 客户端与目录从 initialize 读取此版本。须与 packaging/mcp/pyproject.toml、server.json 一致
 # (单测锁定);发版工作流按 git 标签改写三处并校验。
-__version__ = "1.1.4"
+__version__ = "1.1.5"
 _LOG_CTRL = re.compile(r"\r\n|[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
