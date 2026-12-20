@@ -198,11 +198,15 @@ def call_tool(name, args, http=None):
                        f"({'高风险,须人审批' if t.get('risk')=='high' else '低风险,直接登记'})\n  参数:{ps}\n  说明:{t.get('desc','')}")
         return "\n".join(out), False
     if name == "invoke_action":
+        action_id = str(args.get("action_id") or "").strip()
+        if not action_id: return "参数 action_id 必填", True
+        operator = str(args.get("operator") or "").strip()
+        if not operator: return "参数 operator 必填", True
         params = args.get("params", {})
         if not isinstance(params, dict):
             return "动作 params 必须为 JSON 对象", True
-        payload = {"action_id": args.get("action_id"), "params": params,
-                   "operator": args.get("operator")}
+        payload = {"action_id": action_id, "params": params,
+                   "operator": operator}
         d, err = req("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
         status = d.get("status", "unknown")
@@ -262,7 +266,9 @@ def call_tool(name, args, http=None):
         return "\n\n".join(d.get("rendered") or []), False
     if name in ("describe_metric", "query_metric"):
         from urllib.parse import quote
-        g, n = quote(str(args.get("graph") or "demo")), quote(str(args.get("name") or ""))
+        metric_name = str(args.get("name") or "").strip()
+        if not metric_name: return "参数 name 必填", True
+        g, n = quote(str(args.get("graph") or "demo")), quote(metric_name)
         d, err = req("GET", f"/api/metric/contract?graph={g}&name={n}")
         if err: return err, True
         m = d.get("metric") or {}
@@ -286,7 +292,9 @@ def call_tool(name, args, http=None):
         head = [f"指标「{d2.get('metric')}」 单位:{d2.get('unit') or '-'} 计算规则:{d2.get('agg_note')} SQL:{d2.get('sql')}"]
         return "\n".join(head + [json.dumps(r, ensure_ascii=False) for r in rows[:60]]), False
     if name == "check_sql":
-        payload = {"sql": str(args.get("sql") or "")}
+        sql = str(args.get("sql") or "").strip()
+        if not sql: return "参数 sql 必填", True
+        payload = {"sql": sql}
         if args.get("graph"): payload["graphs"] = [str(args["graph"])]
         if isinstance(args.get("tables"), list): payload["tables"] = [str(t) for t in args["tables"]]
         d, err = req("POST", "/api/ont/check", payload)

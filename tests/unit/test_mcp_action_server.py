@@ -164,6 +164,20 @@ class TestCallToolRendering:
         text, err = mcp.call_tool("get_action_status", args)
         assert err is True and text == "参数 id 必填" and not calls
 
+    @pytest.mark.parametrize("args", [{}, {"action_id": ""}, {"action_id": "   "}, {"action_id": "\t"}])
+    def test_invoke_rejects_blank_action_id_without_http(self, monkeypatch, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"id": "x", "status": "executed"}, None))
+        text, err = mcp.call_tool("invoke_action", {"params": {}, "operator": "张三", **args})
+        assert err is True and text == "参数 action_id 必填" and not calls
+
+    @pytest.mark.parametrize("args", [{}, {"operator": ""}, {"operator": "   "}, {"operator": "\t"}])
+    def test_invoke_rejects_blank_operator_without_http(self, monkeypatch, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"id": "x", "status": "executed"}, None))
+        text, err = mcp.call_tool("invoke_action", {"action_id": "d", "params": {}, **args})
+        assert err is True and text == "参数 operator 必填" and not calls
+
     @pytest.mark.parametrize("tool,args", [
         ("list_actions", {}),
         ("invoke_action", {"action_id": "d", "params": {}, "operator": "x"}),
@@ -219,6 +233,14 @@ class TestSemanticReadTools:
         text, err = mcp.call_tool("search_concept", args)
         assert err is True and text == "参数 q 必填" and not calls
 
+    @pytest.mark.parametrize("tool", ["describe_metric", "query_metric"])
+    @pytest.mark.parametrize("args", [{}, {"name": ""}, {"name": "   "}, {"name": "\t"}])
+    def test_metric_tools_reject_blank_name_without_http(self, monkeypatch, tool, args):
+        calls = []
+        monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"metric": {}}, None))
+        text, err = mcp.call_tool(tool, args)
+        assert err is True and text == "参数 name 必填" and not calls
+
 
 # ── DR-134:check_sql 是只读工具,把 /api/ont/check 的结论和依据交给外部智能体 ──
 
@@ -244,6 +266,13 @@ def test_check_sql_upstream_errors_are_tool_errors(monkeypatch):
     text, err = mcp.call_tool("check_sql", {"sql": "SELECT 1"})
     assert err and "不可达" in text
 
+
+@pytest.mark.parametrize("args", [{}, {"sql": ""}, {"sql": "   "}, {"sql": "\t"}])
+def test_check_sql_rejects_blank_sql_without_http(monkeypatch, args):
+    calls = []
+    monkeypatch.setattr(mcp, "_http", lambda *a, **k: calls.append((a, k)) or ({"ok": True}, None))
+    text, err = mcp.call_tool("check_sql", args)
+    assert err is True and text == "参数 sql 必填" and not calls
 
 def test_status_not_found_with_truncated_log_hints_at_200_record_window(monkeypatch):
     monkeypatch.setattr(mcp, "_http", lambda *a, **k: ({"items": [], "truncated": True}, None))
