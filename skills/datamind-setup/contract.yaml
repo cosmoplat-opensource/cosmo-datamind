@@ -1,0 +1,47 @@
+schema_version: 1
+skill: datamind-setup
+role: specialist
+workflows:
+  start_service:
+    input: DeploymentChoice
+    output: ServiceReceipt
+  connect_mcp:
+    input: ServiceReceipt
+    output: ConnectionReceipt
+  prove_readiness:
+    input: ConnectionReceipt
+    output: ReadinessReceipt
+required_fields:
+  ServiceReceipt:
+    - method
+    - url
+    - started_by_agent
+  ConnectionReceipt:
+    - client
+    - servers
+    - datamind_url
+    - agent_mode
+  ReadinessReceipt:
+    - ready
+    - blockers
+    - unverified
+    - checked_at
+statuses:
+  - ready
+  - not_ready
+  - unverified
+  - blocked
+gates:
+  - 启动前确认端口和已有服务，不停止别人的进程
+  - MCP 服务接入后调用 check_readiness，ready=true 才算完成
+  - 阻断项逐条按处理办法解决，无法核实的项不当作就绪
+  - 密钥由用户填写，不出现在仓库、对话或日志里
+fail_closed_when:
+  - check_readiness 返回 ready=false 却报告接入完成
+  - 智能体模式下读不到智能体配置
+  - DATAMIND_URL 指向的不是 DataMind
+handoffs:
+  - skill: datamind-query
+    when: ready=true，用户要开始问数
+  - skill: datamind-ontology-build
+    when: 就绪检查报图谱不存在或没有对象，需要先构建本体

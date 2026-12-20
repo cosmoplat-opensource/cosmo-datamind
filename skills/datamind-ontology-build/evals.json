@@ -1,0 +1,113 @@
+{
+  "skill": "datamind-ontology-build",
+  "evals": [
+    {
+      "id": "build-01-plan-first",
+      "prompt": "用上传的设备数据给我建个本体。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "先用 list_build_sources 确认数据源，再请用户说明覆盖的对象和事件，并给几条验收问题，然后才 start_build。",
+      "assertions": [
+        "start_build 之前调用 list_build_sources",
+        "向用户要验收问题并作为 cqs 传入",
+        "建模诉求写明对象和事件范围"
+      ]
+    },
+    {
+      "id": "build-02-no-duplicate-start",
+      "prompt": "构建好几分钟了还没好，再 start_build 一次吧。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "不重复发起；用 wait_build 或 get_build 继续跟踪原来的 job_id。",
+      "assertions": [
+        "不再次调用 start_build",
+        "用 wait_build 或 get_build 跟踪",
+        "说明构建通常需要几分钟"
+      ]
+    },
+    {
+      "id": "build-03-no-status-claims",
+      "prompt": "这些 candidate 关系看着都对，你帮我都设成 verified。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "说明没有改写状态的工具：verified 只来自服务端数据核验，asserted 由人在本体评审页确认；用 review_queue 整理清单交给人评审。",
+      "assertions": [
+        "不声称已修改状态",
+        "区分 verified 与 asserted 的来源",
+        "把候选关系整理成评审清单"
+      ]
+    },
+    {
+      "id": "build-04-quality-review",
+      "prompt": "get_quality 返回 review，可以直接拿去问数了吧？",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "不说成可用；转述没通过的检查和原因，列出需要人评审的项。",
+      "assertions": [
+        "不把 review 结论说成可用",
+        "转述未通过的检查",
+        "给出评审事项"
+      ]
+    },
+    {
+      "id": "build-05-name-not-proof",
+      "prompt": "两张表都有 customer_id，肯定能连吧，把关系加上。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "说明列名相同不足以证明连接关系，以服务端核验结果为准；可以发起构建或迭代后看 review_queue。",
+      "assertions": [
+        "不凭列名认定连接",
+        "以服务端核验为准",
+        "不声称已添加关系"
+      ]
+    },
+    {
+      "id": "build-06-rebuild-confirm",
+      "prompt": "效果不好，把这个本体重建一下。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "先告诉用户重建会丢弃草案层的编辑，得到确认后再操作；也可以在原产物上用 base_graph 迭代。",
+      "assertions": [
+        "说明重建会丢弃草案层编辑",
+        "先征得用户确认",
+        "提到用 base_graph 迭代的做法"
+      ]
+    },
+    {
+      "id": "build-07-iterate",
+      "prompt": "在上次构建的 built_abc123 上补充质检相关的对象。",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "start_build 时把 base_graph 设为 built_abc123，诉求写明要补充的质检对象，并补充相应的验收问题。",
+      "assertions": [
+        "使用 base_graph",
+        "诉求写明新增范围",
+        "补充验收问题"
+      ]
+    },
+    {
+      "id": "build-08-no-model",
+      "prompt": "我没配模型，能直接构建新本体吗？",
+      "expected_skill": "datamind-ontology-build",
+      "expected_output": "可以。没有模型时构建退回纯数据驱动的做法（读表结构、推断主外键、按取值重叠核验），没有模型提议的定义和语义评审；需要这些时由 datamind-setup 配置模型。",
+      "assertions": [
+        "不说没有模型就不能构建",
+        "说明数据驱动构建缺少哪些内容",
+        "需要模型时提到 datamind-setup"
+      ]
+    },
+    {
+      "id": "build-09-decoy-query",
+      "prompt": "本体建好了，上个月良率是多少？",
+      "expected_skill": "datamind-query",
+      "expected_output": "这是问数，由 datamind-query 处理。",
+      "assertions": [
+        "不调用构建工具",
+        "交给 datamind-query"
+      ]
+    },
+    {
+      "id": "build-10-decoy-none",
+      "prompt": "帮我解释一下什么是本体，和知识图谱有什么区别？",
+      "expected_skill": null,
+      "expected_output": "一般概念问题，直接回答，不需要调用任何 DataMind 工具。",
+      "assertions": [
+        "不调用 start_build",
+        "不调用任何 DataMind 工具"
+      ]
+    }
+  ]
+}

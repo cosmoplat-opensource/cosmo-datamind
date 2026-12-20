@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import zipfile
 
@@ -251,7 +252,7 @@ def claude_command(agent, base_url, min_version):
         f"'{a}'" if ">" in a else a for a in e["args"])
 
 
-def _readme(agent, base_url, min_version):
+def _readme(agent, base_url, min_version, with_skill=False):
     name = _server_name(agent)
     e = mcp_entry(agent, base_url, min_version)
     toml_args = ", ".join(json.dumps(a) for a in e["args"])
@@ -262,7 +263,9 @@ def _readme(agent, base_url, min_version):
         "- `.mcp.json`:项目级 MCP 配置,Claude Code 在本目录下打开时自动发现。",
         "- `.cursor/mcp.json`:Cursor 的项目级 MCP 配置,内容与 `.mcp.json` 相同。",
         "- `.vscode/mcp.json`:VS Code 的项目级 MCP 配置,顶层键为 `servers`。",
-        "- `agent.json`:智能体配置,可在工坊里重新导入。", "",
+        "- `agent.json`:智能体配置,可在工坊里重新导入。",
+        *(["- `.claude/skills/datamind-query/`:问数与核验的 skill(先确认就绪、按指标状态取数、截断和空值不当结论),"
+           "Claude Code 在本目录下自动加载。"] if with_skill else []), "",
         "## 使用前", "",
         f"1. 确认 DataMind 工作台在 {base_url} 运行,且智能体 `{agent['id']}` 仍存在。",
         "2. 安装 uv(提供 `uvx` 命令)。", "",
@@ -277,6 +280,28 @@ def _readme(agent, base_url, min_version):
     ]) + "\n"
 
 
+_SKILL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills", "datamind-query")
+_REPO_BLOB = "https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/"
+# 问数 skill 用到的工具:智能体开放了其中任何一个,导出包就带上它(DR-213)
+_QUERY_SKILL_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
+
+
+def _query_skill_files(agent):
+    """问数 skill 放进 .claude/skills/,Claude Code 在项目里自动发现。指向仓库的相对链接改成 GitHub 地址,
+    导出包里没有那些文件。skill 目录缺失(精简部署)时不带,不影响其余文件。"""
+    if not set(agent.get("tools") or ()) & set(_QUERY_SKILL_TOOLS):
+        return {}
+    out = {}
+    for name in ("SKILL.md", "contract.yaml"):
+        try:
+            with open(os.path.join(_SKILL_DIR, name), encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return {}
+        out[".claude/skills/datamind-query/" + name] = text.replace("](../../", "](" + _REPO_BLOB)
+    return out
+
+
 def bundle(agent, prompt, base_url, min_version):
     """导出包(zip 字节)。"""
     buf = io.BytesIO()
@@ -289,7 +314,10 @@ def bundle(agent, prompt, base_url, min_version):
         vscode = {"servers": {k: {"type": "stdio", **v} for k, v in cfg["mcpServers"].items()}}
         z.writestr(".vscode/mcp.json", json.dumps(vscode, ensure_ascii=False, indent=2) + "\n")
         z.writestr("agent.json", json.dumps(agent, ensure_ascii=False, indent=2) + "\n")
-        z.writestr("README.md", _readme(agent, base_url, min_version))
+        skill = _query_skill_files(agent)
+        for path, text in skill.items():
+            z.writestr(path, text)
+        z.writestr("README.md", _readme(agent, base_url, min_version, bool(skill)))
     return buf.getvalue()
 
 

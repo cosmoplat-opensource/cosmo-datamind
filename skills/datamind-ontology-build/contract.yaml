@@ -1,0 +1,56 @@
+schema_version: 1
+skill: datamind-ontology-build
+role: specialist
+workflows:
+  plan_build:
+    input: ModelingRequest
+    output: BuildPlan
+  run_build:
+    input: BuildPlan
+    output: BuildReceipt
+  prepare_review:
+    input: BuildReceipt
+    output: ReviewBrief
+required_fields:
+  BuildPlan:
+    - source
+    - scope_objects_and_events
+    - competency_questions
+    - skills
+    - base_graph
+  BuildReceipt:
+    - job_id
+    - graph_key
+    - quality_verdict
+    - verified_relations
+    - candidate_relations
+    - failed_checks
+  ReviewBrief:
+    - pending_relations
+    - disputed_relations
+    - candidate_objects
+    - who_decides
+    - status
+statuses:
+  - planned
+  - running
+  - built
+  - needs_review
+  - failed
+  - blocked
+gates:
+  - 数据源和验收问题经用户确认后才发起构建
+  - 同一诉求只发起一次 start_build，用 wait_build 或 get_build 跟踪到结束
+  - 转述结果时区分 verified、asserted、candidate，候选关系不当作连接路径
+  - get_quality 的结论为 review 或 fail 时如实转述，不说成可用
+  - 确认和否决只交给人在本体评审页操作
+  - 重建会丢弃草案层编辑，须先得到用户确认
+fail_closed_when:
+  - 构建作业没有收到完成事件
+  - 声称已确认关系或指标
+  - 仅凭列名相同或取值重叠认定连接关系
+handoffs:
+  - skill: datamind-setup
+    when: 服务不可达、没有可构建的数据源，或需要配置模型
+  - skill: datamind-query
+    when: 构建完成且通过验收，用户要开始问数

@@ -5449,6 +5449,54 @@
         "tests/unit/test_mcp_readiness.py::test_wheel_smoke_accepts_matching_entry_points_and_names_any_mismatch",
         "tests/unit/test_mcp_readiness.py::test_ci_installs_the_wheel_outside_the_repository_on_python_3_10"
       ]
+    },
+    {
+      "id": "SKILL-01",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "skills/ 下有 datamind-setup、datamind-query、datamind-ontology-build 三个 skill，与 skills_seed/ 不重名；front matter 写明用于什么、不用于什么并指向负责的另一个 skill；正文不抄工具表。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_there_are_three_consumer_skills_kept_apart_from_build_skills",
+        "tests/meta/test_agent_skills.py::test_skill_front_matter_names_itself_and_says_when_not_to_use_it",
+        "tests/meta/test_agent_skills.py::test_skills_do_not_copy_a_tool_table"
+      ]
+    },
+    {
+      "id": "SKILL-02",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "skill、使用方索引和接入文档里提到的工具名都存在；列某个 MCP 服务的工具表要列全；提到的接口、环境变量、MCP 命令、仓库文件和相对链接都真实存在。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_every_tool_name_an_agent_text_mentions_exists",
+        "tests/meta/test_agent_skills.py::test_every_tool_name_the_guides_mention_exists",
+        "tests/meta/test_agent_skills.py::test_tool_tables_in_the_guides_list_the_servers_completely",
+        "tests/meta/test_agent_skills.py::test_every_api_route_an_agent_text_mentions_exists",
+        "tests/meta/test_agent_skills.py::test_every_environment_variable_mentioned_is_read_by_the_code",
+        "tests/meta/test_agent_skills.py::test_mcp_commands_mentioned_are_the_packaged_entry_points",
+        "tests/meta/test_agent_skills.py::test_files_and_commands_mentioned_in_backticks_exist",
+        "tests/meta/test_agent_skills.py::test_relative_links_resolve"
+      ]
+    },
+    {
+      "id": "SKILL-03",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "每个 skill 的 contract.yaml 写明流程的输入输出、必填字段、状态、关卡、必须拒绝的情形和交接对象（交接对象是另外两个 skill）；evals.json 至少 8 道题，至少 2 道交给别的 skill 或不调用工具，本 skill 的题里至少 3 道是拒绝类的题。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_contract_names_statuses_gates_refusals_and_real_handoffs",
+        "tests/meta/test_agent_skills.py::test_evals_cover_refusals_and_routing_to_other_skills"
+      ]
+    },
+    {
+      "id": "SKILL-04",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "智能体开放了任一问数工具时，工坊导出包带上 .claude/skills/datamind-query/ 的 SKILL.md 和 contract.yaml，指向仓库的相对链接改为 GitHub 地址，README 说明该目录；没有问数工具时不带。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_bundle_carries_the_query_skill_with_links_that_work_outside_the_repo",
+        "tests/unit/test_agent_studio.py::test_the_query_skill_is_left_out_when_no_query_tool_is_open",
+        "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version"
+      ]
     }
   ],
   "planned_requirements": []
