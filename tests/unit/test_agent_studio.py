@@ -84,11 +84,15 @@ def test_prompt_for_action_agents_says_approval_is_human():
 def test_bundle_pins_the_agent_and_mcp_version():
     a = _agent()
     z = zipfile.ZipFile(io.BytesIO(AS.bundle(a, "PROMPT", "http://h:8092", "1.2.0")))
-    assert sorted(z.namelist()) == [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "agent.json"]
+    assert sorted(z.namelist()) == [".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json", "AGENTS.md", "CLAUDE.md",
+                                    "README.md", "agent.json"]
     assert z.read("AGENTS.md").decode() == "PROMPT" and z.read("CLAUDE.md").decode() == "@AGENTS.md\n"
     (entry,) = json.loads(z.read(".mcp.json"))["mcpServers"].values()
     assert entry["env"] == {"DATAMIND_URL": "http://h:8092", "DATAMIND_AGENT": a["id"]}
     assert "cosmo-datamind-mcp>=1.2.0" in entry["args"]
+    assert json.loads(z.read(".cursor/mcp.json")) == json.loads(z.read(".mcp.json"))
+    (vscode_entry,) = json.loads(z.read(".vscode/mcp.json"))["servers"].values()
+    assert vscode_entry == {"type": "stdio", **entry}
     assert "DATAMIND_AGENT=" + a["id"] in AS.claude_command(a, "http://h:8092", "1.2.0")
 
 
