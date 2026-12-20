@@ -65,20 +65,20 @@
 
 ### 设计决定
 
-- [DR-201 · 口径核对、首页趋势、质量检查与离线模板改由本体登记的指标契约驱动](decisions/DR-201-contract-driven-measure-checks.md)（proposed；部分取代 DR-022、DR-076 中分层对账的写法）
-- [DR-202 · 组合指标契约：快速入门的月度毛利率改由登记公式计算](decisions/DR-202-composite-metric-contracts.md)（proposed；取代 DR-195 中的月度固定 SQL）
-- [DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译](decisions/DR-203-contract-dimensions.md)（proposed）
-- [DR-204 · 口径确认：可选口径与统计范围改由本体登记，取代产品线专用流程](decisions/DR-204-metric-choice.md)（proposed；取代 DR-195 中的分产品线流程）
-- [DR-205 · 首次试用的观感：追问不算失败、图表留出坐标轴、随仓数据只留示例](decisions/DR-205-first-run-polish.md)（proposed）
-- [DR-206 · 降低首次试用门槛：直接拉镜像、MCP 一行安装、在线演示](decisions/DR-206-mcp-package-and-registry.md)（proposed）
-- [DR-207 · 界面中英文切换：先覆盖顶栏、菜单、总览和深度问数页](decisions/DR-207-ui-english-toggle.md)（proposed）
-- [DR-208 · 文档站：现有文档发布到 GitHub Pages，带站点地图供搜索引擎收录](decisions/DR-208-docs-site.md)（proposed）
-- [DR-209 · MCP 命令行在启动服务前显示版本和帮助](decisions/DR-209-mcp-cli-info.md)（proposed）
-- [DR-210 · 智能体工坊：用本体、MCP 工具白名单、知识库检索和护栏搭业务智能体](decisions/DR-210-agent-studio.md)（proposed）
-- [DR-211 · 动作结论统一给出，MCP 用到的接口报错带稳定代码](decisions/DR-211-action-outcome-and-error-codes.md)（proposed）
-- [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
-- [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
-- [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）
+- [DR-211 · 动作结论统一给出，MCP 用到的接口报错带稳定代码](decisions/DR-211-action-outcome-and-error-codes.md)（accepted；implemented）
+- [DR-210 · 智能体工坊：用本体、MCP 工具白名单、知识库检索和护栏搭业务智能体](decisions/DR-210-agent-studio.md)（accepted；implemented）
+- [DR-209 · MCP 命令行在启动服务前显示版本和帮助](decisions/DR-209-mcp-cli-info.md)（accepted；implemented）
+- [DR-208 · 文档站：现有文档发布到 GitHub Pages，带站点地图供搜索引擎收录](decisions/DR-208-docs-site.md)（accepted；implemented）
+- [DR-207 · 界面中英文切换：先覆盖顶栏、菜单、总览和深度问数页](decisions/DR-207-ui-english-toggle.md)（accepted；implemented）
+- [DR-206 · 降低首次试用门槛：直接拉镜像、MCP 一行安装、在线演示](decisions/DR-206-mcp-package-and-registry.md)（accepted；implemented）
+- [DR-205 · 首次试用的观感：追问不算失败、图表留出坐标轴、随仓数据只留示例](decisions/DR-205-first-run-polish.md)（accepted；implemented）
+- [DR-204 · 口径确认：可选口径与统计范围改由本体登记，取代产品线专用流程](decisions/DR-204-metric-choice.md)（accepted；implemented；取代 DR-195 中的分产品线流程）
+- [DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译](decisions/DR-203-contract-dimensions.md)（accepted；implemented）
+- [DR-202 · 组合指标契约：快速入门的月度毛利率改由登记公式计算](decisions/DR-202-composite-metric-contracts.md)（accepted；implemented；取代 DR-195 中的月度固定 SQL）
+- [DR-201 · 口径核对、首页趋势、质量检查与离线模板改由本体登记的指标契约驱动](decisions/DR-201-contract-driven-measure-checks.md)（accepted；implemented；部分取代 DR-022、DR-076 中分层对账的写法）
+- [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（accepted；implemented；部分取代 DR-106、DR-168）
+- [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（accepted；implemented；部分取代 DR-079、DR-081）
+- [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（accepted；implemented；部分取代 DR-096）
 - [DR-195 · 字段标准、适用范围和关系分类](decisions/DR-195-field-governance.md)
 - [DR-194 · 公开文档不以本地文件作为证据](decisions/DR-194-local-evidence-citations.md)
 - [DR-193 · 决策记录交付状态只写状态值](decisions/DR-193-decision-status-format.md)

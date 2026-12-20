@@ -1,6 +1,7 @@
 # DR-204 · 口径确认：可选口径与统计范围改由本体登记，取代产品线专用流程
 
-状态：proposed。日期：2026-12-17。
+状态：accepted。日期：2026-12-17。
+实现交付状态：implemented。
 关联：
 - 接续 [DR-201](DR-201-contract-driven-measure-checks.md)「不在本次范围」中的 `sales_by_line`。
 - 沿用 [DR-203](DR-203-contract-dimensions.md) 的跨表维度。

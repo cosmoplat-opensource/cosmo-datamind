@@ -1,6 +1,7 @@
 # DR-198 · 部署环境指定的端点凭据在界面只读
 
-状态：proposed。日期：2026-12-16。
+状态：accepted。日期：2026-12-16。
+实现交付状态：implemented。
 关联：部分取代 [DR-096](DR-096-endpoint-credentials-stay-with-their-endpoint.md) 的第二条决定；DR-096 的其余条目不变。
 
 ## 上下文
