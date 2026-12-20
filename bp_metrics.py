@@ -38,16 +38,16 @@ def metric_contract_view():
     key = (request.args.get("graph") or _deps['default_graph']()).strip()
     name = (request.args.get("name") or "").strip()
     ir = _deps["load_graph"](key)
-    if ir is None: return jsonify({"error": "非法图谱键"}), 400
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
+    if ir is None: return jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400
+    if not ir: return jsonify({"error": "图谱不存在", "code": "graph_not_found"}), 404
     try:
         layer, _, m = metric_contract.find_metric(ir, name)
     except ValueError:
-        return jsonify({"error": _ambiguity(ir, name)}), 409
-    if not m: return jsonify({"error": "指标不存在"}), 404
+        return jsonify({"error": _ambiguity(ir, name), "code": "metric_ambiguous"}), 409
+    if not m: return jsonify({"error": "指标不存在", "code": "metric_not_found"}), 404
     version = metric_contract.model_version(ir)
     if request.args.get("version", version) != version:
-        return jsonify(error="指标版本已变化，请刷新后重试。"), 409
+        return jsonify(error="指标版本已变化，请刷新后重试。", code="version_changed"), 409
     out = {"graph": key, "version": version, "layer": layer, "metric": m, "is_contract": metric_contract.is_contract(m)}
     if metric_contract.is_contract(m):
         try: out["compiled_sql"] = metric_contract.compile_sql(m)
@@ -68,9 +68,9 @@ def metric_status():
     reviewer = str(body.get("reviewer") or "").strip()[:40]
     reason = str(body.get("reason") or "").strip()[:200]
     if status not in ("certified", "deprecated", "candidate"):
-        return jsonify({"error": "status 只能是 certified / deprecated / candidate;verified 只能由核验产生"}), 400
+        return jsonify({"error": "status 只能是 certified / deprecated / candidate;verified 只能由核验产生", "code": "invalid_param"}), 400
     if status == "certified" and not reviewer:
-        return jsonify({"error": "certified 须记录确认人(reviewer)"}), 400
+        return jsonify({"error": "certified 须记录确认人(reviewer)", "code": "reviewer_required"}), 400
     with _deps["write_lock"]:
         ir, wp, err = _deps["open_writable"](key)
         if err:
@@ -78,18 +78,18 @@ def metric_status():
         try:
             layer, idx, m = metric_contract.find_metric(ir, name)
         except ValueError:
-            return jsonify({"error": _ambiguity(ir, name)}), 409
+            return jsonify({"error": _ambiguity(ir, name), "code": "metric_ambiguous"}), 409
         if not m:
-            return jsonify({"error": "指标不存在"}), 404
+            return jsonify({"error": "指标不存在", "code": "metric_not_found"}), 404
         if "version" in body and body["version"] != metric_contract.model_version(ir):
-            return jsonify(error="指标已变更，请重新核对当前版本。"), 409
+            return jsonify(error="指标已变更，请重新核对当前版本。", code="version_changed"), 409
         if status == "certified":
             if not metric_contract.is_contract(m):
-                return jsonify({"error": "旧形状指标没有可编译的计算规则,不能确认为 certified;先补契约"}), 400
+                return jsonify({"error": "旧形状指标没有可编译的计算规则,不能确认为 certified;先补契约", "code": "contract_missing"}), 400
             try:
                 metric_contract.compile_sql(m)
             except ValueError as exc:
-                return jsonify({"error": f"计算规则无法编译:{exc}"}), 400
+                return jsonify({"error": f"计算规则无法编译:{exc}", "code": "contract_not_compilable"}), 400
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
         previous = m.get("status") if m.get("status") in metric_contract.STATUSES else "candidate"
         # 每次人工改状态都追加一条留痕(谁、何时、从什么改到什么、理由);停用和撤回目前页面
@@ -125,16 +125,16 @@ def metric_adjudicate():
     # 请求里的 source 只能与之一致:拿别的库的数据核验这张图谱的指标,结论会被当成它自己的保存下来
     source = ((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo"
     if body.get("source") not in (None, "", source):
-        return jsonify({"error": "指定的数据源与该图谱构建时使用的数据源不一致，不能用它核验"}), 400
+        return jsonify({"error": "指定的数据源与该图谱构建时使用的数据源不一致，不能用它核验", "code": "source_mismatch"}), 400
     db = _deps["db_for_source"](source)
-    if not db: return jsonify({"error": f"数据源「{source}」不可用(外部库或不存在)"}), 400
+    if not db: return jsonify({"error": f"数据源「{source}」不可用(外部库或不存在)", "code": "source_unavailable"}), 400
     out = metric_pipeline.readjudicate(db, ir)
     with _deps["write_lock"]:
         latest, wp, err = _deps["open_writable"](key)
         if err:
             return err
         if metric_contract.model_version(latest) != previous_version:
-            return jsonify({"error": "核验期间指标已修改，请重新核验"}), 409
+            return jsonify({"error": "核验期间指标已修改，请重新核验", "code": "version_changed"}), 409
         latest["metric_layers"] = out["metric_layers"]
         _deps["write_json"](wp, latest)
     return jsonify({"graph": key, **out["report"], "counts": metric_contract.counts(latest)})

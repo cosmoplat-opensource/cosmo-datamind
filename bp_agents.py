@@ -116,12 +116,12 @@ def agents_save():
             if previous is None:
                 return _not_found()
         elif len(items) >= MAX_AGENTS:
-            return jsonify({"error": f"已有 {MAX_AGENTS} 个智能体(上限),请先删除不用的"}), 409
+            return jsonify({"error": f"已有 {MAX_AGENTS} 个智能体(上限),请先删除不用的", "code": "agent_limit"}), 409
         try:
             agent = AS.normalize(body, graphs={g["id"] for g in _graph_options()}, docs=set(_DEPS["list_docs"]()),
                                  agent_id=agent_id or "agent_" + uuid.uuid4().hex[:12], now=now, previous=previous)
         except AS.AgentSpecError as exc:
-            return jsonify({"error": str(exc), "field": exc.field}), 400
+            return jsonify({"error": str(exc), "code": "invalid_param", "field": exc.field}), 400
         items = [agent if a["id"] == agent["id"] else a for a in items] if previous else [agent] + items
         _DEPS["write_json"](_DEPS["store_path"](), items)
     return jsonify({"ok": True, "agent": agent})
@@ -188,9 +188,9 @@ _LIMIT = re.compile(r"^\d{1,2}$")
 def knowledge_search():
     q = (request.args.get("q") or "").strip()
     if not q:
-        return jsonify({"error": "参数 q 必填", "field": "q"}), 400
+        return jsonify({"error": "参数 q 必填", "code": "param_required", "field": "q"}), 400
     if len(q) > 500:
-        return jsonify({"error": "检索词过长(超过 500 字)", "field": "q"}), 400
+        return jsonify({"error": "检索词过长(超过 500 字)", "code": "invalid_param", "field": "q"}), 400
     raw = request.args.get("limit") or "5"
     limit = max(1, min(int(raw), 10)) if _LIMIT.fullmatch(raw) else 5
     agent_id = request.args.get("agent")
@@ -203,7 +203,7 @@ def knowledge_search():
         options = [g["id"] for g in _graph_options()]
         graph = request.args.get("graph") or (options[0] if options else "")
         if graph not in options:
-            return jsonify({"error": "所选本体不存在或当前不可用", "field": "graph"}), 400
+            return jsonify({"error": "所选本体不存在或当前不可用", "code": "graph_not_found", "field": "graph"}), 400
         agent = {"graph": graph, "knowledge": {"docs": sorted(_DEPS["list_docs"]())[:AS.MAX_DOCS], "ontology": True}}
     hits = AS.search(_chunks_for(agent), q, limit)
     return jsonify({"hits": hits, "rendered": AS.render_hits(hits)})
@@ -217,9 +217,9 @@ def agents_run(agent_id):
     body = request.get_json(silent=True) or {}
     q = body.get("q")
     if not isinstance(q, str) or not q.strip():
-        return jsonify({"error": "问题必填", "field": "q"}), 400
+        return jsonify({"error": "问题必填", "code": "param_required", "field": "q"}), 400
     if len(q) > 2000:
-        return jsonify({"error": "问题过长(超过 2000 字),请精简后重试", "field": "q"}), 400
+        return jsonify({"error": "问题过长(超过 2000 字),请精简后重试", "code": "invalid_param", "field": "q"}), 400
     sid = f"agent_{agent['id'][6:14]}_{uuid.uuid4().hex[:6]}"
     step = {"n": 0}
 

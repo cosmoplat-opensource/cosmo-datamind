@@ -36,8 +36,56 @@ BASE = service_url()
 _SERVICE = "datamind-actions"
 
 _DECISION_CAPTURE_NOTE = "当前接口仅保存决策记录，未写回业务系统（decision_capture，real_writeback=False）。"
-_STATUS_CN = {"pending": "待人工审批", "executing": "已发出调用，尚无回执", "executed": "已登记", "denied": "已驳回",
-              "failed": "执行失败", "unknown": "结果未知"}
+# 动作结论的中文说法(DR-211):与页面词典 ui/modules/i18n.js 的 action.* 词条一致(单测锁定)
+_STATUS_ZH = {"pending": "待审批", "executing": "已发出调用，尚无回执", "executed": "已完成", "denied": "已驳回",
+              "failed": "未成功", "unknown": "结果未知"}
+_WRITEBACK_ZH = {"written": "已写回业务系统", "not_written": "未写回业务系统", "unknown": "是否写回未知，须人工核对业务系统"}
+_NEXT_ZH = {"none": "", "await_approval": "等待审批人在动作中心批准或驳回",
+            "check_later": "稍后再查，不要重复发起", "reconcile": "由人核对业务系统后在动作中心处置，不要重复发起",
+            "retry": "确定没有办成也没有写回，可以修正后重新发起"}
+
+
+def _outcome_fallback(record):
+    """服务端没有返回 outcome(1.1.5 及更早)时按同一规则推导;须与 srv_actions.action_outcome 一致(单测锁定)。"""
+    status = record.get("status")
+    status = status if status in _STATUS_ZH else "unknown"
+    written = record.get("real_writeback")
+    if status in ("pending", "denied"):
+        writeback = "not_written"
+    elif status == "executing":
+        writeback = "unknown"
+    else:
+        writeback = {True: "written", False: "not_written"}.get(written, "unknown") \
+            if isinstance(written, bool) else "unknown"
+    retry_safe = status == "failed" and writeback == "not_written"
+    if status == "pending":
+        step = "await_approval"
+    elif status == "executing":
+        step = "check_later"
+    elif status == "unknown" or (status == "failed" and writeback == "unknown"):
+        step = "reconcile"
+    elif retry_safe:
+        step = "retry"
+    else:
+        step = "none"
+    return {"status": status, "mode": str(record.get("execution_mode") or "decision_capture"),
+            "writeback": writeback, "retry_safe": retry_safe, "next": step}
+
+
+def _outcome(record):
+    o = record.get("outcome")
+    if isinstance(o, dict) and o.get("status") in _STATUS_ZH and o.get("writeback") in _WRITEBACK_ZH \
+            and o.get("next") in _NEXT_ZH:
+        return o
+    return _outcome_fallback(record)
+
+
+def _outcome_line(o):
+    """一行固定格式的结论:代码给智能体判断,括号里的说法给人看。"""
+    line = (f"结论:status={o['status']}({_STATUS_ZH[o['status']]}) · writeback={o['writeback']}"
+            f"({_WRITEBACK_ZH[o['writeback']]}) · retry_safe={'true' if o.get('retry_safe') else 'false'}"
+            f" · next={o['next']}")
+    return line + (f"({_NEXT_ZH[o['next']]})" if _NEXT_ZH[o["next"]] else "")
 
 
 def _writeback_note(record):
@@ -108,7 +156,7 @@ TOOLS = [
     {
         "name": "get_action_status",
         "title": "查询动作状态",
-        "description": "查询动作决策记录:pending(待人批)/ executing(已发出调用,尚无回执)/ executed(已登记)/ failed(执行失败)/ unknown(结果未知,需人工核对)/ denied(被驳回),并返回审批意见及记录内容。是否写回业务系统以记录的 real_writeback 为准;没有配置执行器时 executed 只表示决策已登记。",
+        "description": "查询动作决策记录:pending(待审批)/ executing(已发出调用,尚无回执)/ executed(已完成)/ failed(未成功)/ unknown(结果未知,需人工核对)/ denied(已驳回),并返回审批意见及记录内容。结果第一行是固定格式的结论:status、writeback(written / not_written / unknown)、retry_safe、next;是否写回业务系统以 writeback 为准,executed 只表示动作已办结。",
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "string", "description": "invoke_action 返回的动作记录 id"}},
@@ -188,7 +236,7 @@ def call_tool(name, args, http=None):
     if name == "list_actions":
         d, err = req("GET", "/api/actions")
         if err: return err, True
-        out = [f"动作类型 {len(d.get('types', []))} 个 · 待人批 {d.get('pending', 0)} · 已登记 {d.get('executed', 0)}",
+        out = [f"动作类型 {len(d.get('types', []))} 个 · 待审批 {d.get('pending', 0)} · 已完成 {d.get('executed', 0)}",
                _catalog_note(d.get("execution")), ""]
         for t in d.get("types", []):
             ps = "; ".join(f"{p['name']}({p['cn']}{',必填' if p.get('required') else ''}"
@@ -209,19 +257,23 @@ def call_tool(name, args, http=None):
                    "operator": operator}
         d, err = req("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
-        status = d.get("status", "unknown")
+        o = _outcome(d)
+        status = o["status"]
         if status == "pending":
-            return (f"已提交,记录 id={d['id']},状态=pending:该动作为高风险,已进入人工审批队列,"
+            return (_outcome_line(o) + "\n"
+                    f"已提交,记录 id={d['id']}:该动作为高风险,已进入人工审批队列,"
                     f"须由人在 DataMind 动作中心批准或驳回。可用 get_action_status 跟踪。"
                     "批准之前只保存了决策记录，未写回业务系统。"), False
         result = d.get("result") if isinstance(d.get("result"), dict) else {}
         detail = str(result.get("summary") or result.get("violation") or result.get("error") or "")[:300]
         if d.get("ok") is False or status in ("failed", "unknown", "executing"):
             # 服务端说没有成功:不能回一句「已保存」了事,要让调用方知道这次动作没有办成
-            return (f"动作没有成功,记录 id={d.get('id')},状态={status}({_STATUS_CN.get(status, '未知状态')})。"
+            return (_outcome_line(o) + "\n"
+                    f"动作没有成功,记录 id={d.get('id')}。"
                     + (f"说明:{detail}。" if detail else "") + _writeback_note(d)
-                    + ("结果未知时请勿重复发起,先由人核对业务系统。" if status != "failed" else "")), True
-        return (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
+                    + ("" if o["retry_safe"] else "请勿重复发起,先由人核对业务系统。")), True
+        return (_outcome_line(o) + "\n"
+                f"已保存动作决策记录并写入审计日志,记录 id={d['id']}。"
                 + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(d)), False
     if name == "get_action_status":
         action_id = str(args.get("id") or "").strip()
@@ -234,9 +286,10 @@ def call_tool(name, args, http=None):
                 return (f"未在最近的动作记录中找到 {action_id}:接口只返回最近 200 条已了结记录"
                         "(及全部未了结记录),该记录可能在最近 200 条之外,请在 DataMind 动作中心核对。"), True
             return f"未找到动作记录 {action_id}", True
-        status = it.get("status") or "unknown"
-        lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
-                 f"发起人:{it.get('operator')} 时间:{it.get('ts')}",
+        o = _outcome(it)
+        status = o["status"]
+        lines = [_outcome_line(o),
+                 f"动作「{it.get('action_cn')}」 发起人:{it.get('operator')} 时间:{it.get('ts')}",
                  "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(it)]
         if it.get("approver"):
             lines.append(f"审批人:{it['approver']}" + (f" 意见:{it['approve_comment']}" if it.get("approve_comment") else ""))

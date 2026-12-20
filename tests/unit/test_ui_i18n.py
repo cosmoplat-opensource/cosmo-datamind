@@ -23,7 +23,7 @@ CASES = ["defaults_follow_the_browser_language", "automated_browsers_keep_the_ch
 SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
            UI / "modules/evidence-card.js", UI / "modules/agent-studio.js"]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 

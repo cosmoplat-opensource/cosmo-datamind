@@ -5170,6 +5170,43 @@
         "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version",
         "tests/unit/test_agent_studio.py::test_http_create_update_profile_export_and_delete"
       ]
+    },
+    {
+      "id": "ACT-OUT-01",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "动作记录的结论由状态和 real_writeback 推导：待审批、已驳回一定未写回，已发出调用一定无法确定；只有确定未成功且未写回时才可重新发起。发起、批准、处置和记录列表都返回同一个结论。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_outcome_rules",
+        "tests/unit/test_action_outcome.py::test_only_a_record_known_to_have_done_nothing_is_safe_to_retry",
+        "tests/unit/test_action_outcome.py::test_invoke_approve_resolve_and_log_return_the_outcome"
+      ]
+    },
+    {
+      "id": "ACT-OUT-02",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "MCP 第一行给出固定格式的结论；服务端没有返回或返回不合法的结论时按同一规则自己推导。MCP 与页面的中文说法一致，每个结论代码都有英文说法，页面按结论显示是否写回。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_mcp_fallback_matches_the_server_rule",
+        "tests/unit/test_action_outcome.py::test_mcp_puts_the_outcome_line_first",
+        "tests/unit/test_action_outcome.py::test_mcp_derives_the_outcome_from_an_older_server",
+        "tests/unit/test_action_outcome.py::test_a_malformed_outcome_from_the_server_is_not_trusted",
+        "tests/unit/test_action_outcome.py::test_mcp_and_ui_use_the_same_chinese_labels",
+        "tests/unit/test_action_outcome.py::test_every_outcome_code_has_an_english_label",
+        "tests/unit/test_action_outcome.py::test_the_page_reads_status_and_writeback_from_the_outcome"
+      ]
+    },
+    {
+      "id": "ACT-OUT-03",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "MCP 用到的接口报错都带稳定的 code；MCP 把格式合规的代码附在报错文字后面。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_every_error_the_mcp_server_can_see_has_a_code",
+        "tests/unit/test_action_outcome.py::test_rejected_requests_carry_a_code",
+        "tests/unit/test_action_outcome.py::test_transport_appends_a_well_formed_code"
+      ]
     }
   ],
   "planned_requirements": []

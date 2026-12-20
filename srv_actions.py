@@ -87,3 +87,44 @@ def valid_action_params(params):
             row["options"] = options
         out.append(row)
     return out
+
+
+# ── 动作结论(DR-211):后端、MCP、页面对同一条记录给出同一个结论 ──
+# 状态和写回分开说:executed 只表示这条动作办结了,有没有写回业务系统看 writeback。
+# MCP 包不能导入本模块,mcp_action_server._outcome_fallback 按同一规则推导(单测锁定两者一致)。
+OUTCOME_STATUSES = ("pending", "executing", "executed", "denied", "failed", "unknown")
+OUTCOME_WRITEBACK = ("written", "not_written", "unknown")
+OUTCOME_NEXT = ("none", "await_approval", "check_later", "reconcile", "retry")
+
+
+def action_outcome(record):
+    """动作记录 → {"status", "mode", "writeback", "retry_safe", "next"}。
+
+    - writeback:written 已写回 / not_written 未写回 / unknown 无法确定(须人核对业务系统);
+      待审批和已驳回的记录没有调用过执行器,一定未写回;已发出调用、尚无回执的一定无法确定。
+    - retry_safe:只有确定没有办成、也确定没有写回的记录才可以重新发起。
+    - next:下一步该做什么,给智能体和页面用的固定代码。"""
+    record = record if isinstance(record, dict) else {}
+    status = record.get("status")
+    status = status if status in OUTCOME_STATUSES else "unknown"
+    written = record.get("real_writeback")
+    if status in ("pending", "denied"):
+        writeback = "not_written"
+    elif status == "executing":
+        writeback = "unknown"
+    else:
+        writeback = {True: "written", False: "not_written"}.get(written, "unknown") \
+            if isinstance(written, bool) else "unknown"
+    retry_safe = status == "failed" and writeback == "not_written"
+    if status == "pending":
+        step = "await_approval"
+    elif status == "executing":
+        step = "check_later"
+    elif status == "unknown" or (status == "failed" and writeback == "unknown"):
+        step = "reconcile"
+    elif retry_safe:
+        step = "retry"
+    else:
+        step = "none"
+    return {"status": status, "mode": str(record.get("execution_mode") or "decision_capture"),
+            "writeback": writeback, "retry_safe": retry_safe, "next": step}

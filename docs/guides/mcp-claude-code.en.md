@@ -107,6 +107,16 @@ pass any SQL you write to check_sql before running it, and rewrite it if the che
 
 `invoke_action` is the only write in this server. It records a proposed decision, such as moving an order's due date. Low-risk actions are recorded directly; high-risk ones go to a human approval queue in DataMind's action center. Agents can propose but cannot approve. Unless an executor is configured for the action, nothing is written back to business systems.
 
+The first line returned by `invoke_action` and `get_action_status` is a fixed-format outcome, for example:
+
+```
+结论:status=unknown(结果未知) · writeback=unknown(是否写回未知，须人工核对业务系统) · retry_safe=false · next=reconcile(由人核对业务系统后在动作中心处置，不要重复发起)
+```
+
+Use `writeback` (`written`, `not_written` or `unknown`) to tell whether the business system was changed, and submit again only when `retry_safe=true`. The codes stay the same; only the text in brackets is in Chinese for now ([#23](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/23)).
+
+Errors from DataMind end with a code in square brackets, such as `指标不存在 [metric_not_found]` (metric not found), so agents can branch on the code.
+
 ## Troubleshooting
 
 - `DataMind 服务不可达` (service unreachable): DataMind is not running, or `DATAMIND_URL` is wrong.

@@ -18,6 +18,22 @@ def _log(msg):
     print(_LOG_CTRL.sub("␊", str(msg)), file=sys.stderr, flush=True)
 
 
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+
+
+class UpstreamError(str):
+    """DataMind 返回的业务错误。文字后面附上稳定的错误代码(DR-211),智能体按代码判断,不靠解析中文;
+    代码同时放在 .code 上。代码不合规范(可能是上游拼进来的任意文字)时不附加。"""
+
+    code: "str | None"
+
+    def __new__(cls, message, code=None):
+        code = code if isinstance(code, str) and _CODE.fullmatch(code) else None
+        self = super().__new__(cls, f"{message} [{code}]" if code else message)
+        self.code = code
+        return self
+
+
 def request_json(service, url, method, payload, timeout, headers=None):
     req = urllib.request.Request(
         url,
@@ -32,10 +48,13 @@ def request_json(service, url, method, payload, timeout, headers=None):
         # 只透出 DataMind 自己给的业务错误;解析不出就只给状态码——
         # 上游返回体可能含栈/路径,不该原样转给 Agent。
         try:
-            msg = json.loads(e.read().decode()).get("error")
+            body = json.loads(e.read().decode())
+            body = body if isinstance(body, dict) else {}
+            msg, code = body.get("error"), body.get("code")
             if isinstance(msg, dict):       # 统一错误格式 {"error":{"code","message"}}:只取给人看的那句
-                msg = msg.get("message")
-            return None, (str(msg)[:200] if msg else f"HTTP {e.code}")
+                structured: dict = msg
+                msg, code = structured.get("message"), structured.get("code")
+            return None, UpstreamError(str(msg)[:200] if msg else f"HTTP {e.code}", code)
         except Exception:
             return None, f"HTTP {e.code}"
     except Exception as e:
