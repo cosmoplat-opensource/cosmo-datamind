@@ -43,7 +43,7 @@ _WAIT_CAP_SECONDS = 120            # 单次 wait_build 的阻塞上限,超过让
 _EVENTS_KEPT = 200                 # 每作业留存的过程事件条数(只保留最近,防长跑撑爆内存)
 
 
-QUALITY_TEXT = {"pass": "通过", "review": "待复核", "fail": "不通过"}
+QUALITY_TEXT: dict = {"pass": "通过", "review": "待复核", "fail": "不通过"}
 
 _DECISION_NOTE = ("关系/指标状态只由服务端数据裁决与人工评审产生:"
                   "verified 需可回放数据证据,asserted/certified 只能由人在 DataMind 界面授予,"
@@ -83,7 +83,7 @@ def _fetch_job(job_id, wait=0):
     d, err = _http("GET", "/api/build/jobs/" + urllib.parse.quote(job_id, safe="") + q, timeout=max(20, wait + 10))
     if err:
         return None, err
-    job = {"status": d.get("state") or "running", "events": [], "summary": None, "stats": None, "quality": None,
+    job: dict = {"status": d.get("state") or "running", "events": [], "summary": None, "stats": None, "quality": None,
            "graph_key": None, "name": None, "method": None, "error": None, "done": False,
            "elapsed": d.get("elapsed") or 0}
     for ev in d.get("events") or []:

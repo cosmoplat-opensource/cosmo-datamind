@@ -353,3 +353,13 @@ def test_ci_partitions_are_disjoint_and_complete_inside_parallel_workers(tmp_pat
     ran = sorted(tuple(map(int, path.name.split('-')[1:])) for path in tmp_path.glob('ran-*'))
     assert sorted(index for _, index in ran) == list(range(12))
     assert {shard for shard, _ in ran} == {1, 2}
+
+
+def test_missing_test_plugins_are_named_before_running(monkeypatch):
+    module = import_module('scripts.check')
+    found = {"pytest_cov": object(), "xdist": None}
+    monkeypatch.setattr(module.importlib.util, "find_spec", lambda name: found.get(name))
+    assert module.missing_parallel_plugins(4) == ["pytest-xdist"]
+    assert module.missing_parallel_plugins(1) == []          # 串行不需要 xdist
+    found["pytest_cov"] = None
+    assert module.missing_parallel_plugins(1) == ["pytest-cov"]

@@ -93,7 +93,8 @@ def normalize(body, *, graphs, docs, agent_id, now, previous=None):
     unknown = sorted(set(tools) - set(TOOL_NAMES))
     if unknown:
         raise AgentSpecError("未知工具:" + "、".join(unknown), "tools")
-    guard = body.get("guardrails") if isinstance(body.get("guardrails"), dict) else {}
+    raw_guard = body.get("guardrails")
+    guard: dict = raw_guard if isinstance(raw_guard, dict) else {}
     actions = guard.get("actions", "off")
     if actions not in ("off", "propose"):
         raise AgentSpecError("动作护栏只能是 off 或 propose", "guardrails")
@@ -104,7 +105,8 @@ def normalize(body, *, graphs, docs, agent_id, now, previous=None):
         chosen |= set(_ACTION_TOOLS)
     if not chosen:
         raise AgentSpecError("至少开放一个工具", "tools")
-    know = body.get("knowledge") if isinstance(body.get("knowledge"), dict) else {}
+    raw_know = body.get("knowledge")
+    know: dict = raw_know if isinstance(raw_know, dict) else {}
     picked = know.get("docs") or []
     if not isinstance(picked, list) or not all(isinstance(d, str) for d in picked):
         raise AgentSpecError("knowledge.docs 须为文档名数组", "knowledge")
@@ -321,7 +323,7 @@ def run(agent, prompt, schemas, question, llm, call_tool, extract_json, max_step
     返回 {"answer", "sources", "steps", "stopped"};stopped 为 None 表示正常作答。
     白名单外的工具、试聊中的 invoke_action 都在这里拦下,不会到达 call_tool。
     """
-    steps = []
+    steps: list[dict] = []
     for _ in range(max_steps):
         ok, reply = llm(turn_prompt(agent, prompt, schemas, question, steps))
         if not ok:
@@ -336,7 +338,8 @@ def run(agent, prompt, schemas, question, llm, call_tool, extract_json, max_step
                     "sources": [str(s) for s in src][:20] if isinstance(src, list) else [],
                     "steps": steps, "stopped": None}
         name = data.get("tool")
-        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        raw_args = data.get("args")
+        args: dict = raw_args if isinstance(raw_args, dict) else {}
         if not isinstance(name, str) or name not in agent["tools"]:
             result, err = f"工具 {name!r} 不在该智能体开放的工具范围内。可用:{'、'.join(agent['tools'])}", True
         elif name == "invoke_action":
