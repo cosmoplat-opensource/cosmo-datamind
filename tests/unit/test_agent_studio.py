@@ -81,10 +81,24 @@ def test_prompt_for_action_agents_says_approval_is_human():
     assert "人工审批" in p and "你不能批准" in p and "你不能发起业务动作" not in p
 
 
+def test_bundle_carries_the_query_skill_with_links_that_work_outside_the_repo():
+    z = zipfile.ZipFile(io.BytesIO(AS.bundle(_agent(), "PROMPT", "http://h:8092", "1.2.0")))
+    skill = z.read(".claude/skills/datamind-query/SKILL.md").decode()
+    assert skill.startswith("---\nname: datamind-query") and "](../../" not in skill
+    assert "](https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.md)" in skill
+    assert "](contract.yaml)" in skill and ".claude/skills/datamind-query/" in z.read("README.md").decode()
+
+
+def test_the_query_skill_is_left_out_when_no_query_tool_is_open():
+    assert AS._query_skill_files({"tools": ["search_docs", "list_actions", "invoke_action"]}) == {}
+    assert ".claude/skills" not in AS._readme(_agent(), "http://h:8092", "1.2.0")
+
+
 def test_bundle_pins_the_agent_and_mcp_version():
     a = _agent()
     z = zipfile.ZipFile(io.BytesIO(AS.bundle(a, "PROMPT", "http://h:8092", "1.2.0")))
-    assert sorted(z.namelist()) == [".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json", "AGENTS.md", "CLAUDE.md",
+    assert sorted(z.namelist()) == [".claude/skills/datamind-query/SKILL.md", ".claude/skills/datamind-query/contract.yaml",
+                                    ".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json", "AGENTS.md", "CLAUDE.md",
                                     "README.md", "agent.json"]
     assert z.read("AGENTS.md").decode() == "PROMPT" and z.read("CLAUDE.md").decode() == "@AGENTS.md\n"
     (entry,) = json.loads(z.read(".mcp.json"))["mcpServers"].values()

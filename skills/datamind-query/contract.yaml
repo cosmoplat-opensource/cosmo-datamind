@@ -1,0 +1,66 @@
+schema_version: 1
+skill: datamind-query
+role: specialist
+workflows:
+  check_readiness:
+    input: ReadinessRequest
+    output: ReadinessReceipt
+  ground_question:
+    input: QuestionSpec
+    output: GroundedQuestion
+  answer_and_validate:
+    input: GroundedQuestion
+    output: ValidatedAnswer
+  propose_action:
+    input: ActionRequest
+    output: ActionReceipt
+required_fields:
+  ReadinessReceipt:
+    - ready
+    - blockers
+    - unverified
+    - graph
+  GroundedQuestion:
+    - objects
+    - population
+    - measure_and_unit
+    - result_grain
+    - grouping_and_time
+  ValidatedAnswer:
+    - findings
+    - values_and_units
+    - metric_status
+    - truncated
+    - sources
+    - status
+  ActionReceipt:
+    - action_id
+    - operator
+    - record_id
+    - outcome_status
+    - writeback
+    - next
+statuses:
+  - validated
+  - incomplete
+  - ambiguous
+  - blocked
+gates:
+  - check_readiness 报 ready=true 才开始取数；ready=false 时按阻断项处理
+  - 问题里的业务词都对到了本体对象，或明确说明缺哪个
+  - 对外给出的数字来自 certified 指标；verified 只能注明后参考，candidate 不作答
+  - 自己写的 SQL 经 check_sql 通过才当作可执行答案
+  - truncated=true 的结果不支撑排名、总数或“全部”类结论
+  - 作答写明对象、指标状态、单位和出处，文字与返回的行一致
+  - 发起动作前与用户确认参数和发起人；按结论行的 next 行事
+fail_closed_when:
+  - 用相近的指标或表替代问题要求的口径
+  - 空结果被当成 0
+  - 关联后的聚合有扇出风险
+  - 结果被截断而结论需要完整数据
+  - 动作结论的 next 不是 retry 却要再次发起
+handoffs:
+  - skill: datamind-setup
+    when: 服务不可达、数据源读不了、MCP 没有接入
+  - skill: datamind-ontology-build
+    when: 本体缺少问题需要的对象、关系或指标，或需要人确认关系和指标

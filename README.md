@@ -142,6 +142,8 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 
 Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里接入 DataMind](docs/guides/mcp-clients.md)，带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
 
+给智能体读的使用说明在 [skills/](skills/README.md)：部署接入、问数与核验、本体构建与评审三个 skill，写明调用顺序、哪些状态能当结论、什么情况必须拒绝。
+
 想给某个业务角色配一个只开放部分工具、带专属知识库的智能体，用工作台里的智能体工坊，见[用智能体工坊搭业务智能体](docs/guides/agent-studio.md)。
 
 ### 和只让模型写 SQL 相比
