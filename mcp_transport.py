@@ -27,7 +27,7 @@ def request_json(service, url, method, payload, timeout, headers=None):
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode()), None
+            body = r.read()
     except urllib.error.HTTPError as e:
         # 只透出 DataMind 自己给的业务错误;解析不出就只给状态码——
         # 上游返回体可能含栈/路径,不该原样转给 Agent。
@@ -41,6 +41,11 @@ def request_json(service, url, method, payload, timeout, headers=None):
     except Exception as e:
         _log(f"[{service}] 请求失败 {e!r}")
         return None, "DataMind 服务不可达(%s);请确认服务已启动、DATAMIND_URL 配置正确" % type(e).__name__
+    try:
+        return json.loads(body.decode()), None
+    except ValueError:
+        # 响应体可能含页面内容/路径,不能原样转给 Agent。
+        return None, f"{url} 返回的不是 JSON,DATAMIND_URL 可能指向了别的服务"
 
 
 _INVALID = {"code": -32600, "message": "invalid request: expected a JSON-RPC request object"}
