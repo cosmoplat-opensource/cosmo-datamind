@@ -5497,6 +5497,60 @@
         "tests/unit/test_agent_studio.py::test_the_query_skill_is_left_out_when_no_query_tool_is_open",
         "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version"
       ]
+    },
+    {
+      "id": "QA-SUBMIT-01",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "问题写明年份、年月、前 N 名、多少种、占比而查询没有体现时，问数记一步 requirement_check 列出未体现的要求并交给按结果核对；所有查询都没体现的要求在回答末尾说明。识别不到的写法（如「前 3 个月」）不产生要求。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_requirements_are_read_from_fixed_phrasings",
+        "tests/unit/test_qa_submit_checks.py::test_no_requirement_is_invented",
+        "tests/unit/test_qa_submit_checks.py::test_every_requirement_phrase_appears_in_the_question",
+        "tests/unit/test_qa_submit_checks.py::test_unmet_requirements_are_named",
+        "tests/unit/test_qa_submit_checks.py::test_a_requirement_the_query_ignores_is_flagged_and_noted_in_the_answer",
+        "tests/unit/test_qa_submit_checks.py::test_a_met_requirement_passes_quietly",
+        "tests/unit/test_qa_submit_checks.py::test_the_stream_reports_the_same_checks"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-02",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "不读取任何数据表的查询（只有常量，CTE 不算表）不执行、不作为结果，也不作为改写采用。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_queries_that_read_no_table_are_recognised",
+        "tests/unit/test_qa_submit_checks.py::test_a_constant_answer_is_not_executed_as_a_result",
+        "tests/unit/test_qa_response_paths.py::test_answer_revision_must_pass_validation"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-03",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "结果为空或不分组汇总全为空值/0 时，逐个只读执行等值、IN、LIKE 过滤条件（最多 4 个）；单独查不到的条件给出库里不区分大小写的写法或该列常见取值，记一步 filter_probe 并交给按结果核对；探查失败或认不出列属于哪张表时不下结论。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_an_aggregate_over_nothing_is_recognised",
+        "tests/unit/test_qa_submit_checks.py::test_a_literal_stored_differently_is_reported_with_the_stored_value",
+        "tests/unit/test_qa_submit_checks.py::test_an_absent_value_is_reported_with_common_values",
+        "tests/unit/test_qa_submit_checks.py::test_filters_that_match_rows_are_not_reported",
+        "tests/unit/test_qa_submit_checks.py::test_in_and_like_filters_are_probed",
+        "tests/unit/test_qa_submit_checks.py::test_unresolvable_columns_and_failed_probes_are_skipped",
+        "tests/unit/test_qa_submit_checks.py::test_probing_stops_after_the_limit",
+        "tests/unit/test_qa_submit_checks.py::test_probes_only_read",
+        "tests/unit/test_qa_submit_checks.py::test_an_empty_result_reports_the_stored_values_and_hands_them_to_the_review",
+        "tests/unit/test_qa_submit_checks.py::test_the_stream_reports_the_same_checks"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-04",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "查询引用的表或字段不存在时，提示附上最接近的真实名称：表从库里全部表和视图中找，字段从语句里出现的表中找，不区分大小写。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_closest_names_ignore_case",
+        "tests/unit/test_qa_submit_checks.py::test_a_missing_name_comes_with_the_closest_real_names"
+      ]
     }
   ],
   "planned_requirements": []
