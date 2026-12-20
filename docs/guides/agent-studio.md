@@ -43,7 +43,9 @@ claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMI
 |---|---|
 | `AGENTS.md` | 系统提示词，Codex、Cursor 等读取 |
 | `CLAUDE.md` | 引用 `AGENTS.md`，Claude Code 读取 |
-| `.mcp.json` | 项目级 MCP 配置，Claude Code、Cursor 在该目录下自动发现 |
+| `.mcp.json` | 项目级 MCP 配置，Claude Code 在该目录下自动发现 |
+| `.cursor/mcp.json` | Cursor 的项目级 MCP 配置，内容与 `.mcp.json` 相同 |
+| `.vscode/mcp.json` | VS Code 的项目级 MCP 配置，顶层键是 `servers` |
 | `agent.json` | 智能体配置 |
 | `README.md` | Codex CLI 等客户端的配置写法 |
 
