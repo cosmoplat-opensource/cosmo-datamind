@@ -1,6 +1,7 @@
 # DR-205 · 首次试用的观感：追问不算失败、图表留出坐标轴、随仓数据只留示例
 
-状态：proposed。日期：2026-12-18。
+状态：accepted。日期：2026-12-18。
+实现交付状态：implemented。
 关联：
 - 追问的产生见 [DR-204](DR-204-metric-choice.md)。
 - 随仓本体的证据要求见 [DR-113](DR-113-shipped-graphs-meet-the-evidence-rule.md)。

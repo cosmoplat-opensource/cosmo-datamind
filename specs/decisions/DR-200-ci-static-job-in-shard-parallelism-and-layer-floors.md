@@ -1,6 +1,7 @@
 # DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测
 
-状态：proposed。日期：2026-12-16。
+状态：accepted。日期：2026-12-16。
+实现交付状态：implemented。
 关联：部分取代 [DR-168](DR-168-isolated-test-seeds-and-bounded-parallel-checks.md) 中对 CI 分组结构的描述，以及 [DR-106](DR-106-gates-cover-route-layer.md) 中分层下限的数值；两份记录的其余内容不变。
 
 ## 上下文

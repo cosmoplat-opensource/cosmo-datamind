@@ -25,7 +25,7 @@ python server.py
 ## 提交改动
 
 1. 从 `master` 新建分支，一个 PR 只做一件事。
-2. 行为变更要带测试。先写能复现问题的测试，再改代码。
+2. 行为变更要带测试。先写能复现问题的测试，确认它在改动前失败，再改代码。
 3. 提交前运行：
 
    ```bash
@@ -33,7 +33,7 @@ python server.py
    ```
 
    它会依次执行静态检查（ruff、mypy）、单元测试、前端行为测试和隔离 HTTP 回归。Python 生产代码的语句与分支综合覆盖率须保持在 99% 以上。改了页面时，再运行 `python scripts/check.py --suite ui`。
-4. 改变设计取舍、接口或计算口径时，在 `specs/decisions/` 新增一份决策记录（DR），并在 [specs/map.md](specs/map.md) 登记。格式参照最近的 DR。需求与测试的对应关系记在 [specs/acceptance.json](specs/acceptance.json)。
+4. 改变设计取舍、接口或计算口径时，在 `specs/decisions/` 新增一份决策记录（DR），并在 [specs/map.md](specs/map.md) 登记。格式与状态写法见 [specs/meta.md](specs/meta.md)。每份新 DR 在 [specs/acceptance.json](specs/acceptance.json) 至少登记一条验收条目，写明可观察的行为和对应的测试函数。
 5. 不要把逻辑写死在演示库的表名、字段或业务词上。规则应从本体登记的指标契约、关系和数据推导，见[本体术语和指标口径](docs/guides/ontology-contracts.md)。
 6. 仓库只收合成数据或可公开的数据。不要提交密钥、`.env`、真实业务数据或运行期生成的 `workdir/` 内容。
 7. 文档和界面文字使用简体中文书面语，句子完整、术语统一。
@@ -57,7 +57,7 @@ Issues, documentation fixes and code are all welcome. Issues and pull requests m
 - Look for issues labelled `good first issue`. English UI text and documentation, database drivers, domain skills and example ontologies are areas where help is especially useful.
 - Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 - Set up the environment with the commands above, then run `python scripts/check.py --suite unit` before opening a pull request. Behaviour changes need tests, and coverage of production Python code must stay at or above 99%.
-- Record changes to design, interfaces or metric definitions as a decision record under `specs/decisions/` and list it in `specs/map.md`.
+- Record changes to design, interfaces or metric definitions as a decision record under `specs/decisions/`, list it in `specs/map.md`, and add at least one entry for it to `specs/acceptance.json` that names the tests (see `specs/meta.md`).
 - Do not hard-code table names, columns or business terms from the sample database. Derive rules from the metric contracts and relationships registered in the ontology.
 - Commit only synthetic or publicly shareable data. Never commit keys, `.env` files or runtime output under `workdir/`.
 

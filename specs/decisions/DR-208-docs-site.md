@@ -1,6 +1,7 @@
 # DR-208 · 文档站：现有文档发布到 GitHub Pages，带站点地图供搜索引擎收录
 
-状态：proposed。日期：2026-12-18。
+状态：accepted。日期：2026-12-18。
+实现交付状态：implemented。
 关联：
 - 页面整理见 `scripts/build_docs_site.py`，站点配置见 `mkdocs.yml`，发布见 `.github/workflows/docs-site.yml`。
 - 测试见 `tests/unit/test_docs_site.py`。

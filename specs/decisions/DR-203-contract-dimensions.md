@@ -1,6 +1,7 @@
 # DR-203 · 跨表维度：按关联对象分组或排名改由本体关系和指标契约编译
 
-状态：proposed。日期：2026-12-17。
+状态：accepted。日期：2026-12-17。
+实现交付状态：implemented。
 关联：扩展 [DR-054](DR-054-metric-contract-and-lifecycle.md) 的指标契约。接续 [DR-201](DR-201-contract-driven-measure-checks.md)「不在本次范围」中的客户排名模板。沿用 [DR-202](DR-202-composite-metric-contracts.md) 的组合指标与单位后缀。
 
 ## 上下文

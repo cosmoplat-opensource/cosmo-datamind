@@ -1,5 +1,5 @@
 {
-  "iteration": "IR-014–IR-036",
+  "iteration": "IR-014–IR-058",
   "requirements": [
     {
       "id": "MASTER-UPLOAD-01",
@@ -5206,6 +5206,191 @@
         "tests/unit/test_action_outcome.py::test_every_error_the_mcp_server_can_see_has_a_code",
         "tests/unit/test_action_outcome.py::test_rejected_requests_carry_a_code",
         "tests/unit/test_action_outcome.py::test_transport_appends_a_well_formed_code"
+      ]
+    },
+    {
+      "id": "ENG-LOCK-01",
+      "decision": "DR-198",
+      "status": "implemented",
+      "criterion": "部署环境指定的端点、Key、模型、超时、回复上限和运行时 Key 不被本地配置覆盖或清除；对这些字段提交不同的值、或部署环境给了 Key 而端点不一致时返回 400，不保存；本地保存的 Key 只在端点与生效端点一致时使用。",
+      "tests": [
+        "tests/unit/test_engine_credentials.py::test_locked_engine_configuration_and_key_rotation",
+        "tests/unit/test_engine_credentials.py::test_config_edit_is_atomic_and_preserves_locked_endpoint"
+      ]
+    },
+    {
+      "id": "QA-STREAM-EXACT-01",
+      "decision": "DR-199",
+      "status": "implemented",
+      "criterion": "流式精确作答等候选选完后才发送事件，只发送选中候选的结果；参数无效或出错时两种接口给出一致的错误；带截断标记的候选单独成组，不与其他候选合并计票。",
+      "tests": [
+        "tests/unit/test_qa_response_paths.py::test_exact_stream_emits_only_selected_results",
+        "tests/unit/test_qa_response_paths.py::test_exact_candidate_errors_match_across_transports",
+        "tests/unit/test_qa_vote.py::test_partial_rows_do_not_form_a_false_majority"
+      ]
+    },
+    {
+      "id": "QA-STREAM-EXACT-02",
+      "decision": "DR-199",
+      "status": "implemented",
+      "criterion": "流式精确作答超时或客户端断开时置位取消信号，后台线程在下一次模型调用或查询前停止。",
+      "tests": [
+        "tests/unit/test_qa_review_fixes_1216.py::test_exact_stream_timeout_stops_the_background_work_at_the_next_model_call_or_query",
+        "tests/unit/test_qa_review_fixes_1216.py::test_a_cancelled_question_does_not_start_or_finish_a_query"
+      ]
+    },
+    {
+      "id": "CI-GATE-01",
+      "decision": "DR-200",
+      "status": "implemented",
+      "criterion": "分支提交只由 pull_request 触发一次；静态检查独立成任务；单元测试分 4 组、组内并行，各组互斥且完整，汇总只合并覆盖率并检查下限，任一分组或集成回归失败时汇总失败。",
+      "tests": [
+        "tests/unit/test_check_parallel.py::test_ci_runs_each_branch_commit_once_and_reports_static_checks_independently",
+        "tests/unit/test_check_parallel.py::test_ci_partitions_are_disjoint_and_complete_inside_parallel_workers",
+        "tests/unit/test_check_parallel.py::test_ci_aggregate_requires_successful_partitions_and_all_coverage_inputs",
+        "tests/unit/test_check_parallel.py::test_ci_aggregate_merges_coverage_without_rerunning_tests_and_keeps_gates"
+      ]
+    },
+    {
+      "id": "CI-GATE-02",
+      "decision": "DR-200",
+      "status": "implemented",
+      "criterion": "确定性模块、路由层、治理模块的分层覆盖率下限分别不低于 99%、98.5%、99%。",
+      "tests": [
+        "tests/meta/test_gates.py::test_coverage_counts_the_route_layer_and_has_layered_floors"
+      ]
+    },
+    {
+      "id": "MC-CHECK-01",
+      "decision": "DR-201",
+      "status": "implemented",
+      "criterion": "口径核对从图谱登记的指标契约读取，任意图谱登记的契约都能核对，包括非求和契约；停用或字段不合法的契约不用；指标名按最长匹配归属。",
+      "tests": [
+        "tests/unit/test_qa_measure_contracts.py::test_any_registered_contract_becomes_a_source_without_code_changes",
+        "tests/unit/test_qa_measure_contracts.py::test_contracts_that_cannot_be_checked_are_ignored",
+        "tests/unit/test_qa_measure_contracts.py::test_non_sum_contracts_are_checked_by_their_own_aggregation",
+        "tests/unit/test_qa_measure_contracts.py::test_overlapping_names_resolve_to_the_longest_registered_wording"
+      ]
+    },
+    {
+      "id": "MC-CHECK-02",
+      "decision": "DR-201",
+      "status": "implemented",
+      "criterion": "首页按登记契约分组画月度图，质量页按契约做预警和对账（区分空值与零值、按期间比对），离线模板由登记契约按月编译；首页图表逐点等于接口返回。",
+      "tests": [
+        "tests/unit/test_quality_reporting.py::test_overview_charts_group_registered_metrics_by_table_and_unit",
+        "tests/unit/test_quality_reporting.py::test_reconciliation_distinguishes_null_from_zero",
+        "tests/unit/test_quality_reporting.py::test_reconciliation_by_period_compares_only_shared_periods",
+        "tests/unit/test_quality_reporting.py::test_offline_monthly_templates_come_from_registered_contracts",
+        "tests/frontend/page_value_contracts.py::test_home_chart_periods_and_series_match_overview_rows"
+      ]
+    },
+    {
+      "id": "MC-FORMULA-01",
+      "decision": "DR-202",
+      "status": "implemented",
+      "criterion": "组合指标按登记公式编译，公式语法和输入不合法时报错；任一输入某期为空值、文本或无穷值时该期结果为空，不按零计；部分期间缺失按指标标出。",
+      "tests": [
+        "tests/unit/test_governance_metrics.py::test_formula_grammar_and_part_validation",
+        "tests/unit/test_governance_metrics.py::test_invalid_measurements_are_never_aggregated_as_zero",
+        "tests/unit/test_governance_metrics.py::test_incomplete_month_is_partial_and_named_per_metric",
+        "tests/unit/test_governance_metrics.py::test_bad_period_ranges_and_unresolvable_composites"
+      ]
+    },
+    {
+      "id": "MC-FORMULA-02",
+      "decision": "DR-202",
+      "status": "implemented",
+      "criterion": "快速入门用 quick_build --metrics 登记指标后，月度毛利率由登记公式计算；倒置期间、超出范围的条件和不相关的表不出模板，输入缺失时毛利率留空。",
+      "tests": [
+        "tests/unit/test_monthly_metrics.py::test_monthly_margin_contract",
+        "tests/unit/test_monthly_metrics.py::test_scoped_months_and_partial_margin",
+        "tests/unit/test_monthly_metrics.py::test_unsupported_time_or_table_never_becomes_an_all_orders_report",
+        "tests/unit/test_monthly_metrics.py::test_incomplete_amounts_never_estimate_profit"
+      ]
+    },
+    {
+      "id": "MC-DIM-01",
+      "decision": "DR-203",
+      "status": "implemented",
+      "criterion": "跨表维度只沿多对一关系最多两跳；分组后合计不变，同名的不同对象分开统计；父键重复、缺键或缺展示列时执行前拒绝；离线模板能分组时分组，不能时说明原因。",
+      "tests": [
+        "tests/unit/test_contract_dimensions.py::test_paths_follow_many_to_one_relations_up_to_two_hops",
+        "tests/unit/test_contract_dimensions.py::test_grouping_keeps_totals_and_separates_members_with_the_same_name",
+        "tests/unit/test_contract_dimensions.py::test_catalog_checks_reject_duplicate_parent_keys_and_missing_columns",
+        "tests/unit/test_contract_dimensions.py::test_offline_plan_groups_or_explains_why_it_cannot",
+        "tests/unit/test_contract_dimensions.py::test_label_column_prefers_declared_names_then_falls_back_to_the_key",
+        "tests/unit/test_contract_dimensions.py::test_partial_groups_are_named_by_what_the_rows_are"
+      ]
+    },
+    {
+      "id": "MC-CHOICE-01",
+      "decision": "DR-204",
+      "status": "implemented",
+      "criterion": "口径族和统计范围由本体登记：问题没选定时追问，回复只含选项时合进上一问，含其他内容时不当作作答；选定范围加上对应过滤条件；计算规则卡取自实际编译的指标。",
+      "tests": [
+        "tests/unit/test_metric_choice.py::test_needs_ask_for_unchosen_variants_and_ranges_only",
+        "tests/unit/test_metric_choice.py::test_followup_merges_a_reply_and_ignores_anything_else",
+        "tests/unit/test_metric_choice.py::test_scoped_contracts_add_the_chosen_filters",
+        "tests/unit/test_metric_choice.py::test_direct_plan_asks_and_the_reply_is_answered_from_contracts",
+        "tests/unit/test_metric_choice.py::test_rule_cards_come_from_the_compiled_contracts",
+        "tests/unit/test_metric_choice.py::test_members_blocked_by_quality_rules_and_merge_mismatches"
+      ]
+    },
+    {
+      "id": "FIRST-RUN-01",
+      "decision": "DR-205",
+      "status": "implemented",
+      "criterion": "需要确认口径的问题记为待确认（awaiting_choice），步骤状态为 awaiting，不计入失败；流式与非流式一致。",
+      "tests": [
+        "tests/unit/test_qa_review_fixes_1216.py::test_metric_choice_question_is_awaiting_not_failed",
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
+    },
+    {
+      "id": "FIRST-RUN-02",
+      "decision": "DR-205",
+      "status": "implemented",
+      "criterion": "总览和可视化页的图表用 containLabel 留出坐标轴标签宽度；随仓示例本体保留的每份都有证据支撑其已核验关系。",
+      "tests": [
+        "tests/unit/test_database_scope_ui.py::test_database_source_frontend_behavior",
+        "tests/unit/test_shipped_graphs.py::test_every_shipped_graph_has_evidence_behind_its_verified_relations"
+      ]
+    },
+    {
+      "id": "MCP-PKG-01",
+      "decision": "DR-206",
+      "status": "implemented",
+      "criterion": "PyPI 包 cosmo-datamind-mcp 的入口、导入路径和版本信息正确，打包的模块只依赖标准库，server.json 与包名、版本和 mcp-name 一致。",
+      "tests": [
+        "tests/unit/test_mcp_package.py::test_entry_points_log_then_serve",
+        "tests/unit/test_mcp_package.py::test_load_puts_package_dir_first_so_flat_imports_resolve",
+        "tests/unit/test_mcp_package.py::test_packaged_modules_exist_and_need_only_stdlib",
+        "tests/unit/test_mcp_package.py::test_server_json_matches_package"
+      ]
+    },
+    {
+      "id": "MCP-PKG-02",
+      "decision": "DR-206",
+      "status": "implemented",
+      "criterion": "DATAMIND_FRAME_ANCESTORS 只放宽列出的 https 源的嵌入，未设置时只允许同源嵌入。",
+      "tests": [
+        "tests/unit/test_api_robustness.py::test_frame_ancestors_allowlist_only_relaxes_embedding_for_listed_https_origins"
+      ]
+    },
+    {
+      "id": "DOCS-SITE-01",
+      "decision": "DR-208",
+      "status": "implemented",
+      "criterion": "文档站按固定清单整理页面，页面间链接按新位置重算，其他仓库文件链到 GitHub，不留指向站外的相对链接；写出 robots.txt；PR 上只构建，master 才发布；构建依赖固定且不进服务依赖。",
+      "tests": [
+        "tests/unit/test_docs_site.py::test_every_listed_page_exists_and_readmes_become_index_pages",
+        "tests/unit/test_docs_site.py::test_links_between_pages_follow_the_renamed_locations",
+        "tests/unit/test_docs_site.py::test_images_are_copied_and_other_repository_files_link_to_github",
+        "tests/unit/test_docs_site.py::test_no_relative_link_points_outside_the_staged_site",
+        "tests/unit/test_docs_site.py::test_stage_replaces_old_output_and_writes_robots_with_sitemap",
+        "tests/unit/test_docs_site.py::test_pages_workflow_builds_strictly_on_prs_and_deploys_only_from_master",
+        "tests/unit/test_docs_site.py::test_docs_requirements_are_pinned_and_kept_out_of_service_requirements"
       ]
     }
   ],

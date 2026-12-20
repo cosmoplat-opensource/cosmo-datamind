@@ -76,7 +76,7 @@ def test_delivered_requirements_do_not_list_missing_planned_tests():
     assert not missing, missing
 
 
-STATUS_SENTENCE = re.compile(r'(?P<scope>.*?)实现交付状态：(?:delivered|planned|in_progress|withdrawn)')
+STATUS_SENTENCE = re.compile(r'(?P<scope>.*?)实现交付状态：(?:delivered|implemented|planned|in_progress|withdrawn)')
 
 
 def test_decision_delivery_status_states_only_its_value():
@@ -101,3 +101,21 @@ def test_decision_delivery_status_states_only_its_value():
         if '交付状态' in line and ('回归' in line or '通过' in line):
             findings.append(f'map.md:{number}: delivery status carries regression notes')
     assert not findings, '\n'.join(findings)
+
+
+FIRST_MAPPED_DECISION = 198      # 此前的 DR 多数没有逐条登记验收，不回头补；从这里起每份都要有
+
+
+def test_recent_decisions_have_acceptance_entries():
+    """DR-198 起，每份 DR 在 acceptance.json 里至少有一条带 decision 的验收条目(specs/meta.md)。"""
+    spec = json.loads((ROOT / 'specs/acceptance.json').read_text(encoding='utf-8'))
+    mapped = {r.get('decision') for r in spec['requirements'] + spec['planned_requirements']}
+    numbers = sorted(int(path.name.split('-', 2)[1]) for path in (ROOT / 'specs/decisions').glob('DR-*.md'))
+    missing = [f'DR-{n}' for n in numbers if n >= FIRST_MAPPED_DECISION and f'DR-{n}' not in mapped]
+    assert not missing, missing
+
+
+def test_acceptance_range_covers_the_latest_iteration():
+    spec = json.loads((ROOT / 'specs/acceptance.json').read_text(encoding='utf-8'))
+    latest = max(int(path.name.split('-', 2)[1]) for path in (ROOT / 'specs/iterations').glob('IR-*.md'))
+    assert spec['iteration'].endswith(f'IR-{latest:03d}'), spec['iteration']

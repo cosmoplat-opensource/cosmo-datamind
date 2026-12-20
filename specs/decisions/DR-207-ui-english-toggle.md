@@ -1,6 +1,7 @@
 # DR-207 · 界面中英文切换：先覆盖顶栏、菜单、总览和深度问数页
 
-状态：proposed。日期：2026-12-18。
+状态：accepted。日期：2026-12-18。
+实现交付状态：implemented。
 关联：
 - 词典与切换逻辑见 `ui/modules/i18n.js`。
 - 测试见 `tests/unit/test_ui_i18n.py` 与 `tests/frontend/i18n-ui.cjs`。

@@ -1,6 +1,7 @@
 # DR-202 · 组合指标契约：快速入门的月度毛利率改由登记公式计算
 
-状态：proposed。日期：2026-12-17。
+状态：accepted。日期：2026-12-17。
+实现交付状态：implemented。
 关联：扩展 [DR-054](DR-054-metric-contract-and-lifecycle.md) 的指标契约；接续 [DR-201](DR-201-contract-driven-measure-checks.md) 的「不在本次范围」第一项；取代 [DR-195](DR-195-field-governance.md) 中 `monthly_metrics` 的固定 SQL。
 
 ## 上下文
