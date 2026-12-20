@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from runtime_settings import PATH_DEFAULTS, ROOT, configured_path, listen_port, service_url
+from runtime_settings import PATH_DEFAULTS, ROOT, configured_path, int_env, listen_port, service_url
 from scripts import service
 
 
@@ -63,3 +63,61 @@ def test_host_helpers():
     assert [bracket_host(h) for h in ("::1", "[::1]", "127.0.0.1", " h ", None)] == ["[::1]", "[::1]", "127.0.0.1", "h", ""]
     assert all(is_loopback_host(h) for h in ("127.0.0.1", "127.0.0.2", "::1", "[::1]", "LOCALHOST", " localhost "))
     assert not any(is_loopback_host(h) for h in ("0.0.0.0", "::", "10.0.0.8", "example.test", "", None))
+
+
+@pytest.mark.parametrize("value", ["abc", "", "  ", "-1", "0", "1.5"])
+def test_int_env_falls_back_when_blank_non_numeric_or_below_minimum(monkeypatch, value):
+    monkeypatch.setenv("DATAMIND_TEST_INT", value)
+    assert int_env("DATAMIND_TEST_INT", 9) == 9
+
+
+@pytest.mark.parametrize("value,parsed", [("7", 7), (" 7 ", 7)])
+def test_int_env_parses_valid_integers(monkeypatch, value, parsed):
+    monkeypatch.setenv("DATAMIND_TEST_INT", value)
+    assert int_env("DATAMIND_TEST_INT", 9) == parsed
+
+
+def test_int_env_unset_returns_default(monkeypatch):
+    monkeypatch.delenv("DATAMIND_TEST_INT", raising=False)
+    assert int_env("DATAMIND_TEST_INT", 9) == 9
+
+
+def test_int_env_above_maximum_returns_default(monkeypatch):
+    monkeypatch.setenv("DATAMIND_TEST_INT", "65536")
+    assert int_env("DATAMIND_TEST_INT", 8093, maximum=65535) == 8093
+
+
+def test_int_env_at_maximum_is_accepted(monkeypatch):
+    # `value > maximum` is false here. Without this case that branch stays uncovered.
+    monkeypatch.setenv("DATAMIND_TEST_INT", "65535")
+    assert int_env("DATAMIND_TEST_INT", 8093, maximum=65535) == 65535
+
+
+def test_int_env_warns_on_invalid_values_but_not_when_blank(monkeypatch, caplog):
+    import logging
+
+    monkeypatch.delenv("DATAMIND_TEST_INT", raising=False)
+    with caplog.at_level(logging.WARNING, logger="datamind"):
+        assert int_env("DATAMIND_TEST_INT", 9) == 9
+        monkeypatch.setenv("DATAMIND_TEST_INT", "")
+        assert int_env("DATAMIND_TEST_INT", 9) == 9
+        monkeypatch.setenv("DATAMIND_TEST_INT", "  ")
+        assert int_env("DATAMIND_TEST_INT", 9) == 9
+    assert not caplog.records
+
+    for bad in ("abc", "1.5", "-1", "0"):
+        caplog.clear()
+        monkeypatch.setenv("DATAMIND_TEST_INT", bad)
+        with caplog.at_level(logging.WARNING, logger="datamind"):
+            assert int_env("DATAMIND_TEST_INT", 9) == 9
+        assert len(caplog.records) == 1
+        assert caplog.records[0].name == "datamind"
+        assert caplog.records[0].levelno == logging.WARNING
+
+    caplog.clear()
+    monkeypatch.setenv("DATAMIND_TEST_INT", "65536")
+    with caplog.at_level(logging.WARNING, logger="datamind"):
+        assert int_env("DATAMIND_TEST_INT", 8093, maximum=65535) == 8093
+    assert len(caplog.records) == 1
+    assert caplog.records[0].name == "datamind"
+    assert caplog.records[0].levelno == logging.WARNING

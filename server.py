@@ -102,7 +102,7 @@ for _h in logging.getLogger().handlers:        # basicConfig 建的 root handler
     _h.addFilter(_LogSanitizer())
 _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
-from runtime_settings import configured_path, listen_port
+from runtime_settings import configured_path, int_env, listen_port
 from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, sql_code,
                          ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
                          _atomic_bytes, _RDF_LOCK)
@@ -1554,7 +1554,7 @@ def _qa_exemplars(question, k=None):
 
     def score(r):
         return sum(math.log(1 + n / df[w]) for w in q & set(toks(r["question"])))
-    k = k or int(os.environ.get("DATAMIND_EXEMPLAR_K") or 5)
+    k = k or int_env("DATAMIND_EXEMPLAR_K", 5)
     ranked = sorted(rows, key=score, reverse=True)
     return [r for r in ranked[:k] if score(r) > 0]
 
@@ -6552,7 +6552,7 @@ except Exception as exc:
 
 # 每条 SPARQL 都起一个子进程(可被杀死)。并发子进程数要有上限:否则并发请求可同时拉起任意多个
 # 解析整张图的 Python 进程,把主机内存和 CPU 吃满。
-_SPARQL_SLOTS = threading.BoundedSemaphore(max(1, int(os.environ.get("DATAMIND_SPARQL_CONCURRENCY", "3") or 3)))
+_SPARQL_SLOTS = threading.BoundedSemaphore(int_env("DATAMIND_SPARQL_CONCURRENCY", 3))
 
 
 class _SparqlBusy(RuntimeError):
@@ -9938,7 +9938,7 @@ _TEXT_EXT = ("sql", "ddl", "py", "md", "txt", "json", "xml", "yaml", "yml", "csv
 
 # 长文取证:单份文档读入上限与进提示词的文档总预算(字符)。预算可按模型上下文调整。
 LONG_DOC_CAP = 2_000_000
-DOC_BUDGET = int(os.environ.get("DATAMIND_DOC_BUDGET", "16000") or 16000)
+DOC_BUDGET = int_env("DATAMIND_DOC_BUDGET", 16000)
 
 def _read_asset_text(fname, cap=3500):
     """读取上传的可文本化多源资产(建表代码/业务文档/知识片段/Excel 知识包);二进制/图像返回空(标注为引用证据)"""
