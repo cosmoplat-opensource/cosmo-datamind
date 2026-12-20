@@ -5551,6 +5551,33 @@
         "tests/unit/test_qa_submit_checks.py::test_closest_names_ignore_case",
         "tests/unit/test_qa_submit_checks.py::test_a_missing_name_comes_with_the_closest_real_names"
       ]
+    },
+    {
+      "id": "BUILD-OWNKEY-01",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "子键就是子表自己声明的单列主键时判为主键对键的取值巧合（列名大小写不敏感）；子键不是本表主键、或子表没有声明单列主键时不判。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_only_the_child_tables_own_primary_key_counts"
+      ]
+    },
+    {
+      "id": "BUILD-OWNKEY-02",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "quick_build 中子键是本表主键、取值重合且父键唯一的关系，不论两侧列名是否相同都为 candidate，证据写明「子键是本表自己的主键」；子键不是本表主键的一对一引用仍为 verified。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_quick_build_sends_an_own_key_match_to_review"
+      ]
+    },
+    {
+      "id": "BUILD-OWNKEY-03",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "模型提议后的取证中，子键是子表声明的单列主键时不升为 verified（代码契约除外）；子键不是本表主键的一对一引用仍为 verified。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_the_evidence_pass_sends_an_own_key_match_to_review"
+      ]
     }
   ],
   "planned_requirements": []

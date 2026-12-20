@@ -11536,6 +11536,12 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                             trial_status = "candidate"
                             reason = (f"{key}→{tt}.{pcol} 方向反证:子列唯一而目标列不唯一,"
                                       "不能把唯一侧指向多侧升级为 verified")
+                        elif (trial_status == "verified" and not _contract and ts != tt
+                              and len(pkmap.get(ts) or []) == 1
+                              and dao_core.own_key_coincidence(key, pkmap[ts][0])):
+                            trial_status = "candidate"          # DR-215 主键对上另一张表的键,取值重合说明不了引用
+                            reason = (f"{key} 是 {ts} 自己的主键,与 {tt}.{pcol} 取值重合多半是两表各自从 1 编号,"
+                                      "不由数据直接认定,交人工判断")
                         trial = {**sig, "child_key": key, "parent_key": pcol, "overlap": round(ov, 1),
                                  "source": "key_overlap", "parent_unique": bool(punique),
                                  "child_unique": bool(cunique), "name_ok": bool(name_supported),
