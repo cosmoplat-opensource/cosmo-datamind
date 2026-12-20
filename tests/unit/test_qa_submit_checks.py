@@ -203,3 +203,62 @@ def test_the_stream_reports_the_same_checks(monkeypatch):
     steps = {e.get("step"): e for e in stream if e.get("step")}
     assert "'已完成'" in steps["filter_probe"]["info"]
     assert not steps["requirement_check"]["ok"] and "2026年" in steps["requirement_check"]["info"]
+
+
+# ── 边界情形 ──
+@pytest.mark.parametrize("question,value", [("销量前十二名的产品", 12), ("销量前二十名的产品", 20), ("Top 十 产品", 10)])
+def test_chinese_numerals_are_read(question, value):
+    assert [r["value"] for r in C.requirements(question) if r["kind"] == "top_n"] == [value]
+
+
+def test_an_impossible_month_is_not_a_requirement():
+    assert [r["kind"] for r in C.requirements("2026-13 的产量")] == []
+
+
+def test_conditions_that_are_not_column_against_literal_are_not_probed(run):
+    sql = "SELECT * FROM orders WHERE lower(status) = 'nope' AND status = id"
+    assert C.probe_empty_filters(sql, run) == []
+    assert C.probe_empty_filters("not sql (((", run) == []
+
+
+def test_a_column_with_no_stored_value_says_so(run):
+    run("UPDATE orders SET status = NULL")
+    found = C.probe_empty_filters("SELECT * FROM orders WHERE status = 'Open'", run)
+    assert len(found) == 1 and "该列没有非空值" in found[0]
+
+
+def test_the_review_prompt_carries_the_findings(monkeypatch):
+    import server
+    prompts = []
+    monkeypatch.setattr(server, "_plan_once", lambda prompt, _t: prompts.append(prompt) or {"ok": True})
+    server._verify_answer("问", "ctx", "SELECT 1 FROM t", {"columns": [], "rows": [], "hints": ["条件 x 没有命中"]})
+    assert "核对发现" in prompts[0] and "条件 x 没有命中" in prompts[0] and "不要改成写死的常量" in prompts[0]
+
+
+def test_probes_that_are_refused_or_fail_reach_no_conclusion(monkeypatch):
+    import server
+    sql = "SELECT * FROM fact_production_order WHERE status = 'done'"
+    assert server._filter_probe(sql, scope=lambda _s: (False, "范围外")) == []
+
+    def broken(*_a, **_k):
+        raise RuntimeError("执行失败")
+    monkeypatch.setattr(server, "q", broken)
+    assert server._filter_probe(sql) == []
+    monkeypatch.setattr(C, "probe_empty_filters", broken)
+    assert server._filter_probe(sql) == []
+
+
+def test_the_name_hint_is_left_out_when_the_database_cannot_be_read(monkeypatch, tmp_path):
+    import server
+    monkeypatch.setattr(server, "_qa_db", lambda: str(tmp_path / "missing" / "x.db"))
+    assert server._qa_missing_reference("SELECT stauts FROM t", "no such column: stauts") == "查询引用的字段“stauts”不存在。"
+
+
+def test_an_unreadable_numeral_is_not_a_requirement():
+    assert C.requirements("前三四名") == []
+
+
+def test_a_failed_lookup_still_reports_the_empty_condition():
+    answers = iter([[{"n": 0}], None, None])
+    found = C.probe_empty_filters("SELECT * FROM orders WHERE status = 'x'", lambda _sql: next(answers))
+    assert found == ["条件 status = 'x' 在表 orders 上单独执行也没有命中任何行。"]

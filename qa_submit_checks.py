@@ -94,9 +94,7 @@ def _met(req: dict, sql: str) -> bool:
                 or re.search(rf"<=\s*{value}\b|<\s*{value + 1}\b", text) is not None)
     if kind == "distinct":
         return "DISTINCT" in upper or "GROUP BY" in upper
-    if kind == "share":
-        return "/" in text
-    return True
+    return "/" in text                                  # share
 
 
 _HINTS = {"year": "查询里没有这个年份", "month": "查询里没有这个年月",
