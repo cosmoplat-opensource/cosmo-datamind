@@ -141,7 +141,7 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 
 Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
 
-- `datamind`: `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, `search_docs` searches uploaded documents and ontology concepts, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
+- `datamind`: `check_readiness` reports whether the service, data source, ontology and metrics are ready, `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, `search_docs` searches uploaded documents and ontology concepts, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
 - `datamind-build`: `list_build_sources` and `list_build_skills` show data sources and build skills, `start_build`, `wait_build` and `get_build` start and follow ontology builds, `get_quality` and `review_queue` show quality and items to review, and `list_built_graphs` lists built graphs
 
 Setup for Claude Desktop, Codex and other clients is in [Connect DataMind to your MCP client](docs/guides/mcp-clients.en.md); for a walkthrough with real tool output, see [Using DataMind from Claude Code over MCP](docs/guides/mcp-claude-code.en.md).

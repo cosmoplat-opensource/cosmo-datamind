@@ -75,8 +75,11 @@ def _write(payload):
     sys.stdout.flush()
 
 
-def serve(service, title, tools, call_tool):
+def serve(service, title, tools, call_tool, instructions=None):
     """Handle one JSON-RPC message (or batch array) per line, without replying to notifications.
+
+    instructions(DR-212):在 initialize 里告诉客户端这些工具怎么配合使用(先做什么、哪个是写操作)。
+    工具描述只说各自做什么,先后顺序要在这里讲清,否则模型往往直接调最重的那个。
 
     批量(JSON-RPC 2.0 / MCP 2025-03-26):逐个处理,所有应答合成一个数组写在同一行;
     全是通知时不写任何东西;空数组或非对象元素按规范答 -32600。"""
@@ -94,16 +97,16 @@ def serve(service, title, tools, call_tool):
             if not msg:
                 _write({"jsonrpc": "2.0", "id": None, "error": _INVALID})
                 continue
-            replies = [r for r in (_handle(service, title, tools, call_tool, m) for m in msg) if r is not None]
+            replies = [r for r in (_handle(service, title, tools, call_tool, m, instructions) for m in msg) if r is not None]
             if replies:
                 _write(replies)
             continue
-        reply = _handle(service, title, tools, call_tool, msg)
+        reply = _handle(service, title, tools, call_tool, msg, instructions)
         if reply is not None:
             _write(reply)
 
 
-def _handle(service, title, tools, call_tool, msg):
+def _handle(service, title, tools, call_tool, msg, instructions=None):
     """处理一条消息,返回应答对象;通知返回 None。"""
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
@@ -126,11 +129,14 @@ def _handle(service, title, tools, call_tool, msg):
         return reply(error={"code": -32602, "message": "params must be an object"})
     if method == "initialize":
         want = params.get("protocolVersion")
-        return reply({
+        result = {
             "protocolVersion": want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0],
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": service, "title": title, "version": __version__},
-        })
+        }
+        if instructions:
+            result["instructions"] = instructions
+        return reply(result)
     if method in ("notifications/initialized", "initialized"):
         return None
     if method == "ping":

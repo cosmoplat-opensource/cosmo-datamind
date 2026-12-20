@@ -65,6 +65,7 @@
 
 ### 设计决定
 
+- [DR-212 · MCP 握手说明调用顺序，新增就绪检查，取数结果标明截断](decisions/DR-212-mcp-instructions-and-readiness.md)（accepted；implemented）
 - [DR-211 · 动作结论统一给出，MCP 用到的接口报错带稳定代码](decisions/DR-211-action-outcome-and-error-codes.md)（accepted；implemented）
 - [DR-210 · 智能体工坊：用本体、MCP 工具白名单、知识库检索和护栏搭业务智能体](decisions/DR-210-agent-studio.md)（accepted；implemented）
 - [DR-209 · MCP 命令行在启动服务前显示版本和帮助](decisions/DR-209-mcp-cli-info.md)（accepted；implemented）
@@ -326,7 +327,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 218 个路由声明和 546 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 218 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 

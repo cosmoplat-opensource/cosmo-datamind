@@ -7,6 +7,9 @@
   - invoke_action      写(唯一):保存决策记录 —— 低风险直接登记,高风险进入人工审批队列
   - get_action_status  读:跟踪动作记录及人工审批结果
   - search_docs        读:检索知识库(上传文档 + 本体概念画像,DR-210)
+  - check_readiness    读:服务、数据源、图谱、certified 指标是否就绪(DR-212)
+
+initialize 返回 instructions(DR-212),按实际开放的工具说明推荐的调用顺序。
 
 设置 DATAMIND_AGENT=<智能体 id> 时进入智能体模式(DR-210):启动时向 DataMind 读取该智能体的
 工具白名单与图谱,只列出、只接受白名单内的工具,图谱参数和知识库固定为该智能体的;读取失败时
@@ -124,6 +127,19 @@ def _catalog_note(execution):
 # 并发调度。按规范这些只是 hint、不构成安全边界——真正的治理(风险分级/人审
 # 队列)仍在 DataMind 服务端强制执行。
 TOOLS = [
+    # ── 就绪检查(DR-212):本体能查、看着一切正常,数据源却读不了时,query_metric / check_sql 要到调用时才失败。
+    #    一次调用把几项事实合成一个结论,先排除「环境没就绪」,再去怀疑问题本身 ──
+    {
+        "name": "check_readiness",
+        "title": "检查是否就绪",
+        "description": ("检查这套 DataMind 现在能不能回答问题:服务可达、数据源可读且有表、图谱存在且有对象、"
+                        "有没有可对外取数的 certified 指标。首次使用,或其他工具报不可达、查不到、返回空时先调用它。"
+                        "第一行是固定格式的结论 ready=true/false;每个阻断项都附处理办法,无法核实的项单独列出。"),
+        "inputSchema": {"type": "object",
+                        "properties": {"graph": {"type": "string", "description": "图谱键,缺省为示例本体"}},
+                        "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
     {
         "name": "list_actions",
         "title": "列出动作类型",
@@ -341,9 +357,19 @@ def call_tool(name, args, http=None):
             return f"拒绝取数:指标「{m.get('name')}」状态为 {st},只有 certified 指标可对外取数;请先在 DataMind 由业务确认计算规则。", True
         d2, err = req("GET", f"/api/metric/quick?graph={g}&name={n}")
         if err: return err, True
-        rows = d2.get("data", {}).get("rows") or []
+        data = d2.get("data") if isinstance(d2.get("data"), dict) else {}
+        rows = data.get("rows") or []
         head = [f"指标「{d2.get('metric')}」 单位:{d2.get('unit') or '-'} 计算规则:{d2.get('agg_note')} SQL:{d2.get('sql')}"]
-        return "\n".join(head + [json.dumps(r, ensure_ascii=False) for r in rows[:60]]), False
+        shown = rows[:_ROWS_SHOWN]
+        # DR-212 截断要说出来:只给前几行时,调用方不能把它当完整结果去排名或求总数
+        partial = data.get("truncated") is True or len(rows) > len(shown)
+        count = (f"返回 {len(rows)} 行" + ("以上(服务端已截断)" if data.get("truncated") is True else "")
+                 + (f",下面只列前 {len(shown)} 行" if len(rows) > len(shown) else ""))
+        tail = [f"{count} · truncated={'true' if partial else 'false'}"
+                + (";结果不完整,不能据此给出排名、总数或「全部」类结论" if partial else "")]
+        return "\n".join(head + [json.dumps(r, ensure_ascii=False) for r in shown] + tail), False
+    if name == "check_readiness":
+        return _render_readiness(readiness(req, str(args.get("graph") or "demo")))
     if name == "check_sql":
         sql = str(args.get("sql") or "").strip()
         if not sql: return "参数 sql 必填", True
@@ -371,6 +397,108 @@ def call_tool(name, args, http=None):
     return f"未知工具:{name}", True
 
 
+_ROWS_SHOWN = 60
+
+
+def readiness(req, graph):
+    """把几项互不相关的事实合成一个结论 → dict。
+
+    blockers:确定无法回答问题的原因,每条带处理办法;unverified:探查本身失败、无法确认的项;
+    limits:不妨碍问答、但会让某个工具用不了的情况。各项为 None 表示没有查到。
+    ready = 没有 blockers 也没有 unverified:查不清楚的不能报成就绪。
+    """
+    out: dict = {"ready": False, "graph": graph, "service": None, "data_source": None, "graph_found": None,
+                 "objects": None, "certified_metrics": None, "blockers": [], "unverified": [], "limits": []}
+    _d, err = req("GET", "/api/health")
+    if err:
+        out["service"] = False
+        out["blockers"].append(f"DataMind 服务不可用:{err}。确认服务已启动、DATAMIND_URL 指向它")
+        return out                      # 服务不可达时其余几项一定查不到,不再逐条报
+    out["service"] = True
+    d, err = req("GET", "/api/db/check")
+    if err:
+        out["data_source"] = False
+        out["blockers"].append(f"数据源读不了:{err}。check_sql 和 query_metric 都无法执行;"
+                               "请在 DataMind 检查当前数据源的连接和文件权限")
+    else:
+        tables = d.get("tables") if isinstance(d, dict) else None
+        out["data_source"] = isinstance(tables, int) and tables > 0
+        if not out["data_source"]:
+            out["blockers"].append("数据源里没有数据表。请在 DataMind 上传数据或切换到有数据的数据源")
+    graphs, err = req("GET", "/api/graphs")
+    if err or not isinstance(graphs, list):
+        out["unverified"].append(f"图谱列表读取失败,无法确认图谱「{graph}」:{err or '返回格式不对'}")
+    else:
+        row = next((g for g in graphs if isinstance(g, dict) and g.get("id") == graph), None)
+        out["graph_found"] = row is not None and row.get("available") is not False
+        if row is None:
+            out["blockers"].append(f"图谱「{graph}」不存在或不属于当前数据源。先在 DataMind 构建本体,"
+                                   "或换成当前数据源下的图谱键")
+        elif row.get("available") is False:
+            out["blockers"].append(f"图谱「{graph}」暂时无法读取:{row.get('error') or '文件损坏或无权限'}")
+        else:
+            nodes = row.get("nodes")
+            out["objects"] = nodes if isinstance(nodes, int) else None
+            if nodes == 0:
+                out["blockers"].append(f"图谱「{graph}」里没有对象,search_concept 什么也查不到。请先完成构建")
+    from urllib.parse import quote
+    layers, err = req("GET", "/api/metrics?graph=" + quote(graph))
+    if err or not isinstance(layers, dict):
+        out["unverified"].append(f"指标列表读取失败:{err or '返回格式不对'}")
+    else:
+        certified = sum(1 for entries in layers.values() if isinstance(entries, list)
+                        for m in entries if isinstance(m, dict) and m.get("status") == "certified")
+        out["certified_metrics"] = certified
+        if certified == 0:
+            out["limits"].append("没有 certified 指标:query_metric 无法取数;describe_metric 仍可查看规则,"
+                                 "计算规则须由业务在 DataMind 确认")
+    out["ready"] = not out["blockers"] and not out["unverified"]
+    return out
+
+
+def _render_readiness(r):
+    def flag(v):
+        return "未知" if v is None else ("是" if v else "否")
+    lines = [f"结论:ready={'true' if r['ready'] else 'false'}"
+             + ("(可以开始问数)" if r["ready"] else
+                f"(阻断 {len(r['blockers'])} 项、无法核实 {len(r['unverified'])} 项,先处理再提问)"),
+             f"服务可达:{flag(r['service'])} · 数据源可读:{flag(r['data_source'])} · "
+             f"图谱「{r['graph']}」存在:{flag(r['graph_found'])}"
+             + (f"(对象 {r['objects']} 个)" if r["objects"] is not None else "")
+             + " · certified 指标:" + ("未知" if r["certified_metrics"] is None else f"{r['certified_metrics']} 个")]
+    lines += ["阻断:" + b for b in r["blockers"]]
+    lines += ["无法核实:" + u for u in r["unverified"]]
+    lines += ["限制:" + x for x in r["limits"]]
+    return "\n".join(lines), not r["ready"]
+
+
+_INSTRUCTION_STEPS = (
+    ("check_readiness", "首次使用,或其他工具报不可达、查不到、返回空时,先用 check_readiness 确认服务、数据源、图谱和指标是否就绪;"
+                        "空结果更常见的原因是环境没就绪,不是问题没理解。"),
+    ("search_concept", "用 search_concept 把问题里的业务词对到本体对象,不要凭字面猜表名。"),
+    ("describe_metric", "回答指标类问题前用 describe_metric 看计算规则和状态:certified 才能对外给数,"
+                        "verified 和 candidate 只能注明后参考。"),
+    ("query_metric", "取数用 query_metric(只接受 certified 指标)。结果带 truncated 标记,截断时不能据此给排名或总数。"),
+    ("check_sql", "自己写的 SQL 先用 check_sql 检查,通过前不要当作可执行的答案。"),
+    ("search_docs", "需要制度、口径说明等文字依据时用 search_docs,引用写明出处。"),
+    ("invoke_action", "动作:先 list_actions 查准参数,再 invoke_action 发起(唯一的写操作;高风险进入人工审批,你不能批准),"
+                      "用 get_action_status 跟踪。结果第一行是结论,按其中的 next 行事;next 不是 retry 时不要重复发起。"),
+)
+
+
+def instructions(names):
+    """按实际开放的工具生成 initialize 的 instructions(DR-212),不提没开放的工具。"""
+    names = set(names)
+    steps = [text for tool, text in _INSTRUCTION_STEPS if tool in names]
+    if not steps:
+        return ""
+    head = ("DataMind 把业务问题对到企业本体(对象、已验证的关系、指标计算规则)上,再按确认过的规则取数。"
+            "推荐顺序:")
+    tail = "这里没有浏览原始库表的工具:问题经由本体回答。" + (
+        "除 invoke_action 外所有工具都只读。" if "invoke_action" in names else "所有工具都只读。")
+    return head + "\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)) + "\n" + tail
+
+
 def _limit(value):
     try:
         return max(1, min(int(value), 10))
@@ -379,7 +507,7 @@ def _limit(value):
 
 
 # ── 智能体模式(DR-210):设置 DATAMIND_AGENT 后只开放该智能体的工具,图谱固定 ──
-_GRAPH_ARG_TOOLS = ("search_concept", "describe_metric", "query_metric", "check_sql")
+_GRAPH_ARG_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
 
 
 def agent_profile(agent_id, http=None, attempts=3, wait=1.0):
@@ -424,13 +552,14 @@ def scoped(profile):
 def main():
     agent_id = (os.environ.get("DATAMIND_AGENT") or "").strip()
     if not agent_id:
-        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool)
+        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool, instructions(t["name"] for t in TOOLS))
         return
     profile, err = agent_profile(agent_id)
     if profile is None:
         _log(f"智能体 {agent_id} 配置读取失败({err}),不开放任何工具")
     tools, call = scoped(profile)
-    serve(_SERVICE, "DataMind 智能体 " + ((profile or {}).get("name") or agent_id), tools, call)
+    serve(_SERVICE, "DataMind 智能体 " + ((profile or {}).get("name") or agent_id), tools, call,
+          instructions(t["name"] for t in tools))
 
 
 if __name__ == "__main__":

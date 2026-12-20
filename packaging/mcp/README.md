@@ -10,11 +10,12 @@ The servers speak MCP over stdio, use only the Python standard library, and call
 
 | Command | Tools |
 | --- | --- |
-| `cosmo-datamind-mcp` | `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `list_actions`, `invoke_action`, `get_action_status` |
+| `cosmo-datamind-mcp` | `check_readiness`, `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `search_docs`, `list_actions`, `invoke_action`, `get_action_status` |
 | `cosmo-datamind-build-mcp` | `list_build_sources`, `list_build_skills`, `list_built_graphs`, `start_build`, `get_build`, `wait_build`, `get_quality`, `review_queue` |
 
 What the agent gets:
 
+- Check first whether the deployment can answer anything: the service, the data source, the ontology and the certified metrics (`check_readiness`).
 - Look up which tables and columns hold a business concept, and how objects are related.
 - Read a metric's registered definition. `query_metric` only returns numbers for metrics a person has certified.
 - Check its own SQL before running it: unverified joins, fan-out double counting and tables that do not exist are reported.

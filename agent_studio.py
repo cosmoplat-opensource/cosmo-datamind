@@ -26,6 +26,7 @@ import doc_chunks
 
 # 工具目录:与 mcp_action_server.TOOLS 同名。kind=read 只读;write 会形成业务记录。
 TOOL_CATALOG = (
+    {"name": "check_readiness", "kind": "read", "cn": "检查是否就绪", "default": True},
     {"name": "search_concept", "kind": "read", "cn": "检索业务概念", "default": True},
     {"name": "describe_metric", "kind": "read", "cn": "查看指标计算规则", "default": True},
     {"name": "query_metric", "kind": "read", "cn": "按已确认指标取数", "default": True},
@@ -37,7 +38,7 @@ TOOL_CATALOG = (
 )
 TOOL_NAMES = tuple(t["name"] for t in TOOL_CATALOG)
 _ACTION_TOOLS = ("list_actions", "get_action_status", "invoke_action")
-_GRAPH_TOOLS = ("search_concept", "describe_metric", "query_metric", "check_sql")
+_GRAPH_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
 
 _ID = re.compile(r"^agent_[a-z0-9]{6,32}$")
 _MAX_NAME, _MAX_DESC, _MAX_INSTR = 60, 300, 4000
@@ -204,6 +205,8 @@ def system_prompt(agent, brief):
         lines.append("业务已确认(certified)、可以对外取数的指标:" + "、".join(certified) + "。")
     lines += ["", "## 工具使用规则", ""]
     rules = []
+    if "check_readiness" in tools:
+        rules.append("工具报不可达、查不到或返回空时,先用 check_readiness 确认数据源和图谱是否就绪,再判断是不是问题本身的原因。")
     if "search_concept" in tools:
         rules.append("先用 search_concept 把问题里的业务词对应到本体对象,再决定查哪个指标。")
     if "search_docs" in tools:

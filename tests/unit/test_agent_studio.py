@@ -23,7 +23,7 @@ def _agent(**body):
 
 def test_defaults_open_read_tools_only_and_keep_ontology_knowledge():
     a = _agent()
-    assert a["tools"] == ["search_concept", "describe_metric", "query_metric", "check_sql", "search_docs"]
+    assert a["tools"] == ["check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql", "search_docs"]
     assert a["guardrails"] == {"actions": "off", "sql_check": True, "certified_only": True}
     assert a["knowledge"] == {"docs": [], "ontology": True}
 
@@ -326,10 +326,19 @@ def test_main_serves_the_full_or_scoped_tool_set(monkeypatch, agent, profile, ex
     served = {}
     monkeypatch.setenv("DATAMIND_AGENT", agent)
     monkeypatch.setattr(M, "agent_profile", lambda agent_id: (profile, "" if profile else "不可达"))
-    monkeypatch.setattr(M, "serve", lambda service, name, tools, call: served.update(name=name, tools=[t["name"] for t in tools]))
+    monkeypatch.setattr(M, "serve", lambda service, name, tools, call, instructions: served.update(
+        name=name, tools=[t["name"] for t in tools], instructions=instructions))
     M.main()
     assert served["name"] == title
     assert served["tools"] == (expect_tools if expect_tools is not None else [t["name"] for t in M.TOOLS])
+    # DR-212 说明只提实际开放的工具;一个工具都没开放时不给说明
+    # (list_actions / get_action_status 写在 invoke_action 那一步里,只在开放了发起动作时出现)
+    mentioned = {t["name"] for t in M.TOOLS if t["name"] in served["instructions"]}
+    expected = set(served["tools"])
+    if "invoke_action" not in expected:
+        expected -= {"list_actions", "get_action_status"}
+    assert mentioned == expected
+    assert bool(served["instructions"]) == bool(served["tools"])
 
 
 def test_in_process_tool_calls_surface_server_errors():

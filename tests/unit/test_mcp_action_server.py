@@ -39,7 +39,7 @@ class TestGovernanceBoundary:
         assert not (names & {"approve_action", "deny_action", "approve", "deny"})
         assert names == {"list_actions", "invoke_action", "get_action_status",
                          "search_concept", "describe_metric", "query_metric", "check_sql",
-                         "search_docs"}
+                         "search_docs", "check_readiness"}
         # DR-055:新增的三个语义工具全部只读;写路径仍然只有 invoke_action
         writers = {t["name"] for t in mcp.TOOLS if not t["annotations"].get("readOnlyHint")}
         assert writers == {"invoke_action"}
