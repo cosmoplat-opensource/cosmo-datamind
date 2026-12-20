@@ -254,7 +254,9 @@ def _readme(agent, base_url, min_version):
         f"# {agent['name']}", "",
         "由 DataMind 智能体工坊导出。文件说明:", "",
         "- `AGENTS.md`:系统提示词(Codex、Cursor 等读取);`CLAUDE.md` 引用同一份内容(Claude Code 读取)。",
-        "- `.mcp.json`:项目级 MCP 配置,Claude Code、Cursor 在本目录下打开时自动发现。",
+        "- `.mcp.json`:项目级 MCP 配置,Claude Code 在本目录下打开时自动发现。",
+        "- `.cursor/mcp.json`:Cursor 的项目级 MCP 配置,内容与 `.mcp.json` 相同。",
+        "- `.vscode/mcp.json`:VS Code 的项目级 MCP 配置,顶层键为 `servers`。",
         "- `agent.json`:智能体配置,可在工坊里重新导入。", "",
         "## 使用前", "",
         f"1. 确认 DataMind 工作台在 {base_url} 运行,且智能体 `{agent['id']}` 仍存在。",
@@ -276,7 +278,11 @@ def bundle(agent, prompt, base_url, min_version):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("AGENTS.md", prompt)
         z.writestr("CLAUDE.md", "@AGENTS.md\n")
-        z.writestr(".mcp.json", json.dumps(mcp_config(agent, base_url, min_version), ensure_ascii=False, indent=2) + "\n")
+        cfg = mcp_config(agent, base_url, min_version)
+        z.writestr(".mcp.json", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        z.writestr(".cursor/mcp.json", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        vscode = {"servers": {k: {"type": "stdio", **v} for k, v in cfg["mcpServers"].items()}}
+        z.writestr(".vscode/mcp.json", json.dumps(vscode, ensure_ascii=False, indent=2) + "\n")
         z.writestr("agent.json", json.dumps(agent, ensure_ascii=False, indent=2) + "\n")
         z.writestr("README.md", _readme(agent, base_url, min_version))
     return buf.getvalue()
