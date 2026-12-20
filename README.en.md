@@ -42,11 +42,14 @@ It comes as a web app, a Docker image, and an MCP server for agents such as Clau
 
 **Connect**
 
-- Two MCP servers: agents can look up concepts and metrics, check SQL before it runs, start ontology builds and follow their progress
+- Two MCP servers: agents can look up concepts and metrics, check SQL before it runs, search documents with citations, start ontology builds and follow their progress
+- Agent studio: pick the tools to expose, attach documents and set guardrails on an ontology, then export the agent to Claude Code, Cursor or VS Code; the MCP server enforces the limits (see the [guide](docs/guides/agent-studio.en.md))
 - Agents can propose and read, but not approve: verified relationships, certified metrics and approved actions come only from replayable data evidence or a person in the UI
 - The UI switches between Chinese and English; optional modelling skills cover manufacturing, energy and carbon, and robotics
 
 The top bar, menu, overview and question pages are translated so far; other pages and most docs are still in Chinese. Help with English is welcome.
+
+![In the agent studio: choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base and see cited passages](docs/img/agent-studio-demo.gif)
 
 ## Examples
 

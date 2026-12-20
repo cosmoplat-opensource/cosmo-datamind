@@ -2,6 +2,8 @@
 
 [中文](agent-studio.md)
 
+![Choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base for cited passages](../img/agent-studio-demo.gif)
+
 The agent studio turns an ontology you have already built into a business agent you can use right away. You make four choices:
 
 | Choice | What it covers | What enforces it |
