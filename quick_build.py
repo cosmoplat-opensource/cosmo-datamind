@@ -251,9 +251,11 @@ def _build(db, out, name, action_types=None, tables=None, source=None, metrics=N
                 st = verdict["status"]
                 if st == "drop": continue
                 conflict = (declared.get((t,c)) and pt not in declared[(t,c)])
-                if conflict or (not self_ref and c==pk and pk_of[t]==c and cunique and punique):
+                own_key = not self_ref and punique and dao_core.own_key_coincidence(c, pk_of[t])
+                if conflict or own_key:
                     st = "candidate"
-                    reason = "该列已有其他声明目标" if conflict else "两侧均为独立同名主键"
+                    reason = ("该列已有其他声明目标" if conflict else
+                              "两侧均为独立同名主键" if c == pk else "子键是本表自己的主键")   # DR-215
                     note = f"{reason}，取值重叠不足以认定业务关系，待人工复核"
                     ev = {"child_key":c,"parent_key":pk,"overlap":round(ov,1),"source":"key_overlap",
                           "identity_conflict":reason}
