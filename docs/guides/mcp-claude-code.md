@@ -116,6 +116,16 @@ GROUP BY 1
 
 `invoke_action` 是这个服务唯一的写操作，用来登记一条动作决策（比如调整订单交期）。低风险动作直接登记；高风险动作进入人工审批队列，由人在 DataMind 的动作中心批准或驳回。智能体可以提议，不能批准。没有为动作配置执行器时，只保存决策记录，不写回业务系统。
 
+`invoke_action` 和 `get_action_status` 返回的第一行是固定格式的结论，例如：
+
+```
+结论:status=unknown(结果未知) · writeback=unknown(是否写回未知，须人工核对业务系统) · retry_safe=false · next=reconcile(由人核对业务系统后在动作中心处置，不要重复发起)
+```
+
+`writeback` 是 `written`、`not_written` 或 `unknown`，以它判断是否写回了业务系统；`retry_safe=true` 时才可以重新发起。
+
+接口报错时，文字后面带方括号里的错误代码，例如 `指标不存在 [metric_not_found]`，智能体可以按代码判断错误类型。
+
 ## 常见问题
 
 - **`DataMind 服务不可达`**：DataMind 没有启动，或 `DATAMIND_URL` 写错了。

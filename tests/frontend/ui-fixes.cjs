@@ -41,12 +41,12 @@ const cases = {
   async action_log_csv_escapes_formula_prefixes() {
     let blob;
     const f = fixture(['ui/modules/action-log.js'], {
-      Blob, AC_LOG: [{operator: '=1+1', approver: 'Alice', approve_comment: 'a,"b"'}],
+      Blob, AC_LOG: [{operator: '=1+1', approver: 'Alice', approve_comment: 'a,"b"', outcome: {writeback: 'not_written'}}],
       document: {createElement: () => ({click() {}})},
       URL: {createObjectURL(b) { blob = b; return 'blob:test'; }, revokeObjectURL() {}},
     });
     f.ctx.acLogCsv();
-    assert.equal((await blob.text()).split('\n')[1], '"","","","\'=1+1","","Alice","a,""b""","",""');
+    assert.equal((await blob.text()).split('\n')[1], '"","","","not_written","\'=1+1","","Alice","a,""b""","",""');
     for (const prefix of '=+-@＝＋－＠') {
       const value = '\ufeff \t\r\n\u3000' + prefix + '1';
       assert.equal(f.ctx.acLogCsvCell(value), '"\'' + value + '"');

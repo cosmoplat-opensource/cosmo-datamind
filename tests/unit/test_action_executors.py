@@ -142,7 +142,7 @@ def test_the_action_center_shows_every_status():
     table = ui[start:ui.index("};", start)]
     for status in bp_actions.ACTION_STATUSES:
         assert status + ":" in table, status
-    assert "function acToast(" in ui and "执行失败" in ui
+    assert "function acToast(d)" in ui and "d.outcome" in ui      # DR-211 提示按 outcome 给出状态和是否写回
 
 
 # ── 状态先落盘、按回执定结果(DR-125) ───────────────────────────────
@@ -204,7 +204,8 @@ def test_an_unknown_record_is_settled_by_a_named_person_with_a_reason(actions):
     assert c.post("/api/action/resolve", json={"id": d["id"], "outcome": "executed", "operator": "计划员"}).status_code == 400
     assert c.post("/api/action/resolve", json={"id": d["id"], "outcome": "maybe", "operator": "x", "comment": "y"}).status_code == 400
     r = c.post("/api/action/resolve", json={"id": d["id"], "outcome": "failed", "operator": "计划员", "comment": "排程系统里没有这次试算"})
-    assert r.get_json() == {"ok": True, "status": "failed"}
+    assert r.get_json() == {"ok": True, "status": "failed", "outcome": {"status": "failed", "mode": "executor",
+                             "writeback": "not_written", "retry_safe": True, "next": "retry"}}
     rec = actions["log"]()[0]
     assert rec["resolved_by"] == "计划员" and rec["resolve_comment"] == "排程系统里没有这次试算"
     assert rec["real_writeback"] is False                               # 核对后确认未执行:未写回

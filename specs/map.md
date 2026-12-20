@@ -75,6 +75,7 @@
 - [DR-208 · 文档站：现有文档发布到 GitHub Pages，带站点地图供搜索引擎收录](decisions/DR-208-docs-site.md)（proposed）
 - [DR-209 · MCP 命令行在启动服务前显示版本和帮助](decisions/DR-209-mcp-cli-info.md)（proposed）
 - [DR-210 · 智能体工坊：用本体、MCP 工具白名单、知识库检索和护栏搭业务智能体](decisions/DR-210-agent-studio.md)（proposed）
+- [DR-211 · 动作结论统一给出，MCP 用到的接口报错带稳定代码](decisions/DR-211-action-outcome-and-error-codes.md)（proposed）
 - [DR-200 · CI 静态检查独立成任务、分组内并行、分层覆盖率下限贴近实测](decisions/DR-200-ci-static-job-in-shard-parallelism-and-layer-floors.md)（proposed；部分取代 DR-106、DR-168）
 - [DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票](decisions/DR-199-streaming-exact-answers-and-partial-candidates.md)（proposed；部分取代 DR-079、DR-081）
 - [DR-198 · 部署环境指定的端点凭据在界面只读](decisions/DR-198-deployment-specified-endpoint-credentials.md)（proposed；部分取代 DR-096）

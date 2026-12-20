@@ -39,6 +39,7 @@ from srv_actions import (
     ACTION_LOG_F,
     ACTION_TYPES_F,
     ActionStoreError,
+    action_outcome,
     valid_action_params,
 )
 from srv_context import _WRITE_LOCK, _atomic_json
@@ -305,16 +306,16 @@ def action_type_create():
     cn = str(body.get("cn") or "").strip()[:40]
     creator = str(body.get("creator") or "").strip()[:40]
     if not cn:
-        return jsonify({"error": "动作名称必填"}), 400
+        return jsonify({"error": "动作名称必填", "code": "param_required"}), 400
     if not creator:
-        return jsonify({"error": "创建人必填(姓名或工号,入登记)"}), 400
+        return jsonify({"error": "创建人必填(姓名或工号,入登记)", "code": "operator_required"}), 400
     risk = body.get("risk") if body.get("risk") in ("low", "high") else "high"
     params = valid_action_params(body.get("params") or [])
     if params is None:
-        return jsonify({"error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
+        return jsonify({"code": "invalid_param_schema", "error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
     object_table = str(body.get("object_table") or "").strip()[:60]
     if not _valid_table(object_table):
-        return jsonify({"error": f"绑定表 {object_table} 不在数据目录中"}), 400
+        return jsonify({"error": f"绑定表 {object_table} 不在数据目录中", "code": "table_not_found"}), 400
     type_id = "act_" + uuid.uuid4().hex[:6]
     action_type = {
         "id": type_id,
@@ -351,9 +352,9 @@ def action_type_update():
         action_types = load_action_types()
         action_type = next((item for item in action_types if item["id"] == type_id), None)
         if not action_type:
-            return jsonify({"error": "动作类型不存在"}), 404
+            return jsonify({"error": "动作类型不存在", "code": "action_not_found"}), 404
         if action_type.get('source_path_fp') and not _scope_matches(action_type):
-            return jsonify({"error": "动作类型属于另一数据库，请切换来源后编辑"}), 409
+            return jsonify({"error": "动作类型属于另一数据库，请切换来源后编辑", "code": "source_mismatch"}), 409
         before = {"risk": action_type.get("risk"), "enabled": action_type.get("enabled") is not False}
         after = dict(before)
         if "enabled" in body:
@@ -379,12 +380,12 @@ def action_type_update():
             if "object_table" in body:
                 table = str(body["object_table"] or "").strip()[:60]
                 if not _valid_table(table):
-                    return jsonify({"error": f"绑定表 {table} 不在数据目录中"}), 400
+                    return jsonify({"error": f"绑定表 {table} 不在数据目录中", "code": "table_not_found"}), 400
                 action_type["object_table"] = table
             if "params" in body:
                 params = valid_action_params(body["params"])
                 if params is None:
-                    return jsonify({"error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
+                    return jsonify({"code": "invalid_param_schema", "error": "参数设置不正确：参数名须为小写字母开头的字母、数字、下划线；类型须为短文本、长文本、下拉或数字；下拉须填写选项"}), 400
                 action_type["params"] = params
             if "effects_note" in body:
                 action_type["effects"] = [{
@@ -392,7 +393,7 @@ def action_type_update():
                     "event": str(body["effects_note"]).strip()[:120] or "动作已登记",
                 }]
         elif set(body) - {"id", "enabled", "desc", "operator", "creator"}:
-            return jsonify({"error": "内置动作只允许 停用/启用 与修改说明"}), 400
+            return jsonify({"error": "内置动作只允许 停用/启用 与修改说明", "code": "builtin_locked"}), 400
         action_type["updated_ts"] = time.strftime("%Y-%m-%d %H:%M")
         _atomic_json(ACTION_TYPES_F, action_types)
         if changes:
@@ -450,11 +451,11 @@ def action_type_delete():
         action_types = load_action_types()
         action_type = next((item for item in action_types if item["id"] == type_id), None)
         if not action_type:
-            return jsonify({"error": "动作类型不存在"}), 404
+            return jsonify({"error": "动作类型不存在", "code": "action_not_found"}), 404
         if action_type.get('source_path_fp') and not _scope_matches(action_type):
-            return jsonify({"error": "动作类型属于另一数据库，请切换来源后删除"}), 409
+            return jsonify({"error": "动作类型属于另一数据库，请切换来源后删除", "code": "source_mismatch"}), 409
         if action_type.get("builtin"):
-            return jsonify({"error": "内置动作不可删除(可停用)"}), 400
+            return jsonify({"error": "内置动作不可删除(可停用)", "code": "builtin_locked"}), 400
         if not operator:
             return jsonify({"error": "删除动作类型须填写操作人(姓名或工号)", "code": "operator_required"}), 400
         log = load_action_log()
@@ -468,7 +469,7 @@ def action_invoke():
     """发起动作；低风险直接登记(配置了执行器则调用)，高风险进入审批队列。"""
     body = request.get_json()
     if not isinstance(body, dict):
-        return jsonify({"error": "请求体必须为 JSON 对象"}), 400
+        return jsonify({"error": "请求体必须为 JSON 对象", "code": "invalid_body"}), 400
     code, out = invoke(body.get("action_id"), body.get("params", {}), body.get("operator"))
     return jsonify(out), code
 
@@ -486,19 +487,19 @@ def invoke(action_id, params, operator, simulate=False):
 
 def _invoke(action_id, params, operator, simulate):
     if not isinstance(params, dict):
-        return 400, {"error": "params 必须为 JSON 对象"}
+        return 400, {"error": "params 必须为 JSON 对象", "code": "invalid_param"}
     action_type = next(
         (item for item in load_action_types() if item["id"] == action_id),
         None,
     )
     if not action_type:
-        return 404, {"error": "动作类型不存在"}
+        return 404, {"error": "动作类型不存在", "code": "action_not_found"}
     if action_type.get('source_path_fp') and not _scope_matches(action_type):
-        return 409, {'error': '动作类型属于另一数据库，请先切换数据源'}
+        return 409, {'error': '动作类型属于另一数据库，请先切换数据源', "code": "source_mismatch"}
     if action_type.get("enabled") is False:
-        return 400, {"error": "该动作类型已停用,不可发起"}
+        return 400, {"error": "该动作类型已停用,不可发起", "code": "action_disabled"}
     if problem := _quality_guard(action_type["id"]):
-        return 409, {"error": problem}
+        return 409, {"error": problem, "code": "quality_blocked"}
     spec = _executor_spec(action_type["id"])
     if simulate:
         if action_type.get("risk") == "high":
@@ -509,22 +510,22 @@ def _invoke(action_id, params, operator, simulate):
             return 403, {"error": "该动作的执行器没有标记为只做试算,问数不调用;请到动作中心发起", "code": "simulate_not_allowed"}
     operator = str(operator or "").strip()[:40]
     if not operator:
-        return 400, {"error": "操作人必填(姓名或工号)"}
+        return 400, {"error": "操作人必填(姓名或工号)", "code": "operator_required"}
     clean = {}
     for param in action_type["params"]:
         raw_value = params.get(param["name"])
         value = "" if raw_value is None else str(raw_value).strip()
         if param.get("required") and not value:
-            return 400, {"error": f"参数「{param['cn']}」必填"}
+            return 400, {"error": f"参数「{param['cn']}」必填", "code": "param_required"}
         if param.get("type") == "select" and value and value not in (param.get("options") or []):
-            return 400, {"error": f"参数「{param['cn']}」须为 {'/'.join(param.get('options') or [])}"}
+            return 400, {"error": f"参数「{param['cn']}」须为 {'/'.join(param.get('options') or [])}", "code": "invalid_param"}
         if param.get("type") == "number" and value:
             try:
                 number = float(value)
             except (TypeError, ValueError):
-                return 400, {"error": f"参数「{param['cn']}」须为数字"}
+                return 400, {"error": f"参数「{param['cn']}」须为数字", "code": "invalid_param"}
             if not math.isfinite(number):
-                return 400, {"error": f"参数「{param['cn']}」须为有限数字"}
+                return 400, {"error": f"参数「{param['cn']}」须为有限数字", "code": "invalid_param"}
         clean[param["name"]] = value[:500]
     item = {
         "id": _new_id(),
@@ -561,6 +562,7 @@ def _invoke(action_id, params, operator, simulate):
         "status": item["status"],
         "execution_mode": item["execution_mode"],
         "real_writeback": item["real_writeback"],
+        "outcome": action_outcome(item),
         **({"result": item["result"]} if "result" in item else {}),
     }
 
@@ -585,15 +587,16 @@ def action_log():
         elif shown < 200:
             items.append(item)
             shown += 1
+    items = [{**item, "outcome": action_outcome(item)} for item in items]
     return jsonify({"items": items, "total": len(log), "truncated": len(items) < len(log)})
 
 
 def _review_record(log, record_id):
     item = next((entry for entry in log if entry["id"] == record_id), None)
     if not item:
-        return None, (jsonify(error="记录不存在"), 404)
+        return None, (jsonify(error="记录不存在", code="record_not_found"), 404)
     if not _scope_matches(item):
-        return None, (jsonify(error="动作记录属于另一数据库，请先切换数据源"), 409)
+        return None, (jsonify(error="动作记录属于另一数据库，请先切换数据源", code="source_mismatch"), 409)
     return item, None
 
 
@@ -605,20 +608,20 @@ def action_approve():
     approver = str(body.get("approver") or "").strip()[:40]
     comment = str(body.get("comment") or "").strip()[:300]
     if decision not in ("approve", "deny"):
-        return jsonify({"error": "decision 须为 approve/deny"}), 400
+        return jsonify({"error": "decision 须为 approve/deny", "code": "invalid_param"}), 400
     if not approver:
-        return jsonify({"error": "审批人必填"}), 400
+        return jsonify({"error": "审批人必填", "code": "approver_required"}), 400
     if decision == "deny" and not comment:
-        return jsonify({"error": "驳回必须填写意见"}), 400
+        return jsonify({"error": "驳回必须填写意见", "code": "comment_required"}), 400
     with _WRITE_LOCK:
         log = load_action_log()
         item, problem = _review_record(log, record_id)
         if problem:
             return problem
         if decision == "approve" and (problem := _quality_guard(item["action_id"])):
-            return jsonify(error=problem), 409
+            return jsonify(error=problem, code="quality_blocked"), 409
         if item["status"] != "pending":
-            return jsonify({"error": "该动作不在待审批状态"}), 400
+            return jsonify({"error": "该动作不在待审批状态", "code": "not_pending"}), 400
         if decision == "approve" and _same_person(approver, item.get("operator")):
             # 发起人和审批人都是自己填的名字,至少由服务端保证不是同一个人
             return jsonify({"error": "不能批准自己发起的动作，请由另一位审批人处理", "code": "self_approval"}), 403
@@ -628,9 +631,9 @@ def action_approve():
         ) or {}
         if decision == "approve":
             if not action_type or action_type.get("enabled") is False:
-                return jsonify(error="动作已停用或删除，请驳回原申请。"), 409
+                return jsonify(error="动作已停用或删除，请驳回原申请。", code="action_disabled"), 409
             if item.get("action_revision") != _action_revision(action_type):
-                return jsonify(error="无法核对原申请的动作版本，请按现行定义重新申请。"), 409
+                return jsonify(error="无法核对原申请的动作版本，请按现行定义重新申请。", code="action_changed"), 409
         item["approver"] = approver
         item["approve_comment"] = comment
         item["approve_ts"] = time.strftime("%Y-%m-%d %H:%M")
@@ -647,6 +650,8 @@ def action_approve():
         _run_executor(item)                       # 调用在锁外进行,完成后按回执写回记录
         _store(item)
     return jsonify({"ok": item["status"] in ("executed", "denied"), "status": item["status"],
+                    "execution_mode": item.get("execution_mode"), "real_writeback": item.get("real_writeback"),
+                    "outcome": action_outcome(item),
                     **({"result": item["result"]} if "result" in item else {})})
 
 
@@ -669,19 +674,19 @@ def action_resolve():
     operator = str(body.get("operator") or "").strip()[:40]
     comment = str(body.get("comment") or "").strip()[:300]
     if outcome not in ("executed", "failed"):
-        return jsonify({"error": "outcome 须为 executed(已执行)或 failed(未执行)"}), 400
+        return jsonify({"error": "outcome 须为 executed(已执行)或 failed(未执行)", "code": "invalid_param"}), 400
     if not operator or not comment:
-        return jsonify({"error": "处置人和核对依据必填"}), 400
+        return jsonify({"error": "处置人和核对依据必填", "code": "operator_required"}), 400
     with _WRITE_LOCK:
         log = load_action_log()
         item, problem = _review_record(log, record_id)
         if problem:
             return problem
         if item["status"] != "unknown":
-            return jsonify({"error": "只有结果未知的记录需要处置"}), 400
+            return jsonify({"error": "只有结果未知的记录需要处置", "code": "not_unknown"}), 400
         item.update(status=outcome, resolved_by=operator, resolve_comment=comment,
                     resolve_ts=time.strftime("%Y-%m-%d %H:%M"))
         if item.get("real_writeback") is None:       # 人核对后的结论:已执行的正式调用即已写回,未执行即未写回
             item["real_writeback"] = (True if item.get("execution_mode") == "executor" else None) if outcome == "executed" else False
         _save_receipt(log, item)
-    return jsonify({"ok": True, "status": item["status"]})
+    return jsonify({"ok": True, "status": item["status"], "outcome": action_outcome(item)})

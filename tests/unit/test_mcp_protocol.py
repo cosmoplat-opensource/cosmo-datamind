@@ -199,9 +199,9 @@ def test_upstream_structured_error_shows_its_message(monkeypatch):
         return opener
 
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy", "message": "构建进行中"}}))
-    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "构建进行中")
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "构建进行中 [busy]")
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy"}}))
-    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409")
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409 [busy]")
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": "参数不对"}))
     assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "参数不对")
 

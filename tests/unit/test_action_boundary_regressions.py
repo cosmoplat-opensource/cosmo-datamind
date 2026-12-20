@@ -97,7 +97,7 @@ def test_list_and_status_identify_recorded_effects(monkeypatch):
         "executed": 4, "pending": 1,
         "execution": {"mode": "decision_capture", "real_writeback": False}}, None))
     text, error = mcp.call_tool("list_actions", {})
-    assert not error and "已登记 4" in text and "低风险,直接登记" in text
+    assert not error and "已完成 4" in text and "低风险,直接登记" in text
     assert "决策记录" in text and "未写回业务系统" in text
     monkeypatch.setattr(mcp, "_http", lambda *args: ({"items": [{
         "id": "record", "action_cn": "金额", "status": "executed",

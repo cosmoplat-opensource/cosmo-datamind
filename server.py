@@ -4537,12 +4537,12 @@ def metrics():
 def _resolve_metric(ir, name):
     version = metric_contract.model_version(ir)
     if request.args.get("version", version) != version:
-        return None, (jsonify(error="指标版本已变化，请刷新后重试。"), 409)
+        return None, (jsonify(error="指标版本已变化，请刷新后重试。", code="version_changed"), 409)
     try:
         layer, _, m = metric_contract.find_metric(ir, name)
     except ValueError:
-        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。"), 409)
-    if not m: return None, (jsonify({"error": "指标不存在"}), 404)
+        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。", code="metric_ambiguous"), 409)
+    if not m: return None, (jsonify({"error": "指标不存在", "code": "metric_not_found"}), 404)
     return {**m, "layer": layer, "model_version":version}, None
 
 
@@ -4583,25 +4583,25 @@ def metric_quick():
     名称启发式,并在响应里标明 status=heuristic。"""
     name = request.args.get("name", "").strip()
     ir = _metric_graph_ir()
-    if ir is None: return jsonify({"error": "非法图谱键"}), 400
+    if ir is None: return jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400
     metric_db = _source_graph_path(ir) or _active_db()
     hit, err = _resolve_metric(ir, name)
     if err: return err
     problem = metric_contract.suspension(hit) or _standard_problem(ir, [hit], metric_db)
-    if problem: return jsonify({"error":problem}), 409
-    if not hit.get("table"): return jsonify({"error": "指标未绑定表"}), 404
+    if problem: return jsonify({"error":problem, "code": "metric_not_usable"}), 409
+    if not hit.get("table"): return jsonify({"error": "指标未绑定表", "code": "metric_unbound"}), 404
     name = hit.get("name") or name
     if metric_contract.is_contract(hit):
         try:
             _grain = (hit.get("time") or {}).get("grain") or ["month"]
             sql = metric_contract.compile_sql(hit, grain=_grain[0] if (hit.get("time") or {}).get("col") else None)
         except ValueError:
-            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。"}), 400
+            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。", "code": "contract_not_compilable"}), 400
         measure = hit["measure"]
         return _execute_metric(metric_db, hit, sql, measure["agg"], "契约计算规则(确定性编译)",
                                hit.get("status") or "candidate", measure.get("col") or "*")
     tbl, vcol = _safe_ident(hit["table"]), _safe_ident(hit.get("value_col"))
-    if not tbl: return jsonify({"error": "指标绑定的表名非法"}), 400
+    if not tbl: return jsonify({"error": "指标绑定的表名非法", "code": "metric_unbound"}), 400
     # 找该表日期列(IR attrs 中 DATE 类型优先,退而求 *date* 命名)
     dcol = None
     for o in ir.get("objects", []):
@@ -4610,13 +4610,13 @@ def metric_quick():
             named = [a["col"] for a in o.get("attrs", []) if "date" in a["col"].lower()]
             dcol = _safe_ident((dates or named or [None])[0])
     if not (vcol and dcol):
-        return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})"}), 400
+        return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})", "code": "metric_unbound"}), 400
     # 未登记比率和存量规则时，只有明确请求观测均值才计算。
     mtype, unit = (hit.get("type") or ""), (hit.get("unit") or "")
     is_ratio = ("比率" in mtype) or ("占比" in mtype) or unit.strip() == "%" or bool(re.search(r"率|占比|比率|均", name))
     is_stock = bool(re.search(r"余额|库存|在册|期末|存量|头寸|人数|结存|在制", name))
     if (is_ratio or is_stock) and request.args.get("preview") != "mean":
-        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。"), 409
+        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。", code="contract_missing"), 409
     if is_ratio or is_stock:
         name += "（观测均值）"
         hit = {**hit, "name": name}
@@ -4637,16 +4637,16 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
     try:
         missing = metric_contract.schema_missing(db, binding or metric)
         if missing:
-            return jsonify({"error": "；".join(missing)}), 400
+            return jsonify({"error": "；".join(missing), "code": "column_missing"}), 400
         problem = _governance(db).blocking(sql=sql)
         if problem:
-            return jsonify({"error": problem}), 409
+            return jsonify({"error": problem, "code": "governance_blocked"}), 409
         return jsonify({"version":metric.get("model_version"), "metric_id":metric.get("id"),
                         "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
     except Exception:
-        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "sql": sql}), 400
+        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "code": "query_failed", "sql": sql}), 400
 
 
 @app.get("/api/table/<name>/info")
@@ -6009,10 +6009,10 @@ def ont_check():
     body = body if isinstance(body, dict) else {}
     sql = str(body.get("sql") or "").strip()
     if not sql or len(sql) > 20000:
-        return jsonify({"error": "sql 不能为空,且不超过 20000 个字符", "field": "sql"}), 400
+        return jsonify({"error": "sql 不能为空,且不超过 20000 个字符", "code": "invalid_param", "field": "sql"}), 400
     raw = body.get("graphs") if isinstance(body.get("graphs"), list) else []
     if any(_bad_gkey(str(k or "")) for k in raw if k):
-        return jsonify({"error": "非法图谱键", "field": "graphs"}), 400
+        return jsonify({"error": "非法图谱键", "code": "invalid_graph_key", "field": "graphs"}), 400
     focus_tables, graph_keys = _qa_scope(body)
     if not graph_keys:                           # 不带来源头和 graphs 时(如 MCP 工具)按当前数据库的默认本体检查
         key = _active_graph_key()
