@@ -33,6 +33,119 @@ function load({href = 'http://localhost/#home', store = new Map(), language = 'z
 }
 
 const cases = {
+  async agent_studio_uses_the_current_language_and_preserves_data() {
+    const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
+    const nodes = Object.fromEntries(
+      ['#as_list', '#as_form', '#as_harness', '#as_try', '#as_hits', '#as_run_out', '#as_q', '#as_run_q',
+       '#as_name', '#as_desc', '#as_graph', '#as_instr', '#as_kont', '#as_sql']
+        .map(id => [id, {innerHTML: '', style: {display: ''}, value: '', checked: true}])
+    );
+    const toasts = [], confirms = [], calls = [];
+    let confirmAnswer = false;
+    const responses = {};
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    Object.assign(ctx, {
+      $: s => nodes[s] || null,
+      esc,
+      jsAttr: s => JSON.stringify(String(s)),
+      toast: (msg, ok) => toasts.push({msg, ok}),
+      confirm: msg => { confirms.push(msg); return confirmAnswer; },
+      J: async url => { calls.push(url); return responses[url] || {}; },
+    });
+    ctx.document.querySelector = s => (s === 'input[name=as_act]:checked' ? {value: 'propose'} : (nodes[s] || null));
+    ctx.document.querySelectorAll = () => [];
+    vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/agent-studio.js'), 'utf8'), ctx);
+
+    // Error state on init
+    responses['/api/studio/agents'] = {error: '后端故障'};
+    await ctx.asInit();
+    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted" style="color:#b91c1c">Failed to load agent list: 后端故障</div>');
+    I18N.set('zh');
+    await ctx.asInit();
+    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted" style="color:#b91c1c">智能体列表加载失败:后端故障</div>');
+
+    // Empty graphs / agents in en and zh
+    I18N.set('en');
+    responses['/api/studio/agents'] = {agents: [], options: {graphs: [], docs: [], tools: []}};
+    await ctx.asInit();
+    assert.ok(nodes['#as_list'].innerHTML.includes('My agents (0)'));
+    assert.ok(nodes['#as_list'].innerHTML.includes('No agents yet.'));
+    assert.ok(nodes['#as_form'].innerHTML.includes('No ontologies available.'));
+    assert.ok(nodes['#as_harness'].innerHTML.includes('Save to generate the system prompt'));
+    assert.doesNotMatch(nodes['#as_list'].innerHTML + nodes['#as_form'].innerHTML + nodes['#as_harness'].innerHTML,
+                        /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]|studio\.|\{\w+\}/);
+
+    // Populated agent + backend values preserved verbatim (including unknown tool kind)
+    const agent = {id: 'agent_abc123', name: '排产助手', description: 'DESC_VAL', graph: 'g1',
+                   tools: ['t_read'], knowledge: {docs: ['制度.md'], ontology: true},
+                   guardrails: {actions: 'propose', sql_check: true}, instructions: 'INSTR_VAL'};
+    responses['/api/studio/agents'] = {
+      agents: [agent],
+      options: {
+        graphs: [{id: 'g1', name: '产线本体'}],
+        docs: ['制度.md'],
+        tools: [
+          {name: 't_read', cn: '中文工具名', kind: 'read', default: true},
+          {name: 't_custom', cn: '自定义工具', kind: 'custom_kind', default: false},
+        ],
+      },
+    };
+    responses['/api/studio/agents/agent_abc123/harness'] = {
+      claude_command: 'claude mcp add demo', mcp_min_version: '0.2.0', prompt: 'SYS_PROMPT', mcp_config: {ok: true},
+    };
+    await ctx.asInit();
+    await new Promise(r => setImmediate(r));
+    for (const s of ['My agents (1)', '+ New', '排产助手', '产线本体 · 1 tools · Can propose actions',
+                     '中文工具名', 'Read-only', 'custom_kind', 'Allowed tools', 'Knowledge base', 'Guardrails',
+                     'Additional instructions', 'Save', 'Export package', 'Delete'])
+      assert.ok(nodes['#as_form'].innerHTML.includes(s) || nodes['#as_list'].innerHTML.includes(s), s);
+    for (const s of ['Use in Claude Code', 'cosmo-datamind-mcp 0.2.0 or later', 'System prompt', 'MCP config (.mcp.json)'])
+      assert.ok(nodes['#as_harness'].innerHTML.includes(s), s);
+    assert.doesNotMatch(nodes['#as_harness'].innerHTML, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]|studio\.|\{\w+\}/);
+
+    // Live language switch preserves unsaved input and re-renders cached harness without refetching
+    nodes['#as_name'].value = '草稿名称';
+    const harnessCalls = calls.filter(u => u.endsWith('/harness')).length;
+    I18N.set('zh');
+    ctx.asRefreshLang();
+    assert.equal(calls.filter(u => u.endsWith('/harness')).length, harnessCalls);
+    assert.ok(nodes['#as_form'].innerHTML.includes('value="草稿名称"'));
+    assert.ok(nodes['#as_list'].innerHTML.includes('我的智能体(1)'));
+    assert.ok(nodes['#as_harness'].innerHTML.includes('在 Claude Code 里使用'));
+    assert.ok(nodes['#as_harness'].innerHTML.includes('MCP 配置(.mcp.json)'));
+
+    // Save / delete dialogs and toasts
+    I18N.set('en');
+    responses['/api/studio/agents'] = {error: 'BAD'};
+    await ctx.asSave();
+    assert.equal(toasts.at(-1).msg, 'Save failed: BAD');
+    confirmAnswer = false;
+    await ctx.asDelete();
+    assert.equal(confirms.at(-1), 'Delete agent "草稿名称"? Exported configs will no longer connect to it.');
+    I18N.set('zh');
+    await ctx.asDelete();
+    assert.equal(confirms.at(-1), '删除智能体「草稿名称」？已导出的配置将无法再连接它。');
+
+    // Search & run output (stopped codes, unknown stopped fallback, sources separator)
+    nodes['#as_q'].value = 'q';
+    I18N.set('en');
+    responses['/api/knowledge/search?agent=agent_abc123&q=q'] = {hits: []};
+    await ctx.asSearch();
+    assert.ok(nodes['#as_hits'].innerHTML.includes('No matching content found in the knowledge base.'));
+    nodes['#as_run_q'].value = 'why';
+    responses['/api/studio/agents/agent_abc123/run'] = {
+      stopped: 'max_steps', detail: 'LIMIT', answer: 'ANS', sources: ['S1', 'S2'],
+      steps: [{tool: 't_read', error: true, args: {}, result: 'ERR'}],
+    };
+    await ctx.asRun();
+    for (const s of ['Maximum tool calls reached without a conclusion:LIMIT', 'Sources: S1; S2', 'Tool calls (1)', '(failed)'])
+      assert.ok(nodes['#as_run_out'].innerHTML.includes(s), s);
+    responses['/api/studio/agents/agent_abc123/run'] = {stopped: 'unknown_stop', sources: ['S1', 'S2'], steps: []};
+    I18N.set('zh');
+    await ctx.asRun();
+    assert.ok(nodes['#as_run_out'].innerHTML.includes('unknown_stop'));
+    assert.ok(nodes['#as_run_out'].innerHTML.includes('依据:S1；S2'));
+  },
   evidence_card_uses_the_current_language_and_preserves_data() {
     const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
     Object.assign(ctx.document, {createElement: () => ({}), head: {appendChild() {}}});

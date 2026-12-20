@@ -358,12 +358,12 @@ a{color:var(--acc)}
   <div class="card scroll" id="qe_coverage" hidden aria-live="polite" style="margin-top:12px"></div>
   <div class="kpis" id="qe_kpis" style="grid-template-columns:repeat(3,1fr);margin-top:12px"></div>
   <div class="card scroll" id="qe_body" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
- <div class="page" id="p_agentstudio"><h2>智能体工坊 <span class="muted">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
-  <div class="as-layout"><div class="card scroll" id="as_list"><div class="muted">加载中…</div></div>
+ <div class="page" id="p_agentstudio"><h2><span data-i18n="nav.agentstudio">智能体工坊</span> <span class="muted" data-i18n="studio.subtitle">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
+  <div class="as-layout"><div class="card scroll" id="as_list"><div class="muted" data-i18n="common.loading">加载中…</div></div>
    <div><div class="card" id="as_form"></div><div class="card" id="as_harness" style="margin-top:12px"></div>
-    <div class="card" id="as_try" style="margin-top:12px"><h4>检索知识库</h4><div class="row" style="gap:8px"><input id="as_q" aria-label="检索内容" placeholder="输入要找的内容" style="flex:1" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()">检索</button></div><div id="as_hits"></div>
-     <h4>试聊</h4><div class="row" style="gap:8px"><input id="as_run_q" aria-label="试聊问题" placeholder="问一个业务问题，看智能体如何调用工具" style="flex:1" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()">发送</button></div>
-     <div class="muted">试聊需要已配置智能引擎；试聊中不会真正发起业务动作。</div><div id="as_run_out"></div></div></div></div></div>
+    <div class="card" id="as_try" style="margin-top:12px"><h4 data-i18n="studio.search_title">检索知识库</h4><div class="row" style="gap:8px"><input id="as_q" aria-label="检索内容" data-i18n-aria-label="studio.search_label" placeholder="输入要找的内容" data-i18n-placeholder="studio.search_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()" data-i18n="studio.search_btn">检索</button></div><div id="as_hits"></div>
+     <h4 data-i18n="studio.try_title">试聊</h4><div class="row" style="gap:8px"><input id="as_run_q" aria-label="试聊问题" data-i18n-aria-label="studio.try_label" placeholder="问一个业务问题，看智能体如何调用工具" data-i18n-placeholder="studio.try_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()" data-i18n="qa.send">发送</button></div>
+     <div class="muted" data-i18n="studio.try_note">试聊需要已配置智能引擎；试聊中不会真正发起业务动作。</div><div id="as_run_out"></div></div></div></div></div>
  <div class="page" id="p_actioncenter"><h2>动作中心 <span class="muted">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
   <div class="card" id="ac_types"><div class="muted">加载中…</div></div>
   <div class="card scroll" id="ac_pending" style="margin-top:12px;display:none"></div>
@@ -2372,7 +2372,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.agentstudio)asRefreshLang();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>
