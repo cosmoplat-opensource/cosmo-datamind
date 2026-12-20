@@ -89,7 +89,7 @@ module = [
     "srv_actions", "srv_engine", "bp_actions", "bp_engine", "bp_metrics", "bp_semantic", "bp_decision", "ontology_decision", "wsgi",
     "ath_adapter.provider", "cq_check", "data_catalog", "drift_check", "metric_mining", "module_split",
     "translate_cn", "llm_json", "rule_engine", "concept_profile", "usage_stat",
-    "agent_studio", "bp_agents", "doc_chunks", "mcp_build_server", "runtime_settings", "bp_governance",
+    "agent_studio", "bp_agents", "doc_chunks", "mcp_build_server", "runtime_settings", "bp_governance", "qa_submit_checks",
 ]
 check_untyped_defs = true
 

@@ -124,9 +124,12 @@ def test_stream_dimensions_prior_turn_and_incremental_output(planned, monkeypatc
 
 
 @pytest.mark.parametrize(
-    "repair", ["SELECT bad FROM invalid_table", "SELECT abs(-9223372036854775808)", "invalid", "SELECT 1"]
+    "repair", ["SELECT bad FROM invalid_table", "SELECT abs(-9223372036854775808)", "invalid", "SELECT 1",
+               "SELECT COUNT(*) AS m FROM fact_sales_order"]
 )
 def test_answer_revision_must_pass_validation(planned, monkeypatch, repair):
+    """改写须过校验才采用。SELECT 1 不读任何表,是写死的常量,同样不采用(DR-214)。"""
+    good = "SELECT COUNT(*) AS m FROM fact_sales_order"
     planned("SELECT COUNT(*) AS n FROM fact_sales_order")
     monkeypatch.setattr(server, "_verify_answer", lambda *a: repair)
     monkeypatch.setattr(server, "_checked_plan_sql", lambda q, sql, *a, **kw: (sql != "invalid", "rejected"))
@@ -136,9 +139,9 @@ def test_answer_revision_must_pass_validation(planned, monkeypatch, repair):
         return
     result = reply.json
     checked = [s for s in result["steps"] if s["step"] == "self_check"]
-    assert checked and checked[-1]["ok"] is (repair == "SELECT 1")
+    assert checked and checked[-1]["ok"] is (repair == good)
     assert result["results"][0]["sql"] == (
-        repair if repair == "SELECT 1" else "SELECT COUNT(*) AS n FROM fact_sales_order"
+        repair if repair == good else "SELECT COUNT(*) AS n FROM fact_sales_order"
     )
 
 
@@ -170,7 +173,7 @@ def test_stream_rejects_unavailable_ontology_and_keeps_execution_errors(planned,
     with monkeypatch.context() as patch:
         patch.setattr(server, "_qa_scope_error", lambda *args: "不可查")
         assert events()[-1]["code"] == "ontology_not_queryable"
-    planned("SELECT abs(-9223372036854775808)", "SELECT COUNT(*) AS n FROM fact_sales_order")
+    planned("SELECT abs(-9223372036854775808) FROM fact_sales_order", "SELECT COUNT(*) AS n FROM fact_sales_order")
     monkeypatch.setattr(server, "narrative_llm", Mock(side_effect=TimeoutError()))
     verify = Mock(return_value=None)
     monkeypatch.setattr(server, "_verify_answer", verify)
@@ -253,29 +256,29 @@ def test_readonly_and_usage_errors_do_not_hide_valid_results(planned, monkeypatc
         assert any(s["step"] == "exec_sql" and not s["ok"] for s in done["steps"])
 
 
-@pytest.mark.parametrize("repair", [None, "SELECT 2", "SELECT 3"])
+@pytest.mark.parametrize("repair", [None, "SELECT 2 FROM orders", "SELECT 3 FROM orders"])
 def test_plan_review_rechecks_the_revised_query_before_use(monkeypatch, repair):
     gate = Mock()
     review = server._PlanReview(gate, "demo", {}, "订单", "订单", True, [], {}, {"used": ["orders"]}, engine_plan=True)
     monkeypatch.setattr(server, "_repair_sql", lambda *a: repair)
     monkeypatch.setattr(server, "_intent_repair", lambda *a: repair)
-    monkeypatch.setattr(review, "validate", lambda sql: (sql != "SELECT 0", "字段不存在"))
+    monkeypatch.setattr(review, "validate", lambda sql: (sql != "SELECT 0 FROM orders", "字段不存在"))
 
     def verdict(q, sql, ir):
         return {
-            "verdict": "aligned" if sql == "SELECT 2" else "mismatch",
+            "verdict": "aligned" if sql == "SELECT 2 FROM orders" else "mismatch",
             "reason": "校验对象",
             "actual": {"objects": [{"table": "orders", "key": "order"}]},
         }
 
     monkeypatch.setattr(intent_check, "cross_check", verdict)
     steps = []
-    result = review.prepare("SELECT 0", [{"sql": "SELECT 1"}], steps, "")
-    assert result == ("SELECT 2" if repair == "SELECT 2" else None)
+    result = review.prepare("SELECT 0 FROM orders", [{"sql": "SELECT 1 FROM orders"}], steps, "")
+    assert result == ("SELECT 2 FROM orders" if repair == "SELECT 2 FROM orders" else None)
     assert review.anchor["used"] == ["orders"]
     gate.validate_sql.assert_not_called()
-    assert review.prepare("SELECT 1", [], steps, "") == result
-    assert any(s["step"] == "intent_repair" and s["ok"] is (repair == "SELECT 2") for s in steps)
+    assert review.prepare("SELECT 1 FROM orders", [], steps, "") == result
+    assert any(s["step"] == "intent_repair" and s["ok"] is (repair == "SELECT 2 FROM orders") for s in steps)
 
 
 def test_bad_repair_shape_and_direct_plan(monkeypatch):

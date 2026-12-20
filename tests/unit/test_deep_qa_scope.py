@@ -54,7 +54,7 @@ def test_cache_bypass_removes_old_value_and_does_not_write_result(monkeypatch):
     monkeypatch.setattr(server, "build_context", lambda *_a, **_kw: "表 fact_sales_order(order_date)")
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: {
         "question": "最近几个月毛利率的变化趋势",
-        "analyses": [{"title": "真实重算", "sql": "SELECT 2 AS fresh"}]})
+        "analyses": [{"title": "真实重算", "sql": "SELECT 2 AS fresh FROM fact_sales_order"}]})
     monkeypatch.setattr(server, "_qa_validate_sql", lambda *_a, **_kw: (True, ""))
     monkeypatch.setattr(server, "q", lambda *_a, **_kw: {
         "columns": ["fresh"], "rows": [{"fresh": 2}]})
