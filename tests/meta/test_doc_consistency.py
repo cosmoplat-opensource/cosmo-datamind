@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # 规范值(集中定义)。改动路由/断言数时,必须同步改这里 + ARCHITECTURE.md/specs/map.md。
 EXPECT_ROUTES = 218
-EXPECT_ASSERTIONS = 546
+EXPECT_ASSERTIONS = 547
 
 
 def _server_route_count():
