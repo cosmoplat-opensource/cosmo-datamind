@@ -59,6 +59,7 @@ PAGES = {
     "docs/guides/ontology-contracts.md": "docs/guides/ontology-contracts.md",
     "docs/guides/field-governance.md": "docs/guides/field-governance.md",
     "docs/guides/governance-review.md": "docs/guides/governance-review.md",
+    "docs/guides/build-qa-verification.md": "docs/guides/build-qa-verification.md",
     "docs/awards/README.md": "docs/awards/index.md",
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
