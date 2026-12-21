@@ -138,7 +138,7 @@ def sources(question, ir, columns=None):
 
 def _object_spans(q, ir):
     """问题里出现的对象中文名及其位置 → [(起, 止, 表)]。只取至少两个字的非 ASCII 名称,避免英文缩写误配。"""
-    out = []
+    out: list[tuple[int, int, str]] = []
     for o in (ir or {}).get("objects", []):
         table = str(o.get("table") or "").lower()
         name = str(o.get("cn") or "").strip()
