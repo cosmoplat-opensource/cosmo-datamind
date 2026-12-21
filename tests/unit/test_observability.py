@@ -139,3 +139,19 @@ def test_histogram_keeps_latest_samples(monkeypatch):
     hist = obs.snapshot()["histograms"][0]
     assert hist["count"] == 2 and hist["max"] == 2
     assert obs._pct([], 0.5) is None
+
+
+def test_skipped_step_is_counted_as_skipped_not_failed():
+    """「字段质量 · 未检查」没有适用规则、没有执行:界面记不适用,指标也不能记成失败步骤。"""
+    with obs.run("qa") as r:
+        r.step("data_check", False, status="skipped")
+        r.step("exec_sql", False)
+        r.finish("ok")
+    counters = {(c["name"], tuple(sorted(c["labels"].items()))): c["value"] for c in obs.snapshot()["counters"]}
+    assert ("qa.step_failed", (("step", "data_check"),)) not in counters
+    assert counters[("qa.step_skipped", (("step", "data_check"),))] == 1
+    assert counters[("qa.step_failed", (("step", "exec_sql"),))] == 1
+    finish = [e for e in _events() if e["run"] == r.id][-1]
+    assert finish["failed_steps"] == 1
+    step = next(e for e in _events() if e.get("step") == "data_check")
+    assert step["status"] == "skipped"

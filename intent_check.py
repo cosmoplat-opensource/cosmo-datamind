@@ -7,6 +7,7 @@
 """
 import re
 
+import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, build_scope
@@ -148,6 +149,28 @@ def _linked(ka, kb, ir):
     return False
 
 
+def _sql_columns(sql):
+    try:
+        return {c.name.lower() for root in sqlglot.parse(sql, read="sqlite") if root is not None
+                for c in root.find_all(exp.Column) if c.name}
+    except (SqlglotError, RecursionError, ValueError):
+        return set()
+
+
+def _keyed_objects(missed, kb, sql, ir):
+    """未直接查询、但经已核实关系的外键列被 SQL 显式引用的问句对象 → [(对象, 外键列)]。"""
+    if not missed:
+        return []
+    cols, out = _sql_columns(sql), []
+    for o in missed:
+        for r in bound_relations(ir):
+            child = str((r.get("evidence") or {}).get("child_key") or "").lower()
+            if r["target"] == o["key"] and r["source"] in kb and relation_is_strong(r) and child and child in cols:
+                out.append((o, child))
+                break
+    return out
+
+
 def cross_check(question, sql, ir):
     """比较问题提及的对象与查询引用的对象。"""
     tables, literals = _query_references(sql)
@@ -180,6 +203,14 @@ def cross_check(question, sql, ir):
         covered = [o["cn"] for o in a["objects"] if o["key"] in inter]
         return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
                 "reason": "问题同时问了多项指标，此查询负责其中的「%s」" % "、".join(covered)}
+    keyed = _keyed_objects(missed, kb, sql, ir)
+    if missed and len(keyed) == len(missed):
+        # 「销售额最高客户的月度销售额」:只读订单表,按已核实关系的外键列(cust_id)锁定客户,客户已被限定
+        return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
+                "reason": "SQL 直接查询了「%s」,并经已核实关系的外键列限定了%s"
+                          % ("、".join(o["cn"] for o in a["objects"] if o["key"] in inter),
+                             "、".join(f"「{o['cn']}」({col})" for o, col in keyed)),
+                "advice": ""}
     if missed:
         return {"verdict": "partial", "declared": a, "actual": b,
                 "overlap": cov, "missed": missed,
