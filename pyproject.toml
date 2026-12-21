@@ -42,6 +42,7 @@ omit = [
   "${COVERAGE_REPO_ROOT-.}/scripts/test_*.py",
   "${COVERAGE_REPO_ROOT-.}/scripts/scenario_bench.py",
   "${COVERAGE_REPO_ROOT-.}/scripts/eval_anchoring.py",
+  "${COVERAGE_REPO_ROOT-.}/scripts/verify_build_qa.py",
   "${COVERAGE_REPO_ROOT-.}/scripts/probe_robotics_baseline.py",
   "${COVERAGE_REPO_ROOT-.}/scripts/profile_contract_200_db.py",
   "${COVERAGE_REPO_ROOT-.}/scripts/validate_ossie_export.py",
