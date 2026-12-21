@@ -110,11 +110,16 @@ def sources(question, ir, columns=None):
     columns(table) 给出时,登记的列在库里不存在的指标不参与核对。"""
     q = re.sub(r"\s+", "", question or "")
     hits: list[tuple[int, int, int, Source | None]] = []
+    named = _object_spans(q, ir)
     for word, m in _metric_words(ir):
         pattern = (r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])") if word.isascii() else re.escape(word)
         src = _metric_source(m, ir)
         usable = _usable(src, columns)
-        hits.extend((h.start(), h.end(), 0 if usable else 1, src if usable else None) for h in re.finditer(pattern, q, re.I))
+        for h in re.finditer(pattern, q, re.I):
+            # 「采购订单总金额」里的「订单总金额」:命中从另一张表的对象名中间开始,说的是那个对象的金额,不是本指标
+            if src is not None and any(x < h.start() < y and t != src.table for x, y, t in named):
+                continue
+            hits.append((h.start(), h.end(), 0 if usable else 1, src if usable else None))
     hits.sort(key=lambda h: (-(h[1] - h[0]), h[2], h[0]))
     taken: list[tuple[int, int]] = []
     chosen: list[tuple[int, Source | None]] = []
@@ -128,6 +133,17 @@ def sources(question, ir, columns=None):
     for _, src in sorted(chosen, key=lambda h: h[0]):
         if src is not None and src not in out and not (elsewhere - {src.table}):
             out.append(src)
+    return out
+
+
+def _object_spans(q, ir):
+    """问题里出现的对象中文名及其位置 → [(起, 止, 表)]。只取至少两个字的非 ASCII 名称,避免英文缩写误配。"""
+    out: list[tuple[int, int, str]] = []
+    for o in (ir or {}).get("objects", []):
+        table = str(o.get("table") or "").lower()
+        name = str(o.get("cn") or "").strip()
+        if table and len(name) >= 2 and not name.isascii():
+            out.extend((h.start(), h.end(), table) for h in re.finditer(re.escape(name), q))
     return out
 
 
