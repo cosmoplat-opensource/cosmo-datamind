@@ -15,17 +15,27 @@
   column_missing  属性绑定的列已不存在(概念漂移:属性没了)
   pk_missing      对象声明的主键列已不存在(锚点断裂,影响关系可信度)
   relation_broken 关系证据引用的父/子键列已不存在(关系断裂)
+  metric_broken   已认证或已核验的指标引用的表/列已不存在(DR-216:认证不再成立)
 
 设计取舍:
 - **只报事实,不自动修复**。漂移的正解可能是改本体、也可能是数据源回滚,
   这是人的判断;自动删对象会悄悄抹掉建模成果,违反可撤销原则。
+- **指标认证例外(DR-216)**。认证是对「这条计算规则在这份数据上成立」的确认,规则引用的列没了,
+  确认就失去了对象。`downgrade_metrics` 把这类指标撤回为候选,保留原确认人并在状态历史留痕;
+  只由显式的写请求调用,检测本身仍只报告。指标的计算规则不改,数据恢复后重新核验或确认即可。
 - **大小写不敏感比对**。SQLite 标识符大小写不敏感,IR 里 `DWS_X` 与库里
   `dws_x` 是同一张表,若按字面比对会产出整片假阳性。
 - **区分"缺失"与"未绑定"**。对象没有 table 字段(如纯概念对象)不算漂移,
   跳过而非报错——报告里的语义层本就允许存在不落库的抽象概念。
 """
 import sqlite3
+import time
 from pathlib import Path
+
+import metric_contract
+
+_TRUSTED = ("certified", "verified")
+_DRIFT_PREFIX = ("表不存在", "列不存在")          # schema_missing 里的「打不开库」等不是漂移
 
 
 def _schema(db_path):
@@ -120,16 +130,31 @@ def check(ir, db_path):
                     "fix": "关系证据失效:须重新做取值重叠裁决,或降级为 candidate 待人审",
                 })
 
+    n_metric = 0
+    for m, c in _trusted_metrics(ir):
+        n_metric += 1
+        gone = [x for x in metric_contract.schema_missing(db_path, c) if x.startswith(_DRIFT_PREFIX)]
+        if gone:
+            name = m.get("name") or m.get("id")
+            issues.append({
+                "type": "metric_broken", "severity": "high",
+                "metric": m.get("id") or name, "cn": name, "status": m.get("status"),
+                "missing": gone,
+                "desc": f"指标「{name}」({m.get('status')})的计算规则引用的" + "、".join(gone),
+                "fix": "认证不再成立:撤回为候选,数据源恢复或改正计算规则后重新核验、确认",
+            })
+
     cnt: dict = {}
     for it in issues:
         cnt[it["type"]] = cnt.get(it["type"], 0) + 1
-    total = n_obj_bound + n_col_checked + len(rels)
+    total = n_obj_bound + n_col_checked + len(rels) + n_metric
     return {
         "checked": True,
         "healthy": not issues,
         "counts": cnt,
         "issues": issues,
-        "scanned": {"objects_bound": n_obj_bound, "columns": n_col_checked, "relations": len(rels)},
+        "scanned": {"objects_bound": n_obj_bound, "columns": n_col_checked, "relations": len(rels),
+                    "trusted_metrics": n_metric},
         # 一致率:未出问题的检查点占比,给出量化结构一致性而非只报有无
         "consistency": round((total - len(issues)) * 100.0 / total, 1) if total else 100.0,
         "note": "确定性 schema 比对,不调 LLM;只报事实不自动修复——"
@@ -141,3 +166,46 @@ def gaps_from(report):
     """把漂移项转成待补条目，与 CQ 条目使用同一结构并进入人工复核队列。"""
     return [{"type": "drift_" + it["type"], "desc": it["desc"], "fix": it["fix"]}
             for it in report.get("issues", [])]
+
+
+def _trusted_metrics(ir):
+    """已认证或已核验、可归一化的指标契约 → [(原始登记, 契约)]。"""
+    out = []
+    for arr in ((ir or {}).get("metric_layers") or {}).values():
+        for m in arr if isinstance(arr, list) else []:
+            if not (isinstance(m, dict) and m.get("status") in _TRUSTED and metric_contract.is_contract(m)):
+                continue
+            try:
+                out.append((m, metric_contract.normalize(m, ir)))
+            except ValueError:
+                continue
+    return out
+
+
+def downgrade_metrics(ir, report, by="漂移检测", now=None):
+    """把漂移报告里 metric_broken 的指标撤回为候选(DR-216),就地修改 ir,返回撤回的指标标识。
+
+    保留谁确认过(previous_certified_by),状态历史追加一条留痕;计算规则不动。"""
+    broken = {it["metric"]: it for it in report.get("issues", []) if it.get("type") == "metric_broken"}
+    if not broken:
+        return []
+    now = now or time.strftime("%Y-%m-%dT%H:%M:%S")
+    done = []
+    for arr in (ir.get("metric_layers") or {}).values():
+        for m in arr if isinstance(arr, list) else []:
+            if not isinstance(m, dict) or m.get("status") not in _TRUSTED:
+                continue
+            key = m.get("id") or m.get("name")
+            if key not in broken:
+                continue
+            history = m["status_history"] if isinstance(m.get("status_history"), list) else []
+            history.append({"by": by, "at": now, "from": m["status"], "to": "candidate",
+                            "reason": broken[key]["desc"]})
+            m["status_history"] = history[-metric_contract.STATUS_HISTORY_LIMIT:]
+            m["status"], m["candidate"] = "candidate", True
+            if m.get("certified_by"):
+                m["previous_certified_by"] = m.pop("certified_by")
+                m["previous_certified_at"] = m.pop("certified_at", "")
+            m["review_reason"] = broken[key]["desc"]
+            done.append(key)
+    return done
