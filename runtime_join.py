@@ -75,11 +75,7 @@ def name_related(child_col, parent_table, parent_col):
 def _declared(con, ta, ca, tb, cb):
     """库里声明了这对列的外键:返回 (子表, 子列, 父表, 父列),否则 None。"""
     for child, ccol, parent, pcol in ((ta, ca, tb, cb), (tb, cb, ta, ca)):
-        try:
-            rows = con.execute(f"PRAGMA foreign_key_list({_q(child)})").fetchall()
-        except sqlite3.Error:
-            continue
-        for r in rows:
+        for r in con.execute(f"PRAGMA foreign_key_list({_q(child)})").fetchall():
             ref_table, from_col, to_col = str(r[2]), str(r[3]), r[4]
             if ref_table.lower() == parent.lower() and from_col.lower() == ccol.lower() and (
                     to_col is None or str(to_col).lower() == pcol.lower()):

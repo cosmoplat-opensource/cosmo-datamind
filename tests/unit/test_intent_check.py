@@ -180,6 +180,8 @@ def test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch():
     assert intent_check.cross_check(q, sql, _schools_ir(human_review="rejected"))["verdict"] == "mismatch"
     undeclared = _schools_ir(); undeclared["relations"][0]["evidence"].pop("declared")
     assert intent_check.cross_check(q, sql, undeclared)["verdict"] == "mismatch"
+    refuted = _schools_ir(); refuted["relations"][0]["evidence"]["cross_check"] = {"verdict": "refuted"}
+    assert intent_check.cross_check(q, sql, refuted)["verdict"] == "mismatch"
 
 
 def test_sql_keyword_in_an_english_question_does_not_name_a_table():

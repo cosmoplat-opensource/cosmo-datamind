@@ -141,3 +141,70 @@ def test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full(make_s
     assert runtime_join.recorded()[0]["child"] == "scored.(match_id, over_id, ball_id)"
     partial = "SELECT b.bowler, SUM(s.runs) FROM scored s JOIN ball b ON s.match_id = b.match_id AND s.over_id = b.over_id GROUP BY 1"
     assert not server._validate_sql_ontology(partial, _ir("scored", "ball"), strict=True)[0]
+
+
+def test_edge_cases_refuse_instead_of_guessing(make_sqlite, monkeypatch, tmp_path):
+    db = _db(make_sqlite, {
+        "kinds": ("v, w TEXT", [(i, "x") for i in range(10)] + [(f"t{i}", "x") for i in range(10)]),
+        "empty_child": ("code TEXT", [(None,), ("",), ("",)]),
+        "one_miss": ("code TEXT", [("Z99",)]),
+        "sku_a": ("sku TEXT PRIMARY KEY", [(f"K{i}",) for i in range(10)]),
+        "sku_b": ("sku TEXT", [(f"K{i % 10}",) for i in range(30)]),
+        **_balls(),
+        "strays": ("match_id INTEGER, over_id INTEGER", [(m + 50, o) for m in range(5) for o in range(3)]),
+        "pairs": ("m INTEGER, o INTEGER", [(m, o) for m in range(1, 6) for o in range(1, 4)]),
+        "pair_ref": ("x INTEGER, y INTEGER", [(m, o) for m in range(1, 6) for o in range(1, 4)] * 2),
+        "txt": ("match_id TEXT, over_id INTEGER", [("a", 1), ("b", 2)]),
+    })
+    assert runtime_join.name_related("sku", "items", "sku")
+    assert runtime_join.check_pair(db, "sets", "code", "sets", "code")["reason"] == "两侧是同一列"
+    assert "类型" in runtime_join.check_pair(db, "kinds", "v", "sets", "code")["reason"]
+    assert "没有可比对的取值" in runtime_join.check_pair(db, "empty_child", "code", "sets", "code")["reason"]
+    assert "只有 0 个取值" in runtime_join.check_pair(db, "one_miss", "code", "sets", "code")["reason"]
+    con = __import__("sqlite3").connect(db)
+    assert runtime_join._dense_small_ints(con, "sets", "code") is False
+    con.close()
+    monkeypatch.setattr(runtime_join, "_CACHE", {i: None for i in range(4097)})
+    assert runtime_join.check_pair(db, "sku_b", "sku", "sku_a", "sku")["ok"]
+    assert len(runtime_join._CACHE) == 1
+    # 组合键:类型不一致 / 包含率不足 / 编号碰撞 / 数据源不可读 / 不是 SQLite 文件
+    balls = db
+    assert "类型" in runtime_join.check_composite(balls, "txt", ["match_id", "over_id"], "ball", ["match_id", "over_id"])["reason"]
+    assert "%" in runtime_join.check_composite(balls, "strays", ["match_id", "over_id"], "pairs", ["m", "o"])["reason"]
+    assert "编号碰撞" in runtime_join.check_composite(balls, "pair_ref", ["x", "y"], "pairs", ["m", "o"])["reason"]
+    assert "不可读" in runtime_join.check_composite("/nonexistent/x.db", "a", ["x"], "b", ["y"])["reason"]
+    bogus = tmp_path / "not_sqlite.db"
+    bogus.write_text("not a database")
+    assert "超时或出错" in runtime_join.check_composite(str(bogus), "a", ["x", "y"], "b", ["x", "y"])["reason"]
+
+
+def test_augment_without_recording_or_companions_still_extends_the_keys(make_sqlite):
+    db = _db(make_sqlite, _balls())
+    runtime_join.RECORDED.set(None)
+    keys: set = set()
+    parents: dict = {}
+    added = runtime_join.augment([("decl_child", "anything", "colour", "id"),
+                                  ("scored", "match_id", "ball", "match_id"), ("scored", "over_id", "ball", "over_id"),
+                                  ("scored", "ball_id", "ball", "ball_id")],
+                                 keys, parents, db, {"decl_child", "colour", "scored", "ball"})
+    assert added[0] == {"child": "decl_child.anything", "parent": "colour.id", "how": "declared_fk"}
+    assert ("scored", "over_id", "ball", "over_id") in keys and parents[("scored", "ball_id", "ball", "ball_id")] == "ball"
+    assert runtime_join.recorded() == []
+
+
+def test_small_helpers_cover_plural_names_using_columns_and_skipped_pairs(make_sqlite, tmp_path):
+    assert runtime_join.name_related("category_id", "categories", "id")
+    db = _db(make_sqlite, {"kinds": ("v", [(1,), ("a",)] * 5), "nulls": ("v", [(None,)])})
+    con = __import__("sqlite3").connect(db)
+    assert runtime_join._kind(con, "kinds", "v") is None and runtime_join._kind(con, "nulls", "v") is None
+    assert runtime_join._declared(con, "decl_child", "anything", "superhero", "id") is None
+    con.close()
+    bogus = tmp_path / "not_sqlite.db"
+    bogus.write_text("not a database")
+    assert "超时或出错" in runtime_join.check_pair(str(bogus), "a", "x", "b", "y")["reason"]
+    parsed = {"pairs": [{"ta": "a", "ca": "k", "tb": "a", "cb": "k"}, {"ta": "a", "ca": "k", "tb": "b", "cb": "k"}],
+              "usings": [{"table": "c", "cols": ["k"], "earlier": [("a", "a")]}]}
+    assert runtime_join.sql_pairs(parsed) == [("a", "k", "b", "k"), ("c", "k", "a", "k")]
+    keys = {("hero_power", "hero_id", "superhero", "id")}
+    assert runtime_join.augment([("hero_power", "hero_id", "superhero", "id"), ("x", "k", "superhero", "id")],
+                                keys, {}, db, {"hero_power", "superhero"}) == []
