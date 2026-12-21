@@ -108,3 +108,14 @@ def test_candidates_are_logged_for_review_and_write_errors_are_ignored(tmp_path)
     assert '"graphs": ["g1"]' in line and '"child": "a.x"' in line
     runtime_join.log_candidates(entries, ["g1"], str(tmp_path / "missing" / "dir"))
     runtime_join.log_candidates([], ["g1"], str(tmp_path))
+
+
+def test_join_through_a_single_source_cte_is_verified_on_the_physical_columns(make_sqlite, monkeypatch):
+    db = _db(make_sqlite)
+    monkeypatch.setattr(server, "DB", db)
+    sql = ("WITH hp AS (SELECT hero_id, power FROM hero_power) "
+           "SELECT s.name, COUNT(*) FROM hp JOIN superhero s ON hp.hero_id = s.id GROUP BY s.name")
+    runtime_join.reset()
+    ok, why = server._validate_sql_ontology(sql, _ir("hero_power", "superhero"), strict=True)
+    assert ok, why
+    assert [e["child"] for e in runtime_join.recorded()] == ["hero_power.hero_id"]

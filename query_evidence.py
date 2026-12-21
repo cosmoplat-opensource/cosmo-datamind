@@ -440,7 +440,7 @@ def relation_keys(child, parent, evidence):
             yield (parent, y, child, x), reverse
 
 
-def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None):
+def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING.
     ``unverifiable(table)`` marks inputs that can never carry relation evidence (uploaded tables in
     compatibility mode): a join touching one still needs an explicit key, but not an evidenced one."""
@@ -486,7 +486,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                 valid = False
                 for a, x, y in keys:
                     pair = (aliases[a], x, aliases[right], y)
-                    if pair not in allowed:
+                    # verify(pair):本体里没有的键对,由调用方在数据上核验(DR-217),通过时它负责补进 allowed / parents
+                    if pair not in allowed and not (verify is not None and verify(pair)):
                         continue
                     alternatives = companions.get(pair)
                     if alternatives and not any(

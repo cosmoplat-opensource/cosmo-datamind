@@ -5627,10 +5627,11 @@
       "id": "RTJOIN-02",
       "decision": "DR-217",
       "status": "implemented",
-      "criterion": "问数校验（兼容与严格模式）对运行时核验通过的连接放行并记录「运行时核验的连接」，候选关系追加到工作目录 runtime_join_candidates.jsonl，不写成已核实关系；未通过的连接照旧拦截。",
+      "criterion": "问数校验（兼容与严格模式，含经单表 CTE / 子查询还原到物理列的连接）对运行时核验通过的连接放行并记录「运行时核验的连接」，候选关系追加到工作目录 runtime_join_candidates.jsonl，不写成已核实关系；未通过的连接照旧拦截。",
       "tests": ["tests/unit/test_runtime_join.py::test_gate_lets_a_runtime_verified_join_through_and_records_it",
                 "tests/unit/test_runtime_join.py::test_gate_still_refuses_collisions_and_respects_the_switch",
-                "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored"]
+                "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored",
+                "tests/unit/test_runtime_join.py::test_join_through_a_single_source_cte_is_verified_on_the_physical_columns"]
     },
     {
       "id": "RTJOIN-03",

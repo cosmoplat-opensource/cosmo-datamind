@@ -2932,7 +2932,8 @@ def _validate_sql_ontology(sql, ir, strict=False):
     if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and _multi_source(parsed, s_tab):
         # 上传表不会有本体关系证据:兼容模式下与上传表的关联只要求写出连接键,严格模式仍须有证据
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents,
-                                              unverifiable=None if strict else (lambda t: t.startswith("up.")))
+                                              unverifiable=None if strict else (lambda t: t.startswith("up.")),
+                                              verify=lambda pair: bool(runtime_join.augment([pair], relkeys, parents, _qa_db(), real)))
         if problem:
             return False, problem
     return True, ""

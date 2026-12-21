@@ -106,8 +106,9 @@ def _unique(con, table, col):
 
 
 def _containment(con, ct, ck, pt, pk):
+    # IN (子查询) 会先把父键物化成临时索引;逐值 EXISTS 在没有索引的大表上是 O(子×父),几万行就超时
     r = con.execute(
-        f"SELECT COUNT(*), SUM(CASE WHEN EXISTS(SELECT 1 FROM {_q(pt)} p WHERE p.{_q(pk)} = c.v) THEN 1 ELSE 0 END) "
+        f"SELECT COUNT(*), SUM(CASE WHEN c.v IN (SELECT {_q(pk)} FROM {_q(pt)}) THEN 1 ELSE 0 END) "
         f"FROM (SELECT DISTINCT {_q(ck)} AS v FROM {_q(ct)} WHERE {_q(ck)} IS NOT NULL AND {_q(ck)} <> '' "
         f"LIMIT {SAMPLE_LIMIT}) c").fetchone()
     return (r[0] or 0), (r[1] or 0)
