@@ -66,6 +66,7 @@
 ### 设计决定
 
 - [DR-216 · 漂移检测覆盖指标，引用失效的已认证指标可撤回为候选](decisions/DR-216-drift-withdraws-metric-trust.md)（accepted；implemented）
+- [DR-217 · 连接键运行时核验、意图核对按数据关联放行、问题长度可配置](decisions/DR-217-runtime-join-verification.md)（proposed）
 - [DR-215 · 子键是子表自己的主键时，不凭取值重合认定外键](decisions/DR-215-own-key-coincidence.md)（accepted；implemented）
 - [DR-214 · 问数提交前后的确定性核对：问题写明的要求、常量答案、空结果的过滤条件、最接近的名称](decisions/DR-214-qa-submit-checks.md)（accepted；implemented）
 - [DR-213 · 给使用方智能体的 skills，并自动核对 skill 和接入文档里提到的东西](decisions/DR-213-consumer-agent-skills.md)（accepted；implemented）

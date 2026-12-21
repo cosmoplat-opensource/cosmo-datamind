@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""DR-217 连接键运行时核验:本体里没有的连接键对,在数据上核验通过才放行,编号碰撞与多对多照旧拦下。"""
+import pytest
+
+import runtime_join
+import server
+
+
+def _db(make_sqlite, extra=None):
+    heroes = [(i, f"hero{i}") for i in range(1, 41)]
+    tables = {
+        "superhero": ("id INTEGER PRIMARY KEY, name TEXT", heroes),
+        "hero_power": ("hero_id INTEGER, power TEXT", [(i % 40 + 1, f"p{i % 7}") for i in range(120)]),
+        "colour": ("id INTEGER PRIMARY KEY, colour TEXT", [(i, f"c{i}") for i in range(1, 41)]),
+        "sets": ("code TEXT PRIMARY KEY, name TEXT", [(f"S{i:02d}", f"set{i}") for i in range(30)]),
+        "set_translations": ("setCode TEXT, language TEXT", [(f"S{i % 30:02d}", "fr") for i in range(60)]),
+        "orphans": ("setCode TEXT, language TEXT", [(f"X{i % 15:02d}", "de") for i in range(30)] + [("S01", "de"), ("S02", "de")] * 2),
+        "a": ("grp INTEGER, v REAL", [(i % 5, 1.0) for i in range(50)]),
+        "b": ("grp INTEGER, w REAL", [(i % 5, 2.0) for i in range(50)]),
+        "mixed": ("code INTEGER, x TEXT", [(i, "x") for i in range(30)]),
+        "decl_child": ("anything INTEGER REFERENCES colour(id), x TEXT", [(i % 40 + 1, "x") for i in range(80)]),
+    }
+    tables.update(extra or {})
+    return make_sqlite(tables)
+
+
+def test_name_related_follows_key_tokens():
+    assert runtime_join.name_related("hero_id", "superhero", "id")
+    assert runtime_join.name_related("setCode", "sets", "code")
+    assert runtime_join.name_related("PostId", "posts", "Id")
+    assert not runtime_join.name_related("id", "superhero", "id")
+    assert not runtime_join.name_related("qty", "superhero", "id")
+
+
+def test_foreign_key_like_join_passes_with_containment_and_unique_parent(make_sqlite):
+    db = _db(make_sqlite)
+    res = runtime_join.check_pair(db, "hero_power", "hero_id", "superhero", "id")
+    assert res["ok"] and res["child"] == ("hero_power", "hero_id") and res["parent"] == ("superhero", "id")
+    text = runtime_join.check_pair(db, "set_translations", "setcode", "sets", "code")
+    assert text["ok"] and text["containment"] == 1.0
+
+
+def test_autoincrement_id_collision_and_unrelated_key_names_are_refused(make_sqlite):
+    db = _db(make_sqlite)
+    same = runtime_join.check_pair(db, "superhero", "id", "colour", "id")
+    assert not same["ok"]
+    unrelated = runtime_join.check_pair(db, "hero_power", "hero_id", "colour", "id")
+    assert not unrelated["ok"] and "编号碰撞" in unrelated["reason"]
+
+
+def test_orphans_many_to_many_and_type_mismatch_are_refused(make_sqlite):
+    db = _db(make_sqlite)
+    orphan = runtime_join.check_pair(db, "orphans", "setcode", "sets", "code")
+    assert not orphan["ok"] and "%" in orphan["reason"]
+    m2m = runtime_join.check_pair(db, "a", "grp", "b", "grp")
+    assert not m2m["ok"] and "多对多" in m2m["reason"]
+    kinds = runtime_join.check_pair(db, "mixed", "code", "sets", "code")
+    assert not kinds["ok"] and "类型" in kinds["reason"]
+
+
+def test_declared_foreign_key_passes_even_when_the_name_says_nothing(make_sqlite):
+    db = _db(make_sqlite)
+    res = runtime_join.check_pair(db, "decl_child", "anything", "colour", "id")
+    assert res["ok"] and res["how"] == "declared_fk"
+
+
+def test_unreadable_database_and_disabled_switch_do_not_let_joins_through(make_sqlite, monkeypatch):
+    assert not runtime_join.check_pair("/nonexistent/x.db", "a", "grp", "b", "grp")["ok"]
+    db = _db(make_sqlite)
+    monkeypatch.setenv("DATAMIND_RUNTIME_JOIN", "0")
+    keys: set = set()
+    assert runtime_join.augment([("hero_power", "hero_id", "superhero", "id")], keys, {}, db, {"hero_power", "superhero"}) == []
+    assert keys == set()
+
+
+def _ir(*tables):
+    return {"objects": [{"id": t, "cn": t, "table": t} for t in tables], "relations": []}
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_gate_lets_a_runtime_verified_join_through_and_records_it(make_sqlite, monkeypatch, strict):
+    db = _db(make_sqlite)
+    monkeypatch.setattr(server, "DB", db)
+    sql = "SELECT s.name, COUNT(*) FROM hero_power hp JOIN superhero s ON hp.hero_id = s.id GROUP BY s.name"
+    runtime_join.reset()
+    ok, why = server._validate_sql_ontology(sql, _ir("hero_power", "superhero"), strict=strict)
+    assert ok, why
+    assert runtime_join.recorded() == [{"child": "hero_power.hero_id", "parent": "superhero.id",
+                                         "how": "data", "containment": 1.0}]
+    assert "运行时核验的连接" in runtime_join.describe(runtime_join.recorded())
+
+
+def test_gate_still_refuses_collisions_and_respects_the_switch(make_sqlite, monkeypatch):
+    db = _db(make_sqlite)
+    monkeypatch.setattr(server, "DB", db)
+    bad = "SELECT c.colour, COUNT(*) FROM hero_power hp JOIN colour c ON hp.hero_id = c.id GROUP BY c.colour"
+    ok, why = server._validate_sql_ontology(bad, _ir("hero_power", "colour"), strict=True)
+    assert not ok and "JOIN" in why
+    monkeypatch.setenv("DATAMIND_RUNTIME_JOIN", "0")
+    good = "SELECT s.name, COUNT(*) FROM hero_power hp JOIN superhero s ON hp.hero_id = s.id GROUP BY s.name"
+    assert not server._validate_sql_ontology(good, _ir("hero_power", "superhero"), strict=True)[0]
+
+
+def test_candidates_are_logged_for_review_and_write_errors_are_ignored(tmp_path):
+    entries = [{"child": "a.x", "parent": "b.y", "how": "data", "containment": 0.95}]
+    runtime_join.log_candidates(entries, ["g1"], str(tmp_path))
+    line = (tmp_path / "runtime_join_candidates.jsonl").read_text(encoding="utf-8")
+    assert '"graphs": ["g1"]' in line and '"child": "a.x"' in line
+    runtime_join.log_candidates(entries, ["g1"], str(tmp_path / "missing" / "dir"))
+    runtime_join.log_candidates([], ["g1"], str(tmp_path))

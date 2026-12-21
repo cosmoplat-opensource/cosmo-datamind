@@ -552,3 +552,13 @@ def test_runtime_listing_warns_when_the_configured_engine_fell_back(client, monk
     assert data["configured"] == "openai" and "CLAW_DRIVER=openai 未注册" in data["hint"]
     monkeypatch.setenv("CLAW_DRIVER", "hermes")
     assert client.get("/api/ont/runtimes").json["hint"] == ""
+
+
+def test_question_limit_is_configurable_and_clamped(monkeypatch):
+    """DR-217:默认 16000 字放得下带外部知识文档的题;环境变量可调,夹在 1000~64000。"""
+    monkeypatch.delenv("DATAMIND_MAX_QUESTION_CHARS", raising=False)
+    assert server._question_limit() == 16000
+    for raw, want in (("8000", 8000), ("10", 1000), ("999999", 64000), ("abc", 16000)):
+        monkeypatch.setenv("DATAMIND_MAX_QUESTION_CHARS", raw)
+        assert server._question_limit() == want
+    assert server.MAX_QUESTION_CHARS >= 6175

@@ -46,6 +46,7 @@ import concept_hints    # DR-064:概念层线索(表族 / 类别拆分 / 版本�
 import key_links        # DR-069:按键名补提关系候选(跨轮、关联表、多态引用)
 import feedback_replay  # DR-137:反馈的回放验证
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
+import runtime_join  # DR-217:连接键运行时核验
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
@@ -293,7 +294,17 @@ def _csrf_guard():
         return jsonify({"error": "跨站请求被拒绝(CSRF 防护)"}), 403
 
 
-MAX_QUESTION_CHARS = 4000
+def _question_limit():
+    """问题长度总闸(DR-217):DATAMIND_MAX_QUESTION_CHARS,默认 16000,夹在 1000~64000。
+    带外部知识文档的问题全文交给规划,不截断;超过上限才请用户精简。"""
+    try:
+        n = int(os.environ.get("DATAMIND_MAX_QUESTION_CHARS") or 16000)
+    except ValueError:
+        n = 16000
+    return max(1000, min(64000, n))
+
+
+MAX_QUESTION_CHARS = _question_limit()
 
 
 def _chat_history(body):
@@ -2776,6 +2787,10 @@ def _validate_sql_ontology(sql, ir, strict=False):
                 companions.setdefault(pair, set()).add(key_columns)
             if req["tenant"] or req["group"] or req["live"] or req["condition"]:
                 scopes[pair] = (st, tt, req["tenant"], req["group"], req["live"], req["condition"])
+    # DR-217 本体里没有的连接键对,在当前数据源上只读核验(声明外键 / 取值包含 + 父键唯一 + 防编号碰撞),
+    # 通过的只对本次查询放行并登记为候选关系;未通过的照旧由下面的校验拦下
+    if parsed:
+        runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real)
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]
@@ -7200,12 +7215,14 @@ class _PlanReview:
             steps.append({"step": "exec_sql", "ok": False, "info": "已拒绝非只读查询 " + sql[:60]})
             return None
         task = f"{self.question}\n本项分析：{title}。保留该项的分组维度和时间范围。缺少可核实的名称关联时，直接按原表中的维度编号分组。" if title else self.question
+        runtime_join.reset()
         ok, reason = self.check_analysis(sql, title, results)
         if not ok and self.engine_plan:
             steps.append({"step": "sql_repair", "ok": False, "info": "首次校验未通过，将根据校验结果修正一次。" + reason})
             fixed = _repair_sql(task, context, sql, reason)
             if fixed:
                 sql = fixed
+                runtime_join.reset()
                 ok, reason = self.check_analysis(sql, title, results)
         if not ok:
             if not results:
@@ -7214,6 +7231,10 @@ class _PlanReview:
             steps.append({"step": "ontology_gate", "ok": False, "info": "查询未通过本体校验，" + reason})
             return None
         steps.append({"step": "ontology_gate", "ok": True, "info": "查询通过本体校验"})
+        checked_joins = runtime_join.recorded()
+        if checked_joins:
+            steps.append({"step": "runtime_join", "ok": True, "info": runtime_join.describe(checked_joins)})
+            runtime_join.log_candidates(checked_joins, [self.graph], str(WORK))
         if self.requirements:
             gaps = qa_submit_checks.unmet(self.requirements, sql)
             steps.append({"step": "requirement_check", "ok": not gaps,

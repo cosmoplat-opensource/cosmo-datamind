@@ -160,3 +160,32 @@ def test_object_restricted_through_a_verified_foreign_key_column_is_not_missed()
 def test_sql_columns_of_unparseable_sql_is_empty():
     assert intent_check._sql_columns("SELECT (") == set()
     assert intent_check._sql_columns("SELECT a.cust_id FROM t a") == {"cust_id"}
+
+
+def _schools_ir(**rel):
+    return {"objects": [{"id": "schools", "cn": "学校", "table": "schools"},
+                        {"id": "frpm", "cn": "免费餐统计", "table": "frpm"},
+                        {"id": "colour", "cn": "颜色", "table": "colour"}],
+            "relations": [{"source_concept": "frpm", "target_concept": "schools", "status": "verified",
+                           "semantic": "fail", "semantic_status": "disputed",
+                           "evidence": {"child_key": "CDSCode", "parent_key": "CDSCode", "declared": True}, **rel}]}
+
+
+def test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch():
+    """DR-217:问「学校」,SQL 只查 frpm(按库里声明的外键 CDSCode 引用学校,模型语义评审存疑)→ 部分一致,不拦。
+    没有声明外键时仍按 DR-080 只认强关系;人工否决的照旧不算。"""
+    q, sql = "学校里免费餐比例最高的是哪个", "SELECT CDSCode FROM frpm ORDER BY 1 DESC LIMIT 1"
+    assert intent_check.cross_check(q, sql, _schools_ir())["verdict"] == "partial"
+    assert intent_check.cross_check(q, "SELECT * FROM colour", _schools_ir())["verdict"] == "mismatch"
+    assert intent_check.cross_check(q, sql, _schools_ir(human_review="rejected"))["verdict"] == "mismatch"
+    undeclared = _schools_ir(); undeclared["relations"][0]["evidence"].pop("declared")
+    assert intent_check.cross_check(q, sql, undeclared)["verdict"] == "mismatch"
+
+
+def test_sql_keyword_in_an_english_question_does_not_name_a_table():
+    ir = {"objects": [{"id": "order", "cn": "转账指令", "table": "order"}, {"id": "client", "cn": "客户", "table": "client"}],
+          "relations": []}
+    res = intent_check.cross_check("list districts in descending order of female client counts",
+                                   "SELECT district_id, COUNT(*) FROM client GROUP BY 1", ir)
+    assert [o["key"] for o in res["declared"]["objects"]] == ["client"]
+    assert res["verdict"] == "aligned"
