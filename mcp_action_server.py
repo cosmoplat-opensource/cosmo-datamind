@@ -38,6 +38,86 @@ _SERVICE = "datamind-actions"
 _DECISION_CAPTURE_NOTE = "当前接口仅保存决策记录，未写回业务系统（decision_capture，real_writeback=False）。"
 _STATUS_CN = {"pending": "待人工审批", "executing": "已发出调用，尚无回执", "executed": "已登记", "denied": "已驳回",
               "failed": "执行失败", "unknown": "结果未知"}
+_OUTCOME_NEXT = {
+    "pending": "wait_for_approval",
+    "executing": "check_status",
+    "executed": "none",
+    "denied": "none",
+    "failed": "review_failure",
+    "unknown": "manual_verify",
+}
+_OUTCOME_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "description": "动作记录 id"},
+        "outcome": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "enum": ["pending", "executing", "executed", "denied", "failed", "unknown"]},
+                "mode": {"type": "string", "enum": ["decision_capture", "simulate", "executor"]},
+                "writeback": {"type": ["boolean", "null"]},
+                "retry_safe": {"type": "boolean"},
+                "next": {"type": "string"},
+            },
+            "required": ["status", "mode", "writeback", "retry_safe", "next"],
+            "additionalProperties": False,
+        },
+    },
+    "required": ["id", "outcome"],
+    "additionalProperties": False,
+}
+
+
+class _ToolResult(tuple):
+    """兼容旧调用方的 3 元返回:仍可 `text, is_err = call_tool(...)` 解包。"""
+
+    __slots__ = ()
+
+    def __new__(cls, text, is_error, structured=None):
+        return tuple.__new__(cls, (text, is_error, structured))
+
+    def __iter__(self):
+        yield self[0]
+        yield self[1]
+
+
+def _outcome(record):
+    """唯一的动作结论真相源:structuredContent 与文本结论都基于此结果,避免两处各算一遍。"""
+    r = record if isinstance(record, dict) else {}
+    status = r.get("status") or "unknown"
+    mode = r.get("execution_mode") or "decision_capture"
+    writeback = r.get("real_writeback")
+    # 只有明确失败且明确未写回时才可重试;unknown/executing/pending 等一律不安全。
+    retry_safe = status == "failed" and writeback is False
+    return {
+        "status": status,
+        "mode": mode,
+        "writeback": writeback,
+        "retry_safe": retry_safe,
+        "next": _OUTCOME_NEXT.get(status, "manual_verify"),
+    }
+
+
+def _structured(record, outcome=None):
+    rid = (record or {}).get("id")
+    if not isinstance(rid, str) or not rid:
+        return None
+    return {"id": rid, "outcome": _outcome(record) if outcome is None else outcome}
+
+
+def _outcome_note(outcome):
+    """把 outcome 值映射回 _writeback_note 认识的记录字段,确保文本与结构化同源。"""
+    return {
+        "status": outcome["status"],
+        "execution_mode": outcome["mode"],
+        "real_writeback": outcome["writeback"],
+    }
+
+
+def _result(text, is_err, structured=None):
+    if structured is None:
+        return text, is_err
+    return _ToolResult(text, is_err, structured)
 
 
 def _writeback_note(record):
@@ -101,6 +181,7 @@ TOOLS = [
             "required": ["action_id", "params", "operator"],
             "additionalProperties": False,
         },
+        "outputSchema": _OUTCOME_SCHEMA,
         # 只新增记录/入队,不改写不删除,故非破坏性;重复发起会产生两条动作记录,故非幂等
         "annotations": {"readOnlyHint": False, "destructiveHint": False,
                         "idempotentHint": False, "openWorldHint": False},
@@ -115,6 +196,7 @@ TOOLS = [
             "required": ["id"],
             "additionalProperties": False,
         },
+        "outputSchema": _OUTCOME_SCHEMA,
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     # ── 只读语义工具(DR-055):检索概念画像、查看指标计算规则、按 certified 指标取数;不新增任何写路径 ──
@@ -210,19 +292,25 @@ def call_tool(name, args, http=None):
         d, err = req("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
         status = d.get("status", "unknown")
+        outcome = _outcome(d)
+        structured = _structured(d, outcome)
+        status = outcome["status"]
         if status == "pending":
-            return (f"已提交,记录 id={d['id']},状态=pending:该动作为高风险,已进入人工审批队列,"
+            text = (f"已提交,记录 id={d['id']},状态={status}:该动作为高风险,已进入人工审批队列,"
                     f"须由人在 DataMind 动作中心批准或驳回。可用 get_action_status 跟踪。"
-                    "批准之前只保存了决策记录，未写回业务系统。"), False
+                    "批准之前只保存了决策记录，未写回业务系统。")
+            return _result(text, False, structured)
         result = d.get("result") if isinstance(d.get("result"), dict) else {}
         detail = str(result.get("summary") or result.get("violation") or result.get("error") or "")[:300]
         if d.get("ok") is False or status in ("failed", "unknown", "executing"):
             # 服务端说没有成功:不能回一句「已保存」了事,要让调用方知道这次动作没有办成
-            return (f"动作没有成功,记录 id={d.get('id')},状态={status}({_STATUS_CN.get(status, '未知状态')})。"
-                    + (f"说明:{detail}。" if detail else "") + _writeback_note(d)
-                    + ("结果未知时请勿重复发起,先由人核对业务系统。" if status != "failed" else "")), True
-        return (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
-                + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(d)), False
+            text = (f"动作没有成功,记录 id={d.get('id')},状态={status}({_STATUS_CN.get(status, '未知状态')})。"
+                    + (f"说明:{detail}。" if detail else "") + _writeback_note(_outcome_note(outcome))
+                    + ("结果未知时请勿重复发起,先由人核对业务系统。" if status != "failed" else ""))
+            return _result(text, True, structured)
+        text = (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
+                + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(_outcome_note(outcome)))
+        return _result(text, False, structured)
     if name == "get_action_status":
         action_id = str(args.get("id") or "").strip()
         if not action_id: return "参数 id 必填", True
@@ -234,10 +322,11 @@ def call_tool(name, args, http=None):
                 return (f"未在最近的动作记录中找到 {action_id}:接口只返回最近 200 条已了结记录"
                         "(及全部未了结记录),该记录可能在最近 200 条之外,请在 DataMind 动作中心核对。"), True
             return f"未找到动作记录 {action_id}", True
-        status = it.get("status") or "unknown"
+        outcome = _outcome(it)
+        status = outcome["status"]
         lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
                  f"发起人:{it.get('operator')} 时间:{it.get('ts')}",
-                 "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(it)]
+                 "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(_outcome_note(outcome))]
         if it.get("approver"):
             lines.append(f"审批人:{it['approver']}" + (f" 意见:{it['approve_comment']}" if it.get("approve_comment") else ""))
         if it.get("effects"):
@@ -254,7 +343,9 @@ def call_tool(name, args, http=None):
             lines.append("无法确定是否已执行,须由人核对业务系统后在动作中心处置;不要重复发起。")
         elif status == "failed":
             lines.append("这次动作没有成功。")
-        return "\n".join(lines), False
+        structured = _structured(it, outcome)
+        text = "\n".join(lines)
+        return _result(text, False, structured)
     if name == "search_concept":
         from urllib.parse import quote
         q = str(args.get("q") or "").strip()
