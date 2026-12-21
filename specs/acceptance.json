@@ -5578,6 +5578,38 @@
       "tests": [
         "tests/unit/test_own_key_coincidence.py::test_the_evidence_pass_sends_an_own_key_match_to_review"
       ]
+    },
+    {
+      "id": "DRIFT-METRIC-01",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "漂移检测对状态为 certified 或 verified 的指标核对计算规则引用的表和列，缺失时报告 metric_broken（含缺失项）并进入待补条目；候选指标、引用完好的指标不报告；数据源不可读不算漂移。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_a_trusted_metric_whose_column_is_gone_is_reported",
+        "tests/unit/test_drift_metric_downgrade.py::test_candidates_and_intact_metrics_are_not_reported",
+        "tests/unit/test_drift_metric_downgrade.py::test_an_unreadable_source_is_not_drift"
+      ]
+    },
+    {
+      "id": "DRIFT-METRIC-02",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "按漂移撤回时，metric_broken 的指标改为 candidate，原确认人移到 previous_certified_by，状态历史追加一条由「漂移检测」发起、写明缺失项的记录，计算规则和其他指标不变；verified 指标同样撤回。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_downgrade_keeps_who_certified_and_leaves_the_rule_alone",
+        "tests/unit/test_drift_metric_downgrade.py::test_a_verified_metric_is_also_withdrawn"
+      ]
+    },
+    {
+      "id": "DRIFT-METRIC-03",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "POST /api/ont/drift/<key>/downgrade 在写锁内重新检测并写回撤回结果，已撤回的不重复留痕；数据源不存在或不可读时返回 503 且不写；GET 检测不写。继续构建不覆盖直接写在构建文件里的指标认证、成熟度和人工定义。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_writes_only_on_request",
+        "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_refuses_an_unreadable_source",
+        "tests/unit/test_iterate_keeps_file_edits.py::test_a_certified_metric_and_reviewed_object_fields_survive_a_new_round"
+      ]
     }
   ],
   "planned_requirements": []

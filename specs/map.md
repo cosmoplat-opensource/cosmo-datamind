@@ -10,7 +10,7 @@
 
 ## 数据治理与取数口径
 
-[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 218，历史版本的计数见下文。
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 219，历史版本的计数见下文。
 
 [DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
 
@@ -65,6 +65,7 @@
 
 ### 设计决定
 
+- [DR-216 · 漂移检测覆盖指标，引用失效的已认证指标可撤回为候选](decisions/DR-216-drift-withdraws-metric-trust.md)（accepted；implemented）
 - [DR-215 · 子键是子表自己的主键时，不凭取值重合认定外键](decisions/DR-215-own-key-coincidence.md)（accepted；implemented）
 - [DR-214 · 问数提交前后的确定性核对：问题写明的要求、常量答案、空结果的过滤条件、最接近的名称](decisions/DR-214-qa-submit-checks.md)（accepted；implemented）
 - [DR-213 · 给使用方智能体的 skills，并自动核对 skill 和接入文档里提到的东西](decisions/DR-213-consumer-agent-skills.md)（accepted；implemented）
@@ -330,7 +331,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 218 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 219 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 

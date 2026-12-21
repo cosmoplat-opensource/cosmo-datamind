@@ -5864,6 +5864,27 @@ def ont_drift(key):
     except Exception as e:
         return jsonify({"error": _public_error(e, "漂移检测失败")}), 500
 
+@app.post("/api/ont/drift/<key>/downgrade")
+def ont_drift_downgrade(key):
+    """按漂移检测撤回认证(DR-215):已认证/已核验的指标引用的表或列不存在时,撤回为候选。
+    只动指标状态并留痕,计算规则、对象与关系都不改;检测本身(GET)仍只报告。"""
+    if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
+    import drift_check
+    with _WRITE_LOCK:
+        ir, wp, err = _open_writable(key)
+        if err:
+            return err
+        db = _source_graph_path(ir) or _active_db()
+        if not os.path.exists(db):
+            return jsonify({"error": "数据源不可用,无法比对", "checked": False}), 503
+        rep = drift_check.check(ir, db)
+        if not rep.get("checked"):
+            return jsonify({"error": "数据源不可读,无法比对", "checked": False}), 503
+        done = drift_check.downgrade_metrics(ir, rep)
+        if done:
+            _atomic_json(wp, ir)
+    return jsonify({"graph": key, "downgraded": done, "counts": metric_contract.counts(ir)})
+
 def _load_rules(key):
     d = _load_json(_RULES_F)
     return d.get(key, []) if isinstance(d, dict) else []
