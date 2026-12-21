@@ -5610,6 +5610,44 @@
         "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_refuses_an_unreadable_source",
         "tests/unit/test_iterate_keeps_file_edits.py::test_a_certified_metric_and_reviewed_object_fields_survive_a_new_round"
       ]
+    },
+    {
+      "id": "RTJOIN-01",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "本体里没有的连接键对，在当前数据源上只读核验：库里声明的外键直接通过；否则要求取值类型一致、一侧唯一、子侧不同取值至少 90% 落在父侧且至少 2 个能对上；父键为从小整数起的稠密编号时还要求子键名与父表名或父键名有词元关联，跨表 id = id 不放行；数据源不可读或开关 DATAMIND_RUNTIME_JOIN=0 时不放行；同一对表的多个键对逐列不过时按组合键核验，通过后连接须写全这组列。",
+      "tests": ["tests/unit/test_runtime_join.py::test_name_related_follows_key_tokens",
+                "tests/unit/test_runtime_join.py::test_foreign_key_like_join_passes_with_containment_and_unique_parent",
+                "tests/unit/test_runtime_join.py::test_autoincrement_id_collision_and_unrelated_key_names_are_refused",
+                "tests/unit/test_runtime_join.py::test_orphans_many_to_many_and_type_mismatch_are_refused",
+                "tests/unit/test_runtime_join.py::test_declared_foreign_key_passes_even_when_the_name_says_nothing",
+                "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through",
+                "tests/unit/test_runtime_join.py::test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full"]
+    },
+    {
+      "id": "RTJOIN-02",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "问数校验（兼容与严格模式，含经单表 CTE / 子查询还原到物理列的连接）对运行时核验通过的连接放行并记录「运行时核验的连接」，候选关系追加到工作目录 runtime_join_candidates.jsonl，不写成已核实关系；未通过的连接照旧拦截。",
+      "tests": ["tests/unit/test_runtime_join.py::test_gate_lets_a_runtime_verified_join_through_and_records_it",
+                "tests/unit/test_runtime_join.py::test_gate_still_refuses_collisions_and_respects_the_switch",
+                "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored",
+                "tests/unit/test_runtime_join.py::test_join_through_a_single_source_cte_is_verified_on_the_physical_columns"]
+    },
+    {
+      "id": "RTJOIN-03",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "意图核对：查询表按库里声明的外键引用问句对象时（模型语义评审存疑不影响），判为部分一致而不是答非所问；人工否决或没有声明外键时不放宽；英文问句里与 SQL 保留字同形的词不作为表名点名。",
+      "tests": ["tests/unit/test_intent_check.py::test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch",
+                "tests/unit/test_intent_check.py::test_sql_keyword_in_an_english_question_does_not_name_a_table"]
+    },
+    {
+      "id": "RTJOIN-04",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "问题长度上限由 DATAMIND_MAX_QUESTION_CHARS 配置，默认 16000，夹在 1000~64000，非数字按默认。",
+      "tests": ["tests/unit/test_server_review_fixes_1216.py::test_question_limit_is_configurable_and_clamped"]
     }
   ],
   "planned_requirements": []
