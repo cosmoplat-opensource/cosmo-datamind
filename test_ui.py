@@ -177,7 +177,7 @@ async def main():
         # actioncenter:KPI+类型表+类型编辑弹窗
         await go("actioncenter", 2000)
         t = await ev("document.getElementById('p_actioncenter').innerText", '')
-        (ok if ("待批" in t or "已形成记录" in t) else bad)("actioncenter KPI")
+        (ok if all(k in t for k in ("待审批", "已完成", "已驳回")) else bad)("actioncenter KPI", t[:80])
         m = await ev("!!document.getElementById('at_modal')")
         if m:
             await ev("atEdit&&atEdit('freeze_batch')")
