@@ -199,9 +199,9 @@ def test_upstream_structured_error_shows_its_message(monkeypatch):
         return opener
 
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy", "message": "构建进行中"}}))
-    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "构建进行中")
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "构建进行中 [busy]")
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": {"code": "busy"}}))
-    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409")
+    assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "HTTP 409 [busy]")
     monkeypatch.setattr(mcp_transport.urllib.request, "urlopen", failing({"error": "参数不对"}))
     assert mcp_transport.request_json("svc", "http://127.0.0.1:1/x", "GET", None, 1) == (None, "参数不对")
 
@@ -232,13 +232,11 @@ def _assert_outcome_matches_text(result, action_id):
     outcome = structured["outcome"]
     assert structured["id"] == action_id
     assert set(outcome) == {"status", "mode", "writeback", "retry_safe", "next"}
-    assert f"状态:{outcome['status']}" in text or f"状态={outcome['status']}" in text
-    # 文本结论来源于同一 _outcome 真相;get_action_status 对 pending/denied 用专用提示语。
-    if outcome["status"] in ("pending", "denied"):
-        assert "尚未批准，目前只保存了决策记录，未写回业务系统。" in text
-    else:
-        note = actions._writeback_note({"status": outcome["status"], "execution_mode": outcome["mode"], "real_writeback": outcome["writeback"]})
-        assert note in text
+    # DR-211:文本结论行与 structuredContent 必须是同一个 _outcome() 结果。
+    assert actions._outcome_line(outcome) in text
+    assert outcome["status"] in actions._STATUS_ZH
+    assert outcome["writeback"] in actions._WRITEBACK_ZH
+    assert outcome["next"] in actions._NEXT_ZH
     return outcome
 
 
@@ -279,7 +277,7 @@ def test_old_protocol_omits_structured_content_and_output_schema(monkeypatch, ca
     assert init["result"]["protocolVersion"] == "2025-03-26"
     assert all("outputSchema" not in t for t in listed["result"]["tools"])
     assert "structuredContent" not in called["result"]
-    assert called["result"]["content"][0]["text"].startswith("已保存动作决策记录并写入审计日志")
+    assert actions._outcome_line(actions._outcome(resp)) in called["result"]["content"][0]["text"]
 
 
 def test_new_protocol_tools_list_exposes_output_schema_only_for_action_tools(monkeypatch, capsys):
@@ -293,6 +291,11 @@ def test_new_protocol_tools_list_exposes_output_schema_only_for_action_tools(mon
     assert set(by["invoke_action"]["outputSchema"]["required"]) == {"id", "outcome"}
     assert by["get_action_status"]["outputSchema"]["properties"]["outcome"]["required"] == [
         "status", "mode", "writeback", "retry_safe", "next"]
+    props = by["invoke_action"]["outputSchema"]["properties"]["outcome"]["properties"]
+    assert props["status"]["enum"] == list(actions._STATUS_ZH)
+    assert props["writeback"]["enum"] == list(actions._WRITEBACK_ZH)
+    assert props["next"]["enum"] == list(actions._NEXT_ZH)
+    assert props["mode"] == {"type": "string"}  # mode 来自记录,是自由文本
     for name, tool in by.items():
         if name in {"invoke_action", "get_action_status"}:
             assert "outputSchema" in tool

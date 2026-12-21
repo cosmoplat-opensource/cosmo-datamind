@@ -39,7 +39,7 @@ class TestGovernanceBoundary:
         assert not (names & {"approve_action", "deny_action", "approve", "deny"})
         assert names == {"list_actions", "invoke_action", "get_action_status",
                          "search_concept", "describe_metric", "query_metric", "check_sql",
-                         "search_docs"}
+                         "search_docs", "check_readiness"}
         # DR-055:新增的三个语义工具全部只读;写路径仍然只有 invoke_action
         writers = {t["name"] for t in mcp.TOOLS if not t["annotations"].get("readOnlyHint")}
         assert writers == {"invoke_action"}
@@ -96,7 +96,7 @@ class TestCallToolRendering:
         assert "id=dispatch" in text and "line(产线,必填)" in text
         assert "可选值:A/B" in text                      # 枚举值要给出,否则只能猜
         assert "高风险,须人审批" in text and "低风险,直接登记" in text
-        assert "待人批 2" in text and "已登记 40" in text
+        assert "待审批 2" in text and "已完成 40" in text
         assert "未写回业务系统" in text
 
     def test_invoke_pending_says_agent_cannot_bypass(self, monkeypatch):

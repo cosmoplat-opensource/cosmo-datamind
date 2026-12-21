@@ -19,9 +19,9 @@ def _requested_graph():
     key = (request.args.get("graph") or _deps["default_graph"]()).strip()
     ir = _deps["load_graph"](key)
     if ir is None:
-        return key, ir, (jsonify({"error": "非法图谱键"}), 400)
+        return key, ir, (jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400)
     if not ir:
-        return key, ir, (jsonify({"error": "图谱不存在"}), 404)
+        return key, ir, (jsonify({"error": "图谱不存在", "code": "graph_not_found"}), 404)
     return key, ir, None
 
 
@@ -36,7 +36,7 @@ def ont_profile():
     if q:
         limit = 5 if "limit" not in request.args else request.args.get("limit", type=int)
         if not limit or limit < 1:
-            return jsonify({"error": "limit 应为正整数"}), 400
+            return jsonify({"error": "limit 应为正整数", "code": "invalid_param"}), 400
         hits = concept_profile.search(profiles, q, limit=limit)
         return jsonify({"graph": key, "q": q, "hits": hits,
                         "rendered": [concept_profile.render(h) for h in hits]})
@@ -50,7 +50,7 @@ def export_osi():
     if error:
         return error
     kind = (request.args.get("kind") or "semantic_model").strip()
-    if kind not in ("semantic_model", "ontology"): return jsonify({"error": "kind 只能是 semantic_model 或 ontology"}), 400
+    if kind not in ("semantic_model", "ontology"): return jsonify({"error": "kind 只能是 semantic_model 或 ontology", "code": "invalid_param"}), 400
     text = osi_export.to_yaml(ir, model_name=key, kind=kind)
     return Response(text, mimetype="text/yaml; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{key}.{kind}.ossie.yaml"'})

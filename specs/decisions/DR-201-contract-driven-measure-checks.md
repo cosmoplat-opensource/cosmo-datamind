@@ -1,6 +1,7 @@
 # DR-201 · 口径核对、首页趋势、质量检查与离线模板改由本体登记的指标契约驱动
 
-状态：proposed。日期：2026-12-17。
+状态：accepted。日期：2026-12-17。
+实现交付状态：implemented。
 关联：沿用 [DR-054](DR-054-metric-contract-and-lifecycle.md) 的指标契约；部分取代 [DR-022](DR-022-skill-ecosystem.md) 与 [DR-076](DR-076-process-simulated-demo-databases.md) 中对分层对账写法的描述。
 
 ## 上下文

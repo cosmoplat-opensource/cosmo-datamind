@@ -1,5 +1,5 @@
 {
-  "iteration": "IR-014–IR-036",
+  "iteration": "IR-014–IR-058",
   "requirements": [
     {
       "id": "MASTER-UPLOAD-01",
@@ -5169,6 +5169,446 @@
       "tests": [
         "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version",
         "tests/unit/test_agent_studio.py::test_http_create_update_profile_export_and_delete"
+      ]
+    },
+    {
+      "id": "ACT-OUT-01",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "动作记录的结论由状态和 real_writeback 推导：待审批、已驳回一定未写回，已发出调用一定无法确定；只有确定未成功且未写回时才可重新发起。发起、批准、处置和记录列表都返回同一个结论。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_outcome_rules",
+        "tests/unit/test_action_outcome.py::test_only_a_record_known_to_have_done_nothing_is_safe_to_retry",
+        "tests/unit/test_action_outcome.py::test_invoke_approve_resolve_and_log_return_the_outcome"
+      ]
+    },
+    {
+      "id": "ACT-OUT-02",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "MCP 第一行给出固定格式的结论；服务端没有返回或返回不合法的结论时按同一规则自己推导。MCP 与页面的中文说法一致，每个结论代码都有英文说法，页面按结论显示是否写回。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_mcp_fallback_matches_the_server_rule",
+        "tests/unit/test_action_outcome.py::test_mcp_puts_the_outcome_line_first",
+        "tests/unit/test_action_outcome.py::test_mcp_derives_the_outcome_from_an_older_server",
+        "tests/unit/test_action_outcome.py::test_a_malformed_outcome_from_the_server_is_not_trusted",
+        "tests/unit/test_action_outcome.py::test_mcp_and_ui_use_the_same_chinese_labels",
+        "tests/unit/test_action_outcome.py::test_every_outcome_code_has_an_english_label",
+        "tests/unit/test_action_outcome.py::test_the_page_reads_status_and_writeback_from_the_outcome"
+      ]
+    },
+    {
+      "id": "ACT-OUT-03",
+      "decision": "DR-211",
+      "status": "implemented",
+      "criterion": "MCP 用到的接口报错都带稳定的 code；MCP 把格式合规的代码附在报错文字后面。",
+      "tests": [
+        "tests/unit/test_action_outcome.py::test_every_error_the_mcp_server_can_see_has_a_code",
+        "tests/unit/test_action_outcome.py::test_rejected_requests_carry_a_code",
+        "tests/unit/test_action_outcome.py::test_transport_appends_a_well_formed_code"
+      ]
+    },
+    {
+      "id": "ENG-LOCK-01",
+      "decision": "DR-198",
+      "status": "implemented",
+      "criterion": "部署环境指定的端点、Key、模型、超时、回复上限和运行时 Key 不被本地配置覆盖或清除；对这些字段提交不同的值、或部署环境给了 Key 而端点不一致时返回 400，不保存；本地保存的 Key 只在端点与生效端点一致时使用。",
+      "tests": [
+        "tests/unit/test_engine_credentials.py::test_locked_engine_configuration_and_key_rotation",
+        "tests/unit/test_engine_credentials.py::test_config_edit_is_atomic_and_preserves_locked_endpoint"
+      ]
+    },
+    {
+      "id": "QA-STREAM-EXACT-01",
+      "decision": "DR-199",
+      "status": "implemented",
+      "criterion": "流式精确作答等候选选完后才发送事件，只发送选中候选的结果；参数无效或出错时两种接口给出一致的错误；带截断标记的候选单独成组，不与其他候选合并计票。",
+      "tests": [
+        "tests/unit/test_qa_response_paths.py::test_exact_stream_emits_only_selected_results",
+        "tests/unit/test_qa_response_paths.py::test_exact_candidate_errors_match_across_transports",
+        "tests/unit/test_qa_vote.py::test_partial_rows_do_not_form_a_false_majority"
+      ]
+    },
+    {
+      "id": "QA-STREAM-EXACT-02",
+      "decision": "DR-199",
+      "status": "implemented",
+      "criterion": "流式精确作答超时或客户端断开时置位取消信号，后台线程在下一次模型调用或查询前停止。",
+      "tests": [
+        "tests/unit/test_qa_review_fixes_1216.py::test_exact_stream_timeout_stops_the_background_work_at_the_next_model_call_or_query",
+        "tests/unit/test_qa_review_fixes_1216.py::test_a_cancelled_question_does_not_start_or_finish_a_query"
+      ]
+    },
+    {
+      "id": "CI-GATE-01",
+      "decision": "DR-200",
+      "status": "implemented",
+      "criterion": "分支提交只由 pull_request 触发一次；静态检查独立成任务；单元测试分 4 组、组内并行，各组互斥且完整，汇总只合并覆盖率并检查下限，任一分组或集成回归失败时汇总失败。",
+      "tests": [
+        "tests/unit/test_check_parallel.py::test_ci_runs_each_branch_commit_once_and_reports_static_checks_independently",
+        "tests/unit/test_check_parallel.py::test_ci_partitions_are_disjoint_and_complete_inside_parallel_workers",
+        "tests/unit/test_check_parallel.py::test_ci_aggregate_requires_successful_partitions_and_all_coverage_inputs",
+        "tests/unit/test_check_parallel.py::test_ci_aggregate_merges_coverage_without_rerunning_tests_and_keeps_gates"
+      ]
+    },
+    {
+      "id": "CI-GATE-02",
+      "decision": "DR-200",
+      "status": "implemented",
+      "criterion": "确定性模块、路由层、治理模块的分层覆盖率下限分别不低于 99%、98.5%、99%。",
+      "tests": [
+        "tests/meta/test_gates.py::test_coverage_counts_the_route_layer_and_has_layered_floors"
+      ]
+    },
+    {
+      "id": "MC-CHECK-01",
+      "decision": "DR-201",
+      "status": "implemented",
+      "criterion": "口径核对从图谱登记的指标契约读取，任意图谱登记的契约都能核对，包括非求和契约；停用或字段不合法的契约不用；指标名按最长匹配归属。",
+      "tests": [
+        "tests/unit/test_qa_measure_contracts.py::test_any_registered_contract_becomes_a_source_without_code_changes",
+        "tests/unit/test_qa_measure_contracts.py::test_contracts_that_cannot_be_checked_are_ignored",
+        "tests/unit/test_qa_measure_contracts.py::test_non_sum_contracts_are_checked_by_their_own_aggregation",
+        "tests/unit/test_qa_measure_contracts.py::test_overlapping_names_resolve_to_the_longest_registered_wording"
+      ]
+    },
+    {
+      "id": "MC-CHECK-02",
+      "decision": "DR-201",
+      "status": "implemented",
+      "criterion": "首页按登记契约分组画月度图，质量页按契约做预警和对账（区分空值与零值、按期间比对），离线模板由登记契约按月编译；首页图表逐点等于接口返回。",
+      "tests": [
+        "tests/unit/test_quality_reporting.py::test_overview_charts_group_registered_metrics_by_table_and_unit",
+        "tests/unit/test_quality_reporting.py::test_reconciliation_distinguishes_null_from_zero",
+        "tests/unit/test_quality_reporting.py::test_reconciliation_by_period_compares_only_shared_periods",
+        "tests/unit/test_quality_reporting.py::test_offline_monthly_templates_come_from_registered_contracts",
+        "tests/frontend/page_value_contracts.py::test_home_chart_periods_and_series_match_overview_rows"
+      ]
+    },
+    {
+      "id": "MC-FORMULA-01",
+      "decision": "DR-202",
+      "status": "implemented",
+      "criterion": "组合指标按登记公式编译，公式语法和输入不合法时报错；任一输入某期为空值、文本或无穷值时该期结果为空，不按零计；部分期间缺失按指标标出。",
+      "tests": [
+        "tests/unit/test_governance_metrics.py::test_formula_grammar_and_part_validation",
+        "tests/unit/test_governance_metrics.py::test_invalid_measurements_are_never_aggregated_as_zero",
+        "tests/unit/test_governance_metrics.py::test_incomplete_month_is_partial_and_named_per_metric",
+        "tests/unit/test_governance_metrics.py::test_bad_period_ranges_and_unresolvable_composites"
+      ]
+    },
+    {
+      "id": "MC-FORMULA-02",
+      "decision": "DR-202",
+      "status": "implemented",
+      "criterion": "快速入门用 quick_build --metrics 登记指标后，月度毛利率由登记公式计算；倒置期间、超出范围的条件和不相关的表不出模板，输入缺失时毛利率留空。",
+      "tests": [
+        "tests/unit/test_monthly_metrics.py::test_monthly_margin_contract",
+        "tests/unit/test_monthly_metrics.py::test_scoped_months_and_partial_margin",
+        "tests/unit/test_monthly_metrics.py::test_unsupported_time_or_table_never_becomes_an_all_orders_report",
+        "tests/unit/test_monthly_metrics.py::test_incomplete_amounts_never_estimate_profit"
+      ]
+    },
+    {
+      "id": "MC-DIM-01",
+      "decision": "DR-203",
+      "status": "implemented",
+      "criterion": "跨表维度只沿多对一关系最多两跳；分组后合计不变，同名的不同对象分开统计；父键重复、缺键或缺展示列时执行前拒绝；离线模板能分组时分组，不能时说明原因。",
+      "tests": [
+        "tests/unit/test_contract_dimensions.py::test_paths_follow_many_to_one_relations_up_to_two_hops",
+        "tests/unit/test_contract_dimensions.py::test_grouping_keeps_totals_and_separates_members_with_the_same_name",
+        "tests/unit/test_contract_dimensions.py::test_catalog_checks_reject_duplicate_parent_keys_and_missing_columns",
+        "tests/unit/test_contract_dimensions.py::test_offline_plan_groups_or_explains_why_it_cannot",
+        "tests/unit/test_contract_dimensions.py::test_label_column_prefers_declared_names_then_falls_back_to_the_key",
+        "tests/unit/test_contract_dimensions.py::test_partial_groups_are_named_by_what_the_rows_are"
+      ]
+    },
+    {
+      "id": "MC-CHOICE-01",
+      "decision": "DR-204",
+      "status": "implemented",
+      "criterion": "口径族和统计范围由本体登记：问题没选定时追问，回复只含选项时合进上一问，含其他内容时不当作作答；选定范围加上对应过滤条件；计算规则卡取自实际编译的指标。",
+      "tests": [
+        "tests/unit/test_metric_choice.py::test_needs_ask_for_unchosen_variants_and_ranges_only",
+        "tests/unit/test_metric_choice.py::test_followup_merges_a_reply_and_ignores_anything_else",
+        "tests/unit/test_metric_choice.py::test_scoped_contracts_add_the_chosen_filters",
+        "tests/unit/test_metric_choice.py::test_direct_plan_asks_and_the_reply_is_answered_from_contracts",
+        "tests/unit/test_metric_choice.py::test_rule_cards_come_from_the_compiled_contracts",
+        "tests/unit/test_metric_choice.py::test_members_blocked_by_quality_rules_and_merge_mismatches"
+      ]
+    },
+    {
+      "id": "FIRST-RUN-01",
+      "decision": "DR-205",
+      "status": "implemented",
+      "criterion": "需要确认口径的问题记为待确认（awaiting_choice），步骤状态为 awaiting，不计入失败；流式与非流式一致。",
+      "tests": [
+        "tests/unit/test_qa_review_fixes_1216.py::test_metric_choice_question_is_awaiting_not_failed",
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
+    },
+    {
+      "id": "FIRST-RUN-02",
+      "decision": "DR-205",
+      "status": "implemented",
+      "criterion": "总览和可视化页的图表用 containLabel 留出坐标轴标签宽度；随仓示例本体保留的每份都有证据支撑其已核验关系。",
+      "tests": [
+        "tests/unit/test_database_scope_ui.py::test_database_source_frontend_behavior",
+        "tests/unit/test_shipped_graphs.py::test_every_shipped_graph_has_evidence_behind_its_verified_relations"
+      ]
+    },
+    {
+      "id": "MCP-PKG-01",
+      "decision": "DR-206",
+      "status": "implemented",
+      "criterion": "PyPI 包 cosmo-datamind-mcp 的入口、导入路径和版本信息正确，打包的模块只依赖标准库，server.json 与包名、版本和 mcp-name 一致。",
+      "tests": [
+        "tests/unit/test_mcp_package.py::test_entry_points_log_then_serve",
+        "tests/unit/test_mcp_package.py::test_load_puts_package_dir_first_so_flat_imports_resolve",
+        "tests/unit/test_mcp_package.py::test_packaged_modules_exist_and_need_only_stdlib",
+        "tests/unit/test_mcp_package.py::test_server_json_matches_package"
+      ]
+    },
+    {
+      "id": "MCP-PKG-02",
+      "decision": "DR-206",
+      "status": "implemented",
+      "criterion": "DATAMIND_FRAME_ANCESTORS 只放宽列出的 https 源的嵌入，未设置时只允许同源嵌入。",
+      "tests": [
+        "tests/unit/test_api_robustness.py::test_frame_ancestors_allowlist_only_relaxes_embedding_for_listed_https_origins"
+      ]
+    },
+    {
+      "id": "DOCS-SITE-01",
+      "decision": "DR-208",
+      "status": "implemented",
+      "criterion": "文档站按固定清单整理页面，页面间链接按新位置重算，其他仓库文件链到 GitHub，不留指向站外的相对链接；写出 robots.txt；PR 上只构建，master 才发布；构建依赖固定且不进服务依赖。",
+      "tests": [
+        "tests/unit/test_docs_site.py::test_every_listed_page_exists_and_readmes_become_index_pages",
+        "tests/unit/test_docs_site.py::test_links_between_pages_follow_the_renamed_locations",
+        "tests/unit/test_docs_site.py::test_images_are_copied_and_other_repository_files_link_to_github",
+        "tests/unit/test_docs_site.py::test_no_relative_link_points_outside_the_staged_site",
+        "tests/unit/test_docs_site.py::test_stage_replaces_old_output_and_writes_robots_with_sitemap",
+        "tests/unit/test_docs_site.py::test_pages_workflow_builds_strictly_on_prs_and_deploys_only_from_master",
+        "tests/unit/test_docs_site.py::test_docs_requirements_are_pinned_and_kept_out_of_service_requirements"
+      ]
+    },
+    {
+      "id": "MCP-READY-01",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "MCP 的 initialize 结果带 instructions：动作服务按实际开放的工具说明推荐顺序和唯一的写操作，不提没开放的工具；构建服务说明构建顺序和状态边界；不提供说明时不出现该字段。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_initialize_carries_instructions_only_when_given",
+        "tests/unit/test_mcp_readiness.py::test_action_instructions_name_the_order_and_the_only_write",
+        "tests/unit/test_mcp_readiness.py::test_build_instructions_cover_every_build_tool_and_the_status_boundary",
+        "tests/unit/test_agent_studio.py::test_main_serves_the_full_or_scoped_tool_set"
+      ]
+    },
+    {
+      "id": "MCP-READY-02",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "check_readiness 第一行给出 ready=true 或 false；数据源读不了、没有表、图谱不存在或没有对象都是阻断项并写明处理办法；服务不可达时只报这一项；探查读取失败列为无法核实且不报就绪；没有 certified 指标只列为限制；智能体模式下图谱固定为该智能体的图谱。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_a_ready_deployment_says_so_on_the_first_line",
+        "tests/unit/test_mcp_readiness.py::test_a_graph_over_an_unreadable_source_is_not_ready",
+        "tests/unit/test_mcp_readiness.py::test_an_empty_source_and_an_empty_graph_are_blockers",
+        "tests/unit/test_mcp_readiness.py::test_an_unreachable_service_is_one_blocker_and_nothing_else_is_probed",
+        "tests/unit/test_mcp_readiness.py::test_a_graph_of_another_source_is_a_blocker",
+        "tests/unit/test_mcp_readiness.py::test_what_cannot_be_checked_is_not_reported_as_ready",
+        "tests/unit/test_mcp_readiness.py::test_no_certified_metric_limits_query_metric_but_does_not_block",
+        "tests/unit/test_mcp_readiness.py::test_readiness_runs_against_the_real_application_in_process",
+        "tests/unit/test_mcp_readiness.py::test_agent_mode_pins_the_graph_of_readiness"
+      ]
+    },
+    {
+      "id": "MCP-READY-03",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "query_metric 最后一行给出返回行数和 truncated 标记；只列出部分行或服务端已截断时为 true，并提醒不能据此给出排名、总数或全部类结论。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_query_metric_states_whether_the_rows_are_complete"
+      ]
+    },
+    {
+      "id": "MCP-READY-04",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "两个 MCP 服务的每个工具请求的方法和路径都能在 Flask 路由表里匹配到。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_every_route_an_mcp_tool_calls_exists_in_the_application"
+      ]
+    },
+    {
+      "id": "MCP-READY-05",
+      "decision": "DR-212",
+      "status": "implemented",
+      "criterion": "CI 在 Python 3.10 下打出 MCP 的 wheel，装进仓库外的干净虚拟环境，两个入口的工具列表与源码一致且握手带说明。",
+      "tests": [
+        "tests/unit/test_mcp_readiness.py::test_wheel_smoke_accepts_matching_entry_points_and_names_any_mismatch",
+        "tests/unit/test_mcp_readiness.py::test_ci_installs_the_wheel_outside_the_repository_on_python_3_10"
+      ]
+    },
+    {
+      "id": "SKILL-01",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "skills/ 下有 datamind-setup、datamind-query、datamind-ontology-build 三个 skill，与 skills_seed/ 不重名；front matter 写明用于什么、不用于什么并指向负责的另一个 skill；正文不抄工具表。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_there_are_three_consumer_skills_kept_apart_from_build_skills",
+        "tests/meta/test_agent_skills.py::test_skill_front_matter_names_itself_and_says_when_not_to_use_it",
+        "tests/meta/test_agent_skills.py::test_skills_do_not_copy_a_tool_table"
+      ]
+    },
+    {
+      "id": "SKILL-02",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "skill、使用方索引和接入文档里提到的工具名都存在；列某个 MCP 服务的工具表要列全；提到的接口、环境变量、MCP 命令、仓库文件和相对链接都真实存在。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_every_tool_name_an_agent_text_mentions_exists",
+        "tests/meta/test_agent_skills.py::test_every_tool_name_the_guides_mention_exists",
+        "tests/meta/test_agent_skills.py::test_tool_tables_in_the_guides_list_the_servers_completely",
+        "tests/meta/test_agent_skills.py::test_every_api_route_an_agent_text_mentions_exists",
+        "tests/meta/test_agent_skills.py::test_every_environment_variable_mentioned_is_read_by_the_code",
+        "tests/meta/test_agent_skills.py::test_mcp_commands_mentioned_are_the_packaged_entry_points",
+        "tests/meta/test_agent_skills.py::test_files_and_commands_mentioned_in_backticks_exist",
+        "tests/meta/test_agent_skills.py::test_relative_links_resolve"
+      ]
+    },
+    {
+      "id": "SKILL-03",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "每个 skill 的 contract.yaml 写明流程的输入输出、必填字段、状态、关卡、必须拒绝的情形和交接对象（交接对象是另外两个 skill）；evals.json 至少 8 道题，至少 2 道交给别的 skill 或不调用工具，本 skill 的题里至少 3 道是拒绝类的题。",
+      "tests": [
+        "tests/meta/test_agent_skills.py::test_contract_names_statuses_gates_refusals_and_real_handoffs",
+        "tests/meta/test_agent_skills.py::test_evals_cover_refusals_and_routing_to_other_skills"
+      ]
+    },
+    {
+      "id": "SKILL-04",
+      "decision": "DR-213",
+      "status": "implemented",
+      "criterion": "智能体开放了任一问数工具时，工坊导出包带上 .claude/skills/datamind-query/ 的 SKILL.md 和 contract.yaml，指向仓库的相对链接改为 GitHub 地址，README 说明该目录；没有问数工具时不带。",
+      "tests": [
+        "tests/unit/test_agent_studio.py::test_bundle_carries_the_query_skill_with_links_that_work_outside_the_repo",
+        "tests/unit/test_agent_studio.py::test_the_query_skill_is_left_out_when_no_query_tool_is_open",
+        "tests/unit/test_agent_studio.py::test_bundle_pins_the_agent_and_mcp_version"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-01",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "问题写明年份、年月、前 N 名、多少种、占比而查询没有体现时，问数记一步 requirement_check 列出未体现的要求并交给按结果核对；所有查询都没体现的要求在回答末尾说明。识别不到的写法（如「前 3 个月」）不产生要求。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_requirements_are_read_from_fixed_phrasings",
+        "tests/unit/test_qa_submit_checks.py::test_no_requirement_is_invented",
+        "tests/unit/test_qa_submit_checks.py::test_every_requirement_phrase_appears_in_the_question",
+        "tests/unit/test_qa_submit_checks.py::test_unmet_requirements_are_named",
+        "tests/unit/test_qa_submit_checks.py::test_a_requirement_the_query_ignores_is_flagged_and_noted_in_the_answer",
+        "tests/unit/test_qa_submit_checks.py::test_a_met_requirement_passes_quietly",
+        "tests/unit/test_qa_submit_checks.py::test_the_stream_reports_the_same_checks"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-02",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "不读取任何数据表的查询（只有常量，CTE 不算表）不执行、不作为结果，也不作为改写采用。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_queries_that_read_no_table_are_recognised",
+        "tests/unit/test_qa_submit_checks.py::test_a_constant_answer_is_not_executed_as_a_result",
+        "tests/unit/test_qa_response_paths.py::test_answer_revision_must_pass_validation"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-03",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "结果为空或不分组汇总全为空值/0 时，逐个只读执行等值、IN、LIKE 过滤条件（最多 4 个）；单独查不到的条件给出库里不区分大小写的写法或该列常见取值，记一步 filter_probe 并交给按结果核对；探查失败或认不出列属于哪张表时不下结论。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_an_aggregate_over_nothing_is_recognised",
+        "tests/unit/test_qa_submit_checks.py::test_a_literal_stored_differently_is_reported_with_the_stored_value",
+        "tests/unit/test_qa_submit_checks.py::test_an_absent_value_is_reported_with_common_values",
+        "tests/unit/test_qa_submit_checks.py::test_filters_that_match_rows_are_not_reported",
+        "tests/unit/test_qa_submit_checks.py::test_in_and_like_filters_are_probed",
+        "tests/unit/test_qa_submit_checks.py::test_unresolvable_columns_and_failed_probes_are_skipped",
+        "tests/unit/test_qa_submit_checks.py::test_probing_stops_after_the_limit",
+        "tests/unit/test_qa_submit_checks.py::test_probes_only_read",
+        "tests/unit/test_qa_submit_checks.py::test_an_empty_result_reports_the_stored_values_and_hands_them_to_the_review",
+        "tests/unit/test_qa_submit_checks.py::test_the_stream_reports_the_same_checks"
+      ]
+    },
+    {
+      "id": "QA-SUBMIT-04",
+      "decision": "DR-214",
+      "status": "implemented",
+      "criterion": "查询引用的表或字段不存在时，提示附上最接近的真实名称：表从库里全部表和视图中找，字段从语句里出现的表中找，不区分大小写。",
+      "tests": [
+        "tests/unit/test_qa_submit_checks.py::test_closest_names_ignore_case",
+        "tests/unit/test_qa_submit_checks.py::test_a_missing_name_comes_with_the_closest_real_names"
+      ]
+    },
+    {
+      "id": "BUILD-OWNKEY-01",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "子键就是子表自己声明的单列主键时判为主键对键的取值巧合（列名大小写不敏感）；子键不是本表主键、或子表没有声明单列主键时不判。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_only_the_child_tables_own_primary_key_counts"
+      ]
+    },
+    {
+      "id": "BUILD-OWNKEY-02",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "quick_build 中子键是本表主键、取值重合且父键唯一的关系，不论两侧列名是否相同都为 candidate，证据写明「子键是本表自己的主键」；子键不是本表主键的一对一引用仍为 verified。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_quick_build_sends_an_own_key_match_to_review"
+      ]
+    },
+    {
+      "id": "BUILD-OWNKEY-03",
+      "decision": "DR-215",
+      "status": "implemented",
+      "criterion": "模型提议后的取证中，子键是子表声明的单列主键时不升为 verified（代码契约除外）；子键不是本表主键的一对一引用仍为 verified。",
+      "tests": [
+        "tests/unit/test_own_key_coincidence.py::test_the_evidence_pass_sends_an_own_key_match_to_review"
+      ]
+    },
+    {
+      "id": "DRIFT-METRIC-01",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "漂移检测对状态为 certified 或 verified 的指标核对计算规则引用的表和列，缺失时报告 metric_broken（含缺失项）并进入待补条目；候选指标、引用完好的指标不报告；数据源不可读不算漂移。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_a_trusted_metric_whose_column_is_gone_is_reported",
+        "tests/unit/test_drift_metric_downgrade.py::test_candidates_and_intact_metrics_are_not_reported",
+        "tests/unit/test_drift_metric_downgrade.py::test_an_unreadable_source_is_not_drift"
+      ]
+    },
+    {
+      "id": "DRIFT-METRIC-02",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "按漂移撤回时，metric_broken 的指标改为 candidate，原确认人移到 previous_certified_by，状态历史追加一条由「漂移检测」发起、写明缺失项的记录，计算规则和其他指标不变；verified 指标同样撤回。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_downgrade_keeps_who_certified_and_leaves_the_rule_alone",
+        "tests/unit/test_drift_metric_downgrade.py::test_a_verified_metric_is_also_withdrawn"
+      ]
+    },
+    {
+      "id": "DRIFT-METRIC-03",
+      "decision": "DR-216",
+      "status": "implemented",
+      "criterion": "POST /api/ont/drift/<key>/downgrade 在写锁内重新检测并写回撤回结果，已撤回的不重复留痕；数据源不存在或不可读时返回 503 且不写；GET 检测不写。继续构建不覆盖直接写在构建文件里的指标认证、成熟度和人工定义。",
+      "tests": [
+        "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_writes_only_on_request",
+        "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_refuses_an_unreadable_source",
+        "tests/unit/test_iterate_keeps_file_edits.py::test_a_certified_metric_and_reviewed_object_fields_survive_a_new_round"
       ]
     }
   ],

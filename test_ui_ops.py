@@ -99,11 +99,11 @@ async def main():
                 "未注册运行时切换被明确拒绝", f"HTTP {rejected.status}")
             (ok if await cur_rt() == initial_rt else bad)("拒绝后当前引擎保持不变")
 
-        # ══ 步骤 3:Claude Code → GLM,并点测试连通 ══
+        # ══ 步骤 3:Claude Code → GLM,并点测试连接 ══
         print("\n【步骤3】UI 点「设为当前」: Claude Code → GLM(openai)")
         if not HAS_OPENAI:
             skip("切回 GLM 后端生效", "未配 OpenAI 兼容端点")
-            skip("GLM「测试连通」出结果", "未配 OpenAI 兼容端点")
+            skip("GLM「测试连接」出结果", "未配 OpenAI 兼容端点")
         else:
             if initial_ready:
                 st = await switch_to("OpenAI"); await pg.wait_for_timeout(2600)
@@ -113,11 +113,11 @@ async def main():
                 (ok if await cur_rt() == initial_rt else bad)("连通测试保留未注册的初始运行时配置")
             await pg.evaluate("""() => {
                 const c=[...document.querySelectorAll('#eg_runtimes .step')].find(x=>x.innerText.includes('OpenAI'));
-                const b=c && [...c.querySelectorAll('button')].find(b=>b.innerText.includes('测试连通'));
+                const b=c && [...c.querySelectorAll('button')].find(b=>b.innerText.includes('测试连接'));
                 if(b) b.click(); }""")
             await pg.wait_for_timeout(25000)
             ti = await pg.evaluate("(document.getElementById('eg_t_openai')||{}).innerText||''")
-            (ok if ti.strip() else bad)("GLM「测试连通」出结果", ti[:70])
+            (ok if ti.strip() else bad)("GLM「测试连接」出结果", ti[:70])
 
         # ══ 步骤 4:Key 掩码不泄漏 ══
         print("\n【步骤4】检查 Key 区不泄漏明文")

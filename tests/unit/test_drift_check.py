@@ -52,7 +52,7 @@ def test_detects_column_pk_and_relation_drift_with_links(make_sqlite):
         "table_missing": 1,
         "relation_broken": 1,
     }
-    assert report["scanned"] == {"objects_bound": 2, "columns": 1, "relations": 2}
+    assert report["scanned"] == {"objects_bound": 2, "columns": 1, "relations": 2, "trusted_metrics": 0}
     assert report["consistency"] < 100
     gaps = drift_check.gaps_from(report)
     assert len(gaps) == 4

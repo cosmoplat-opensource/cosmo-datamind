@@ -46,6 +46,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           sed -i "s/^version = \".*\"/version = \"$version\"/" packaging/mcp/pyproject.toml
           grep -q "^version = \"$version\"" packaging/mcp/pyproject.toml
+          sed -i "s/^version = \".*\"/version = \"$version\"/" pyproject.toml
+          grep -q "^version = \"$version\"" pyproject.toml
           sed -i "s/^__version__ = \".*\"/__version__ = \"$version\"/" mcp_transport.py
           grep -q "^__version__ = \"$version\"" mcp_transport.py
           grep -q "mcp-name: io.github.cosmoplat-opensource/cosmo-datamind" packaging/mcp/README.md

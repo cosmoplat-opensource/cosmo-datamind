@@ -43,7 +43,7 @@ _WAIT_CAP_SECONDS = 120            # 单次 wait_build 的阻塞上限,超过让
 _EVENTS_KEPT = 200                 # 每作业留存的过程事件条数(只保留最近,防长跑撑爆内存)
 
 
-QUALITY_TEXT = {"pass": "通过", "review": "待复核", "fail": "不通过"}
+QUALITY_TEXT: dict = {"pass": "通过", "review": "待复核", "fail": "不通过"}
 
 _DECISION_NOTE = ("关系/指标状态只由服务端数据裁决与人工评审产生:"
                   "verified 需可回放数据证据,asserted/certified 只能由人在 DataMind 界面授予,"
@@ -83,7 +83,7 @@ def _fetch_job(job_id, wait=0):
     d, err = _http("GET", "/api/build/jobs/" + urllib.parse.quote(job_id, safe="") + q, timeout=max(20, wait + 10))
     if err:
         return None, err
-    job = {"status": d.get("state") or "running", "events": [], "summary": None, "stats": None, "quality": None,
+    job: dict = {"status": d.get("state") or "running", "events": [], "summary": None, "stats": None, "quality": None,
            "graph_key": None, "name": None, "method": None, "error": None, "done": False,
            "elapsed": d.get("elapsed") or 0}
     for ev in d.get("events") or []:
@@ -387,8 +387,20 @@ def call_tool(name, args):
     return f"未知工具:{name}", True
 
 
+# DR-212 initialize 的 instructions:工具描述各说各的,这里讲先后顺序和不能做的事
+INSTRUCTIONS = (
+    "DataMind 从数据库结构、取值样本和文档半自动构建企业本体:模型提出候选,服务端用数据核验,人工评审定论。推荐顺序:\n"
+    "1. list_build_sources 看有哪些数据源可以构建;需要特定建模方法时用 list_build_skills 查技能名。\n"
+    "2. start_build 发起构建(唯一的写操作,耗时以分钟计),立即返回 job_id;不要为同一诉求重复发起。\n"
+    "3. wait_build 反复调用直到结束(单次至多 120 秒),或用 get_build 查进度。作业由服务端持有,本进程退出后作业号仍可查。\n"
+    "4. get_quality 看验收结论(pass / review / fail),review_queue 看等待人工评审的候选关系和存疑项。\n"
+    "list_built_graphs 列出已有的构建产物。verified 只来自服务端可回放的数据证据,asserted 和 certified 只能由人在 "
+    "DataMind 界面授予:这里没有改写关系或指标状态、也没有删除图谱的工具,不要声称已经确认了什么。"
+)
+
+
 def main():
-    serve(_SERVICE, "DataMind 本体构建", TOOLS, call_tool)
+    serve(_SERVICE, "DataMind 本体构建", TOOLS, call_tool, INSTRUCTIONS)
 
 
 if __name__ == "__main__":

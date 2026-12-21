@@ -8,7 +8,7 @@ DataMind 自带两个 MCP 服务，任何支持 MCP 的智能体都能接入。�
 
 | 文件 | 工具 | 用途 |
 | --- | --- | --- |
-| `mcp_action_server.py` | `search_concept`、`describe_metric`、`query_metric`、`check_sql`、`list_actions`、`invoke_action`、`get_action_status` | 查本体和指标、执行前检查 SQL、登记动作决策 |
+| `mcp_action_server.py` | `check_readiness`、`search_concept`、`describe_metric`、`query_metric`、`check_sql`、`search_docs`、`list_actions`、`invoke_action`、`get_action_status` | 检查是否就绪、查本体和指标、执行前检查 SQL、检索知识库、登记动作决策 |
 | `mcp_build_server.py` | `list_build_sources`、`start_build`、`get_build`、`wait_build`、`get_quality`、`review_queue` 等 | 发起本体构建、跟踪进度、看人审队列 |
 
 ## 1. 启动 DataMind
@@ -45,7 +45,21 @@ claude mcp add datamind -e DATAMIND_URL=http://127.0.0.1:18093 -- python3 "$PWD/
 
 启动 Claude Code 后输入 `/mcp`，能看到 `datamind` 处于已连接状态即可。其他 MCP 客户端的配置方式相同：命令是 `uvx`、参数是 `cosmo-datamind-mcp`，或者命令是 `python3`、参数是脚本的绝对路径；环境变量 `DATAMIND_URL` 可选。
 
-## 3. 查业务概念
+连接时，两个服务都会在握手（`initialize`）里告诉智能体推荐的调用顺序，以及哪个工具是写操作。
+
+## 3. 先检查是否就绪
+
+本体能查、看起来一切正常，但数据源读不了时，取数和检查 SQL 要到调用时才会失败，返回的空结果也很容易被当成“问题没理解”。第一次使用时先让它调用 `check_readiness`。示例库上的返回：
+
+```text
+结论:ready=true(可以开始问数)
+服务可达:是 · 数据源可读:是 · 图谱「demo」存在:是(对象 108 个) · certified 指标:0 个
+限制:没有 certified 指标:query_metric 无法取数;describe_metric 仍可查看规则,计算规则须由业务在 DataMind 确认
+```
+
+第一行固定是 `ready=true` 或 `ready=false`。每个阻断项都写明怎么处理；读取失败、无法确认的项单独列为“无法核实”，这时也不会报 `ready=true`。
+
+## 4. 查业务概念
 
 问 Claude Code：“DataMind 里产品线是哪张表，和哪些表有关系？”它会调用 `search_concept`，参数 `{"q": "产品线"}`，返回：
 
@@ -58,7 +72,7 @@ claude mcp add datamind -e DATAMIND_URL=http://127.0.0.1:18093 -- python3 "$PWD/
 
 `[verified]` 表示这条关系用数据核对过：订单里的外键都能在被引用的表里找到，被引用的键没有重复。
 
-## 4. 看指标口径
+## 5. 看指标口径
 
 接着问：“实际毛利率是怎么算的？”调用 `describe_metric`，返回（有删节）：
 
@@ -77,7 +91,7 @@ claude mcp add datamind -e DATAMIND_URL=http://127.0.0.1:18093 -- python3 "$PWD/
 
 这是有意的。`certified` 只能由人在 DataMind 的本体评审页确认，MCP 里没有能改状态的工具。在界面里确认之后，`query_metric` 会按登记的口径编译 SQL 并只读执行。
 
-## 5. 写 SQL 之前先检查
+## 6. 写 SQL 之前先检查
 
 让 Claude Code 自己写 SQL 时，可以要求它先调用 `check_sql`。按产品线汇总销售额，沿“订单 → 产品 → 产品线”关联：
 
@@ -112,9 +126,19 @@ GROUP BY 1
 自己写的 SQL 执行前先交给 check_sql，不通过就按返回的原因改写后再检查。
 ```
 
-## 6. 动作与审批
+## 7. 动作与审批
 
 `invoke_action` 是这个服务唯一的写操作，用来登记一条动作决策（比如调整订单交期）。低风险动作直接登记；高风险动作进入人工审批队列，由人在 DataMind 的动作中心批准或驳回。智能体可以提议，不能批准。没有为动作配置执行器时，只保存决策记录，不写回业务系统。
+
+`invoke_action` 和 `get_action_status` 返回的第一行是固定格式的结论，例如：
+
+```
+结论:status=unknown(结果未知) · writeback=unknown(是否写回未知，须人工核对业务系统) · retry_safe=false · next=reconcile(由人核对业务系统后在动作中心处置，不要重复发起)
+```
+
+`writeback` 是 `written`、`not_written` 或 `unknown`，以它判断是否写回了业务系统；`retry_safe=true` 时才可以重新发起。
+
+接口报错时，文字后面带方括号里的错误代码，例如 `指标不存在 [metric_not_found]`，智能体可以按代码判断错误类型。
 
 ## 常见问题
 

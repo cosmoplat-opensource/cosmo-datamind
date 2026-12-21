@@ -1,6 +1,7 @@
 # DR-206 · 降低首次试用门槛：直接拉镜像、MCP 一行安装、在线演示
 
-状态：proposed。日期：2026-12-18。
+状态：accepted。日期：2026-12-18。
+实现交付状态：implemented。
 关联：
 - MCP 服务本身见 `mcp_action_server.py`、`mcp_build_server.py` 与 `docs/guides/mcp-claude-code.md`。
 - 容器镜像发布见 `.github/workflows/release-image.yml`。

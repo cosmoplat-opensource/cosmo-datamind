@@ -1,6 +1,7 @@
 # DR-199 · 流式接口支持精确作答；被截断的候选结果单独计票
 
-状态：proposed。日期：2026-12-16。
+状态：accepted。日期：2026-12-16。
+实现交付状态：implemented。
 关联：部分取代 [DR-079](DR-079-bird-comparison-exact-answer-and-key-names.md) 第 1 项中「流式接口暂不支持该选项」，以及 [DR-081](DR-081-candidate-vote-and-hybrid.md) 第 1 项的接口范围和分组规则；两份记录的其余内容和实验数字不变。
 
 ## 上下文

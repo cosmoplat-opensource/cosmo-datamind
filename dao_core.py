@@ -312,6 +312,16 @@ _ADAPT_HIGH = 50          # 高基数拐点:distinct≥此值起放宽
 _ADAPT_FLOOR = 50.0       # θ 下限
 
 
+def own_key_coincidence(child_col, child_pk):
+    """子键就是子表自己声明的单列主键(DR-215)。
+
+    两张表各自从 1 编号时,一张表的主键几乎总能被另一张表的主键全部含入,取值重合说明不了引用关系;
+    演示库实测这类边全是误判(fact_incident_inv.inv_id → fact_inventory.inventory_id)。
+    按表名认扩展表也不可靠(fact_payment_out 不是 fact_payment 的延伸),一对一的扩展表同样送审。
+    声明外键和代码契约不经过这道判断,由调用方保留。"""
+    return bool(child_pk) and str(child_col or "").lower() == str(child_pk).lower()
+
+
 def adaptive_theta(child_distinct, base=MIN_OVERLAP):
     """基数自适应重叠阈:distinct < 拐点 → base(严);≥拐点 → 地板(宽)。
     刻意用阶跃而非连续函数——拐点与地板都可由评测台标定、可回归,不引入难解释的曲线。

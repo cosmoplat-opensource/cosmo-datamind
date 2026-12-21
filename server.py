@@ -49,6 +49,7 @@ import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间�
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
+import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结果逐个核对过滤条件、最接近的名称
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
 import llm_json      # DR-058:LLM 回复 JSON 抽取与提议形状校验的集中定义
@@ -3015,7 +3016,31 @@ def _qa_missing_reference(sql, error):
         return ""
     name = identifier.rsplit(".", 1)[-1].casefold()
     token = next((word for word in re.findall(r"[\w$]+", sql) if word.casefold() == name), "")
-    return f"查询引用的{label}“{token}”不存在。" if token else f"查询引用的{label}不存在。"
+    if not token:
+        return f"查询引用的{label}不存在。"
+    near = qa_submit_checks.closest(token, _qa_known_names(sql, label))      # DR-214
+    hint = "最接近的有:" + "、".join(near) + "。" if near else ""
+    return f"查询引用的{label}“{token}”不存在。" + hint
+
+
+def _qa_known_names(sql, label):
+    """表:库里(含上传表)的全部表和视图名;字段:语句里出现的表的字段名。读不到时返回空,不影响原有提示。"""
+    try:
+        with closing(ro_connect(_qa_db())) as con:
+            _attach_uploads(con)
+            schemas = [row[1] for row in con.execute("PRAGMA database_list") if row[1] in ("main", "up")]
+            tables = {(s, t) for s in schemas
+                      for (t,) in con.execute(f"SELECT name FROM {s}.sqlite_master WHERE type IN ('table','view')")}
+            if label == "表":
+                return sorted(t for _, t in tables)
+            words = {w.casefold() for w in re.findall(r"[\w$]+", sql)}
+            cols = set()
+            for s, t in tables:
+                if t.casefold() in words:
+                    cols.update(r[1] for r in con.execute(f'PRAGMA {s}.table_info("{t.replace(chr(34), chr(34) * 2)}")'))
+            return sorted(cols)
+    except (sqlite3.Error, OSError):
+        return []
 
 
 def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
@@ -3166,6 +3191,7 @@ class _GateReason(str):
 _HOW_TO_REASK = "请换一种更具体的问法（写明指标、时间范围和统计方式），或在数据源中选定要统计的表后再问。"
 _MEASURE_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
 _CONTRACT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONSTANT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有读取任何数据，结果不能当作统计值。"
 _ANALYSIS_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
 
 
@@ -3442,6 +3468,32 @@ def _probe_runner(clean=None, scope=None, gate=None):
     return run
 
 
+def _filter_probe(sql, clean=None, scope=None, gate=None):
+    """查询没有结果时逐个核对过滤条件(DR-214)。探查同样只读、限定范围、经过执行闸;失败的探查不下结论。"""
+    def rows(probe):
+        if not sql_is_readonly(probe) or (scope is not None and not scope(probe)[0]):
+            return None
+        try:
+            from contextlib import nullcontext
+            with gate.execution(probe) if gate is not None else nullcontext():
+                return q(probe, limit=20, attach_uploads=True, clean=clean)["rows"]
+        except Exception:                                        # noqa: BLE001
+            return None
+    try:
+        return qa_submit_checks.probe_empty_filters(sql, rows)
+    except Exception:                                            # noqa: BLE001
+        _LOG.debug("过滤条件核对失败", exc_info=True)
+        return []
+
+
+def _requirement_caveat(requirements, sqls):
+    """问题写明、但所有查询都没有体现的要求(DR-214)。"""
+    left = [r for r in requirements if all(qa_submit_checks.unmet([r], s) for s in sqls)]
+    if not left:
+        return ""
+    return "\n\n注意:问题写明了" + "、".join(f"「{r['phrase']}」" for r in left) + ",查询里没有看到对应的条件,请核对结果是否符合这项要求。"
+
+
 def _verify_answer(question, ctx, sql, data):
     """按执行结果核对一次:结果是否直接回答问题、是否多带了列、是否为空。返回改写后的 SQL 或 None(DR-080)。"""
     cols = data.get("columns") or []
@@ -3449,9 +3501,12 @@ def _verify_answer(question, ctx, sql, data):
     sample = "\n".join(" | ".join(str(r.get(c))[:40] for c in cols) for r in rows[:5])
     seen = (f"执行出错:{data['error']}" if data.get("error") else
             f"结果列: {cols}\n行数: {len(rows)}{'(至少)' if len(rows) >= 500 else ''}\n前 5 行:\n{sample or '(空)'}")
+    if data.get("hints"):                         # DR-214 确定性核对的发现:未体现的要求、查不到的过滤条件
+        seen += "\n核对发现:\n" + "\n".join("- " + h for h in data["hints"])
     prompt = (f"问题: {question}\n可用表结构:\n{ctx[:12000]}\n\n已执行的 SQL:\n{sql}\n{seen}\n\n"
               "逐项核对:①结果是否直接回答了问题;②SELECT 是否只包含问题要求返回的列(排序、筛选、计算用的列不应出现);"
-              "③结果为空或明显不合理时,条件、取值或表是否用错。全部满足时只输出 {\"ok\": true};"
+              "③结果为空或明显不合理时,条件、取值或表是否用错;④核对发现列出的问题是否已改正。"
+              "查不到数据时如实返回空结果,不要改成写死的常量。全部满足时只输出 {\"ok\": true};"
               "否则只输出 {\"sql\": \"修正后的完整 SQL\"}。不要输出其它文字。")
     out = _plan_once(prompt, [])
     new = (out or {}).get("sql") if isinstance(out, dict) else None
@@ -4537,12 +4592,12 @@ def metrics():
 def _resolve_metric(ir, name):
     version = metric_contract.model_version(ir)
     if request.args.get("version", version) != version:
-        return None, (jsonify(error="指标版本已变化，请刷新后重试。"), 409)
+        return None, (jsonify(error="指标版本已变化，请刷新后重试。", code="version_changed"), 409)
     try:
         layer, _, m = metric_contract.find_metric(ir, name)
     except ValueError:
-        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。"), 409)
-    if not m: return None, (jsonify({"error": "指标不存在"}), 404)
+        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。", code="metric_ambiguous"), 409)
+    if not m: return None, (jsonify({"error": "指标不存在", "code": "metric_not_found"}), 404)
     return {**m, "layer": layer, "model_version":version}, None
 
 
@@ -4583,25 +4638,25 @@ def metric_quick():
     名称启发式,并在响应里标明 status=heuristic。"""
     name = request.args.get("name", "").strip()
     ir = _metric_graph_ir()
-    if ir is None: return jsonify({"error": "非法图谱键"}), 400
+    if ir is None: return jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400
     metric_db = _source_graph_path(ir) or _active_db()
     hit, err = _resolve_metric(ir, name)
     if err: return err
     problem = metric_contract.suspension(hit) or _standard_problem(ir, [hit], metric_db)
-    if problem: return jsonify({"error":problem}), 409
-    if not hit.get("table"): return jsonify({"error": "指标未绑定表"}), 404
+    if problem: return jsonify({"error":problem, "code": "metric_not_usable"}), 409
+    if not hit.get("table"): return jsonify({"error": "指标未绑定表", "code": "metric_unbound"}), 404
     name = hit.get("name") or name
     if metric_contract.is_contract(hit):
         try:
             _grain = (hit.get("time") or {}).get("grain") or ["month"]
             sql = metric_contract.compile_sql(hit, grain=_grain[0] if (hit.get("time") or {}).get("col") else None)
         except ValueError:
-            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。"}), 400
+            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。", "code": "contract_not_compilable"}), 400
         measure = hit["measure"]
         return _execute_metric(metric_db, hit, sql, measure["agg"], "契约计算规则(确定性编译)",
                                hit.get("status") or "candidate", measure.get("col") or "*")
     tbl, vcol = _safe_ident(hit["table"]), _safe_ident(hit.get("value_col"))
-    if not tbl: return jsonify({"error": "指标绑定的表名非法"}), 400
+    if not tbl: return jsonify({"error": "指标绑定的表名非法", "code": "metric_unbound"}), 400
     # 找该表日期列(IR attrs 中 DATE 类型优先,退而求 *date* 命名)
     dcol = None
     for o in ir.get("objects", []):
@@ -4610,13 +4665,13 @@ def metric_quick():
             named = [a["col"] for a in o.get("attrs", []) if "date" in a["col"].lower()]
             dcol = _safe_ident((dates or named or [None])[0])
     if not (vcol and dcol):
-        return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})"}), 400
+        return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})", "code": "metric_unbound"}), 400
     # 未登记比率和存量规则时，只有明确请求观测均值才计算。
     mtype, unit = (hit.get("type") or ""), (hit.get("unit") or "")
     is_ratio = ("比率" in mtype) or ("占比" in mtype) or unit.strip() == "%" or bool(re.search(r"率|占比|比率|均", name))
     is_stock = bool(re.search(r"余额|库存|在册|期末|存量|头寸|人数|结存|在制", name))
     if (is_ratio or is_stock) and request.args.get("preview") != "mean":
-        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。"), 409
+        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。", code="contract_missing"), 409
     if is_ratio or is_stock:
         name += "（观测均值）"
         hit = {**hit, "name": name}
@@ -4637,16 +4692,16 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
     try:
         missing = metric_contract.schema_missing(db, binding or metric)
         if missing:
-            return jsonify({"error": "；".join(missing)}), 400
+            return jsonify({"error": "；".join(missing), "code": "column_missing"}), 400
         problem = _governance(db).blocking(sql=sql)
         if problem:
-            return jsonify({"error": problem}), 409
+            return jsonify({"error": problem, "code": "governance_blocked"}), 409
         return jsonify({"version":metric.get("model_version"), "metric_id":metric.get("id"),
                         "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
     except Exception:
-        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "sql": sql}), 400
+        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "code": "query_failed", "sql": sql}), 400
 
 
 @app.get("/api/table/<name>/info")
@@ -5809,6 +5864,27 @@ def ont_drift(key):
     except Exception as e:
         return jsonify({"error": _public_error(e, "漂移检测失败")}), 500
 
+@app.post("/api/ont/drift/<key>/downgrade")
+def ont_drift_downgrade(key):
+    """按漂移检测撤回认证(DR-216):已认证/已核验的指标引用的表或列不存在时,撤回为候选。
+    只动指标状态并留痕,计算规则、对象与关系都不改;检测本身(GET)仍只报告。"""
+    if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
+    import drift_check
+    with _WRITE_LOCK:
+        ir, wp, err = _open_writable(key)
+        if err:
+            return err
+        db = _source_graph_path(ir) or _active_db()
+        if not os.path.exists(db):
+            return jsonify({"error": "数据源不可用,无法比对", "checked": False}), 503
+        rep = drift_check.check(ir, db)
+        if not rep.get("checked"):
+            return jsonify({"error": "数据源不可读,无法比对", "checked": False}), 503
+        done = drift_check.downgrade_metrics(ir, rep)
+        if done:
+            _atomic_json(wp, ir)
+    return jsonify({"graph": key, "downgraded": done, "counts": metric_contract.counts(ir)})
+
 def _load_rules(key):
     d = _load_json(_RULES_F)
     return d.get(key, []) if isinstance(d, dict) else []
@@ -6009,10 +6085,10 @@ def ont_check():
     body = body if isinstance(body, dict) else {}
     sql = str(body.get("sql") or "").strip()
     if not sql or len(sql) > 20000:
-        return jsonify({"error": "sql 不能为空,且不超过 20000 个字符", "field": "sql"}), 400
+        return jsonify({"error": "sql 不能为空,且不超过 20000 个字符", "code": "invalid_param", "field": "sql"}), 400
     raw = body.get("graphs") if isinstance(body.get("graphs"), list) else []
     if any(_bad_gkey(str(k or "")) for k in raw if k):
-        return jsonify({"error": "非法图谱键", "field": "graphs"}), 400
+        return jsonify({"error": "非法图谱键", "code": "invalid_graph_key", "field": "graphs"}), 400
     focus_tables, graph_keys = _qa_scope(body)
     if not graph_keys:                           # 不带来源头和 graphs 时(如 MCP 工具)按当前数据库的默认本体检查
         key = _active_graph_key()
@@ -7005,8 +7081,12 @@ class _PlanReview:
     dimensions: list = dataclasses.field(default_factory=list)
     unresolved: list = dataclasses.field(default_factory=list)
     blocked: list = dataclasses.field(default_factory=list)
+    requirements: list = dataclasses.field(default_factory=list)
     output_unit: str | None = None
     output_source = None
+
+    def __post_init__(self):
+        self.requirements = qa_submit_checks.requirements(self.question)
 
     def check_units(self, plan, clean):
         """量词不能代替计量单位。单位以指标登记为准:登记了 unit_query 时按数据核对(单位不一致不能合计),
@@ -7063,6 +7143,9 @@ class _PlanReview:
         return f"{title}: 查询执行失败，请检查数据源、字段和计算表达式。"
 
     def check_analysis(self, sql, title, results):
+        if qa_submit_checks.reads_no_table(sql):          # DR-214 常量不随数据变化,不能当作算出的答案
+            return False, _GateReason("证据核验 · 查询没有读取任何数据表，结果是写死的常量。请从相关数据表计算，查不到时如实说明。",
+                                      _CONSTANT_PUBLIC)
         ok, reason = self.validate(sql)
         if ok:
             issue = qa_measure.analysis_problem(sql, title, results, self.question, self.ir, _table_cols, self.output_unit)
@@ -7091,6 +7174,10 @@ class _PlanReview:
             steps.append({"step": "ontology_gate", "ok": False, "info": "查询未通过本体校验，" + reason})
             return None
         steps.append({"step": "ontology_gate", "ok": True, "info": "查询通过本体校验"})
+        if self.requirements:
+            gaps = qa_submit_checks.unmet(self.requirements, sql)
+            steps.append({"step": "requirement_check", "ok": not gaps,
+                          "info": "；".join(gaps) if gaps else "问题写明的要求在查询里都有体现"})
         check = intent_check.cross_check(self.intent, sql, self.ir)
         if self.engine_plan and check["verdict"] == "mismatch":
             steps.append(intent_check.step_of(check))
@@ -7239,9 +7326,18 @@ def _chat_impl():
         except Exception:
             err = review.execution_failure(a.get("title", ""))
             steps.append({"step": "exec_sql", "ok": False, "info": err})
-        # DR-080 按结果核对:精确作答每次核对;报告式只在出错或空结果时核对。改写后照样过本体约束校验
-        if review.engine_plan and (exact or err or (data is not None and not data["rows"])):
+        # DR-214 确定性核对:问题写明的要求是否体现;没有结果(或汇总全为空)时逐个核对过滤条件
+        hints = qa_submit_checks.unmet(review.requirements, sql)
+        if data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql)):
+            found = _filter_probe(sql, clean_rules, review.scope, gate)
+            if found:
+                steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
+            hints += found
+        # DR-080 按结果核对:精确作答每次核对;报告式只在出错、空结果或核对有发现时核对。改写后照样过本体约束校验
+        if review.engine_plan and (exact or err or hints or (data is not None and not data["rows"])):
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
+            if hints:
+                _seen = {**_seen, "hints": hints}
             revised = _bounded(lambda _s=sql, _d=_seen: _verify_answer(q_eff, ctx, _s, _d), 60)
             if revised:
                 okr, whyr = review.check_analysis(revised, a.get("title") or "", results)
@@ -7268,6 +7364,7 @@ def _chat_impl():
                 else _rule_summary(results) if exact
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
         text += _dimension_caveat(review.dimensions)
+        text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
         steps.append({"step": "clarify", "ok": False, "info": "需要使用者指明要统计的表"})
@@ -7469,6 +7566,10 @@ def chat_stream():
                     data = q(sql, attach_uploads=True, clean=clean_rules)
                 nrow = len(data["rows"])
                 yield push("exec_sql", True, f"[{idx}] 执行查询 → {nrow} 行 × {len(data['columns'])} 列")
+                if not nrow or qa_submit_checks.aggregate_found_nothing(data["rows"], sql):
+                    found = _filter_probe(sql, clean_rules, review.scope, gate)     # DR-214
+                    if found:
+                        yield push("filter_probe", False, f"[{idx}] " + " ".join(found)[:400])
                 for _st in _clean_steps(data):
                     yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"])
                 checks = audit.get(sql, [])
@@ -7497,7 +7598,7 @@ def chat_stream():
                     yield {"type": "narrative_delta", "text": event[1]}
                 else:
                     text = event[1] or _rule_summary(results)
-            _cv = _dimension_caveat(review.dimensions)
+            _cv = _dimension_caveat(review.dimensions) + _requirement_caveat(review.requirements, [r["sql"] for r in results])
             if _cv:
                 text += _cv
                 yield {"type": "narrative_delta", "text": _cv}
@@ -11456,6 +11557,12 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                             trial_status = "candidate"
                             reason = (f"{key}→{tt}.{pcol} 方向反证:子列唯一而目标列不唯一,"
                                       "不能把唯一侧指向多侧升级为 verified")
+                        elif (trial_status == "verified" and not _contract and ts != tt
+                              and len(pkmap.get(ts) or []) == 1
+                              and dao_core.own_key_coincidence(key, pkmap[ts][0])):
+                            trial_status = "candidate"          # DR-215 主键对上另一张表的键,取值重合说明不了引用
+                            reason = (f"{key} 是 {ts} 自己的主键,与 {tt}.{pcol} 取值重合多半是两表各自从 1 编号,"
+                                      "不由数据直接认定,交人工判断")
                         trial = {**sig, "child_key": key, "parent_key": pcol, "overlap": round(ov, 1),
                                  "source": "key_overlap", "parent_unique": bool(punique),
                                  "child_unique": bool(cunique), "name_ok": bool(name_supported),

@@ -51,6 +51,27 @@ jobs:
   # pyproject.toml 已登记 slow 标记，目前没有用例使用。给耗时用例加上
   # @pytest.mark.slow 后，可在 PR 上用 `pytest tests/ -m "not slow"` 先跑其余用例，
   # 并在 master 或定时任务中跑全量；覆盖率下限仍须以全量结果计算。
+  mcp_py310:
+    # PyPI 上的 cosmo-datamind-mcp 声明支持 Python 3.10,其余任务用 3.11:单独守住最低版本。
+    # MCP 包只依赖标准库,这里只装 pytest。
+    name: MCP 包最低 Python 版本（3.10）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - run: python -m pip install pytest==9.1.1
+      - run: python -m pytest -q -p no:cacheprovider tests/unit/test_mcp_protocol.py tests/unit/test_mcp_transport.py tests/unit/test_mcp_package.py
+      # DR-212 打出 wheel 装进仓库外的干净环境:入口能启动、工具列表与源码一致、握手带说明
+      - run: |
+          python -m pip install build==1.3.0
+          python -m build --wheel --outdir /tmp/mcp-dist packaging/mcp
+          python -m venv /tmp/mcp-smoke
+          /tmp/mcp-smoke/bin/pip install /tmp/mcp-dist/*.whl
+          python scripts/mcp_wheel_smoke.py /tmp/mcp-smoke/bin
+
   unit_tests:
     name: 单元与前端行为（分组 ${{ matrix.shard }}）
     strategy:
@@ -144,17 +165,18 @@ jobs:
   required_unit_gate:
     name: 单元 + 前端行为 + 覆盖率 + lint + 类型
     runs-on: ubuntu-24.04
-    needs: [static, unit]
+    needs: [static, unit, mcp_py310]
     if: ${{ always() }}
     timeout-minutes: 5
     steps:
-      - name: 静态检查与覆盖率汇总均须成功
+      - name: 静态检查、覆盖率汇总与 MCP 最低版本检查均须成功
         env:
           STATIC: ${{ needs.static.result }}
           UNIT: ${{ needs.unit.result }}
+          MCP_PY310: ${{ needs.mcp_py310.result }}
         run: |
-          echo "静态检查：$STATIC；覆盖率汇总：$UNIT"
-          test "$STATIC" = success && test "$UNIT" = success
+          echo "静态检查：$STATIC；覆盖率汇总：$UNIT；MCP 最低版本：$MCP_PY310"
+          test "$STATIC" = success && test "$UNIT" = success && test "$MCP_PY310" = success
 
   integration:
     name: 隔离 HTTP 与十轮变序回归

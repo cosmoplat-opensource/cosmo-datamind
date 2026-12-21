@@ -42,9 +42,12 @@ COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。�
 
 **接入**
 
-- 两个 MCP 服务：智能体可以查概念和指标、执行前检查 SQL、发起本体构建、查看进度
+- 两个 MCP 服务：智能体可以查概念和指标、执行前检查 SQL、检索带出处的文档、发起本体构建、查看进度
+- 智能体工坊：在本体上勾选开放的工具、挂上文档、设定护栏，导出给 Claude Code、Cursor、VS Code 使用；限制由 MCP 服务执行，见[指南](docs/guides/agent-studio.md)
 - 智能体只能提议和读取，不能批准：关系的认证、指标的认定和动作的审批只来自可重放的数据证据或界面上的人
 - 界面支持中英文切换；制造、能碳和机器人领域有可选的建模技能
+
+![在智能体工坊里选本体、勾选工具和文档、设定护栏，保存后得到 Claude Code 注册命令，并检索知识库看到带出处的片段](docs/img/agent-studio-demo.gif)
 
 ## 示例
 
@@ -134,10 +137,12 @@ claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosm
 
 工作台不在 `http://localhost:8092` 时设置环境变量 `DATAMIND_URL`。两个服务的工具：
 
-- `datamind`：`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`search_docs` 检索上传文档和本体概念，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
+- `datamind`：`check_readiness` 检查服务、数据源、本体和指标是否就绪，`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`search_docs` 检索上传文档和本体概念，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
 - `datamind-build`：`list_build_sources`、`list_build_skills` 查看可用的数据源和构建技能，`start_build`、`wait_build`、`get_build` 发起和跟踪本体构建，`get_quality`、`review_queue` 查看质量和待复核项，`list_built_graphs` 列出已建图谱
 
 Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里接入 DataMind](docs/guides/mcp-clients.md)，带真实工具输出的演练见[在 Claude Code 里通过 MCP 使用 DataMind](docs/guides/mcp-claude-code.md)。
+
+给智能体读的使用说明在 [skills/](skills/README.md)：部署接入、问数与核验、本体构建与评审三个 skill，写明调用顺序、哪些状态能当结论、什么情况必须拒绝。
 
 想给某个业务角色配一个只开放部分工具、带专属知识库的智能体，用工作台里的智能体工坊，见[用智能体工坊搭业务智能体](docs/guides/agent-studio.md)。
 

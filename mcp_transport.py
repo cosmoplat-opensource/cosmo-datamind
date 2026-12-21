@@ -39,6 +39,22 @@ def _log(msg):
     print(_LOG_CTRL.sub("␊", str(msg)), file=sys.stderr, flush=True)
 
 
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+
+
+class UpstreamError(str):
+    """DataMind 返回的业务错误。文字后面附上稳定的错误代码(DR-211),智能体按代码判断,不靠解析中文;
+    代码同时放在 .code 上。代码不合规范(可能是上游拼进来的任意文字)时不附加。"""
+
+    code: "str | None"
+
+    def __new__(cls, message, code=None):
+        code = code if isinstance(code, str) and _CODE.fullmatch(code) else None
+        self = super().__new__(cls, f"{message} [{code}]" if code else message)
+        self.code = code
+        return self
+
+
 def request_json(service, url, method, payload, timeout, headers=None):
     req = urllib.request.Request(
         url,
@@ -53,10 +69,13 @@ def request_json(service, url, method, payload, timeout, headers=None):
         # 只透出 DataMind 自己给的业务错误;解析不出就只给状态码——
         # 上游返回体可能含栈/路径,不该原样转给 Agent。
         try:
-            msg = json.loads(e.read().decode()).get("error")
+            body = json.loads(e.read().decode())
+            body = body if isinstance(body, dict) else {}
+            msg, code = body.get("error"), body.get("code")
             if isinstance(msg, dict):       # 统一错误格式 {"error":{"code","message"}}:只取给人看的那句
-                msg = msg.get("message")
-            return None, (str(msg)[:200] if msg else f"HTTP {e.code}")
+                structured: dict = msg
+                msg, code = structured.get("message"), structured.get("code")
+            return None, UpstreamError(str(msg)[:200] if msg else f"HTTP {e.code}", code)
         except Exception:
             return None, f"HTTP {e.code}"
     except Exception as e:
@@ -77,8 +96,11 @@ def _write(payload):
     sys.stdout.flush()
 
 
-def serve(service, title, tools, call_tool):
+def serve(service, title, tools, call_tool, instructions=None):
     """Handle one JSON-RPC message (or batch array) per line, without replying to notifications.
+
+    instructions(DR-212):在 initialize 里告诉客户端这些工具怎么配合使用(先做什么、哪个是写操作)。
+    工具描述只说各自做什么,先后顺序要在这里讲清,否则模型往往直接调最重的那个。
 
     批量(JSON-RPC 2.0 / MCP 2025-03-26):逐个处理,所有应答合成一个数组写在同一行;
     全是通知时不写任何东西;空数组或非对象元素按规范答 -32600。"""
@@ -97,16 +119,16 @@ def serve(service, title, tools, call_tool):
             if not msg:
                 _write({"jsonrpc": "2.0", "id": None, "error": _INVALID})
                 continue
-            replies = [r for r in (_handle(service, title, tools, call_tool, m, state) for m in msg) if r is not None]
+            replies = [r for r in (_handle(service, title, tools, call_tool, m, state, instructions) for m in msg) if r is not None]
             if replies:
                 _write(replies)
             continue
-        reply = _handle(service, title, tools, call_tool, msg, state)
+        reply = _handle(service, title, tools, call_tool, msg, state, instructions)
         if reply is not None:
             _write(reply)
 
 
-def _handle(service, title, tools, call_tool, msg, state):
+def _handle(service, title, tools, call_tool, msg, state, instructions=None):
     """处理一条消息,返回应答对象;通知返回 None。"""
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
@@ -131,11 +153,14 @@ def _handle(service, title, tools, call_tool, msg, state):
         want = params.get("protocolVersion")
         negotiated = want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0]
         state["protocol_version"] = negotiated
-        return reply({
+        result = {
             "protocolVersion": negotiated,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": service, "title": title, "version": __version__},
-        })
+        }
+        if instructions:
+            result["instructions"] = instructions
+        return reply(result)
     if method in ("notifications/initialized", "initialized"):
         return None
     if method == "ping":

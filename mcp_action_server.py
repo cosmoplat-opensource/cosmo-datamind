@@ -7,6 +7,9 @@
   - invoke_action      写(唯一):保存决策记录 —— 低风险直接登记,高风险进入人工审批队列
   - get_action_status  读:跟踪动作记录及人工审批结果
   - search_docs        读:检索知识库(上传文档 + 本体概念画像,DR-210)
+  - check_readiness    读:服务、数据源、图谱、certified 指标是否就绪(DR-212)
+
+initialize 返回 instructions(DR-212),按实际开放的工具说明推荐的调用顺序。
 
 设置 DATAMIND_AGENT=<智能体 id> 时进入智能体模式(DR-210):启动时向 DataMind 读取该智能体的
 工具白名单与图谱,只列出、只接受白名单内的工具,图谱参数和知识库固定为该智能体的;读取失败时
@@ -36,16 +39,58 @@ BASE = service_url()
 _SERVICE = "datamind-actions"
 
 _DECISION_CAPTURE_NOTE = "当前接口仅保存决策记录，未写回业务系统（decision_capture，real_writeback=False）。"
-_STATUS_CN = {"pending": "待人工审批", "executing": "已发出调用，尚无回执", "executed": "已登记", "denied": "已驳回",
-              "failed": "执行失败", "unknown": "结果未知"}
-_OUTCOME_NEXT = {
-    "pending": "wait_for_approval",
-    "executing": "check_status",
-    "executed": "none",
-    "denied": "none",
-    "failed": "review_failure",
-    "unknown": "manual_verify",
-}
+# 动作结论的中文说法(DR-211):与页面词典 ui/modules/i18n.js 的 action.* 词条一致(单测锁定)
+_STATUS_ZH = {"pending": "待审批", "executing": "已发出调用，尚无回执", "executed": "已完成", "denied": "已驳回",
+              "failed": "未成功", "unknown": "结果未知"}
+_WRITEBACK_ZH = {"written": "已写回业务系统", "not_written": "未写回业务系统", "unknown": "是否写回未知，须人工核对业务系统"}
+_NEXT_ZH = {"none": "", "await_approval": "等待审批人在动作中心批准或驳回",
+            "check_later": "稍后再查，不要重复发起", "reconcile": "由人核对业务系统后在动作中心处置，不要重复发起",
+            "retry": "确定没有办成也没有写回，可以修正后重新发起"}
+
+
+def _outcome_fallback(record):
+    """服务端没有返回 outcome(1.1.5 及更早)时按同一规则推导;须与 srv_actions.action_outcome 一致(单测锁定)。"""
+    status = record.get("status")
+    status = status if status in _STATUS_ZH else "unknown"
+    written = record.get("real_writeback")
+    if status in ("pending", "denied"):
+        writeback = "not_written"
+    elif status == "executing":
+        writeback = "unknown"
+    else:
+        writeback = {True: "written", False: "not_written"}.get(written, "unknown") \
+            if isinstance(written, bool) else "unknown"
+    retry_safe = status == "failed" and writeback == "not_written"
+    if status == "pending":
+        step = "await_approval"
+    elif status == "executing":
+        step = "check_later"
+    elif status == "unknown" or (status == "failed" and writeback == "unknown"):
+        step = "reconcile"
+    elif retry_safe:
+        step = "retry"
+    else:
+        step = "none"
+    return {"status": status, "mode": str(record.get("execution_mode") or "decision_capture"),
+            "writeback": writeback, "retry_safe": retry_safe, "next": step}
+
+
+def _outcome(record):
+    o = record.get("outcome")
+    if isinstance(o, dict) and o.get("status") in _STATUS_ZH and o.get("writeback") in _WRITEBACK_ZH \
+            and o.get("next") in _NEXT_ZH:
+        return o
+    return _outcome_fallback(record)
+
+
+def _outcome_line(o):
+    """一行固定格式的结论:代码给智能体判断,括号里的说法给人看。"""
+    line = (f"结论:status={o['status']}({_STATUS_ZH[o['status']]}) · writeback={o['writeback']}"
+            f"({_WRITEBACK_ZH[o['writeback']]}) · retry_safe={'true' if o.get('retry_safe') else 'false'}"
+            f" · next={o['next']}")
+    return line + (f"({_NEXT_ZH[o['next']]})" if _NEXT_ZH[o["next"]] else "")
+
+
 _OUTCOME_SCHEMA = {
     "type": "object",
     "properties": {
@@ -54,10 +99,10 @@ _OUTCOME_SCHEMA = {
             "type": "object",
             "properties": {
                 "status": {"type": "string", "enum": ["pending", "executing", "executed", "denied", "failed", "unknown"]},
-                "mode": {"type": "string", "enum": ["decision_capture", "simulate", "executor"]},
-                "writeback": {"type": ["boolean", "null"]},
+                "mode": {"type": "string"},
+                "writeback": {"type": "string", "enum": ["written", "not_written", "unknown"]},
                 "retry_safe": {"type": "boolean"},
-                "next": {"type": "string"},
+                "next": {"type": "string", "enum": ["none", "await_approval", "check_later", "reconcile", "retry"]},
             },
             "required": ["status", "mode", "writeback", "retry_safe", "next"],
             "additionalProperties": False,
@@ -81,37 +126,12 @@ class _ToolResult(tuple):
         yield self[1]
 
 
-def _outcome(record):
-    """唯一的动作结论真相源:structuredContent 与文本结论都基于此结果,避免两处各算一遍。"""
-    r = record if isinstance(record, dict) else {}
-    status = r.get("status") or "unknown"
-    mode = r.get("execution_mode") or "decision_capture"
-    writeback = r.get("real_writeback")
-    # 只有明确失败且明确未写回时才可重试;unknown/executing/pending 等一律不安全。
-    retry_safe = status == "failed" and writeback is False
-    return {
-        "status": status,
-        "mode": mode,
-        "writeback": writeback,
-        "retry_safe": retry_safe,
-        "next": _OUTCOME_NEXT.get(status, "manual_verify"),
-    }
-
-
 def _structured(record, outcome=None):
+    """结构化结论与文本结论共用同一个 _outcome() 结果;无有效 id 时不产出 structuredContent。"""
     rid = (record or {}).get("id")
     if not isinstance(rid, str) or not rid:
         return None
     return {"id": rid, "outcome": _outcome(record) if outcome is None else outcome}
-
-
-def _outcome_note(outcome):
-    """把 outcome 值映射回 _writeback_note 认识的记录字段,确保文本与结构化同源。"""
-    return {
-        "status": outcome["status"],
-        "execution_mode": outcome["mode"],
-        "real_writeback": outcome["writeback"],
-    }
 
 
 def _result(text, is_err, structured=None):
@@ -156,6 +176,19 @@ def _catalog_note(execution):
 # 并发调度。按规范这些只是 hint、不构成安全边界——真正的治理(风险分级/人审
 # 队列)仍在 DataMind 服务端强制执行。
 TOOLS = [
+    # ── 就绪检查(DR-212):本体能查、看着一切正常,数据源却读不了时,query_metric / check_sql 要到调用时才失败。
+    #    一次调用把几项事实合成一个结论,先排除「环境没就绪」,再去怀疑问题本身 ──
+    {
+        "name": "check_readiness",
+        "title": "检查是否就绪",
+        "description": ("检查这套 DataMind 现在能不能回答问题:服务可达、数据源可读且有表、图谱存在且有对象、"
+                        "有没有可对外取数的 certified 指标。首次使用,或其他工具报不可达、查不到、返回空时先调用它。"
+                        "第一行是固定格式的结论 ready=true/false;每个阻断项都附处理办法,无法核实的项单独列出。"),
+        "inputSchema": {"type": "object",
+                        "properties": {"graph": {"type": "string", "description": "图谱键,缺省为示例本体"}},
+                        "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
     {
         "name": "list_actions",
         "title": "列出动作类型",
@@ -189,7 +222,7 @@ TOOLS = [
     {
         "name": "get_action_status",
         "title": "查询动作状态",
-        "description": "查询动作决策记录:pending(待人批)/ executing(已发出调用,尚无回执)/ executed(已登记)/ failed(执行失败)/ unknown(结果未知,需人工核对)/ denied(被驳回),并返回审批意见及记录内容。是否写回业务系统以记录的 real_writeback 为准;没有配置执行器时 executed 只表示决策已登记。",
+        "description": "查询动作决策记录:pending(待审批)/ executing(已发出调用,尚无回执)/ executed(已完成)/ failed(未成功)/ unknown(结果未知,需人工核对)/ denied(已驳回),并返回审批意见及记录内容。结果第一行是固定格式的结论:status、writeback(written / not_written / unknown)、retry_safe、next;是否写回业务系统以 writeback 为准,executed 只表示动作已办结。",
         "inputSchema": {
             "type": "object",
             "properties": {"id": {"type": "string", "description": "invoke_action 返回的动作记录 id"}},
@@ -270,7 +303,7 @@ def call_tool(name, args, http=None):
     if name == "list_actions":
         d, err = req("GET", "/api/actions")
         if err: return err, True
-        out = [f"动作类型 {len(d.get('types', []))} 个 · 待人批 {d.get('pending', 0)} · 已登记 {d.get('executed', 0)}",
+        out = [f"动作类型 {len(d.get('types', []))} 个 · 待审批 {d.get('pending', 0)} · 已完成 {d.get('executed', 0)}",
                _catalog_note(d.get("execution")), ""]
         for t in d.get("types", []):
             ps = "; ".join(f"{p['name']}({p['cn']}{',必填' if p.get('required') else ''}"
@@ -291,12 +324,12 @@ def call_tool(name, args, http=None):
                    "operator": operator}
         d, err = req("POST", "/api/action/invoke", payload)
         if err: return f"发起失败:{err}", True
-        status = d.get("status", "unknown")
-        outcome = _outcome(d)
-        structured = _structured(d, outcome)
-        status = outcome["status"]
+        o = _outcome(d)
+        status = o["status"]
+        structured = _structured(d, o)
         if status == "pending":
-            text = (f"已提交,记录 id={d['id']},状态={status}:该动作为高风险,已进入人工审批队列,"
+            text = (_outcome_line(o) + "\n"
+                    f"已提交,记录 id={d['id']}:该动作为高风险,已进入人工审批队列,"
                     f"须由人在 DataMind 动作中心批准或驳回。可用 get_action_status 跟踪。"
                     "批准之前只保存了决策记录，未写回业务系统。")
             return _result(text, False, structured)
@@ -304,12 +337,14 @@ def call_tool(name, args, http=None):
         detail = str(result.get("summary") or result.get("violation") or result.get("error") or "")[:300]
         if d.get("ok") is False or status in ("failed", "unknown", "executing"):
             # 服务端说没有成功:不能回一句「已保存」了事,要让调用方知道这次动作没有办成
-            text = (f"动作没有成功,记录 id={d.get('id')},状态={status}({_STATUS_CN.get(status, '未知状态')})。"
-                    + (f"说明:{detail}。" if detail else "") + _writeback_note(_outcome_note(outcome))
-                    + ("结果未知时请勿重复发起,先由人核对业务系统。" if status != "failed" else ""))
+            text = (_outcome_line(o) + "\n"
+                    f"动作没有成功,记录 id={d.get('id')}。"
+                    + (f"说明:{detail}。" if detail else "") + _writeback_note(d)
+                    + ("" if o["retry_safe"] else "请勿重复发起,先由人核对业务系统。"))
             return _result(text, True, structured)
-        text = (f"已保存动作决策记录并写入审计日志,记录 id={d['id']},状态={status}。"
-                + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(_outcome_note(outcome)))
+        text = (_outcome_line(o) + "\n"
+                f"已保存动作决策记录并写入审计日志,记录 id={d['id']}。"
+                + (f"执行器结论:{detail}。" if detail else "") + _writeback_note(d))
         return _result(text, False, structured)
     if name == "get_action_status":
         action_id = str(args.get("id") or "").strip()
@@ -322,11 +357,11 @@ def call_tool(name, args, http=None):
                 return (f"未在最近的动作记录中找到 {action_id}:接口只返回最近 200 条已了结记录"
                         "(及全部未了结记录),该记录可能在最近 200 条之外,请在 DataMind 动作中心核对。"), True
             return f"未找到动作记录 {action_id}", True
-        outcome = _outcome(it)
-        status = outcome["status"]
-        lines = [f"动作「{it.get('action_cn')}」 状态:{status}({_STATUS_CN.get(status, '未知状态')}) "
-                 f"发起人:{it.get('operator')} 时间:{it.get('ts')}",
-                 "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(_outcome_note(outcome))]
+        o = _outcome(it)
+        status = o["status"]
+        lines = [_outcome_line(o),
+                 f"动作「{it.get('action_cn')}」 发起人:{it.get('operator')} 时间:{it.get('ts')}",
+                 "尚未批准，目前只保存了决策记录，未写回业务系统。" if status in ("pending", "denied") else _writeback_note(it)]
         if it.get("approver"):
             lines.append(f"审批人:{it['approver']}" + (f" 意见:{it['approve_comment']}" if it.get("approve_comment") else ""))
         if it.get("effects"):
@@ -343,7 +378,7 @@ def call_tool(name, args, http=None):
             lines.append("无法确定是否已执行,须由人核对业务系统后在动作中心处置;不要重复发起。")
         elif status == "failed":
             lines.append("这次动作没有成功。")
-        structured = _structured(it, outcome)
+        structured = _structured(it, o)
         text = "\n".join(lines)
         return _result(text, False, structured)
     if name == "search_concept":
@@ -379,9 +414,19 @@ def call_tool(name, args, http=None):
             return f"拒绝取数:指标「{m.get('name')}」状态为 {st},只有 certified 指标可对外取数;请先在 DataMind 由业务确认计算规则。", True
         d2, err = req("GET", f"/api/metric/quick?graph={g}&name={n}")
         if err: return err, True
-        rows = d2.get("data", {}).get("rows") or []
+        data = d2.get("data") if isinstance(d2.get("data"), dict) else {}
+        rows = data.get("rows") or []
         head = [f"指标「{d2.get('metric')}」 单位:{d2.get('unit') or '-'} 计算规则:{d2.get('agg_note')} SQL:{d2.get('sql')}"]
-        return "\n".join(head + [json.dumps(r, ensure_ascii=False) for r in rows[:60]]), False
+        shown = rows[:_ROWS_SHOWN]
+        # DR-212 截断要说出来:只给前几行时,调用方不能把它当完整结果去排名或求总数
+        partial = data.get("truncated") is True or len(rows) > len(shown)
+        count = (f"返回 {len(rows)} 行" + ("以上(服务端已截断)" if data.get("truncated") is True else "")
+                 + (f",下面只列前 {len(shown)} 行" if len(rows) > len(shown) else ""))
+        tail = [f"{count} · truncated={'true' if partial else 'false'}"
+                + (";结果不完整,不能据此给出排名、总数或「全部」类结论" if partial else "")]
+        return "\n".join(head + [json.dumps(r, ensure_ascii=False) for r in shown] + tail), False
+    if name == "check_readiness":
+        return _render_readiness(readiness(req, str(args.get("graph") or "demo")))
     if name == "check_sql":
         sql = str(args.get("sql") or "").strip()
         if not sql: return "参数 sql 必填", True
@@ -409,6 +454,108 @@ def call_tool(name, args, http=None):
     return f"未知工具:{name}", True
 
 
+_ROWS_SHOWN = 60
+
+
+def readiness(req, graph):
+    """把几项互不相关的事实合成一个结论 → dict。
+
+    blockers:确定无法回答问题的原因,每条带处理办法;unverified:探查本身失败、无法确认的项;
+    limits:不妨碍问答、但会让某个工具用不了的情况。各项为 None 表示没有查到。
+    ready = 没有 blockers 也没有 unverified:查不清楚的不能报成就绪。
+    """
+    out: dict = {"ready": False, "graph": graph, "service": None, "data_source": None, "graph_found": None,
+                 "objects": None, "certified_metrics": None, "blockers": [], "unverified": [], "limits": []}
+    _d, err = req("GET", "/api/health")
+    if err:
+        out["service"] = False
+        out["blockers"].append(f"DataMind 服务不可用:{err}。确认服务已启动、DATAMIND_URL 指向它")
+        return out                      # 服务不可达时其余几项一定查不到,不再逐条报
+    out["service"] = True
+    d, err = req("GET", "/api/db/check")
+    if err:
+        out["data_source"] = False
+        out["blockers"].append(f"数据源读不了:{err}。check_sql 和 query_metric 都无法执行;"
+                               "请在 DataMind 检查当前数据源的连接和文件权限")
+    else:
+        tables = d.get("tables") if isinstance(d, dict) else None
+        out["data_source"] = isinstance(tables, int) and tables > 0
+        if not out["data_source"]:
+            out["blockers"].append("数据源里没有数据表。请在 DataMind 上传数据或切换到有数据的数据源")
+    graphs, err = req("GET", "/api/graphs")
+    if err or not isinstance(graphs, list):
+        out["unverified"].append(f"图谱列表读取失败,无法确认图谱「{graph}」:{err or '返回格式不对'}")
+    else:
+        row = next((g for g in graphs if isinstance(g, dict) and g.get("id") == graph), None)
+        out["graph_found"] = row is not None and row.get("available") is not False
+        if row is None:
+            out["blockers"].append(f"图谱「{graph}」不存在或不属于当前数据源。先在 DataMind 构建本体,"
+                                   "或换成当前数据源下的图谱键")
+        elif row.get("available") is False:
+            out["blockers"].append(f"图谱「{graph}」暂时无法读取:{row.get('error') or '文件损坏或无权限'}")
+        else:
+            nodes = row.get("nodes")
+            out["objects"] = nodes if isinstance(nodes, int) else None
+            if nodes == 0:
+                out["blockers"].append(f"图谱「{graph}」里没有对象,search_concept 什么也查不到。请先完成构建")
+    from urllib.parse import quote
+    layers, err = req("GET", "/api/metrics?graph=" + quote(graph))
+    if err or not isinstance(layers, dict):
+        out["unverified"].append(f"指标列表读取失败:{err or '返回格式不对'}")
+    else:
+        certified = sum(1 for entries in layers.values() if isinstance(entries, list)
+                        for m in entries if isinstance(m, dict) and m.get("status") == "certified")
+        out["certified_metrics"] = certified
+        if certified == 0:
+            out["limits"].append("没有 certified 指标:query_metric 无法取数;describe_metric 仍可查看规则,"
+                                 "计算规则须由业务在 DataMind 确认")
+    out["ready"] = not out["blockers"] and not out["unverified"]
+    return out
+
+
+def _render_readiness(r):
+    def flag(v):
+        return "未知" if v is None else ("是" if v else "否")
+    lines = [f"结论:ready={'true' if r['ready'] else 'false'}"
+             + ("(可以开始问数)" if r["ready"] else
+                f"(阻断 {len(r['blockers'])} 项、无法核实 {len(r['unverified'])} 项,先处理再提问)"),
+             f"服务可达:{flag(r['service'])} · 数据源可读:{flag(r['data_source'])} · "
+             f"图谱「{r['graph']}」存在:{flag(r['graph_found'])}"
+             + (f"(对象 {r['objects']} 个)" if r["objects"] is not None else "")
+             + " · certified 指标:" + ("未知" if r["certified_metrics"] is None else f"{r['certified_metrics']} 个")]
+    lines += ["阻断:" + b for b in r["blockers"]]
+    lines += ["无法核实:" + u for u in r["unverified"]]
+    lines += ["限制:" + x for x in r["limits"]]
+    return "\n".join(lines), not r["ready"]
+
+
+_INSTRUCTION_STEPS = (
+    ("check_readiness", "首次使用,或其他工具报不可达、查不到、返回空时,先用 check_readiness 确认服务、数据源、图谱和指标是否就绪;"
+                        "空结果更常见的原因是环境没就绪,不是问题没理解。"),
+    ("search_concept", "用 search_concept 把问题里的业务词对到本体对象,不要凭字面猜表名。"),
+    ("describe_metric", "回答指标类问题前用 describe_metric 看计算规则和状态:certified 才能对外给数,"
+                        "verified 和 candidate 只能注明后参考。"),
+    ("query_metric", "取数用 query_metric(只接受 certified 指标)。结果带 truncated 标记,截断时不能据此给排名或总数。"),
+    ("check_sql", "自己写的 SQL 先用 check_sql 检查,通过前不要当作可执行的答案。"),
+    ("search_docs", "需要制度、口径说明等文字依据时用 search_docs,引用写明出处。"),
+    ("invoke_action", "动作:先 list_actions 查准参数,再 invoke_action 发起(唯一的写操作;高风险进入人工审批,你不能批准),"
+                      "用 get_action_status 跟踪。结果第一行是结论,按其中的 next 行事;next 不是 retry 时不要重复发起。"),
+)
+
+
+def instructions(names):
+    """按实际开放的工具生成 initialize 的 instructions(DR-212),不提没开放的工具。"""
+    names = set(names)
+    steps = [text for tool, text in _INSTRUCTION_STEPS if tool in names]
+    if not steps:
+        return ""
+    head = ("DataMind 把业务问题对到企业本体(对象、已验证的关系、指标计算规则)上,再按确认过的规则取数。"
+            "推荐顺序:")
+    tail = "这里没有浏览原始库表的工具:问题经由本体回答。" + (
+        "除 invoke_action 外所有工具都只读。" if "invoke_action" in names else "所有工具都只读。")
+    return head + "\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)) + "\n" + tail
+
+
 def _limit(value):
     try:
         return max(1, min(int(value), 10))
@@ -417,7 +564,7 @@ def _limit(value):
 
 
 # ── 智能体模式(DR-210):设置 DATAMIND_AGENT 后只开放该智能体的工具,图谱固定 ──
-_GRAPH_ARG_TOOLS = ("search_concept", "describe_metric", "query_metric", "check_sql")
+_GRAPH_ARG_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
 
 
 def agent_profile(agent_id, http=None, attempts=3, wait=1.0):
@@ -462,13 +609,14 @@ def scoped(profile):
 def main():
     agent_id = (os.environ.get("DATAMIND_AGENT") or "").strip()
     if not agent_id:
-        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool)
+        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool, instructions(t["name"] for t in TOOLS))
         return
     profile, err = agent_profile(agent_id)
     if profile is None:
         _log(f"智能体 {agent_id} 配置读取失败({err}),不开放任何工具")
     tools, call = scoped(profile)
-    serve(_SERVICE, "DataMind 智能体 " + ((profile or {}).get("name") or agent_id), tools, call)
+    serve(_SERVICE, "DataMind 智能体 " + ((profile or {}).get("name") or agent_id), tools, call,
+          instructions(t["name"] for t in tools))
 
 
 if __name__ == "__main__":

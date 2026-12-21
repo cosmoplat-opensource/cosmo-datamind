@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+"""问数提交前后的几项确定性核对(DR-214)。不调模型,只读;探查查询由调用方提供的执行函数完成。
+
+对照 NVIDIA/auto-ontology 的 ReAct 提交检查补上的几项:
+
+- **问题写明的要求**:问题里写了年份、年月、「前 N 名」、「多少种」、「占比」,查询却没体现。
+  要求只从问题原文按固定写法识别,识别不到就不要求,不会凭空加条件;核对是宽松的,
+  只看查询里有没有对应的写法(年份出现、LIMIT N、DISTINCT 或 GROUP BY、除法),误报的代价是多改一次。
+- **不读任何表的答案**:`SELECT NULL AS total`、`SELECT 0` 这类查询不随数据变化,不能当作从数据算出的结果。
+- **空结果逐个核对过滤条件**:过滤值的写法和库里存的不一致(`'1'` 对整数 1、大小写不同)时,
+  查询返回 0 行,看起来像「没有数据」。逐个单独执行等值、IN、LIKE 条件,
+  对查不到的条件给出该列实际存的值,交给模型改写,也写进步骤记录给人看。
+- **名称不存在时给出最接近的真实名称**。
+"""
+from __future__ import annotations
+
+import difflib
+import re
+from typing import Callable, Optional
+
+import sqlglot
+from sqlglot import exp
+
+__all__ = ["requirements", "unmet", "reads_no_table", "aggregate_found_nothing", "probe_empty_filters", "closest"]
+
+Rows = Optional[list]
+Runner = Callable[[str], Rows]
+
+_CN_DIGITS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+_TIME_UNITS = "月天日周年季小时分钟期"
+
+
+def _number(text: str) -> Optional[int]:
+    if text.isdigit():
+        return int(text)
+    if text in _CN_DIGITS:
+        return _CN_DIGITS[text]
+    if len(text) == 2 and text[0] == "十" and text[1] in _CN_DIGITS:      # 十二
+        return 10 + _CN_DIGITS[text[1]]
+    if len(text) == 2 and text[1] == "十" and text[0] in _CN_DIGITS:      # 二十
+        return _CN_DIGITS[text[0]] * 10
+    return None
+
+
+_YM = re.compile(r"(20\d{2})\s*年\s*(\d{1,2})\s*月|(20\d{2})[-/.](\d{1,2})(?![\d])")
+_YEAR = re.compile(r"(20\d{2})\s*年")
+_TOP = re.compile(r"(?:前|[Tt][Oo][Pp]\s*|最[高低多少大小]的\s*|排名前)\s*(\d{1,3}|[一二两三四五六七八九十]{1,2})\s*(.?)")
+_DISTINCT = re.compile(r"多少种|几种|多少个不同|不同的|去重|distinct", re.I)
+_SHARE = re.compile(r"占比|比例|百分比|份额|percentage|share of", re.I)
+
+
+def requirements(question: str) -> list:
+    """问题原文里写明的要求 → [{kind, phrase, value}]。只认固定写法,识别不到就不要求。"""
+    q = question or ""
+    out: list = []
+    months = set()
+    for m in _YM.finditer(q):
+        year, month = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        if 1 <= int(month) <= 12:
+            months.add(year)
+            out.append({"kind": "month", "phrase": m.group(0).strip(), "value": (int(year), int(month))})
+    for m in _YEAR.finditer(q):
+        if m.group(1) not in months:
+            out.append({"kind": "year", "phrase": m.group(0).strip(), "value": int(m.group(1))})
+    for m in _TOP.finditer(q):
+        n = _number(m.group(1))
+        unit = m.group(2)
+        if n and unit not in _TIME_UNITS:                 # 「前 3 个月」是时间范围,不是前 N 名
+            if unit == "个" and q[m.end():m.end() + 1] in _TIME_UNITS:
+                continue
+            out.append({"kind": "top_n", "phrase": m.group(0).strip(), "value": n})
+    d = _DISTINCT.search(q)
+    if d:
+        out.append({"kind": "distinct", "phrase": d.group(0), "value": None})
+    s = _SHARE.search(q)
+    if s:
+        out.append({"kind": "share", "phrase": s.group(0), "value": None})
+    return out
+
+
+def _met(req: dict, sql: str) -> bool:
+    text = sql or ""
+    upper = text.upper()
+    kind, value = req["kind"], req["value"]
+    if kind == "year":
+        return str(value) in text
+    if kind == "month":
+        year, month = value
+        return (f"{year}-{month:02d}" in text or f"{year}{month:02d}" in text or f"{year}/{month:02d}" in text
+                or (str(year) in text and re.search(rf"(?<![\d.]){month:02d}(?![\d])|(?<![\d.]){month}(?![\d.])",
+                                                    text.replace(str(year), "")) is not None))
+    if kind == "top_n":
+        return (re.search(rf"\bLIMIT\s+{value}\b", upper) is not None
+                or re.search(rf"<=\s*{value}\b|<\s*{value + 1}\b", text) is not None)
+    if kind == "distinct":
+        return "DISTINCT" in upper or "GROUP BY" in upper
+    return "/" in text                                  # share
+
+
+_HINTS = {"year": "查询里没有这个年份", "month": "查询里没有这个年月",
+          "top_n": "查询没有限定条数(LIMIT {value} 或按名次筛选)", "distinct": "查询没有去重或分组",
+          "share": "查询没有做除法求比例"}
+
+
+def unmet(reqs: list, sql: str) -> list:
+    """查询没有体现的要求 → 说明文字列表(写给模型的改写要求,也可给人看)。"""
+    return [f"问题要求「{r['phrase']}」,{_HINTS[r['kind']].format(value=r['value'])}" for r in reqs if not _met(r, sql)]
+
+
+def _parse(sql: str) -> Optional[exp.Expression]:
+    try:
+        return sqlglot.parse_one(sql, read="sqlite")
+    except (sqlglot.errors.ParseError, sqlglot.errors.TokenError, ValueError):
+        return None
+
+
+def _cte_names(tree: exp.Expression) -> set:
+    return {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+
+
+def reads_no_table(sql: str) -> bool:
+    """查询没有读取任何数据表(只有常量):结果不随数据变化,不能当作从数据算出的答案。解析不了时不下结论。"""
+    tree = _parse(sql)
+    if tree is None or not isinstance(tree, (exp.Select, exp.Union, exp.With)) and tree.find(exp.Select) is None:
+        return False
+    ctes = _cte_names(tree)
+    return not any(t.name and t.name.lower() not in ctes for t in tree.find_all(exp.Table))
+
+
+def aggregate_found_nothing(rows: list, sql: str) -> bool:
+    """没有分组的汇总查询只返回一行,且各列都是空值或 0(SUM / COUNT 在没有命中的行时就是这样)。"""
+    if len(rows) != 1 or not isinstance(rows[0], dict) or re.search(r"\bGROUP\s+BY\b", sql or "", re.I):
+        return False
+    return all(v is None or v == 0 for v in rows[0].values())
+
+
+def _ident(name: str) -> str:
+    return exp.to_identifier(name, quoted=True).sql(dialect="sqlite")
+
+
+def _table_sql(table: exp.Table) -> str:
+    return (_ident(table.db) + "." if table.db else "") + _ident(table.name)
+
+
+def _filters(tree: exp.Expression) -> list:
+    """WHERE / HAVING 里「列 与 常量」比较的条件 → [(表, 列名, 条件)]。表按别名或唯一的那张表认定。"""
+    ctes = _cte_names(tree)
+    tables = [t for t in tree.find_all(exp.Table) if t.name and t.name.lower() not in ctes]
+    by_alias = {t.alias_or_name.lower(): t for t in tables}
+    out = []
+    for clause in list(tree.find_all(exp.Where)) + list(tree.find_all(exp.Having)):
+        for pred in clause.find_all(exp.EQ, exp.In, exp.Like, exp.ILike):
+            col = pred.this if isinstance(pred.this, exp.Column) else None
+            if col is None:
+                continue
+            if isinstance(pred, exp.In):
+                values = pred.expressions
+            else:
+                values = [pred.expression]
+            if not values or not all(isinstance(v, exp.Literal) for v in values):
+                continue
+            table = by_alias.get(col.table.lower()) if col.table else (tables[0] if len({t.name.lower() for t in tables}) == 1 else None)
+            if table is not None:
+                out.append((table, col.name, pred))
+    return out
+
+
+def probe_empty_filters(sql: str, run: Runner, limit: int = 4) -> list:
+    """查询没有结果时,逐个单独执行过滤条件;查不到的条件给出该列实际存的值 → 说明列表。
+
+    run(sql) 返回行(dict 列表),被拒绝或出错时返回 None。最多核对 limit 个条件。"""
+    tree = _parse(sql)
+    if tree is None:
+        return []
+    findings = []
+    for table, column, pred in _filters(tree)[:limit]:
+        alone = pred.copy()
+        for c in alone.find_all(exp.Column):
+            c.set("table", None)
+        t_sql, c_sql = _table_sql(table), _ident(column)
+        shown = alone.sql(dialect="sqlite")
+        counted = run(f"SELECT COUNT(*) AS n FROM {t_sql} WHERE {shown}")
+        if not counted or not isinstance(counted[0], dict) or counted[0].get("n") != 0:
+            continue
+        note = f"条件 {shown} 在表 {table.name} 上单独执行也没有命中任何行。"
+        literal = pred.expression if isinstance(pred, exp.EQ) else None
+        same = None
+        if isinstance(literal, exp.Literal):
+            same = run(f"SELECT DISTINCT {c_sql} AS v FROM {t_sql} "
+                       f"WHERE lower(CAST({c_sql} AS TEXT)) = lower({literal.sql(dialect='sqlite')}) LIMIT 5")
+        if same:
+            stored = "、".join(repr(r.get("v")) for r in same)
+            note += f"按文本不区分大小写比对能找到:{stored},请按库里的类型和写法改写条件。"
+        else:
+            common = run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
+                         f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            if common:
+                note += "该列常见的取值:" + "、".join(repr(r.get("v")) for r in common) + "。"
+            elif common is not None:
+                note += "该列没有非空值。"
+        findings.append(note)
+    return findings
+
+
+def closest(name: str, candidates, n: int = 3) -> list:
+    """与 name 最接近的真实名称(不区分大小写),最多 n 个。"""
+    pool = {str(c).lower(): str(c) for c in candidates if c}
+    return [pool[m] for m in difflib.get_close_matches(str(name).lower(), list(pool), n=n, cutoff=0.6)]

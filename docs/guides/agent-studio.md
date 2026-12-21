@@ -2,6 +2,8 @@
 
 [English](agent-studio.en.md)
 
+![选本体、勾选工具和文档、设定护栏，保存后得到 Claude Code 注册命令，再检索知识库看带出处的片段](../img/agent-studio-demo.gif)
+
 智能体工坊把一个已建好的本体变成可以直接使用的业务智能体。搭建时做四个选择：
 
 | 选择 | 内容 | 由谁强制 |
@@ -43,7 +45,9 @@ claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMI
 |---|---|
 | `AGENTS.md` | 系统提示词，Codex、Cursor 等读取 |
 | `CLAUDE.md` | 引用 `AGENTS.md`，Claude Code 读取 |
-| `.mcp.json` | 项目级 MCP 配置，Claude Code、Cursor 在该目录下自动发现 |
+| `.mcp.json` | 项目级 MCP 配置，Claude Code 在该目录下自动发现 |
+| `.cursor/mcp.json` | Cursor 的项目级 MCP 配置，内容与 `.mcp.json` 相同 |
+| `.vscode/mcp.json` | VS Code 的项目级 MCP 配置，顶层键是 `servers` |
 | `agent.json` | 智能体配置 |
 | `README.md` | Codex CLI 等客户端的配置写法 |
 

@@ -56,7 +56,7 @@ def test_style_variables_and_grids_match_their_use():
     root = re.search(r":root\{[^}]*\}", INDEX).group(0)
     for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX)):
         assert var + ":" in root, var
-    kpis = INDEX[INDEX.index("启用类型") - 200:INDEX.index("执行失败</div>")]
+    kpis = INDEX[INDEX.index("启用类型") - 200:INDEX.index("acStatusText('failed'))}</div>")]
     assert kpis.count('class="kpi"') == 5 and "repeat(5,1fr)" in kpis
 
 
@@ -66,8 +66,10 @@ def test_no_developer_notes_or_unfinished_features_in_page_copy():
 
 
 def test_unknown_action_outcome_is_not_shown_as_success():
+    # DR-211 提示按 outcome 给出:只有已完成、待审批、已驳回算成功提示,结果未知与失败都不算
     toast = INDEX[INDEX.index("function acToast"):][:600]
-    assert "d.status==='unknown'" in toast and "结果未知" in toast
+    assert "['executed','pending','denied'].includes(o.status)" in toast
+    assert "acWritebackText(o.writeback)" in toast and "acNextText(o.next)" in toast
 
 
 # ── 可访问性(DR-132):弹窗、键盘操作、请求期间的按钮、最小字号 ─────────────────────────────

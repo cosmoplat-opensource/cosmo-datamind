@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import zipfile
 
@@ -26,6 +27,7 @@ import doc_chunks
 
 # 工具目录:与 mcp_action_server.TOOLS 同名。kind=read 只读;write 会形成业务记录。
 TOOL_CATALOG = (
+    {"name": "check_readiness", "kind": "read", "cn": "检查是否就绪", "default": True},
     {"name": "search_concept", "kind": "read", "cn": "检索业务概念", "default": True},
     {"name": "describe_metric", "kind": "read", "cn": "查看指标计算规则", "default": True},
     {"name": "query_metric", "kind": "read", "cn": "按已确认指标取数", "default": True},
@@ -37,7 +39,7 @@ TOOL_CATALOG = (
 )
 TOOL_NAMES = tuple(t["name"] for t in TOOL_CATALOG)
 _ACTION_TOOLS = ("list_actions", "get_action_status", "invoke_action")
-_GRAPH_TOOLS = ("search_concept", "describe_metric", "query_metric", "check_sql")
+_GRAPH_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
 
 _ID = re.compile(r"^agent_[a-z0-9]{6,32}$")
 _MAX_NAME, _MAX_DESC, _MAX_INSTR = 60, 300, 4000
@@ -93,7 +95,8 @@ def normalize(body, *, graphs, docs, agent_id, now, previous=None):
     unknown = sorted(set(tools) - set(TOOL_NAMES))
     if unknown:
         raise AgentSpecError("未知工具:" + "、".join(unknown), "tools")
-    guard = body.get("guardrails") if isinstance(body.get("guardrails"), dict) else {}
+    raw_guard = body.get("guardrails")
+    guard: dict = raw_guard if isinstance(raw_guard, dict) else {}
     actions = guard.get("actions", "off")
     if actions not in ("off", "propose"):
         raise AgentSpecError("动作护栏只能是 off 或 propose", "guardrails")
@@ -104,7 +107,8 @@ def normalize(body, *, graphs, docs, agent_id, now, previous=None):
         chosen |= set(_ACTION_TOOLS)
     if not chosen:
         raise AgentSpecError("至少开放一个工具", "tools")
-    know = body.get("knowledge") if isinstance(body.get("knowledge"), dict) else {}
+    raw_know = body.get("knowledge")
+    know: dict = raw_know if isinstance(raw_know, dict) else {}
     picked = know.get("docs") or []
     if not isinstance(picked, list) or not all(isinstance(d, str) for d in picked):
         raise AgentSpecError("knowledge.docs 须为文档名数组", "knowledge")
@@ -202,6 +206,8 @@ def system_prompt(agent, brief):
         lines.append("业务已确认(certified)、可以对外取数的指标:" + "、".join(certified) + "。")
     lines += ["", "## 工具使用规则", ""]
     rules = []
+    if "check_readiness" in tools:
+        rules.append("工具报不可达、查不到或返回空时,先用 check_readiness 确认数据源和图谱是否就绪,再判断是不是问题本身的原因。")
     if "search_concept" in tools:
         rules.append("先用 search_concept 把问题里的业务词对应到本体对象,再决定查哪个指标。")
     if "search_docs" in tools:
@@ -246,7 +252,7 @@ def claude_command(agent, base_url, min_version):
         f"'{a}'" if ">" in a else a for a in e["args"])
 
 
-def _readme(agent, base_url, min_version):
+def _readme(agent, base_url, min_version, with_skill=False):
     name = _server_name(agent)
     e = mcp_entry(agent, base_url, min_version)
     toml_args = ", ".join(json.dumps(a) for a in e["args"])
@@ -254,8 +260,12 @@ def _readme(agent, base_url, min_version):
         f"# {agent['name']}", "",
         "由 DataMind 智能体工坊导出。文件说明:", "",
         "- `AGENTS.md`:系统提示词(Codex、Cursor 等读取);`CLAUDE.md` 引用同一份内容(Claude Code 读取)。",
-        "- `.mcp.json`:项目级 MCP 配置,Claude Code、Cursor 在本目录下打开时自动发现。",
-        "- `agent.json`:智能体配置,可在工坊里重新导入。", "",
+        "- `.mcp.json`:项目级 MCP 配置,Claude Code 在本目录下打开时自动发现。",
+        "- `.cursor/mcp.json`:Cursor 的项目级 MCP 配置,内容与 `.mcp.json` 相同。",
+        "- `.vscode/mcp.json`:VS Code 的项目级 MCP 配置,顶层键为 `servers`。",
+        "- `agent.json`:智能体配置,可在工坊里重新导入。",
+        *(["- `.claude/skills/datamind-query/`:问数与核验的 skill(先确认就绪、按指标状态取数、截断和空值不当结论),"
+           "Claude Code 在本目录下自动加载。"] if with_skill else []), "",
         "## 使用前", "",
         f"1. 确认 DataMind 工作台在 {base_url} 运行,且智能体 `{agent['id']}` 仍存在。",
         "2. 安装 uv(提供 `uvx` 命令)。", "",
@@ -270,15 +280,44 @@ def _readme(agent, base_url, min_version):
     ]) + "\n"
 
 
+_SKILL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills", "datamind-query")
+_REPO_BLOB = "https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/"
+# 问数 skill 用到的工具:智能体开放了其中任何一个,导出包就带上它(DR-213)
+_QUERY_SKILL_TOOLS = ("check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql")
+
+
+def _query_skill_files(agent):
+    """问数 skill 放进 .claude/skills/,Claude Code 在项目里自动发现。指向仓库的相对链接改成 GitHub 地址,
+    导出包里没有那些文件。skill 目录缺失(精简部署)时不带,不影响其余文件。"""
+    if not set(agent.get("tools") or ()) & set(_QUERY_SKILL_TOOLS):
+        return {}
+    out = {}
+    for name in ("SKILL.md", "contract.yaml"):
+        try:
+            with open(os.path.join(_SKILL_DIR, name), encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return {}
+        out[".claude/skills/datamind-query/" + name] = text.replace("](../../", "](" + _REPO_BLOB)
+    return out
+
+
 def bundle(agent, prompt, base_url, min_version):
     """导出包(zip 字节)。"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("AGENTS.md", prompt)
         z.writestr("CLAUDE.md", "@AGENTS.md\n")
-        z.writestr(".mcp.json", json.dumps(mcp_config(agent, base_url, min_version), ensure_ascii=False, indent=2) + "\n")
+        cfg = mcp_config(agent, base_url, min_version)
+        z.writestr(".mcp.json", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        z.writestr(".cursor/mcp.json", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        vscode = {"servers": {k: {"type": "stdio", **v} for k, v in cfg["mcpServers"].items()}}
+        z.writestr(".vscode/mcp.json", json.dumps(vscode, ensure_ascii=False, indent=2) + "\n")
         z.writestr("agent.json", json.dumps(agent, ensure_ascii=False, indent=2) + "\n")
-        z.writestr("README.md", _readme(agent, base_url, min_version))
+        skill = _query_skill_files(agent)
+        for path, text in skill.items():
+            z.writestr(path, text)
+        z.writestr("README.md", _readme(agent, base_url, min_version, bool(skill)))
     return buf.getvalue()
 
 
@@ -315,7 +354,7 @@ def run(agent, prompt, schemas, question, llm, call_tool, extract_json, max_step
     返回 {"answer", "sources", "steps", "stopped"};stopped 为 None 表示正常作答。
     白名单外的工具、试聊中的 invoke_action 都在这里拦下,不会到达 call_tool。
     """
-    steps = []
+    steps: list[dict] = []
     for _ in range(max_steps):
         ok, reply = llm(turn_prompt(agent, prompt, schemas, question, steps))
         if not ok:
@@ -330,7 +369,8 @@ def run(agent, prompt, schemas, question, llm, call_tool, extract_json, max_step
                     "sources": [str(s) for s in src][:20] if isinstance(src, list) else [],
                     "steps": steps, "stopped": None}
         name = data.get("tool")
-        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        raw_args = data.get("args")
+        args: dict = raw_args if isinstance(raw_args, dict) else {}
         if not isinstance(name, str) or name not in agent["tools"]:
             result, err = f"工具 {name!r} 不在该智能体开放的工具范围内。可用:{'、'.join(agent['tools'])}", True
         elif name == "invoke_action":

@@ -23,7 +23,7 @@ def _agent(**body):
 
 def test_defaults_open_read_tools_only_and_keep_ontology_knowledge():
     a = _agent()
-    assert a["tools"] == ["search_concept", "describe_metric", "query_metric", "check_sql", "search_docs"]
+    assert a["tools"] == ["check_readiness", "search_concept", "describe_metric", "query_metric", "check_sql", "search_docs"]
     assert a["guardrails"] == {"actions": "off", "sql_check": True, "certified_only": True}
     assert a["knowledge"] == {"docs": [], "ontology": True}
 
@@ -81,14 +81,32 @@ def test_prompt_for_action_agents_says_approval_is_human():
     assert "人工审批" in p and "你不能批准" in p and "你不能发起业务动作" not in p
 
 
+def test_bundle_carries_the_query_skill_with_links_that_work_outside_the_repo():
+    z = zipfile.ZipFile(io.BytesIO(AS.bundle(_agent(), "PROMPT", "http://h:8092", "1.2.0")))
+    skill = z.read(".claude/skills/datamind-query/SKILL.md").decode()
+    assert skill.startswith("---\nname: datamind-query") and "](../../" not in skill
+    assert "](https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.md)" in skill
+    assert "](contract.yaml)" in skill and ".claude/skills/datamind-query/" in z.read("README.md").decode()
+
+
+def test_the_query_skill_is_left_out_when_no_query_tool_is_open():
+    assert AS._query_skill_files({"tools": ["search_docs", "list_actions", "invoke_action"]}) == {}
+    assert ".claude/skills" not in AS._readme(_agent(), "http://h:8092", "1.2.0")
+
+
 def test_bundle_pins_the_agent_and_mcp_version():
     a = _agent()
     z = zipfile.ZipFile(io.BytesIO(AS.bundle(a, "PROMPT", "http://h:8092", "1.2.0")))
-    assert sorted(z.namelist()) == [".mcp.json", "AGENTS.md", "CLAUDE.md", "README.md", "agent.json"]
+    assert sorted(z.namelist()) == [".claude/skills/datamind-query/SKILL.md", ".claude/skills/datamind-query/contract.yaml",
+                                    ".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json", "AGENTS.md", "CLAUDE.md",
+                                    "README.md", "agent.json"]
     assert z.read("AGENTS.md").decode() == "PROMPT" and z.read("CLAUDE.md").decode() == "@AGENTS.md\n"
     (entry,) = json.loads(z.read(".mcp.json"))["mcpServers"].values()
     assert entry["env"] == {"DATAMIND_URL": "http://h:8092", "DATAMIND_AGENT": a["id"]}
     assert "cosmo-datamind-mcp>=1.2.0" in entry["args"]
+    assert json.loads(z.read(".cursor/mcp.json")) == json.loads(z.read(".mcp.json"))
+    (vscode_entry,) = json.loads(z.read(".vscode/mcp.json"))["servers"].values()
+    assert vscode_entry == {"type": "stdio", **entry}
     assert "DATAMIND_AGENT=" + a["id"] in AS.claude_command(a, "http://h:8092", "1.2.0")
 
 
@@ -322,10 +340,19 @@ def test_main_serves_the_full_or_scoped_tool_set(monkeypatch, agent, profile, ex
     served = {}
     monkeypatch.setenv("DATAMIND_AGENT", agent)
     monkeypatch.setattr(M, "agent_profile", lambda agent_id: (profile, "" if profile else "不可达"))
-    monkeypatch.setattr(M, "serve", lambda service, name, tools, call: served.update(name=name, tools=[t["name"] for t in tools]))
+    monkeypatch.setattr(M, "serve", lambda service, name, tools, call, instructions: served.update(
+        name=name, tools=[t["name"] for t in tools], instructions=instructions))
     M.main()
     assert served["name"] == title
     assert served["tools"] == (expect_tools if expect_tools is not None else [t["name"] for t in M.TOOLS])
+    # DR-212 说明只提实际开放的工具;一个工具都没开放时不给说明
+    # (list_actions / get_action_status 写在 invoke_action 那一步里,只在开放了发起动作时出现)
+    mentioned = {t["name"] for t in M.TOOLS if t["name"] in served["instructions"]}
+    expected = set(served["tools"])
+    if "invoke_action" not in expected:
+        expected -= {"list_actions", "get_action_status"}
+    assert mentioned == expected
+    assert bool(served["instructions"]) == bool(served["tools"])
 
 
 def test_in_process_tool_calls_surface_server_errors():

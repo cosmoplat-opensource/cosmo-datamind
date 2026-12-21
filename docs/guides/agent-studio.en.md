@@ -2,6 +2,8 @@
 
 [中文](agent-studio.md)
 
+![Choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base for cited passages](../img/agent-studio-demo.gif)
+
 The agent studio turns an ontology you have already built into a business agent you can use right away. You make four choices:
 
 | Choice | What it covers | What enforces it |
@@ -43,7 +45,9 @@ With `DATAMIND_AGENT` set, the MCP server reads the agent's configuration from t
 |---|---|
 | `AGENTS.md` | System prompt, read by Codex, Cursor and others |
 | `CLAUDE.md` | Imports `AGENTS.md`, read by Claude Code |
-| `.mcp.json` | Project MCP configuration, picked up by Claude Code and Cursor in that folder |
+| `.mcp.json` | Project MCP configuration, picked up by Claude Code in that folder |
+| `.cursor/mcp.json` | Cursor's project MCP configuration, same content as `.mcp.json` |
+| `.vscode/mcp.json` | VS Code's project MCP configuration, with a top-level `servers` key |
 | `agent.json` | Agent configuration |
 | `README.md` | Setup for Codex CLI and other clients |
 

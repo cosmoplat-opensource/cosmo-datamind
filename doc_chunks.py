@@ -56,7 +56,10 @@ def _compact(text):
 def chunk_text(text, source, max_chars=900, overlap=120):
     """按标题切块;超长块再按表格行/段落切,表格续块重复表头。返回片段列表。"""
     lines = (text or "").splitlines()
-    blocks, path, cur, cur_start = [], [], [], 0
+    blocks: list[dict] = []
+    path: list[tuple[int, str]] = []
+    cur: list[str] = []
+    cur_start = 0
 
     def flush(end_line):
         body = "\n".join(cur).strip()
@@ -74,13 +77,14 @@ def chunk_text(text, source, max_chars=900, overlap=120):
             if heading:
                 level, title = len(heading.group(1)), heading.group(2).strip()
             else:
+                assert bold is not None                  # 外层条件保证标题与加粗行至少有一个
                 level, title = ((path[-1][0] + 1) if path else 1), bold.group(1).strip()
             path = [(lv, t) for lv, t in path if lv < level] + [(level, title)]
             continue
         cur.append(ln)
     flush(len(lines))
 
-    chunks = []
+    chunks: list[dict] = []
     for b in blocks:
         body = _compact(b["text"])
         for piece in _split_block(body, max_chars, overlap):
@@ -125,7 +129,7 @@ class BM25:
         self.tf = [Counter(t) for t in docs_tokens]
         self.len = [len(t) for t in docs_tokens]
         self.avg = (sum(self.len) / len(self.len)) if self.len else 0.0
-        df = Counter()
+        df: Counter[str] = Counter()
         for tf in self.tf:
             df.update(tf.keys())
         n = len(self.tf)
@@ -159,7 +163,7 @@ def select(chunks, query="", anchors=(), budget=16000, anchor_share=0.7, max_chu
     # 与「标识符整词出现」等价——边界同样以 [a-z0-9_] 之外的字符为准。
     path_ids = [set(_IDENT_TOKEN.findall(c["path"].lower())) for c in chunks]
     text_ids = [set(_IDENT_TOKEN.findall(c["text"].lower())) for c in chunks]
-    where = {}
+    where: dict[str, list[int]] = {}
     for i in range(len(chunks)):
         for w in path_ids[i] | text_ids[i]:
             where.setdefault(w, []).append(i)
@@ -172,6 +176,7 @@ def select(chunks, query="", anchors=(), budget=16000, anchor_share=0.7, max_chu
         best, best_key = None, None
         for i in sorted({i for v in variants for i in where.get(v, ())}):
             in_path = bool(variants & path_ids[i])
+            assert bm is not None                        # 有候选片段时一定建过索引
             key = (in_path, bm.score(i, tokenize(" ".join(variants))), -i)
             if best_key is None or key > best_key:
                 best, best_key = i, key
