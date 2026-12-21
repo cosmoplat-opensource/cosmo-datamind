@@ -91,3 +91,11 @@ def test_the_endpoint_refuses_an_unreadable_source(tmp_path, monkeypatch):
     bad.write_text("not sqlite")
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: str(bad))
     assert server.app.test_client().post("/api/ont/drift/built_x/downgrade").status_code == 503
+
+
+def test_the_endpoint_rejects_a_bad_key_and_a_read_only_graph(monkeypatch):
+    client = server.app.test_client()
+    assert client.post("/api/ont/drift/bad%20key/downgrade").status_code == 400
+    monkeypatch.setattr(server, "_open_writable",
+                        lambda key: (None, None, (server.jsonify({"error": "只读"}), 400)))
+    assert client.post("/api/ont/drift/built_x/downgrade").status_code == 400

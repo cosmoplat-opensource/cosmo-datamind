@@ -5866,7 +5866,7 @@ def ont_drift(key):
 
 @app.post("/api/ont/drift/<key>/downgrade")
 def ont_drift_downgrade(key):
-    """按漂移检测撤回认证(DR-215):已认证/已核验的指标引用的表或列不存在时,撤回为候选。
+    """按漂移检测撤回认证(DR-216):已认证/已核验的指标引用的表或列不存在时,撤回为候选。
     只动指标状态并留痕,计算规则、对象与关系都不改;检测本身(GET)仍只报告。"""
     if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
     import drift_check
