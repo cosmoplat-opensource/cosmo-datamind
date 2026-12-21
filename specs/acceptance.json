@@ -5610,6 +5610,16 @@
         "tests/unit/test_drift_metric_downgrade.py::test_the_endpoint_refuses_an_unreadable_source",
         "tests/unit/test_iterate_keeps_file_edits.py::test_a_certified_metric_and_reviewed_object_fields_survive_a_new_round"
       ]
+    },
+    {
+      "id": "PROFILE-LANG-01",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "画像与知识检索接口仅在 lang=en 时使用英文字段标签，中文业务内容保持原文。",
+      "tests": [
+        "tests/unit/test_concept_profile.py::test_profile_language_preserves_business_text",
+        "tests/unit/test_concept_profile.py::test_profile_language_on_both_routes"
+      ]
     }
   ],
   "planned_requirements": []

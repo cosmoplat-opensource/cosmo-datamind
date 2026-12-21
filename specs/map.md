@@ -399,3 +399,5 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 公开文档的本地证据引用
 
 [DR-194 不以本地文件作为证据](decisions/DR-194-local-evidence-citations.md) ／ [IR-055 验收与复现](iterations/IR-055-local-evidence-citations.md) ／ [REPO-EVIDENCE-01 验收映射](acceptance.json)。
+
+[DR-217 概念画像支持英文字段标签](decisions/DR-217-profile-labels.md) ／ [PROFILE-LANG-01 验收映射](acceptance.json)。
