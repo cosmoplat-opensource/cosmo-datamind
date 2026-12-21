@@ -3174,7 +3174,45 @@ def _label_columns(data, sql, ir):
               if c.isascii() and len(names.get(c.lower(), ())) == 1}
     if labels:
         data["labels"] = labels
+    units = _aggregate_units(sql, data.get("columns") or [], ir, tables)
+    if units:
+        data["units"] = units
     return data
+
+
+# 合计/平均/最值列沿用被汇总字段的计量单位:单位写在字段中文名的括号里(「产出数量(吨)」),
+# 或写在字段说明末尾(「数量×单价,不含税,元」)。计算列(合计相除等)和来源有歧义的列不标。
+_AGG_ALIAS = re.compile(r"(?:\bROUND\s*\(\s*)?\b(?:SUM|AVG|MIN|MAX)\s*\(\s*(?:DISTINCT\s+)?(?:(\w+)\.)?(\w+)\s*\)"
+                        r"(?:\s*,\s*\d+\s*\))?\s+(?:AS\s+)?(\w+)\s*(?=,|\bFROM\b)", re.I)
+_UNIT_IN_NAME = re.compile(r"[（(]\s*([^()（）\s\d][^()（）\s]{0,3})\s*[)）]\s*$")
+_UNIT_IN_DEF = re.compile(r"[,，、;；]\s*(元|万元|亿元|吨|千克|公斤|件|台|套|个|%|小时|分钟|天)\s*$")
+
+
+def _attr_unit(attr):
+    m = _UNIT_IN_NAME.search(str(attr.get("cn") or "")) or _UNIT_IN_DEF.search(str(attr.get("definition") or ""))
+    return m.group(1) if m else None
+
+
+def _aggregate_units(sql, columns, ir, tables):
+    # 调用方已解析过同一条 SQL,这里不会再抛 ParseError
+    aliases = {a.lower(): t.lower() for core in sql_structure.analyze(sql or "")["cores"] for a, t in core["tables"] if a}
+    attrs: dict = {}
+    for obj in (ir or {}).get("objects") or []:
+        table = str(obj.get("table") or "").lower()
+        if table in tables:
+            for attr in obj.get("attrs") or []:
+                col = str(attr.get("col") or attr.get("name") or "").lower()
+                if col:
+                    attrs.setdefault(col, {}).setdefault(table, set()).add(_attr_unit(attr))
+    wanted = {c.lower(): c for c in columns}
+    out = {}
+    for qual, col, alias in _AGG_ALIAS.findall(sql or ""):
+        found = attrs.get(col.lower(), {})
+        table = aliases.get(qual.lower(), qual.lower()) if qual else (next(iter(found)) if len(found) == 1 else None)
+        units = found.get(table or "", set())
+        if alias.lower() in wanted and len(units) == 1 and None not in units:
+            out[wanted[alias.lower()]] = next(iter(units))
+    return out
 
 
 class _GateReason(str):
@@ -4160,6 +4198,8 @@ def _narrative_brief(question, results, head, tail, columns=None):
         if columns:
             sample = [dict(list(row.items())[:columns]) for row in sample]
         entry = {"标题": item["title"], "查询返回行数": len(rows), "摘要取样行数": len(sample), "取样范围": scope, "样本": sample}
+        if item["data"].get("units"):
+            entry["计量单位"] = item["data"]["units"]
         if scope != "全部":
             entry["全部行的统计"] = _column_stats(rows)
         samples.append(entry)
@@ -7046,7 +7086,7 @@ def chat():
             return resp
         data = resp.get_json(silent=True)
         for st in (data or {}).get("steps", []) if isinstance(data, dict) else []:
-            run.step(st.get("step"), st.get("ok", True), timed=False)   # 同步接口事后补记:不记耗时
+            run.step(st.get("step"), st.get("ok", True), timed=False, status=st.get("status", ""))   # 同步接口事后补记:不记耗时
             if st.get("step") == "ontology_gate" and st.get("ok") is False:
                 observability.count("qa.gate_block", reason=_gate_category(st.get("info")))
             if st.get("step") == "data_clean" and "清洗规则生效" in str(st.get("info")):
@@ -7640,7 +7680,7 @@ def chat_stream():
                 if ev.get("type") == "error":
                     error = True
                 elif ev.get("type") == "step":
-                    run.step(ev.get("step"), ev.get("ok", True))
+                    run.step(ev.get("step"), ev.get("ok", True), status=ev.get("status", ""))
                     if ev.get("step") == "ontology_gate" and ev.get("ok") is False:
                         observability.count("qa.gate_block", reason=_gate_category(ev.get("info")))
                     if ev.get("step") == "data_clean" and "清洗规则生效" in str(ev.get("info")):

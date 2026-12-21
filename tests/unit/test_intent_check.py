@@ -136,3 +136,27 @@ def test_nested_terms_and_physical_identifiers_match_the_same_object_as_acceptan
     both = intent_check.actual_intent("SELECT * FROM classes, fact_ap_archive", ir)
     assert len(both["objects"]) == 1 and both["unmapped"] == []
     assert intent_check.cross_check("供应商数量", "SELECT COUNT(*) FROM up.fact_ap", ir)["verdict"] == "mismatch"
+
+
+def test_object_restricted_through_a_verified_foreign_key_column_is_not_missed():
+    """「销售额最高客户的月度销售额」:SQL 只读订单表,用子查询按 cust_id 锁定客户。
+    客户经已核实关系的外键列被限定,不算「SQL 未查询客户」(12-22 验证中的误报)。"""
+    ir = {"objects": [{"id": "order", "cn": "销售订单", "table": "fact_sales_order"},
+                      {"id": "cust", "cn": "客户", "table": "dim_customer"}],
+          "relations": [{"source_concept": "order", "target_concept": "cust", "verb": "属于客户", "status": "verified",
+                         "evidence": {"child_key": "cust_id", "parent_key": "cust_id"}}]}
+    sql = ("SELECT substr(o.order_date,1,7) AS month, SUM(o.amount) FROM fact_sales_order o WHERE o.cust_id = "
+           "(SELECT cust_id FROM fact_sales_order GROUP BY cust_id ORDER BY SUM(amount) DESC LIMIT 1) GROUP BY 1")
+    res = intent_check.cross_check("销售订单中销售额最高客户的月度销售额", sql, ir)
+    assert res["verdict"] == "aligned" and res["missed"] == []
+    assert "cust_id" in res["reason"]
+    unkeyed = intent_check.cross_check("销售订单中销售额最高客户的月度销售额",
+                                       "SELECT substr(order_date,1,7), SUM(amount) FROM fact_sales_order GROUP BY 1", ir)
+    assert unkeyed["verdict"] == "partial"
+    ir["relations"][0]["status"] = "candidate"
+    assert intent_check.cross_check("销售订单中销售额最高客户的月度销售额", sql, ir)["verdict"] == "partial"
+
+
+def test_sql_columns_of_unparseable_sql_is_empty():
+    assert intent_check._sql_columns("SELECT (") == set()
+    assert intent_check._sql_columns("SELECT a.cust_id FROM t a") == {"cust_id"}
