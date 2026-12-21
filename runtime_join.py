@@ -184,6 +184,69 @@ def check_pair(db, ta, ca, tb, cb):
     return res
 
 
+def _tuple_unique(con, table, cols):
+    nn = " AND ".join(f"{_q(c)} IS NOT NULL" for c in cols)
+    sel = ", ".join(_q(c) for c in cols)
+    total = con.execute(f"SELECT COUNT(*) FROM {_q(table)} WHERE {nn}").fetchone()[0]
+    distinct = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT {sel} FROM {_q(table)} WHERE {nn})").fetchone()[0]
+    return bool(total) and total == distinct
+
+
+def _check_composite(con, ta, cols_a, tb, cols_b):
+    for ca, cb in zip(cols_a, cols_b):
+        ka, kb = _kind(con, ta, ca), _kind(con, tb, cb)
+        if ka is None or ka != kb:
+            return {"ok": False, "reason": f"{ta}.{ca} 与 {tb}.{cb} 取值类型不一致或为空"}
+    best = None
+    for child, ccols, parent, pcols in ((ta, cols_a, tb, cols_b), (tb, cols_b, ta, cols_a)):
+        if not _tuple_unique(con, parent, pcols):
+            continue
+        nn = " AND ".join(f"{_q(c)} IS NOT NULL" for c in ccols)
+        vs = ", ".join(f"{_q(c)} AS v{i}" for i, c in enumerate(ccols))
+        tup = ", ".join(f"c.v{i}" for i in range(len(ccols)))
+        r = con.execute(f"SELECT COUNT(*), SUM(CASE WHEN ({tup}) IN (SELECT {', '.join(_q(c) for c in pcols)} FROM {_q(parent)}) "
+                        f"THEN 1 ELSE 0 END) FROM (SELECT DISTINCT {vs} FROM {_q(child)} WHERE {nn} LIMIT {SAMPLE_LIMIT}) c").fetchone()
+        n, hit = r[0] or 0, r[1] or 0
+        if n and (best is None or hit / n > best[4] / max(best[5], 1)):
+            best = (child, ccols, parent, pcols, hit, n)
+    if best is None:
+        return {"ok": False, "reason": f"{ta} 与 {tb} 按 {len(cols_a)} 列组合连接,两侧组合都不唯一,会成为多对多"}
+    child, ccols, parent, pcols, hit, n = best
+    if hit < min(MIN_MATCHED, n) or hit / n < MIN_CONTAINMENT:
+        return {"ok": False, "reason": f"{child} 的组合键只有 {hit / n:.0%} 能在 {parent} 中找到"}
+    for cc, pc in zip(ccols, pcols):
+        if (_kind(con, parent, pc) == "number" and _dense_small_ints(con, parent, pc)
+                and cc.lower() != pc.lower() and not name_related(cc, parent, pc)):
+            return {"ok": False, "reason": f"{child}.{cc} → {parent}.{pc} 可能只是编号碰撞,且键名与 {parent} 无关"}
+    return {"ok": True, "how": "data", "child": (child, tuple(ccols)), "parent": (parent, tuple(pcols)),
+            "containment": round(hit / n, 3), "matched": hit}
+
+
+def check_composite(db, ta, cols_a, tb, cols_b):
+    """组合键(多列同时相等)的运行时核验:与单列相同的规则,按列组合判断唯一和包含。"""
+    try:
+        mtime = os.path.getmtime(db)
+    except (OSError, TypeError):
+        return {"ok": False, "reason": "数据源不可读,无法核验连接键"}
+    key = (str(db), mtime, ta.lower(), tuple(c.lower() for c in cols_a), tb.lower(), tuple(c.lower() for c in cols_b))
+    with _LOCK:
+        if key in _CACHE:
+            return _CACHE[key]
+    deadline = time.monotonic() + TIME_LIMIT
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+        try:
+            con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
+            res = _check_composite(con, ta, list(cols_a), tb, list(cols_b))
+        finally:
+            con.close()
+    except sqlite3.Error:
+        res = {"ok": False, "reason": f"{ta} 与 {tb} 的组合键核验超时或出错,未放行"}
+    with _LOCK:
+        _CACHE[key] = res
+    return res
+
+
 def sql_pairs(parsed):
     """从 sql_structure.analyze 的结果取连接键对 (表a, 列a, 表b, 列b);USING 列按两侧同名。"""
     out = []
@@ -196,16 +259,19 @@ def sql_pairs(parsed):
     return [p for p in dict.fromkeys(out) if not (p[0].startswith("up.") or p[2].startswith("up."))]
 
 
-def augment(pairs, relkeys, parents, db, known_tables):
-    """把运行时核验通过的键对加进 relkeys / parents(只影响本次校验),并记录下来。"""
+def augment(pairs, relkeys, parents, db, known_tables, companions=None):
+    """把运行时核验通过的键对加进 relkeys / parents(只影响本次校验),并记录下来。
+    同一对表之间有多个键对、逐列核验不过时,按组合键核验;通过后各列都放行,并要求连接时写全这组列。"""
     if not enabled() or not db:
         return []
     added = []
+    failed: dict = {}
     for ta, ca, tb, cb in pairs:
         if (ta, ca, tb, cb) in relkeys or ta not in known_tables or tb not in known_tables:
             continue
         res = check_pair(db, ta, ca, tb, cb)
         if not res.get("ok"):
+            failed.setdefault((ta, tb), []).append((ca, cb))
             continue
         (ct, ck), (pt, pk) = res["child"], res["parent"]
         child, parent = (ct.lower(), ck.lower()), (pt.lower(), pk.lower())
@@ -216,6 +282,24 @@ def augment(pairs, relkeys, parents, db, known_tables):
         if "containment" in res:
             entry["containment"] = res["containment"]
         added.append(entry)
+    for (ta, tb), cols in failed.items():
+        if len(cols) < 2:
+            continue
+        res = check_composite(db, ta, [a for a, _b in cols], tb, [b for _a, b in cols])
+        if not res.get("ok"):
+            continue
+        (ct, ccols), (pt, pcols) = res["child"], res["parent"]
+        ct, pt = ct.lower(), pt.lower()
+        group = tuple(zip([c.lower() for c in ccols], [c.lower() for c in pcols]))
+        for cc, pc in group:
+            relkeys.add((ct, cc, pt, pc))
+            relkeys.add((pt, pc, ct, cc))
+            parents[(ct, cc, pt, pc)] = pt
+            if companions is not None:
+                companions.setdefault((ct, cc, pt, pc), set()).add(group)
+                companions.setdefault((pt, pc, ct, cc), set()).add(tuple((y, x) for x, y in group))
+        added.append({"child": f"{ct}.({', '.join(c for c, _p in group)})", "parent": f"{pt}.({', '.join(p for _c, p in group)})",
+                      "how": res["how"], "containment": res["containment"]})
     if added:
         rec = RECORDED.get()
         if rec is not None:

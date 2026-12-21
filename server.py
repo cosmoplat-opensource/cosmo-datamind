@@ -2790,7 +2790,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
     # DR-217 本体里没有的连接键对,在当前数据源上只读核验(声明外键 / 取值包含 + 父键唯一 + 防编号碰撞),
     # 通过的只对本次查询放行并登记为候选关系;未通过的照旧由下面的校验拦下
     if parsed:
-        runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real)
+        runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real, companions)
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]

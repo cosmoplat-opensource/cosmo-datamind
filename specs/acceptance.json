@@ -5615,13 +5615,14 @@
       "id": "RTJOIN-01",
       "decision": "DR-217",
       "status": "implemented",
-      "criterion": "本体里没有的连接键对，在当前数据源上只读核验：库里声明的外键直接通过；否则要求取值类型一致、一侧唯一、子侧不同取值至少 90% 落在父侧且至少 2 个能对上；父键为从小整数起的稠密编号时还要求子键名与父表名或父键名有词元关联，跨表 id = id 不放行；数据源不可读或开关 DATAMIND_RUNTIME_JOIN=0 时不放行。",
+      "criterion": "本体里没有的连接键对，在当前数据源上只读核验：库里声明的外键直接通过；否则要求取值类型一致、一侧唯一、子侧不同取值至少 90% 落在父侧且至少 2 个能对上；父键为从小整数起的稠密编号时还要求子键名与父表名或父键名有词元关联，跨表 id = id 不放行；数据源不可读或开关 DATAMIND_RUNTIME_JOIN=0 时不放行；同一对表的多个键对逐列不过时按组合键核验，通过后连接须写全这组列。",
       "tests": ["tests/unit/test_runtime_join.py::test_name_related_follows_key_tokens",
                 "tests/unit/test_runtime_join.py::test_foreign_key_like_join_passes_with_containment_and_unique_parent",
                 "tests/unit/test_runtime_join.py::test_autoincrement_id_collision_and_unrelated_key_names_are_refused",
                 "tests/unit/test_runtime_join.py::test_orphans_many_to_many_and_type_mismatch_are_refused",
                 "tests/unit/test_runtime_join.py::test_declared_foreign_key_passes_even_when_the_name_says_nothing",
-                "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through"]
+                "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through",
+                "tests/unit/test_runtime_join.py::test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full"]
     },
     {
       "id": "RTJOIN-02",

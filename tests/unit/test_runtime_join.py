@@ -119,3 +119,25 @@ def test_join_through_a_single_source_cte_is_verified_on_the_physical_columns(ma
     ok, why = server._validate_sql_ontology(sql, _ir("hero_power", "superhero"), strict=True)
     assert ok, why
     assert [e["child"] for e in runtime_join.recorded()] == ["hero_power.hero_id"]
+
+
+def _balls():
+    rows = [(m, o, b) for m in range(1, 6) for o in range(1, 4) for b in range(1, 4)]
+    return {"ball": ("match_id INTEGER, over_id INTEGER, ball_id INTEGER, bowler INTEGER", [r + (7,) for r in rows]),
+            "scored": ("match_id INTEGER, over_id INTEGER, ball_id INTEGER, runs INTEGER", [r + (1,) for r in rows[:30]])}
+
+
+def test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full(make_sqlite, monkeypatch):
+    db = _db(make_sqlite, _balls())
+    res = runtime_join.check_composite(db, "scored", ["match_id", "over_id", "ball_id"], "ball", ["match_id", "over_id", "ball_id"])
+    assert res["ok"] and res["parent"][0] == "ball"
+    assert not runtime_join.check_composite(db, "scored", ["match_id", "over_id"], "ball", ["match_id", "over_id"])["ok"]
+    monkeypatch.setattr(server, "DB", db)
+    full = ("SELECT b.bowler, SUM(s.runs) FROM scored s JOIN ball b ON s.match_id = b.match_id AND s.over_id = b.over_id "
+            "AND s.ball_id = b.ball_id GROUP BY b.bowler")
+    runtime_join.reset()
+    ok, why = server._validate_sql_ontology(full, _ir("scored", "ball"), strict=True)
+    assert ok, why
+    assert runtime_join.recorded()[0]["child"] == "scored.(match_id, over_id, ball_id)"
+    partial = "SELECT b.bowler, SUM(s.runs) FROM scored s JOIN ball b ON s.match_id = b.match_id AND s.over_id = b.over_id GROUP BY 1"
+    assert not server._validate_sql_ontology(partial, _ir("scored", "ball"), strict=True)[0]
