@@ -3,6 +3,7 @@
 import copy
 import datetime as dt
 import json
+from pathlib import Path
 import sqlite3
 from unittest.mock import Mock
 
@@ -477,3 +478,16 @@ def test_only_one_measure_asked_still_flags_a_query_on_the_other_table(plant):
     _, ir = plant
     sales = "SELECT SUM(amount) AS 销售额 FROM fact_sales_order"
     assert intent_check.cross_check("2026年12月全厂总产量是多少", sales, ir)["verdict"] == "mismatch"
+
+
+def test_metric_synonym_inside_another_objects_name_is_not_that_metric():
+    """「采购订单总金额」里含销售额的同义词「订单总金额」。命中从「采购订单」中间开始、且该对象不是销售额的来源表时,
+    问的是采购订单的金额:按销售额口径要求读 fact_sales_order 会把正确的采购查询一直拦下来。"""
+    ir = json.loads((Path(__file__).resolve().parents[2] / "workdir/demo_ir.json").read_text(encoding="utf-8"))
+    names = lambda q: [s.label for s in measure.sources(q, ir)]           # noqa: E731
+    assert names("2025年第一季度的采购订单总金额是多少万元?") == []
+    assert names("采购订单总金额最高的供应商名称是什么?") == []
+    # 同表的对象名在前、或没有对象名修饰时,仍按销售额核对
+    assert names("销售订单总金额是多少?") == ["销售额"]
+    assert names("订单总金额是多少?") == ["销售额"]
+    assert names("以销售订单明细为准,2025年的月均销售收入是多少万元?") == ["销售额"]
