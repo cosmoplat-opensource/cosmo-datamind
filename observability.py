@@ -109,13 +109,17 @@ class Run:
         count(f"{kind}.runs")
         _write({"ts": time.time(), "run": self.id, "kind": kind, "event": "start", **self.attrs})
 
-    def step(self, name, ok=True, timed=True, **attrs):
-        """timed=False:事后补记的步骤(如同步接口在响应生成后才读到步骤),只记成败、不记耗时,免得误导。"""
+    def step(self, name, ok=True, timed=True, status="", **attrs):
+        """timed=False:事后补记的步骤(如同步接口在响应生成后才读到步骤),只记成败、不记耗时,免得误导。
+        status="skipped":这一步不适用、没有执行(界面显示「不适用」),计入 step_skipped,不算失败步骤。"""
         now = time.monotonic()
         dt = round((now - self.last) * 1000, 1) if timed else None
         self.last = now
         self.steps += 1
-        if not ok:
+        if status == "skipped":
+            count(f"{self.kind}.step_skipped", step=name)
+            attrs["status"] = "skipped"
+        elif not ok:
             self.failed_steps += 1
             count(f"{self.kind}.step_failed", step=name)
         if timed:

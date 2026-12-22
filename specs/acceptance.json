@@ -5612,8 +5612,98 @@
       ]
     },
     {
-      "id": "PROFILE-LANG-01",
+      "id": "RTJOIN-01",
       "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "本体里没有的连接键对，在当前数据源上只读核验：库里声明的外键直接通过；否则要求取值类型一致、一侧唯一、子侧不同取值至少 90% 落在父侧且至少 2 个能对上；父键为从小整数起的稠密编号时还要求子键名与父表名或父键名有词元关联，跨表 id = id 不放行；数据源不可读或开关 DATAMIND_RUNTIME_JOIN=0 时不放行；同一对表的多个键对逐列不过时按组合键核验，通过后连接须写全这组列。",
+      "tests": ["tests/unit/test_runtime_join.py::test_name_related_follows_key_tokens",
+                "tests/unit/test_runtime_join.py::test_foreign_key_like_join_passes_with_containment_and_unique_parent",
+                "tests/unit/test_runtime_join.py::test_autoincrement_id_collision_and_unrelated_key_names_are_refused",
+                "tests/unit/test_runtime_join.py::test_orphans_many_to_many_and_type_mismatch_are_refused",
+                "tests/unit/test_runtime_join.py::test_declared_foreign_key_passes_even_when_the_name_says_nothing",
+                "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through",
+                "tests/unit/test_runtime_join.py::test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full"]
+    },
+    {
+      "id": "RTJOIN-02",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "问数校验（兼容与严格模式，含经单表 CTE / 子查询还原到物理列的连接）对运行时核验通过的连接放行并记录「运行时核验的连接」，候选关系追加到工作目录 runtime_join_candidates.jsonl，不写成已核实关系；未通过的连接照旧拦截。",
+      "tests": ["tests/unit/test_runtime_join.py::test_gate_lets_a_runtime_verified_join_through_and_records_it",
+                "tests/unit/test_runtime_join.py::test_gate_still_refuses_collisions_and_respects_the_switch",
+                "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored",
+                "tests/unit/test_runtime_join.py::test_join_through_a_single_source_cte_is_verified_on_the_physical_columns"]
+    },
+    {
+      "id": "RTJOIN-03",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "意图核对：查询表按库里声明的外键引用问句对象时（模型语义评审存疑不影响），判为部分一致而不是答非所问；人工否决或没有声明外键时不放宽；英文问句里与 SQL 保留字同形的词不作为表名点名。",
+      "tests": ["tests/unit/test_intent_check.py::test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch",
+                "tests/unit/test_intent_check.py::test_sql_keyword_in_an_english_question_does_not_name_a_table"]
+    },
+    {
+      "id": "RTJOIN-04",
+      "decision": "DR-217",
+      "status": "implemented",
+      "criterion": "问题长度上限由 DATAMIND_MAX_QUESTION_CHARS 配置，默认 16000，夹在 1000~64000，非数字按默认。",
+      "tests": ["tests/unit/test_server_review_fixes_1216.py::test_question_limit_is_configurable_and_clamped"]
+    },
+    {
+      "id": "RECALL-01",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "同名单列在多张表里出现、父键在数据上唯一时：剥掉按本库表名统计的公共首尾词元后父表核心名等于键词根，或父表在带该列的表里取值唯一且不同取值严格最多、又不是从小整数起的稠密编号，即可核实，并在 evidence.key_owner 写明依据；两张表登记得一样全时标 owner_unclear 留给人审。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_local_affixes_come_from_the_table_names_of_this_database",
+        "tests/unit/test_relation_recall_dr218.py::test_same_named_key_owned_by_the_parent_after_removing_the_common_prefix",
+        "tests/unit/test_relation_recall_dr218.py::test_hub_key_without_name_evidence_is_owned_by_the_table_that_registers_it",
+        "tests/unit/test_relation_recall_dr218.py::test_hub_key_with_two_equal_registries_is_left_to_a_person",
+        "tests/unit/test_relation_recall_dr218.py::test_a_narrower_unique_table_is_not_the_registry",
+        "tests/unit/test_relation_recall_dr218.py::test_dense_numbers_do_not_prove_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_generic_stem_never_proves_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_generic_word_counts_when_the_table_itself_is_named_after_it",
+        "tests/unit/test_relation_recall_dr218.py::test_failed_ownership_check_is_reported_and_proves_nothing",
+        "tests/unit/test_relation_recall_dr218.py::test_interrupted_count_leaves_the_owner_unknown"
+      ]
+    },
+    {
+      "id": "RECALL-02",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "声明外键的约束检查无法执行时，父键唯一且引用行零孤儿即可核实并记 data_validated；有孤儿、父键重复或列不存在的保持候选；没有引用数据的声明外键留在图谱待审并标 unwitnessed；未通过的声明不覆盖已由数据核实的关系。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_without_a_parent_constraint_is_checked_on_the_data",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_data_check_still_refuses_orphans_and_duplicate_parents",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_a_missing_parent_column_does_not_break_the_build",
+        "tests/unit/test_relation_recall_dr218.py::test_unwitnessed_declared_fk_stays_in_the_graph_for_review",
+        "tests/unit/test_relation_recall_dr218.py::test_a_failed_declaration_does_not_erase_a_relation_proved_by_data",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_the_same_column_of_the_same_table_is_not_a_relation"
+      ]
+    },
+    {
+      "id": "RECALL-03",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "类别作用域复合键的证据不含单列尝试的方向与结论；构建收尾时，证据与已验证状态矛盾的关系降为候选并写明原因，其余关系和人工确认的关系不受影响。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_scoped_key_evidence_does_not_inherit_the_failed_single_key_trial",
+        "tests/unit/test_relation_recall_dr218.py::test_contradictory_relation_is_isolated_and_the_rest_of_the_graph_stays_usable"
+      ]
+    },
+    {
+      "id": "RECALL-04",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "两张子表指向同一张父表、又有一张已核实的关联表同时指向这两张子表时，给模型的连接提示写明对应关系记录在关联表里及其连接键；关联表的任一端未核实、或问题未涉及这两张表时不提示。只提示，不拦截经父表连接的查询。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_hint_names_the_association_table_when_siblings_share_a_parent",
+        "tests/unit/test_relation_recall_dr218.py::test_no_association_hint_without_a_proven_association_table"
+      ]
+    },
+    {
+      "id": "PROFILE-LANG-01",
+      "decision": "DR-219",
       "status": "implemented",
       "criterion": "画像与知识检索接口仅在 lang=en 时使用英文字段标签，中文业务内容保持原文。",
       "tests": [

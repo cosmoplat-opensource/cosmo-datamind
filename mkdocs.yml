@@ -71,6 +71,7 @@ nav:
       - 本体术语和指标口径: docs/guides/ontology-contracts.md
       - 字段标准、质量检查与指标溯源: docs/guides/field-governance.md
       - 治理台账与变更影响分析: docs/guides/governance-review.md
+      - 验证一张新建本体：构建、评审、问数、判分: docs/guides/build-qa-verification.md
       - 示例数据说明: examples/README-demo.md
   - 开发:
       - 文档目录与开发测试: docs/guide/index.md

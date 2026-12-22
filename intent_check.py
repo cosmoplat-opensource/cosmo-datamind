@@ -7,6 +7,7 @@
 """
 import re
 
+import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import Scope, build_scope
@@ -28,7 +29,8 @@ def declared_intent(question, ir):
     q = (question or "").lower()
     tables = {object_key(o, i): (o.get("table") or "").lower()
               for i, o in enumerate(ir.get("objects", []))}
-    objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)]
+    objs = [dict(hit, table=tables[hit["key"]]) for hit in anchor_objects(q, ir)
+            if str(hit.get("matched") or "").lower() not in _SQL_WORDS]
     # 指标登记了来源表时,同一个词(「产量」)若又是别的对象(如日汇总表)的别名,以指标登记的来源表为准;
     # 问题直接点名的对象(「和月销售汇总对比」)保留。不按表名前缀猜哪张是汇总表。
     measures = qa_measure.sources(q, ir)
@@ -148,6 +150,47 @@ def _linked(ka, kb, ir):
     return False
 
 
+def _declared_link(r):
+    """库表结构里声明的外键(DR-217):查询表按这个键引用问句对象,查询结果就落在该对象的数据上。
+    模型的语义评审存疑不推翻声明外键;人工否决、交叉核验驳斥和非业务关系(血缘等)仍不算。"""
+    ev = r.get("evidence") or {}
+    if r.get("relation_kind", "business") not in ("business", "业务逻辑") or r.get("human_review") == "rejected":
+        return False
+    if (ev.get("cross_check") or {}).get("verdict") == "refuted":
+        return False
+    return bool(ev.get("declared")) and (r.get("status") or r.get("evidence_status")) in ("verified", "asserted")
+
+
+def _keyed_by_schema(ka, kb, ir):
+    return any(r["source"] in kb and r["target"] in ka and _declared_link(r) for r in bound_relations(ir))
+
+
+# 英文问句里与 SQL 保留字同形的词(「descending order」「group of」)不是在点名同名的表(DR-217)
+_SQL_WORDS = {str(k).lower() for k in sqlglot.tokens.Tokenizer.KEYWORDS if str(k).isalpha()}
+
+
+def _sql_columns(sql):
+    try:
+        return {c.name.lower() for root in sqlglot.parse(sql, read="sqlite") if root is not None
+                for c in root.find_all(exp.Column) if c.name}
+    except (SqlglotError, RecursionError, ValueError):
+        return set()
+
+
+def _keyed_objects(missed, kb, sql, ir):
+    """未直接查询、但经已核实关系的外键列被 SQL 显式引用的问句对象 → [(对象, 外键列)]。"""
+    if not missed:
+        return []
+    cols, out = _sql_columns(sql), []
+    for o in missed:
+        for r in bound_relations(ir):
+            child = str((r.get("evidence") or {}).get("child_key") or "").lower()
+            if r["target"] == o["key"] and r["source"] in kb and relation_is_strong(r) and child and child in cols:
+                out.append((o, child))
+                break
+    return out
+
+
 def cross_check(question, sql, ir):
     """比较问题提及的对象与查询引用的对象。"""
     tables, literals = _query_references(sql)
@@ -162,7 +205,7 @@ def cross_check(question, sql, ir):
                 "advice": ""}
     inter = ka & kb
     missed = [o for o in a["objects"] if o["key"] not in kb]
-    if not inter and _linked(ka, kb, ir):
+    if not inter and (_linked(ka, kb, ir) or _keyed_by_schema(ka, kb, ir)):
         # SQL 用的表经已验证关系直接指向问句对象(考勤表的活动外键之于「活动」):通过外键列回答,不算答非所问(DR-080)
         return {"verdict": "partial", "declared": a, "actual": b, "overlap": 0.0, "missed": missed,
                 "reason": "以下对象仅通过已核实的关联关系与查询表相连，SQL 未直接查询它们："
@@ -180,6 +223,14 @@ def cross_check(question, sql, ir):
         covered = [o["cn"] for o in a["objects"] if o["key"] in inter]
         return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
                 "reason": "问题同时问了多项指标，此查询负责其中的「%s」" % "、".join(covered)}
+    keyed = _keyed_objects(missed, kb, sql, ir)
+    if missed and len(keyed) == len(missed):
+        # 「销售额最高客户的月度销售额」:只读订单表,按已核实关系的外键列(cust_id)锁定客户,客户已被限定
+        return {"verdict": "aligned", "declared": a, "actual": b, "overlap": cov, "missed": [],
+                "reason": "SQL 直接查询了「%s」,并经已核实关系的外键列限定了%s"
+                          % ("、".join(o["cn"] for o in a["objects"] if o["key"] in inter),
+                             "、".join(f"「{o['cn']}」({col})" for o, col in keyed)),
+                "advice": ""}
     if missed:
         return {"verdict": "partial", "declared": a, "actual": b,
                 "overlap": cov, "missed": missed,

@@ -132,3 +132,14 @@ def test_term_expansion_explains_which_input_matched(monkeypatch):
     assert server._term_expansions("按订单月份统计销售毛利率") == {
         "sales": "销售", "sale": "销售", "order": "订单"}
     assert server._term_expansions("ORDER 统计") == {"订单": "ORDER"}
+
+
+def test_join_count_over_several_result_sqls_is_labelled_as_a_total():
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node 不可用")
+    result = subprocess.run([node, str(ROOT / "tests/frontend/qa-anchor-joins.cjs")], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr

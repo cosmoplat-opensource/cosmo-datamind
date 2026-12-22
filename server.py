@@ -46,6 +46,8 @@ import concept_hints    # DR-064:概念层线索(表族 / 类别拆分 / 版本�
 import key_links        # DR-069:按键名补提关系候选(跨轮、关联表、多态引用)
 import feedback_replay  # DR-137:反馈的回放验证
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
+import runtime_join  # DR-217:连接键运行时核验
+from data_catalog import qi
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
@@ -293,7 +295,17 @@ def _csrf_guard():
         return jsonify({"error": "跨站请求被拒绝(CSRF 防护)"}), 403
 
 
-MAX_QUESTION_CHARS = 4000
+def _question_limit():
+    """问题长度总闸(DR-217):DATAMIND_MAX_QUESTION_CHARS,默认 16000,夹在 1000~64000。
+    带外部知识文档的问题全文交给规划,不截断;超过上限才请用户精简。"""
+    try:
+        n = int(os.environ.get("DATAMIND_MAX_QUESTION_CHARS") or 16000)
+    except ValueError:
+        n = 16000
+    return max(1000, min(64000, n))
+
+
+MAX_QUESTION_CHARS = _question_limit()
 
 
 def _chat_history(body):
@@ -1228,7 +1240,38 @@ def _join_hints(ir, tables, pairs=None):
                                       "key": f"{at}.{k1} = {mtab}.{k2} ∧ {mtab}.{k3} = {bt}.{k4}"})
                     added += 1
             if added >= 3: break
-    return out
+    return out + _association_hints(ir, tables)
+
+
+def _association_hints(ir, tables, limit=3):
+    """两张子表只经同一张父表相连时,提醒模型真正的对应关系记在哪张关联表里(DR-218)。
+
+    理赔与保单条款都指向标的物,经标的物连接只说明「保的是同一件东西」;哪笔理赔对应哪项条款记在理赔条款表里。
+    只提示,不拦截:「同一个系的学生和课程」这类问法本来就该经父表连接。"""
+    picked = {str(t).lower() for t in tables if t}
+    rels, sk, tk = _rels(ir)
+    o2t = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
+    up: dict = {}                                    # 子表 → {父表: 连接条件}
+    for l in rels:
+        ck, pk, _ = _rel_keys(l)
+        st, tt = o2t.get(l.get(sk)), o2t.get(l.get(tk))
+        cs, ps = dao_core.key_columns(ck), dao_core.key_columns(pk)
+        if not cq_check.relation_is_strong(l) or not st or not tt or st == tt or not cs or len(cs) != len(ps):
+            continue
+        up.setdefault(st, {})[tt] = " AND ".join(f"{st}.{c} = {tt}.{p}" for c, p in zip(cs, ps, strict=True))
+    found = []
+    for link in sorted(up):
+        ends = sorted(up[link])
+        for i, a in enumerate(ends):
+            for b in ends[i + 1:]:
+                shared = sorted((set(up.get(a, {})) & set(up.get(b, {}))) - {link, a, b})
+                hit = len({a.lower(), b.lower()} & picked)
+                if shared and hit:
+                    found.append((-hit, a, b, link, shared))
+    return [f"⚠ {a} 与 {b} 的对应关系记录在 {link}:{up[link][a]} AND {up[link][b]};"
+            f"只经 {'、'.join(shared[:2])} 连接得到的是「属于同一个 {shared[0]}」,不是两者的对应关系"
+            for _, a, b, link, shared in sorted(found)[:limit]]
+
 
 _REG_CACHE: dict[str, Any] = {"base": {}}
 _WINDOW_CACHE: dict = {}
@@ -2776,6 +2819,10 @@ def _validate_sql_ontology(sql, ir, strict=False):
                 companions.setdefault(pair, set()).add(key_columns)
             if req["tenant"] or req["group"] or req["live"] or req["condition"]:
                 scopes[pair] = (st, tt, req["tenant"], req["group"], req["live"], req["condition"])
+    # DR-217 本体里没有的连接键对,在当前数据源上只读核验(声明外键 / 取值包含 + 父键唯一 + 防编号碰撞),
+    # 通过的只对本次查询放行并登记为候选关系;未通过的照旧由下面的校验拦下
+    if parsed:
+        runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real, companions)
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]
@@ -2917,7 +2964,8 @@ def _validate_sql_ontology(sql, ir, strict=False):
     if (strict or calls or re.search(r"\btotal\s*\(", sql, re.I)) and _multi_source(parsed, s_tab):
         # 上传表不会有本体关系证据:兼容模式下与上传表的关联只要求写出连接键,严格模式仍须有证据
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents,
-                                              unverifiable=None if strict else (lambda t: t.startswith("up.")))
+                                              unverifiable=None if strict else (lambda t: t.startswith("up.")),
+                                              verify=lambda pair: bool(runtime_join.augment([pair], relkeys, parents, _qa_db(), real)))
         if problem:
             return False, problem
     return True, ""
@@ -3174,7 +3222,45 @@ def _label_columns(data, sql, ir):
               if c.isascii() and len(names.get(c.lower(), ())) == 1}
     if labels:
         data["labels"] = labels
+    units = _aggregate_units(sql, data.get("columns") or [], ir, tables)
+    if units:
+        data["units"] = units
     return data
+
+
+# 合计/平均/最值列沿用被汇总字段的计量单位:单位写在字段中文名的括号里(「产出数量(吨)」),
+# 或写在字段说明末尾(「数量×单价,不含税,元」)。计算列(合计相除等)和来源有歧义的列不标。
+_AGG_ALIAS = re.compile(r"(?:\bROUND\s*\(\s*)?\b(?:SUM|AVG|MIN|MAX)\s*\(\s*(?:DISTINCT\s+)?(?:(\w+)\.)?(\w+)\s*\)"
+                        r"(?:\s*,\s*\d+\s*\))?\s+(?:AS\s+)?(\w+)\s*(?=,|\bFROM\b)", re.I)
+_UNIT_IN_NAME = re.compile(r"[（(]\s*([^()（）\s\d][^()（）\s]{0,3})\s*[)）]\s*$")
+_UNIT_IN_DEF = re.compile(r"[,，、;；]\s*(元|万元|亿元|吨|千克|公斤|件|台|套|个|%|小时|分钟|天)\s*$")
+
+
+def _attr_unit(attr):
+    m = _UNIT_IN_NAME.search(str(attr.get("cn") or "")) or _UNIT_IN_DEF.search(str(attr.get("definition") or ""))
+    return m.group(1) if m else None
+
+
+def _aggregate_units(sql, columns, ir, tables):
+    # 调用方已解析过同一条 SQL,这里不会再抛 ParseError
+    aliases = {a.lower(): t.lower() for core in sql_structure.analyze(sql or "")["cores"] for a, t in core["tables"] if a}
+    attrs: dict = {}
+    for obj in (ir or {}).get("objects") or []:
+        table = str(obj.get("table") or "").lower()
+        if table in tables:
+            for attr in obj.get("attrs") or []:
+                col = str(attr.get("col") or attr.get("name") or "").lower()
+                if col:
+                    attrs.setdefault(col, {}).setdefault(table, set()).add(_attr_unit(attr))
+    wanted = {c.lower(): c for c in columns}
+    out = {}
+    for qual, col, alias in _AGG_ALIAS.findall(sql or ""):
+        found = attrs.get(col.lower(), {})
+        table = aliases.get(qual.lower(), qual.lower()) if qual else (next(iter(found)) if len(found) == 1 else None)
+        units = found.get(table or "", set())
+        if alias.lower() in wanted and len(units) == 1 and None not in units:
+            out[wanted[alias.lower()]] = next(iter(units))
+    return out
 
 
 class _GateReason(str):
@@ -4160,6 +4246,8 @@ def _narrative_brief(question, results, head, tail, columns=None):
         if columns:
             sample = [dict(list(row.items())[:columns]) for row in sample]
         entry = {"标题": item["title"], "查询返回行数": len(rows), "摘要取样行数": len(sample), "取样范围": scope, "样本": sample}
+        if item["data"].get("units"):
+            entry["计量单位"] = item["data"]["units"]
         if scope != "全部":
             entry["全部行的统计"] = _column_stats(rows)
         samples.append(entry)
@@ -7046,7 +7134,7 @@ def chat():
             return resp
         data = resp.get_json(silent=True)
         for st in (data or {}).get("steps", []) if isinstance(data, dict) else []:
-            run.step(st.get("step"), st.get("ok", True), timed=False)   # 同步接口事后补记:不记耗时
+            run.step(st.get("step"), st.get("ok", True), timed=False, status=st.get("status", ""))   # 同步接口事后补记:不记耗时
             if st.get("step") == "ontology_gate" and st.get("ok") is False:
                 observability.count("qa.gate_block", reason=_gate_category(st.get("info")))
             if st.get("step") == "data_clean" and "清洗规则生效" in str(st.get("info")):
@@ -7160,12 +7248,14 @@ class _PlanReview:
             steps.append({"step": "exec_sql", "ok": False, "info": "已拒绝非只读查询 " + sql[:60]})
             return None
         task = f"{self.question}\n本项分析：{title}。保留该项的分组维度和时间范围。缺少可核实的名称关联时，直接按原表中的维度编号分组。" if title else self.question
+        runtime_join.reset()
         ok, reason = self.check_analysis(sql, title, results)
         if not ok and self.engine_plan:
             steps.append({"step": "sql_repair", "ok": False, "info": "首次校验未通过，将根据校验结果修正一次。" + reason})
             fixed = _repair_sql(task, context, sql, reason)
             if fixed:
                 sql = fixed
+                runtime_join.reset()
                 ok, reason = self.check_analysis(sql, title, results)
         if not ok:
             if not results:
@@ -7174,6 +7264,10 @@ class _PlanReview:
             steps.append({"step": "ontology_gate", "ok": False, "info": "查询未通过本体校验，" + reason})
             return None
         steps.append({"step": "ontology_gate", "ok": True, "info": "查询通过本体校验"})
+        checked_joins = runtime_join.recorded()
+        if checked_joins:
+            steps.append({"step": "runtime_join", "ok": True, "info": runtime_join.describe(checked_joins)})
+            runtime_join.log_candidates(checked_joins, [self.graph], str(WORK))
         if self.requirements:
             gaps = qa_submit_checks.unmet(self.requirements, sql)
             steps.append({"step": "requirement_check", "ok": not gaps,
@@ -7640,7 +7734,7 @@ def chat_stream():
                 if ev.get("type") == "error":
                     error = True
                 elif ev.get("type") == "step":
-                    run.step(ev.get("step"), ev.get("ok", True))
+                    run.step(ev.get("step"), ev.get("ok", True), status=ev.get("status", ""))
                     if ev.get("step") == "ontology_gate" and ev.get("ok") is False:
                         observability.count("qa.gate_block", reason=_gate_category(ev.get("info")))
                     if ev.get("step") == "data_clean" and "清洗规则生效" in str(ev.get("info")):
@@ -11181,6 +11275,11 @@ def _scoped_key(con, cache, child_table, child_key, parent_table, parent_key, ch
     return {"overlap": round(ov, 1), "evidence": evidence, "note": note}
 
 
+def _scoped_evidence(evidence):
+    """复合键的证据单独成立,不继承单列尝试的字段:那次尝试的方向、结论说的是另一组键(DR-218)。"""
+    return {**evidence, "theta": dao_core.MIN_OVERLAP, "direction": "child_to_parent"}
+
+
 def _poly_condition(con, child_table, key, parent_table, parent_key, disc, min_rows=5, cache=None):
     """多态引用按判别值分条件比对:返回重叠最高且达标的 {column, value, overlap},否则 None。
     父列取值与按判别值分组的子列取值各查一次、在内存里求交集(DR-070:相关子查询在无索引大表上逐行扫描)。"""
@@ -11223,6 +11322,50 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
     tc = ev["tab_cols"]; low2real = {t.lower(): t for t in tc}
     # 列名在多少张表里出现:同名而父表并不拥有的共享列(模板列 legacy_code、明细表里的 order_id)不算键名依据(DR-074)
     _colfreq = collections.Counter(c.lower() for cols in tc.values() for c, _ in cols)
+
+    _affixes = key_links.local_affixes(tc)
+    _registry_cache: dict = {}
+
+    def _dense(table, col):
+        """是否为从小整数起的稠密编号;取数失败(含裁决时限到)按「是」处理,不拿它当证据。"""
+        try:
+            return runtime_join._dense_small_ints(con, table, col)
+        except sqlite3.Error as exc:
+            record_query_error("key_registry", table, col, exc)
+            return True
+
+    def _registry(col):
+        """同名列的登记表(DR-218):带该列的表里,取值唯一且不同取值最多的那一张;并列、或取值是从小整数起的
+        稠密编号(值域天然互相包含)时不认。返回 (表名, 不同取值数) 或 None。"""
+        low = col.lower()
+        if low not in _registry_cache:
+            _registry_cache[low] = None
+            found = []
+            holders = [(t, c) for t, cols in tc.items() for c, _ in cols if c.lower() == low]
+            try:
+                for t, c in holders[:200]:
+                    n, d = con.execute(f"SELECT COUNT({qi(c)}), COUNT(DISTINCT {qi(c)}) FROM {qi(t)}").fetchone()
+                    if n and n == d and d >= dao_core.MIN_DISTINCT:
+                        found.append((d, t, c))
+                found.sort(reverse=True)
+                if found and len(holders) <= 200 and (len(found) == 1 or found[0][0] > found[1][0]) \
+                        and not _dense(found[0][1], found[0][2]):
+                    _registry_cache[low] = (found[0][1], found[0][0])
+            except sqlite3.Error as exc:
+                record_query_error("key_registry", "", col, exc)
+        return _registry_cache[low]
+
+    def _key_owner(key, tt):
+        """共享列规则的例外:这列确实归父表所有的依据,没有则 None(DR-218)。只看单列。"""
+        stem = key_links._stem(key)
+        if "," in str(key) or not stem or stem in ("id", "code", "name", "value", "parent"):
+            return None
+        if stem == key_links.local_core(tt, _affixes):
+            return {"rule": "local_name", "core": stem}
+        if stem in key_links._GENERIC:             # order、type 这类泛词只认表名,不凭取值认归属
+            return None
+        reg = _registry(key)
+        return {"rule": "widest_unique", "distinct": reg[1]} if reg and reg[0] == tt else None
 
     def _shared_cols(key, pcol, tt):
         """同名且父表并不拥有的共享列(单列或复合):模板列 legacy_code、同粒度汇总表的 (date, dim_emp_id)。"""
@@ -11509,6 +11652,9 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                         _shared = not _contract and _shared_cols(key, pcol, tt)
                         if _shared and len(pk_t) == 1 and pk_t[0].lower() == str(pcol).lower():
                             _shared = False             # 父表声明该列为主键:列归父表所有,不是模板列(cik 之于 companies,DR-085)
+                        _owner = _key_owner(pcol, tt) if name_supported and _shared and punique else None
+                        if _owner:
+                            _shared = False
                         if name_supported and _shared:
                             name_supported = False      # 同名共享列(模板列、同粒度汇总表的维度键)不是引用依据
                         reverse = ov >= dao_core.MIN_OVERLAP and dao_core.should_reverse(cunique, punique)
@@ -11575,6 +11721,11 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                                  **({"condition": {"column": _cond["column"], "value": _cond["value"]},
                                      "condition_overlap": _cond["overlap"]} if _cond else {}),
                                  **({"value_pattern": _vp} if _vp else {}),
+                                 **({"key_owner": _owner} if _owner else {}),
+                                 # 归属定不下来的共享键(两张表登记得一样全):不是编号巧合,留给人判断(DR-218)
+                                 **({"owner_unclear": True} if _shared and punique and ov >= dao_core.MIN_OVERLAP
+                                    and key_links._stem(pcol) not in key_links._GENERIC
+                                    and not _dense(tt, pcol) else {}),
                                  **({"orphans": _orph} if _orph else {})}
                         if best is None or ov > best[0]: best = (ov, trial_status, reason, trial)
                         if best_single is None or ov > best_single[0]: best_single = (ov, trial_status, reason, trial)
@@ -11655,7 +11806,7 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                     # 用单键的最佳尝试判断,模型给了复合键提示(重叠更高)时也要试
                     _sk = _scoped_key(con, _vcache, ts, best_single[3]["child_key"], tt, best_single[3]["parent_key"], cs, ct)
                     if _sk:
-                        status, overlap, ev_keys = "verified", _sk["overlap"], {**best_single[3], **_sk["evidence"]}
+                        status, overlap, ev_keys = "verified", _sk["overlap"], _scoped_evidence(_sk["evidence"])
                         note = _sk["note"]
                 if status != "verified" and best is not None:
                     best_ov, _best_status, best_reason, best_evidence = best
@@ -12562,6 +12713,9 @@ def build_inquire():
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
             yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端是只取了最新部分行的大表,证据标为不完整;其中在抽样上成立的转为候选,等全量数据核对")
+        _niso = build_quality.isolate_contradictions(ir)
+        if _niso:
+            yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
         # DR-073 候选分流:凭已记录的证据自动驳回明显不成立的、暂缓无数据的,其余按证据强弱排出审阅顺序
         _tri = relation_triage.triage(ir, keep=set(_review_snap))
         yield push("relation_triage", True,

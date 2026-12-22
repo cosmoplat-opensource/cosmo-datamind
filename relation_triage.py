@@ -89,6 +89,10 @@ def classify(rel, objs_by_name, o2t, catalogs=None):
     if ov is None:
         ov = _num(rel.get("overlap"))
     ck, pk = ev.get("child_key"), ev.get("parent_key")
+    if ev.get("source") == "declared_fk":
+        # 库里声明的约束是结构事实,没有重叠率不等于没有依据:留在图谱里待审,写明风险(DR-218)
+        return "review", ("库里声明了外键,但子表没有引用数据,尚未被数据证实" if ev.get("risk") == "unwitnessed" else
+                          "库里声明了外键,但父键重复或存在孤儿引用,请核对数据"), 0.4
     if not ck or ov is None or ov < 0:
         if "无数据" in note or "无从取证" in note:
             return "defer", "两端表在抽样中没有数据,无从取证", 0.0
@@ -101,6 +105,9 @@ def classify(rel, objs_by_name, o2t, catalogs=None):
             return "review", "缺少:交叉复核疑点的人工判断(" + "、".join(cc.get("conflicts") or ["冲突"]) + \
                 ";原裁决已验证)", round(ov / 100.0 * 0.5, 3)
         return "reject", "交叉复核强冲突(如自增 id 碰巧重叠、名称不一致)", 0.0
+    if ev.get("owner_unclear") is True:
+        return "review", f"{ck} 在多张表里同名出现,取值对得上,但数据分不出哪张表是它的登记表,请确认主表是哪一张", \
+            round(ov / 100.0 * 0.5, 3)
     if note.startswith("同一子键"):
         return "reject", "同一子键已验证指向更贴切的父表", 0.0
     name_ok = ev.get("name_ok") is True

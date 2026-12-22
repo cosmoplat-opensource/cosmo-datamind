@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 import concept_hints
 import dao_core
@@ -101,6 +102,26 @@ def table_core(table):
     while len(toks) > 1 and toks[0] in _LAYER:
         toks = toks[1:]
     return _singular(dao_core.expand("_".join(toks)))
+
+
+def local_affixes(tables):
+    """本库表名的公共首、尾词元(toy_、tbl、_lu):出现在三成以上、且至少三张表里。按本库统计,不用词表(DR-218)。"""
+    names = [[t for t in _norm(str(x).split("__")[-1]).split("_") if t] for x in tables]
+    names = [n for n in names if len(n) > 1]
+    need = max(3, 0.3 * len(list(tables)))
+    heads, tails = Counter(n[0] for n in names), Counter(n[-1] for n in names)
+    return {t for t, c in heads.items() if c >= need}, {t for t, c in tails.items() if c >= need}
+
+
+def local_core(table, affixes):
+    """再剥掉本库公共首尾词元后的核心名;剥完为空时保留原名。"""
+    heads, tails = affixes
+    toks = [t for t in _norm(str(table or "").split("__")[-1]).split("_") if t]
+    if len(toks) > 1 and toks[0] in heads:
+        toks = toks[1:]
+    if len(toks) > 1 and toks[-1] in tails:
+        toks = toks[:-1]
+    return table_core("_".join(toks))
 
 
 def binding_score(name, table):
