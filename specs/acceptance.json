@@ -5775,6 +5775,36 @@
         "tests/unit/test_fanout_one_to_one_dr219.py::test_an_unreadable_schema_is_treated_as_one_to_many",
         "tests/unit/test_fanout_one_to_one_dr219.py::test_children_joined_directly_are_only_multiplied_by_a_repeating_side"
       ]
+    },
+    {
+      "id": "QACHECK-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问题要求占比、份额等比例时，查询取用的列名本身就含该词即视为已体现，不再要求做除法；其他情况仍要求比例计算。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_column_that_already_is_the_share_needs_no_division"
+      ]
+    },
+    {
+      "id": "QACHECK-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问题点到的对象只是另一个名称的一部分时（查询所用对象的多词名称全部出现在问题里，或该英文单词每次都紧跟另一个实词），意图核对只提示、不拦截；单独点名而查询未用到的对象仍判不一致。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_longer_object_name_wins_over_the_word_it_contains",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_word_that_only_modifies_another_noun_does_not_name_the_object"
+      ]
+    },
+    {
+      "id": "FANOUT-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "同一张表按同一列与自身的分组汇总关联、且至少一侧恰好按该列分组时，不要求跨表关联证据；两侧都会重复、列不同、表不同或分组更细时仍拦下，汇总值被明细重复后再聚合仍按扇出拦下。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_table_may_be_compared_with_its_own_group_summary",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_other_self_joins_still_need_evidence",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_the_group_value_is_still_repeated_by_its_members"
+      ]
     }
   ],
   "planned_requirements": []

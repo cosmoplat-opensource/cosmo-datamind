@@ -94,7 +94,9 @@ def _met(req: dict, sql: str) -> bool:
                 or re.search(rf"<=\s*{value}\b|<\s*{value + 1}\b", text) is not None)
     if kind == "distinct":
         return "DISTINCT" in upper or "GROUP BY" in upper
-    return "/" in text                                  # share
+    # DR-219 列本身就是占比(「市场份额」「全年占比」)时直接取用即可,不必再做一次除法
+    tree = None if "/" in text else _parse(text)
+    return "/" in text or (tree is not None and any(req["phrase"].lower() in c.name.lower() for c in tree.find_all(exp.Column)))
 
 
 _HINTS = {"year": "查询里没有这个年份", "month": "查询里没有这个年月",

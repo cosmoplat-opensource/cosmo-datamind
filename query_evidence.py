@@ -486,6 +486,19 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                 projected_keys = keys
                 keys = {(a, column(a, x), column(right, y)) for a, x, y in projected_keys}
                 valid = False
+                for a in {a for a, _x, _y in keys}:
+                    # DR-219: a table compared with its own per-group summary (each row vs. its group's average)
+                    # joins a column to itself, so no cross-table evidence is needed. One side must be grouped on
+                    # exactly the joined columns; otherwise it is a many-to-many self join and stays blocked.
+                    if aliases[a] != aliases[right] or any(x != y or not x for b, x, y in keys if b == a):
+                        continue
+                    mine = [(l, r) for b, l, r in projected_keys if b == a]
+                    left_one, right_one = _grouped_on(sources[a], {l for l, _ in mine}), _grouped_on(sources[right], {r for _, r in mine})
+                    if left_one or right_one:
+                        valid = True
+                        if not (left_one and right_one):
+                            owner = a if left_one else right
+                            bound_parents[owner] = aliases[owner]
                 for a, x, y in keys:
                     pair = (aliases[a], x, aliases[right], y)
                     # verify(pair):本体里没有的键对,由调用方在数据上核验(DR-217),通过时它负责补进 allowed / parents
