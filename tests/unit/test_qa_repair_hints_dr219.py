@@ -111,3 +111,16 @@ def test_the_lookup_is_bounded():
     assert C.locate_value("甲乙", [("t", f"c{i}") for i in range(9)], run) == ["t.c0", "t.c1", "t.c2"]
     calls.clear()
     assert C.locate_value("甲乙", [("t", f"c{i}") for i in range(9)], lambda s: calls.append(s), budget=4) == [] and len(calls) == 4
+
+
+def test_unselected_tables_are_listed_with_their_real_columns(library, monkeypatch):
+    others = {o["table"].lower(): o for o in ({"name": "c", "table": "city", "attrs": [{"col": "n"}]},
+                                               {"name": "h", "cn": "持仓", "table": "holding", "attrs": []},
+                                               {"name": "g", "table": "gone", "attrs": []})}
+    ir = {"relations": [{"source_concept": "h", "target_concept": "main"}, {"source_concept": "x", "target_concept": "y"}]}
+    named, rest = server._column_name_lines(others, ir, {"main"})
+    # 与已选表有关系的排在前面;列以库中实际为准(属性里只登记了 n);读不到列的只列表名
+    assert named == ["holding(持仓): fund_abbr, bond_abbr, amount", "city: city_name, n"] and rest == ["gone"]
+    monkeypatch.setattr(server, "_REST_COLUMNS_CHARS", 45)
+    named, rest = server._column_name_lines(others, ir, {"main"})
+    assert len(named) == 1 and named[0].startswith("holding") and rest == ["city", "gone"]

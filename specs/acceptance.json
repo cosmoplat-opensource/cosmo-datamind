@@ -5752,6 +5752,15 @@
         "tests/unit/test_qa_repair_hints_dr219.py::test_short_numeric_and_wildcard_values_are_not_looked_up",
         "tests/unit/test_qa_repair_hints_dr219.py::test_the_lookup_is_bounded"
       ]
+    },
+    {
+      "id": "QAHINT-03",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问数上下文给出未选中表的列名，以库中实际列为准，与已选表有关系的表优先，总长度有上限；放不下或读不到列的表只列表名。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_unselected_tables_are_listed_with_their_real_columns"
+      ]
     }
   ],
   "planned_requirements": []

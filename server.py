@@ -1873,6 +1873,35 @@ def _question_hits(question, col, cn):
     return sum(1 for g in grams if g in q)
 
 
+_REST_COLUMNS_CHARS = 6000             # 上下文里未选中表的列名总长度上限
+
+
+def _column_name_lines(others, ir, shown):
+    """未选中的表 → (带列名的行, 只列表名的条目)(DR-219)。
+
+    连接提示会经过这些表,只给表名时模型只能猜列名。列名按长度预算给出,与已选表有关系的表优先;放不下的只列表名。"""
+    linked = set()
+    for r in ir.get("relations") or []:
+        ends = {str(r.get("source_table") or r.get("source_concept") or "").lower(),
+                str(r.get("target_table") or r.get("target_concept") or "").lower()}
+        if ends & shown:
+            linked |= ends
+    by_name = {str(o.get("name") or "").lower(): t for t, o in others.items()}
+    linked |= {by_name[x] for x in linked if x in by_name}
+    named, rest, left = [], [], _REST_COLUMNS_CHARS
+    for t in sorted(others, key=lambda t: t not in linked)[:400]:
+        o = others[t]
+        title = f'{o["table"]}({o["cn"]})' if o.get("cn") else o["table"]
+        cols = _table_cols(o["table"]) or [a["col"] for a in o.get("attrs") or [] if a.get("col")]     # 以库中实际列为准
+        line = f"{title}: {', '.join(cols)}"
+        if cols and len(line) <= left:
+            named.append(line)
+            left -= len(line)
+        else:
+            rest.append(title)
+    return named, rest
+
+
 def _obj_cols_text(o, limit=30, question=""):
     """对象的列清单文本:优先本体自带 attrs(含中文名),缺失则回落到库里现读的列名。
     问题提到的列排在前面,不被列数上限截掉;低基数列附上库中实际取值(DR-077)。"""
@@ -2583,9 +2612,10 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     if _ar: lines.append(_ar)
     # DR-080 列出其余表名:召回不全时模型会编造表名;给出全部表名后,可先探查再用
     _shown = {(o.get("table") or "").lower() for o in picked}
-    _rest = [f'{o["table"]}({o.get("cn") or ""})' if o.get("cn") else o["table"]
-             for o in ir.get("objects", []) if o.get("table") and o["table"].lower() not in _shown]
-    _rest = list(dict.fromkeys(_rest))[:400]
+    _others = {o["table"].lower(): o for o in ir.get("objects", []) if o.get("table") and o["table"].lower() not in _shown}
+    _named, _rest = _column_name_lines(_others, ir, _shown)
+    if _named:
+        lines.append("库中其他表的列名(需要时可直接使用;不要引用这里没有的列):\n" + "\n".join(_named))
     if _rest:
         lines.append("库中其他表(未展开列;需要时先探查列与取值):" + "、".join(_rest))
     if _found:                                   # DR-080 问句里的取值在库中的出处,按此写筛选条件
