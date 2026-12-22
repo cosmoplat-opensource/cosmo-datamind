@@ -440,10 +440,12 @@ def relation_keys(child, parent, evidence):
             yield (parent, y, child, x), reverse
 
 
-def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None):
+def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None, single=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING.
     ``unverifiable(table)`` marks inputs that can never carry relation evidence (uploaded tables in
-    compatibility mode): a join touching one still needs an explicit key, but not an evidenced one."""
+    compatibility mode): a join touching one still needs an explicit key, but not an evidenced one.
+    ``single(table, column)`` tells whether a child key is declared unique: such a join is one-to-one
+    and does not repeat the parent row."""
     if not re.search(r"\bjoin\b|\bfrom\b[^;]*,", sql, re.I):
         return ""
     try:
@@ -511,7 +513,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     if parent:
                         owner, child = (right, a) if aliases[right] == parent else (a, right)
                         joined = {l if child == a else r for alias, l, r in projected_keys if alias == a}
-                        if not _grouped_on(sources[child], joined):
+                        child_key = pair[:2] if parents.get(pair) else pair[2:]
+                        if not (single and single(*child_key)) and not _grouped_on(sources[child], joined):
                             bound_parents[owner] = parent
                     if matched is not None:
                         matched.add(pair)

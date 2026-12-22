@@ -1433,6 +1433,32 @@ def _table_cols(table):
     return cols
 
 
+_UNIQUE_CACHE: dict = {}
+
+
+def _unique_columns(table):
+    """单独一列就受主键或唯一约束的列(小写)。按这样的列关联时,每个父行至多对应一行,不会放大父侧的合计(DR-219)。
+    只认数据库声明的约束;复合键、部分索引不算,读不到时返回空集(照旧按一对多处理)。"""
+    t, db_path = (table or "").lower(), _qa_db()
+    if not re.fullmatch(_SQL_IDENT, t):
+        return frozenset()
+    key = (db_path, t, _stat_sig(db_path, str(db_path) + "-wal"))
+    if key not in _UNIQUE_CACHE:
+        try:
+            with closing(ro_connect(db_path)) as con:
+                pk = [r[1].lower() for r in con.execute(f'PRAGMA table_info("{t}")') if r[5]]
+                out = set(pk) if len(pk) == 1 else set()
+                for r in con.execute(f'PRAGMA index_list("{t}")').fetchall():
+                    cols = [c[2] for c in con.execute("SELECT * FROM pragma_index_info(?)", (r[1],))]
+                    if r[2] and not r[4] and len(cols) == 1 and cols[0]:
+                        out.add(cols[0].lower())
+        except (sqlite3.Error, OSError):
+            return frozenset()
+        if len(_UNIQUE_CACHE) > 1024: _UNIQUE_CACHE.clear()
+        _UNIQUE_CACHE[key] = frozenset(out)
+    return _UNIQUE_CACHE[key]
+
+
 _VALUES_CACHE: dict = {}
 _KEYISH = re.compile(r"(^id$|_id$|_no$|_uuid$|_time$|_date$|^date$)")
 
@@ -2858,6 +2884,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
     if parsed:
         runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real, companions)
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
+    single_children: set = set()                 # (查询块, 子表别名):子表键有唯一约束,每个父行至多一行
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]
     # 连接条件不只写在 ON 后面:带括号的 ON、ON 里 AND 之后的第二个等式、逗号连接或 CROSS JOIN 配 WHERE,
@@ -2894,7 +2921,11 @@ def _validate_sql_ontology(sql, ir, strict=False):
         elif parent:
             # 哪一侧是父,看等式两边哪一列是父键;自关联(员工→上级)两侧是同一张表,不能按表名判断
             _pa, _ca_al = (b, a) if _a_is_child else (a, b)
-            joined_parents.setdefault(_blk, {}).setdefault(parent, set()).add(_pa)
+            _one = (ca if _a_is_child else cb) in _unique_columns(ta if _a_is_child else tb)
+            if _one:                             # DR-219 一对一:父侧不放大;但同一父行的其他子表仍会放大这张子表
+                single_children.add((_blk, _ca_al))
+            else:
+                joined_parents.setdefault(_blk, {}).setdefault(parent, set()).add(_pa)
             # DR-130 按别名记下「子 → 父」:同一个父表别名下挂了两个子表别名时,子表的行会互相放大
             # 子表取本条等式解析出的表:同一个别名在别的查询块里可能指向另一张表
             child_edges.setdefault(_blk, {}).setdefault(_pa, {})[_ca_al] = (ta if _a_is_child else tb, parent)
@@ -2903,7 +2934,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
             _common = sorted({p for (t1, c1, p, _pk) in parents if (t1, c1) == (ta, ca)}
                              & {p for (t1, c1, p, _pk) in parents if (t1, c1) == (tb, cb)})
             if _common:
-                many_to_many.setdefault(_blk, []).append((a, ta, b, tb, ca, _common[0]))
+                many_to_many.setdefault(_blk, []).append((a, ta, b, tb, (ca, cb), _common[0]))
         _sc = scopes.get((ta, ca, tb, cb))
         if _sc:
             # 键按租户 / 字典分组复用:只按编号关联会把不同租户(工厂、企业)的同号记录串在一起
@@ -2951,15 +2982,20 @@ def _validate_sql_ontology(sql, ir, strict=False):
         jp, kids_of = joined_parents.get(blk) or {}, child_edges.get(blk) or {}
         multiplied = {}                          # 别名 → (这张表, 让它重复的另一张表, 共同的父表, 是否多对多)
         for _pa, kids in kids_of.items():
-            if len(kids) > 1:
-                for al, (t, p) in kids.items():
-                    multiplied[al] = (t, next(t2 for a2, (t2, _p2) in sorted(kids.items()) if a2 != al), p, False)
+            for al, (t, p) in kids.items():
+                other = next((t2 for a2, (t2, _p2) in sorted(kids.items())
+                              if a2 != al and (blk, a2) not in single_children), None)
+                if other:
+                    multiplied[al] = (t, other, p, False)
         for a, ta, b, tb, _key, p in many_to_many.get(blk) or []:
-            multiplied.setdefault(a, (ta, tb, p, True)); multiplied.setdefault(b, (tb, ta, p, True))
+            if _key[1] not in _unique_columns(tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
+                multiplied.setdefault(a, (ta, tb, p, True))
+            if _key[0] not in _unique_columns(ta):
+                multiplied.setdefault(b, (tb, ta, p, True))
         if not (jp or multiplied) or re.match(r"distinct\b", args, re.I):
             continue
         if args == "*":
-            if fn == "count" and multiplied:
+            if fn == "count" and len(multiplied) > 1:
                 t, other, p, m2m = sorted(multiplied.values())[0]
                 return False, (f"扇出风险:COUNT(*) 数的是 {t} 与 {other} 两张表的行两两组合的个数,"
                                f"不是任何一张表的行数(已拦截);要数哪张表就写 COUNT(DISTINCT 那张表的主键)")
@@ -2999,6 +3035,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
         # 上传表不会有本体关系证据:兼容模式下与上传表的关联只要求写出连接键,严格模式仍须有证据
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents,
                                               unverifiable=None if strict else (lambda t: t.startswith("up.")),
+                                              single=lambda table, column: column in _unique_columns(table),
                                               verify=lambda pair: bool(runtime_join.augment([pair], relkeys, parents, _qa_db(), real)))
         if problem:
             return False, problem

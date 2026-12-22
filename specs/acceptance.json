@@ -5761,6 +5761,20 @@
       "tests": [
         "tests/unit/test_qa_repair_hints_dr219.py::test_unselected_tables_are_listed_with_their_real_columns"
       ]
+    },
+    {
+      "id": "FANOUT-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "子表键单列受主键或唯一约束时按一对一处理，不因此拦下父侧的合计；同一父表下另有一对多子表时，父侧与这张一对一子表的合计仍拦下；复合键、部分索引、没有约束或读不到结构时照旧按一对多处理。",
+      "tests": [
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_a_parent_total_over_a_one_to_one_child_passes",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_several_one_to_one_children_pass_together",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_children_without_a_single_column_constraint_are_still_blocked",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_a_one_to_one_child_is_still_multiplied_by_a_sibling",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_an_unreadable_schema_is_treated_as_one_to_many",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_children_joined_directly_are_only_multiplied_by_a_repeating_side"
+      ]
     }
   ],
   "planned_requirements": []
