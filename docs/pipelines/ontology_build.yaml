@@ -157,9 +157,9 @@ nodes:
 
   - id: data_grounding
     type: optional_llm_proposal
-    code: "server.py:_data_grounding / data_grounding.py:profile_db / evidence_groundings / value_groundings / name_objects"
-    desc: 取值画像；业务问题口径说明里的「用语 → 列」经数据核验后保留；按取值反查所在列；代码名或空泛名的表与列由模型起候选名，理由须在该表数据里找到；名称不透明时概念步骤改用画像摘要，未通过核验的概念带原因重提(至多 2 轮)
-    sse_steps: [data_grounding]
+    code: "server.py:_data_grounding / data_grounding.py:profile_db / evidence_groundings / value_groundings / name_objects / name_columns"
+    desc: 取值画像；业务问题口径说明里的「用语 → 列」经数据核验后保留；按取值反查所在列；代码名或空泛名的表与列由模型起候选名，理由须在该表数据里找到；名称不透明时概念步骤改用画像摘要，未通过核验的概念带原因重提(至多 2 轮)；没有中文名和字段文档的列由模型补候选含义(DR-219)，同表重名不采用
+    sse_steps: [data_grounding, column_meaning]
 
   - id: workload_concepts
     type: optional_llm_proposal

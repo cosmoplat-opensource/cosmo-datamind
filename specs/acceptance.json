@@ -5700,6 +5700,54 @@
         "tests/unit/test_relation_recall_dr218.py::test_hint_names_the_association_table_when_siblings_share_a_parent",
         "tests/unit/test_relation_recall_dr218.py::test_no_association_hint_without_a_proven_association_table"
       ]
+    },
+    {
+      "id": "COLMEAN-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "构建时给没有中文名、没有字段文档且列名不含中文的列补候选中文名，标 cn_status 为 candidate、cn_source 为 model；已有名称不覆盖，问数时数据字典的名称优先，同表两列含义相同时都不采用，模型不可用或超时保持为空；有数据的表优先，可用 DATAMIND_COLUMN_MEANING=0 关闭。",
+      "tests": [
+        "tests/unit/test_column_meaning_dr219.py::test_columns_without_names_get_candidate_meanings",
+        "tests/unit/test_column_meaning_dr219.py::test_two_columns_with_the_same_meaning_are_both_left_out",
+        "tests/unit/test_column_meaning_dr219.py::test_duplicates_are_found_across_batches_and_a_name_is_never_overwritten",
+        "tests/unit/test_column_meaning_dr219.py::test_unusable_replies_and_cancellation_change_nothing",
+        "tests/unit/test_column_meaning_dr219.py::test_tables_with_rows_are_named_first",
+        "tests/unit/test_column_meaning_dr219.py::test_the_build_step_can_be_switched_off",
+        "tests/unit/test_column_meaning_dr219.py::test_dictionary_names_take_precedence_over_a_candidate"
+      ]
+    },
+    {
+      "id": "COLMEAN-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "补列含义时，取值超过 20 种的列只发送种数、数值范围或文本长度，不发送具体取值。",
+      "tests": [
+        "tests/unit/test_column_meaning_dr219.py::test_only_low_cardinality_values_are_sent"
+      ]
+    },
+    {
+      "id": "QAHINT-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "查询引用的字段在所用的表里存在、但当前位置引用不到时，提示说明取不到的原因和改法，不写成字段不存在；确实不存在时仍提示最接近的名称。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_field_that_exists_but_is_out_of_reach_is_described_as_such",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_truly_missing_field_keeps_the_closest_names"
+      ]
+    },
+    {
+      "id": "QAHINT-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "单个条件没有命中时，指出条件值实际存在的列，同表优先；查找限定在所选范围内，不扫描超过 20 万行的表和视图，列数和结果数有上限，单字、数字和含通配符的值不查找。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_empty_filter_points_to_the_column_that_holds_the_value",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_value_is_also_looked_up_in_other_tables_of_the_ontology",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_lookup_stays_inside_the_selected_tables",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_large_tables_views_and_unreadable_databases_are_not_scanned",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_short_numeric_and_wildcard_values_are_not_looked_up",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_lookup_is_bounded"
+      ]
     }
   ],
   "planned_requirements": []

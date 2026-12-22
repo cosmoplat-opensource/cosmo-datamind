@@ -1884,7 +1884,11 @@ def _obj_cols_text(o, limit=30, question=""):
     def _label(col, cn):
         desc = str((ext.get(col.lower()) or {}).get("desc") or "").strip()
         return cn or desc[:80]
-    cols = [(a["col"], _label(a["col"], a.get("cn") or dict_cn.get(a["col"].lower(), ""))) for a in attrs] or \
+    def _attr_cn(a):
+        # DR-219 模型补的候选含义排在正式名称之后:先用人工或字典给的名称,都没有时才用候选
+        known, guess = dict_cn.get(a["col"].lower(), ""), a.get("cn")
+        return (_label(a["col"], known) or guess) if a.get("cn_source") == "model" else _label(a["col"], guess or known)
+    cols = [(a["col"], _attr_cn(a)) for a in attrs] or \
         [(c, _label(c, dict_cn.get(c.lower(), ""))) for c in _table_cols(o.get("table"))]
     vals_of = {col: None if _KEYISH.search(col.lower()) else _col_values(o.get("table"), col) for col, _cn in cols}
     def _rank(c):
@@ -3066,7 +3070,11 @@ def _qa_missing_reference(sql, error):
     token = next((word for word in re.findall(r"[\w$]+", sql) if word.casefold() == name), "")
     if not token:
         return f"查询引用的{label}不存在。"
-    near = qa_submit_checks.closest(token, _qa_known_names(sql, label))      # DR-214
+    known = _qa_known_names(sql, label)
+    if label == "字段" and name in {k.casefold() for k in known}:             # DR-219 字段存在,只是所在位置取不到
+        return (f"查询里的字段“{token}”在它出现的位置取不到:所用的表里有这个字段,但这一处引用的表别名没有它,"
+                "或内层查询没有把它选出来。请改用拥有该字段的表的别名,或在内层查询的结果列里加上它。")
+    near = qa_submit_checks.closest(token, known)      # DR-214
     hint = "最接近的有:" + "、".join(near) + "。" if near else ""
     return f"查询引用的{label}“{token}”不存在。" + hint
 
@@ -3554,7 +3562,31 @@ def _probe_runner(clean=None, scope=None, gate=None):
     return run
 
 
-def _filter_probe(sql, clean=None, scope=None, gate=None):
+_VALUE_LOOKUP_ROWS = 200_000          # 超过这个行数的表不逐列查找条件值
+
+
+def _text_columns(ir):
+    """本体里各表的文本列 → [(表, 列)],供空结果时查找条件值实际存在哪一列(DR-219)。大表不逐列扫描。"""
+    out = []
+    try:
+        with closing(ro_connect(_qa_db())) as con:
+            for o in (ir or {}).get("objects") or []:
+                t = str(o.get("table") or "")
+                if not re.fullmatch(_SQL_IDENT, t):
+                    continue
+                try:
+                    if (con.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] or 0) > _VALUE_LOOKUP_ROWS:
+                        continue
+                except sqlite3.Error:                     # 视图、无 rowid 表或已不存在的表:估不出大小就不查
+                    continue
+                out += [(t, a["col"]) for a in o.get("attrs") or []
+                        if a.get("col") and re.search(r"char|text|clob|string|^$", str(a.get("type") or ""), re.I)]
+    except (sqlite3.Error, OSError):
+        return []
+    return out
+
+
+def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
     """查询没有结果时逐个核对过滤条件(DR-214)。探查同样只读、限定范围、经过执行闸;失败的探查不下结论。"""
     def rows(probe):
         if not sql_is_readonly(probe) or (scope is not None and not scope(probe)[0]):
@@ -3566,7 +3598,7 @@ def _filter_probe(sql, clean=None, scope=None, gate=None):
         except Exception:                                        # noqa: BLE001
             return None
     try:
-        return qa_submit_checks.probe_empty_filters(sql, rows)
+        return qa_submit_checks.probe_empty_filters(sql, rows, columns=_text_columns(ir))
     except Exception:                                            # noqa: BLE001
         _LOG.debug("过滤条件核对失败", exc_info=True)
         return []
@@ -7423,7 +7455,7 @@ def _chat_impl():
         # DR-214 确定性核对:问题写明的要求是否体现;没有结果(或汇总全为空)时逐个核对过滤条件
         hints = qa_submit_checks.unmet(review.requirements, sql)
         if data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql)):
-            found = _filter_probe(sql, clean_rules, review.scope, gate)
+            found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)
             if found:
                 steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
             hints += found
@@ -7661,7 +7693,7 @@ def chat_stream():
                 nrow = len(data["rows"])
                 yield push("exec_sql", True, f"[{idx}] 执行查询 → {nrow} 行 × {len(data['columns'])} 列")
                 if not nrow or qa_submit_checks.aggregate_found_nothing(data["rows"], sql):
-                    found = _filter_probe(sql, clean_rules, review.scope, gate)     # DR-214
+                    found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)     # DR-214
                     if found:
                         yield push("filter_probe", False, f"[{idx}] " + " ".join(found)[:400])
                 for _st in _clean_steps(data):
@@ -11987,6 +12019,8 @@ def _data_grounding(db, ir, workload, ask=None, deadline=None, cancel=None):
         con.close()
     ask = ask or (lambda prompt: _concept_ask(prompt, deadline, cancel))
     naming = data_grounding.name_objects(ir, prof, eg["groundings"], vg, ask, llm_json.extract, should_stop=stop)
+    if os.environ.get("DATAMIND_COLUMN_MEANING", "1") != "0":                 # DR-219
+        naming["meanings"] = data_grounding.name_columns(ir, prof, ask, llm_json.extract, should_stop=stop)
     ir["term_groundings"] = {"evidence": eg["groundings"], "value": vg, "rejected": eg["rejected"][:200],
                              "naming_rejected": naming["rejected"][:200]}
     labels = data_grounding.labels_of(ir)
@@ -12630,6 +12664,10 @@ def build_inquire():
                        f"按数据核对用语与命名 · 口径说明里的用语 → 列 {len(_grounded['groundings'])} 条(数据核验)· 取值反查 {len(_grounded['values'])} 条 · "
                        f"候选名:表 {_gn['tables_named']}/{_gn['tables_considered']}、列 {_gn['columns_named']} · "
                        f"理由在数据里找不到而未采用 {len(_gn['rejected'])} 条")
+            _gm = _gn.get("meanings") or {}
+            if _gm.get("columns_considered"):
+                yield push("column_meaning", True, f"列含义 · {_gm['columns_named']}/{_gm['columns_considered']} 列补上候选中文名(待审)· "
+                                                   f"同表重名未采用 {_gm['ambiguous']} 列")
         except Exception as exc:                 # noqa: BLE001
             yield push("data_grounding", False, f"按数据核对用语与命名未完成:{type(exc).__name__};不影响关系产物")
         _gbrief, _grepair = _concept_inputs(_grounded)
