@@ -1166,7 +1166,7 @@ def _live_filter_ok(sql, alias, spec):
     return True
 
 
-def _join_hints(ir, tables, pairs=None):
+def _join_hints(ir, tables, pairs=None, limit=12):
     """选中表之间的本体关系 → JOIN 提示行(⋈ 前缀;沿本体关系召回的实现)。
     只给 verified/asserted(人审断言)关系;键取关系证据里的 child_key/parent_key。
 
@@ -1179,7 +1179,12 @@ def _join_hints(ir, tables, pairs=None):
     rels, sk, tk = _rels(ir)
     o2t = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
     out = []
-    for l in rels:
+    # DR-220 条数有上限时,先给排在前面(与问题更相关)的表之间的关系
+    rank = {str(t).lower(): i for i, t in reversed(list(enumerate(tables))) if t}
+
+    def order(l):
+        return max(rank.get(str(o2t.get(l.get(k)) or "").lower(), len(rank)) for k in (sk, tk))
+    for l in sorted(rels, key=order):
         if not cq_check.relation_is_strong(l): continue
         st, tt = o2t.get(l.get(sk)), o2t.get(l.get(tk))
         if not st or not tt or st.lower() not in tl or tt.lower() not in tl: continue
@@ -1205,10 +1210,10 @@ def _join_hints(ir, tables, pairs=None):
                           "status": l.get("status"), "key": key, "hop": 1,
                           "key_src": ksrc, "has_key": bool(ck and pk and not bad),
                           "dropped_key": (f"{ck}↔{pk}" if bad else "")})
-        if len(out) >= 12: break
+        if len(out) >= limit: break
     # 两跳路径召回(DR-022):选中表间无直接关系、但经一张中间表可达 → 给出完整 JOIN 链。
     # 「累计产量最高的产线」这类跨两跳聚合,缺路径提示时引擎最易自造错误 JOIN。
-    if len(out) < 12:
+    if len(out) < limit:
         adj = {}                                     # table → [(邻表, 本端键, 邻端键)]
         for l in rels:
             if not cq_check.relation_is_strong(l): continue
@@ -1454,11 +1459,13 @@ def _unique_columns(table):
                         out.add(cols[0].lower())
         except (sqlite3.Error, OSError):
             return frozenset()
-        if len(_UNIQUE_CACHE) > 1024: _UNIQUE_CACHE.clear()
+        if len(_UNIQUE_CACHE) > _COLUMN_CACHE_MAX: _UNIQUE_CACHE.clear()
         _UNIQUE_CACHE[key] = frozenset(out)
     return _UNIQUE_CACHE[key]
 
 
+# DR-220 按列缓存的条目上限:须大于一个大库的总列数,否则每次提问都会清空重来,反复全表扫描
+_COLUMN_CACHE_MAX = 32768
 _VALUES_CACHE: dict = {}
 _KEYISH = re.compile(r"(^id$|_id$|_no$|_uuid$|_time$|_date$|^date$)")
 
@@ -1485,7 +1492,7 @@ def _col_values(table, col, cap=10):
     except Exception:
         return None
     ok = 0 < len(vals) <= cap and all(isinstance(v, (str, int)) and not isinstance(v, bool) and len(str(v)) <= 24 for v in vals)
-    if len(_VALUES_CACHE) > 1024: _VALUES_CACHE.clear()
+    if len(_VALUES_CACHE) > _COLUMN_CACHE_MAX: _VALUES_CACHE.clear()
     _VALUES_CACHE[key] = [str(v) for v in sorted(vals, key=str)] if ok else None
     return _VALUES_CACHE[key]
 
@@ -1502,7 +1509,7 @@ def _null_ratio(table, col, sample=20000):
     sig = _stat_sig(db_path, str(db_path) + "-wal")
     key = (db_path, t, col, sample, sig)
     if key not in _NULL_CACHE:
-        if len(_NULL_CACHE) > 1024:
+        if len(_NULL_CACHE) > _COLUMN_CACHE_MAX:
             _NULL_CACHE.clear()
         try:
             con = ro_connect(db_path)
@@ -1570,7 +1577,7 @@ def _dict_cn(table):
     db_path, t = (UPLOAD_DB, raw[3:]) if raw.startswith("up.") else (_qa_db(), raw)   # 本体来自登记数据源时读该库
     key = (db_path, t, _stat_sig(db_path, str(db_path) + "-wal"))
     if key not in _DICT_CN_CACHE:
-        if len(_DICT_CN_CACHE) > 1024: _DICT_CN_CACHE.clear()
+        if len(_DICT_CN_CACHE) > _COLUMN_CACHE_MAX: _DICT_CN_CACHE.clear()
         out = {}
         try:
             con = ro_connect(db_path)
@@ -1876,7 +1883,7 @@ def _col_sample(table, col):
         return ""
     key = (db_path, t, col, _stat_sig(db_path, str(db_path) + "-wal"))
     if key not in _SAMPLE_CACHE:
-        if len(_SAMPLE_CACHE) > 1024: _SAMPLE_CACHE.clear()
+        if len(_SAMPLE_CACHE) > _COLUMN_CACHE_MAX: _SAMPLE_CACHE.clear()
         try:
             con = ro_connect(db_path)
             try:
@@ -1897,6 +1904,16 @@ def _question_hits(question, col, cn):
     cn = cn or ""
     grams = {cn[i:i + 2] for i in range(len(cn) - 1)} | {w for w in (col or "").lower().split("_") if len(w) >= 3}
     return sum(1 for g in grams if g in q)
+
+
+_CONTEXT_FILL_SECS = 3                 # 补齐表说明的时间上限:首次读大表的列取值较慢,读过即有缓存
+_CONTEXT_JOIN_HINTS = 40               # 展开的表之间关联提示的条数上限(DR-220)
+_CONTEXT_TABLE_CHARS = 16000           # 展开表说明的总长度预算(DR-220);按相关度选中的表不受它限制
+
+
+def _name_words(text):
+    """文本里的英文词(小写,拆下划线和驼峰,单复数归一),至少 3 个字母。"""
+    return {w for w in intent_check.name_words(text) if len(w) >= 3}
 
 
 _REST_COLUMNS_CHARS = 6000             # 上下文里未选中表的列名总长度上限
@@ -1928,6 +1945,9 @@ def _column_name_lines(others, ir, shown):
     return named, rest
 
 
+_WIDE_TABLE_CHARS = 4000               # 宽表超出列数上限部分的列名总长度(DR-220)
+
+
 def _obj_cols_text(o, limit=30, question=""):
     """对象的列清单文本:优先本体自带 attrs(含中文名),缺失则回落到库里现读的列名。
     问题提到的列排在前面,不被列数上限截掉;低基数列附上库中实际取值(DR-077)。"""
@@ -1946,11 +1966,13 @@ def _obj_cols_text(o, limit=30, question=""):
     cols = [(a["col"], _attr_cn(a)) for a in attrs] or \
         [(c, _label(c, dict_cn.get(c.lower(), ""))) for c in _table_cols(o.get("table"))]
     vals_of = {col: None if _KEYISH.search(col.lower()) else _col_values(o.get("table"), col) for col, _cn in cols}
+    said = _name_words(question) - intent_check.FUNCTION_WORDS
     def _rank(c):
         # 问题说出了列的某个取值(「缺勤」之于出勤结果、「已完成」之于工单状态)也算提到该列,权重高于名称片段
         named = sum(2 for v in (vals_of[c[0]] or []) if len(v) >= 2 and v.lower() in (question or "").lower())
-        return -(_question_hits(question, c[0], c[1]) + named)
-    cols = sorted(cols, key=_rank)[:limit]                    # 稳定排序:同分保持原列序
+        return -(_question_hits(question, c[0], c[1]) + named + len(said & _name_words(c[0])))
+    ranked = sorted(cols, key=_rank)                          # 稳定排序:同分保持原列序
+    cols, rest = ranked[:limit], [c for c, _cn in ranked[limit:]]
     out = []
     for col, cn in cols:
         vals = vals_of[col]
@@ -1969,6 +1991,14 @@ def _obj_cols_text(o, limit=30, question=""):
             hint = f"取值示例:{ex}" if ex else ""
         out.append(f"{col}({cn}{';' if cn and hint else ''}{hint})" if (cn or hint) or attrs else col)
     text = ", ".join(out)
+    if rest:                                          # DR-220 超出上限的列也要让模型知道存在,只给列名
+        names, size = [], 0
+        for col in rest:
+            size += len(col) + 2
+            if size > _WIDE_TABLE_CHARS:
+                break
+            names.append(col)
+        text += f"\n  其余列({len(rest)} 列,仅列名): {', '.join(names)}" + ("…" if len(names) < len(rest) else "")
     cat = o.get("catalog") or {}
     if cat.get("entries"):
         words = set(re.findall(r"[a-z]{3,}", (question or "").lower()))
@@ -2428,7 +2458,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             hits = [x for x in [c.get('name'), *(c.get('aliases') or [])]
                     if isinstance(x, str) and x and x.casefold() in question.casefold()]
             semantic_hits.setdefault(c['table'].lower(), []).extend(hits or [c['name']])
-    def table_context(picked, degree):
+    def table_lines(picked, degree):
         lines = []
         for obj in picked:
             cols = _obj_cols_text(obj, question=question)
@@ -2436,13 +2466,16 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             count = degree.get(obj.get("name"), 0)
             master = f",主数据·被 {count} 条已验证关系引用" if count >= 5 else ""
             lines.append(f'表 {obj["table"]}({obj.get("cn","")}{",业务别称:" + aliases if aliases else ""}{master}): {cols}')
+        return lines
+
+    def join_lines(picked):
         pairs = [] if trace is not None else None
-        hints = _join_hints(ir, [o.get("table") for o in picked], pairs=pairs)
+        hints = _join_hints(ir, [o.get("table") for o in picked], pairs=pairs, limit=_CONTEXT_JOIN_HINTS)
         if trace is not None:
             trace["relations"] = pairs
         if hints:
-            lines.append("表间关系(本体已验证,JOIN 优先用这些键):\n" + "\n".join(hints))
-        return lines
+            return ["表间关系(本体已验证,JOIN 优先用这些键):\n" + "\n".join(hints)]
+        return []
 
     def add_semantics(lines, picked):
         tables = [o["table"] for o in picked]
@@ -2493,7 +2526,9 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
                 mets.append({"name": m.get("name"), "table": m.get("table"), "col": m.get("value_col"), "layer": k,
                              "unit": m.get("unit") or "", "status": m.get("status") or "",
                              "caliber": metric_contract.describe(m) if metric_contract.is_contract(m) else ""})
-    kws = [w for w in re.split(r"[,，。？?\s]+", question) if w]
+    # DR-220 英文按整词匹配:原先区分大小写按子串找,「the」会命中 other、weather,「Claims」却对不上 claim
+    kws = [w for w in re.split(r"[,，。？?\s]+", question) if w and not re.fullmatch(r"[A-Za-z][A-Za-z'’\-.;:!()\"]*", w)]
+    said = _name_words(question) - intent_check.FUNCTION_WORDS
     expansions = _term_expansions(question)
     kws.extend(expansions)
     if trace is not None:
@@ -2513,7 +2548,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
                 if toks is None: toks = set(re.split(r"[^0-9A-Za-z]+", txt.lower())) - {""}
                 if w.lower() in toks: out.append(w)
             elif w in txt: out.append(w)
-        return out
+        return out + sorted((said & _name_words(txt)) - set(out)) if said else out
     def score(txt): return len(hits_of(txt))
     def cn_hits(*groups):
         """在连续的中文问句中查找本体名称、别名和字段名，排除单字匹配。"""
@@ -2542,7 +2577,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             _trace_objs(trace, picked, "数据源限定")
             if trace is not None:
                 trace["scoped"] = True
-            return add_semantics(table_context(picked, {}), picked)
+            return add_semantics(table_lines(picked, {}) + join_lines(picked), picked)
         if trace is not None:
             trace["focus_miss"] = len(ft)             # 点选的表在本体里一张都没有 → 转打分召回,不静默当作已限定
     tabs, hmap = [], {}
@@ -2560,8 +2595,8 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     for _i, o in enumerate([x for x in ir.get("objects", []) if x.get("table")]):
         # DR-027:别名并入评分语料——业务用语("产量")与表名中文("生产日汇总")常常不同,
         # 不认别名会让问数召回不到正确的表,进而生成查错表的 SQL
-        blob = ((o.get("cn") or "") + (o.get("table") or "") + "".join(o.get("aliases") or [])
-                + " ".join((a.get("cn") or "") + (a.get("col") or "") for a in o.get("attrs", [])))
+        blob = (" ".join([o.get("cn") or "", o.get("table") or "", *(o.get("aliases") or [])]) + " "
+                + " ".join((a.get("cn") or "") + " " + (a.get("col") or "") for a in o.get("attrs", [])))
         hs = hits_of(blob)
         cn_hs = [h for h in obj_cn_hits(o) if h not in hs]   # 中文走反向匹配,见 cn_hits
         # DR-071 两字中心词:「设备告警」的中心词「告警」出现在问句里即命中(泛化中心词除外),权重高于片段命中
@@ -2633,7 +2668,25 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     have.update((o.get("table") or "").lower() for o in extras)
     picked += extras
     _trace_objs(trace, extras, "沿本体关系召回", hmap)
-    lines = table_context(picked, _deg)
+    lines = table_lines(picked, _deg)
+    # DR-220 名额之外按长度预算补齐:库不大时没有理由只展开十来张表,漏掉的表模型看不到取值和含义
+    left = _CONTEXT_TABLE_CHARS - sum(map(len, lines))
+    more, misses, stop_at = [], 0, time.monotonic() + _CONTEXT_FILL_SECS
+    for _s, o in tabs:
+        if left <= 0 or misses >= 3 or time.monotonic() > stop_at:   # 连续放不下就停:数千张表的库不必逐张生成说明
+            break
+        if (o.get("table") or "").lower() in have:
+            continue
+        have.add(o["table"].lower())
+        _line = table_lines([o], _deg)[0]
+        if len(_line) <= left:
+            left -= len(_line)
+            more.append(o)
+            lines.append(_line)
+        else:
+            misses += 1
+    picked += more                                  # 补齐的表不记入召回依据:它们不是因为与问题相关才入选
+    lines += join_lines(picked)                     # 关联提示覆盖所有展开的表,补齐的表也要知道怎么连
     _ar = _arithmetic_lines(ir, [o.get("table") for o in picked])
     if _ar: lines.append(_ar)
     # DR-080 列出其余表名:召回不全时模型会编造表名;给出全部表名后,可先探查再用
@@ -3552,6 +3605,13 @@ _EXACT_RULES = ("只输出 1 个分析,直接回答问题本身;SELECT 只包含
                 "问题后附有定义说明(如 Evidence)时,按说明给出的字段、取值与计算式写 SQL,不改用含义相近的现成列;")
 
 
+# DR-220 缺数据时的出口:没有这条时模型只能交 SQL,会拿含义不同的列改名顶替
+_UNAVAILABLE_RULE = ('\n问题所问的属性、指标或条件在上面的表和列中没有对应数据时,只输出 {"analyses":[],"unavailable":"缺少什么数据"};'
+                     '不要用含义不同的列代替,也不要给别的列改名顶替,不要去掉无法满足的条件后照常作答。'
+                     '名称不同但含义相同、是缩写或译名、能由已有列计算或关联得出的,都算有对应数据,应照常作答;'
+                     '条件的取值查不到不算缺数据。')
+
+
 MAX_PROBE_ROUNDS = 2
 _PROBE_RULE = ('\n如需先查看取值、确认字段含义或试运行,可先只输出 {"probes":[{"why":"…","sql":"SELECT …"}]}'
                '(每轮最多 3 条只读查询,每条只返回前 20 行),看到探查结果后再输出 analyses;'
@@ -3594,6 +3654,7 @@ def agent_sql_plan(question, context, steps, probe_runner=None):
     _variant = _PLAN_VARIANT.get()
     if _variant == "decompose":
         prompt += "\n先在 note 中逐项写出:需要的表与列、筛选条件(含库中的实际取值)、聚合方式与返回的列,再写 SQL。"
+    prompt += _UNAVAILABLE_RULE
     if probe_runner is None:
         return _plan_once(prompt, steps)
     prompt += _PROBE_RULE
@@ -3612,7 +3673,7 @@ def agent_sql_plan(question, context, steps, probe_runner=None):
         steps.append({"step": "probe", "ok": True, "info": f"探查数据 · 第 {rnd + 1} 轮 {len(probes)} 条只读查询"})
         p = prompt + "\n\n[探查结果]\n" + "\n\n".join(observations)
         if rnd + 1 == MAX_PROBE_ROUNDS:
-            p += "\n探查次数已用完,现在必须输出 analyses。"
+            p += "\n探查次数已用完,现在必须输出 analyses;确认缺少所需数据时输出 unavailable。"
         plan = _plan_once(p, steps)
     return plan
 
@@ -3692,6 +3753,14 @@ def _requirement_caveat(requirements, sqls):
     return "\n\n注意:问题写明了" + "、".join(f"「{r['phrase']}」" for r in left) + ",查询里没有看到对应的条件,请核对结果是否符合这项要求。"
 
 
+def _execution_reason(exc):
+    """查询执行失败的具体原因,供模型改写(DR-220)。只说「执行失败」时模型无从改起。"""
+    text = re.sub(r"\s+", " ", _strip_paths(exc))[:200]
+    if "interrupted" in text.lower() or isinstance(exc, TimeoutError):
+        return text + "(执行超时:不要对每一行重复执行子查询,先分组汇总再关联,或改用窗口函数)"
+    return text or type(exc).__name__
+
+
 def _verify_answer(question, ctx, sql, data):
     """按执行结果核对一次:结果是否直接回答问题、是否多带了列、是否为空。返回改写后的 SQL 或 None(DR-080)。"""
     cols = data.get("columns") or []
@@ -3701,7 +3770,7 @@ def _verify_answer(question, ctx, sql, data):
             f"结果列: {cols}\n行数: {len(rows)}{'(至少)' if len(rows) >= 500 else ''}\n前 5 行:\n{sample or '(空)'}")
     if data.get("hints"):                         # DR-214 确定性核对的发现:未体现的要求、查不到的过滤条件
         seen += "\n核对发现:\n" + "\n".join("- " + h for h in data["hints"])
-    prompt = (f"问题: {question}\n可用表结构:\n{ctx[:12000]}\n\n已执行的 SQL:\n{sql}\n{seen}\n\n"
+    prompt = (f"问题: {question}\n可用表结构:\n{ctx}\n\n已执行的 SQL:\n{sql}\n{seen}\n\n"
               "逐项核对:①结果是否直接回答了问题;②SELECT 是否只包含问题要求返回的列(排序、筛选、计算用的列不应出现);"
               "③结果为空或明显不合理时,条件、取值或表是否用错;④核对发现列出的问题是否已改正。"
               "查不到数据时如实返回空结果,不要改成写死的常量。全部满足时只输出 {\"ok\": true};"
@@ -7529,18 +7598,20 @@ def _chat_impl():
             steps.append({"step": "exec_sql", "ok": True, "info": f'{a.get("title","")} → {len(data["rows"])}行'})
         except QAContractError as exc:
             return jsonify(gate.failure(exc)), 409
-        except Exception:
-            err = review.execution_failure(a.get("title", ""))
-            steps.append({"step": "exec_sql", "ok": False, "info": err})
+        except Exception as exc:
+            steps.append({"step": "exec_sql", "ok": False, "info": review.execution_failure(a.get("title", ""))})
+            err = _execution_reason(exc)          # 原因只交给模型改写,不展示给使用者
         # DR-214 确定性核对:问题写明的要求是否体现;没有结果(或汇总全为空)时逐个核对过滤条件
         hints = qa_submit_checks.unmet(review.requirements, sql)
-        if data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql)):
+        nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
+        if nothing:
             found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)
             if found:
                 steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
             hints += found
-        # DR-080 按结果核对:精确作答每次核对;报告式只在出错、空结果或核对有发现时核对。改写后照样过本体约束校验
-        if review.engine_plan and (exact or err or hints or (data is not None and not data["rows"])):
+        # DR-080 按结果核对:只在出错、查不到数据或核对有发现时让模型改写,改写后照样过本体约束校验。
+        # DR-220 精确作答原先每次都核对;结果正常又没有发现时,改写把对的改错多于把错的改对
+        if review.engine_plan and (err or hints or nothing):
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
             if hints:
                 _seen = {**_seen, "hints": hints}

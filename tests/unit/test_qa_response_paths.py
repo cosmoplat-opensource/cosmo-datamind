@@ -133,6 +133,7 @@ def test_answer_revision_must_pass_validation(planned, monkeypatch, repair):
     planned("SELECT COUNT(*) AS n FROM fact_sales_order")
     monkeypatch.setattr(server, "_verify_answer", lambda *a: repair)
     monkeypatch.setattr(server, "_checked_plan_sql", lambda q, sql, *a, **kw: (sql != "invalid", "rejected"))
+    monkeypatch.setattr(server.qa_submit_checks, "aggregate_found_nothing", lambda *a: True)   # 查不到数据时才核对(DR-220)
     reply = chat(answer_style="exact")
     if "invalid_table" in repair:
         assert reply.status_code == 409 and "error" in reply.json
@@ -185,7 +186,7 @@ def test_stream_rejects_unavailable_ontology_and_keeps_execution_errors(planned,
         assert "查询执行失败" in str(result)
     verify.assert_called_once()
     detail = verify.call_args.args[-1]["error"]
-    assert "查询执行失败" in detail and "integer overflow" not in detail
+    assert "integer overflow" in detail          # 原因只交给模型改写(DR-080、DR-220),上面已核对使用者看不到
 
 
 def test_plan_parser_recovers_wrapped_reply_and_failed_stream_uses_template(runtime_queue, planned, monkeypatch):

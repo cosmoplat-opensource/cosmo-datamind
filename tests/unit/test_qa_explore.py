@@ -69,8 +69,13 @@ def test_exact_answer_is_checked_against_its_result_and_revised(monkeypatch):
         seen["cols"] = data["columns"]
         return fixed
     monkeypatch.setattr(server, "_verify_answer", fake_verify)
-    r = server.app.test_client().post("/api/chat", json={"q": "已完成的工单有多少", "nocache": 1,
-                                                         "answer_style": "exact"}).get_json()
+
+    def chat():
+        return server.app.test_client().post("/api/chat", json={"q": "已完成的工单有多少", "nocache": 1, "answer_style": "exact"}).get_json()
+    r = chat()                                    # DR-220 结果正常又没有核对发现:不让模型改写
+    assert not seen and r["results"][0]["sql"] == first
+    monkeypatch.setattr(server.qa_submit_checks, "unmet", lambda *a, **k: ["问题要求「前 3 名」"])
+    r = chat()
     assert seen["cols"] == ["status", "n"]
     assert r["results"][0]["sql"] == fixed
     assert any(s["step"] == "self_check" and s["ok"] for s in r["steps"])
