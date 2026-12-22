@@ -45,6 +45,28 @@ def test_a_truly_missing_field_keeps_the_closest_names(library):
     assert server._qa_prepare_check("SELECT amout FROM holding") == (False, "查询引用的字段“amout”不存在。最接近的有:amount。")
 
 
+def test_a_wrong_alias_is_reported_with_its_table_and_the_owner(library):
+    ok, reason = server._qa_prepare_check("SELECT c.bond_abbr FROM holding h JOIN city c ON c.n = h.amount")
+    assert not ok and "“c.bond_abbr”" in reason and "表 city 没有字段“bond_abbr”" in reason
+    assert "city_name、n" in reason and "holding 有这个字段" in reason
+
+
+def test_an_invented_column_is_reported_with_the_columns_of_that_table(library):
+    reason = server._qa_prepare_check("SELECT h.bond_abr, c.n FROM holding h JOIN city c ON c.n = h.amount")[1]
+    assert "表 holding 没有字段“bond_abr”" in reason and "最接近的字段是:bond_abbr" in reason
+    reason = server._qa_prepare_check("SELECT holding.zzz FROM holding")[1]
+    assert "fund_abbr、bond_abbr、amount" in reason and "最接近" not in reason
+
+
+def test_columns_of_tables_outside_the_selection_are_not_listed(library):
+    ok, reason = server._qa_scope_check("SELECT h.nope FROM holding h JOIN city c ON c.n = h.amount", {"objects": []}, ["city"], False)
+    assert not ok and "fund_abbr" not in reason
+
+
+def test_an_unparsable_statement_gets_the_general_message():
+    assert C.missing_column("select ((", "a.b", {"t": ["b"]}) == ""
+
+
 def test_an_empty_filter_points_to_the_column_that_holds_the_value(library):
     found = server._filter_probe("SELECT amount FROM holding WHERE fund_abbr = '20国开08'", ir=IR)
     assert len(found) == 1 and "实际存在于 holding.bond_abbr" in found[0]

@@ -5729,10 +5729,14 @@
       "id": "QAHINT-01",
       "decision": "DR-219",
       "status": "implemented",
-      "criterion": "查询引用的字段在所用的表里存在、但当前位置引用不到时，提示说明取不到的原因和改法，不写成字段不存在；确实不存在时仍提示最接近的名称。",
+      "criterion": "能由别名认出表时，提示写明这张表没有该字段、它有哪些字段、所用的哪些表有该字段，不列出范围外表的字段；别名指向子查询或未写别名时，说明当前位置取不到的原因和改法，不写成字段不存在；所用的表里都没有时提示最接近的名称。",
       "tests": [
         "tests/unit/test_qa_repair_hints_dr219.py::test_a_field_that_exists_but_is_out_of_reach_is_described_as_such",
-        "tests/unit/test_qa_repair_hints_dr219.py::test_a_truly_missing_field_keeps_the_closest_names"
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_truly_missing_field_keeps_the_closest_names",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_wrong_alias_is_reported_with_its_table_and_the_owner",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_invented_column_is_reported_with_the_columns_of_that_table",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_columns_of_tables_outside_the_selection_are_not_listed",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_unparsable_statement_gets_the_general_message"
       ]
     },
     {

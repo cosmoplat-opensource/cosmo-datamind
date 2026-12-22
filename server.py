@@ -3060,8 +3060,15 @@ def _sole_column_owners(tables):
     return {c: t for c, t in owner.items() if t}
 
 
-def _qa_missing_reference(sql, error):
-    """仅回显查询中已有的表名或字段名，不传递数据库异常原文。"""
+def _qa_used_columns(sql, allowed=None):
+    """语句里出现的表 → {表名小写: 字段名}(DR-219)。读不到时返回空;allowed 给出时只取范围内的表。"""
+    names = {w.casefold() for w in re.findall(r"[\w$]+", sql)}
+    return {t.casefold(): _table_cols(t) for t in _qa_known_names(sql, "表")
+            if t.casefold() in names and (allowed is None or t.casefold() in allowed)}
+
+
+def _qa_missing_reference(sql, error, allowed=None):
+    """仅回显查询中已有的表名和这些表的字段名，不传递数据库异常原文。allowed 给出时，不列出范围外表的字段。"""
     kind, _, identifier = str(error).partition(": ")
     label = {"no such table": "表", "no such column": "字段"}.get(kind)
     if not label:
@@ -3070,6 +3077,10 @@ def _qa_missing_reference(sql, error):
     token = next((word for word in re.findall(r"[\w$]+", sql) if word.casefold() == name), "")
     if not token:
         return f"查询引用的{label}不存在。"
+    if label == "字段":                                                       # DR-219 说清是哪张表没有、谁有
+        where = qa_submit_checks.missing_column(sql, identifier, _qa_used_columns(sql, allowed))
+        if where:
+            return where
     known = _qa_known_names(sql, label)
     if label == "字段" and name in {k.casefold() for k in known}:             # DR-219 字段存在,只是所在位置取不到
         return (f"查询里的字段“{token}”在它出现的位置取不到:所用的表里有这个字段,但这一处引用的表别名没有它,"
@@ -3129,7 +3140,7 @@ def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
             if denied:
                 scope = "所选本体与数据表" if strict else "显式选择的数据表"
                 return False, "表 " + denied[0] + " 不在" + scope + "范围内"
-            return False, _qa_missing_reference(sql, exc) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
+            return False, _qa_missing_reference(sql, exc, allowed) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
         except OSError:
             return False, "无法打开所选表的数据源"
     return True, ""

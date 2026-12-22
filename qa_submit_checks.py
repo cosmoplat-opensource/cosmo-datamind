@@ -165,6 +165,24 @@ def _filters(tree: exp.Expression) -> list:
     return out
 
 
+def missing_column(sql: str, ref: str, columns: dict) -> str:
+    """「别名.字段」里的别名对应哪张表、那张表有哪些字段、所用的哪些表有这个字段。认不出别名时返回空串。"""
+    alias, _, name = ref.replace('"', "").rpartition(".")
+    tree = _parse(sql)
+    if tree is None:
+        return ""
+    tables = {t.name.lower(): t.name for t in tree.find_all(exp.Table) if t.alias_or_name.lower() == alias.lower()}
+    if not alias or len(tables) != 1 or not columns.get(next(iter(tables))):
+        return ""                                   # 没有别名、别名重复或指向子查询:由调用方给一般提示
+    key, table = next(iter(tables.items()))
+    owners = [t for t, cols in columns.items() if t != key and name.lower() in {c.lower() for c in cols}]
+    note = f"“{alias}.{name}”引用错误:表 {table} 没有字段“{name}”,它的字段是:{'、'.join(columns[key][:30])}。"
+    if owners:
+        return note + f"所用的表里,{'、'.join(owners[:5])} 有这个字段。不要原样重复这个引用。"
+    near = closest(name, sorted({c for cols in columns.values() for c in cols}))
+    return note + (f"所用的表里最接近的字段是:{'、'.join(near)}。" if near else "") + "不要原样重复这个引用。"
+
+
 def _wanted_text(pred: exp.Expression) -> str:
     """条件里要找的文本;数字、单字和只有通配符的模式不足以据此去别的列里找。"""
     lit = pred.expression if isinstance(pred, (exp.EQ, exp.Like, exp.ILike)) else None
