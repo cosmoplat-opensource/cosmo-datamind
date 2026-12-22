@@ -209,3 +209,13 @@ def test_interrupted_count_leaves_the_owner_unknown(make_sqlite, monkeypatch):
     ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
     assert all(r["status"] != "verified" for r in ir["relations"])
     assert any(e["operation"] == "key_registry" for e in ir["scenario"]["query_errors"])
+
+
+def test_generic_word_counts_when_the_table_itself_is_named_after_it(make_sqlite):
+    """order 在泛词表里(sort_order),但表剥掉前缀后就叫 orders 时,order_id 明确归它所有;取值不是泛化的理由。"""
+    ids = [i * 7919 for i in range(1, 41)]
+    tables = {"shop_orders": ("order_id INTEGER, d TEXT", [(i, "d") for i in ids])}
+    for t in ("shop_items", "shop_feedback", "shop_delivery"):
+        tables[t] = ("order_id INTEGER, x TEXT", [(ids[i % 40], "x") for i in range(80)])
+    r = _adjudicate(make_sqlite(tables), tuple(tables), "shop_items", "shop_orders", "order_id")
+    assert r["status"] == "verified" and r["evidence"]["key_owner"]["rule"] == "local_name"

@@ -11327,10 +11327,12 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
     def _key_owner(key, tt):
         """共享列规则的例外:这列确实归父表所有的依据,没有则 None(DR-218)。只看单列。"""
         stem = key_links._stem(key)
-        if "," in str(key) or not stem or stem in key_links._GENERIC:
+        if "," in str(key) or not stem or stem in ("id", "code", "name", "value", "parent"):
             return None
         if stem == key_links.local_core(tt, _affixes):
             return {"rule": "local_name", "core": stem}
+        if stem in key_links._GENERIC:             # order、type 这类泛词只认表名,不凭取值认归属
+            return None
         reg = _registry(key)
         return {"rule": "widest_unique", "distinct": reg[1]} if reg and reg[0] == tt else None
 
