@@ -17,6 +17,7 @@ def library(tmp_path, monkeypatch):
         INSERT INTO holding VALUES ('稳健一号', '20国开08', 5), ('稳健二号', '21国债01', 7);
         CREATE TABLE city(city_name VARCHAR(20), n INTEGER); INSERT INTO city VALUES ('Toronto', 1);
         CREATE VIEW v AS SELECT * FROM city;
+        CREATE TABLE norow(k TEXT PRIMARY KEY) WITHOUT ROWID;
     """)
     con.commit()
     con.close()
@@ -29,6 +30,7 @@ IR = {"objects": [
                                                 {"col": "amount", "type": "INTEGER"}]},
     {"name": "c", "table": "city", "attrs": [{"col": "city_name", "type": "VARCHAR(20)"}, {"col": "n", "type": "INTEGER"}]},
     {"name": "v", "table": "v", "attrs": [{"col": "city_name", "type": "TEXT"}]},
+    {"name": "norow", "table": "norow", "attrs": [{"col": "k", "type": "TEXT"}]},
     {"name": "bad", "table": "x;drop", "attrs": []}, {"name": "无表"}]}
 
 

@@ -3570,14 +3570,16 @@ def _text_columns(ir):
     out = []
     try:
         with closing(ro_connect(_qa_db())) as con:
+            # 只认真正的表:视图取 rowid 在旧版 SQLite 里返回空值而不报错,估不出大小
+            real = {r[0].lower() for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             for o in (ir or {}).get("objects") or []:
                 t = str(o.get("table") or "")
-                if not re.fullmatch(_SQL_IDENT, t):
+                if t.lower() not in real or not re.fullmatch(_SQL_IDENT, t):
                     continue
                 try:
                     if (con.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] or 0) > _VALUE_LOOKUP_ROWS:
                         continue
-                except sqlite3.Error:                     # 视图、无 rowid 表或已不存在的表:估不出大小就不查
+                except sqlite3.Error:                     # 无 rowid 的表:估不出大小就不查
                     continue
                 out += [(t, a["col"]) for a in o.get("attrs") or []
                         if a.get("col") and re.search(r"char|text|clob|string|^$", str(a.get("type") or ""), re.I)]
