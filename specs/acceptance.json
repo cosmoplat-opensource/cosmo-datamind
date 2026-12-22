@@ -5700,6 +5700,111 @@
         "tests/unit/test_relation_recall_dr218.py::test_hint_names_the_association_table_when_siblings_share_a_parent",
         "tests/unit/test_relation_recall_dr218.py::test_no_association_hint_without_a_proven_association_table"
       ]
+    },
+    {
+      "id": "COLMEAN-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "构建时给没有中文名、没有字段文档且列名不含中文的列补候选中文名，标 cn_status 为 candidate、cn_source 为 model；已有名称不覆盖，问数时数据字典的名称优先，同表两列含义相同时都不采用，模型不可用或超时保持为空；有数据的表优先，可用 DATAMIND_COLUMN_MEANING=0 关闭。",
+      "tests": [
+        "tests/unit/test_column_meaning_dr219.py::test_columns_without_names_get_candidate_meanings",
+        "tests/unit/test_column_meaning_dr219.py::test_two_columns_with_the_same_meaning_are_both_left_out",
+        "tests/unit/test_column_meaning_dr219.py::test_duplicates_are_found_across_batches_and_a_name_is_never_overwritten",
+        "tests/unit/test_column_meaning_dr219.py::test_unusable_replies_and_cancellation_change_nothing",
+        "tests/unit/test_column_meaning_dr219.py::test_tables_with_rows_are_named_first",
+        "tests/unit/test_column_meaning_dr219.py::test_the_build_step_can_be_switched_off",
+        "tests/unit/test_column_meaning_dr219.py::test_dictionary_names_take_precedence_over_a_candidate"
+      ]
+    },
+    {
+      "id": "COLMEAN-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "补列含义时，取值超过 20 种的列只发送种数、数值范围或文本长度，不发送具体取值。",
+      "tests": [
+        "tests/unit/test_column_meaning_dr219.py::test_only_low_cardinality_values_are_sent"
+      ]
+    },
+    {
+      "id": "QAHINT-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "能由别名认出表时，提示写明这张表没有该字段、它有哪些字段、所用的哪些表有该字段，不列出范围外表的字段；别名指向子查询或未写别名时，说明当前位置取不到的原因和改法，不写成字段不存在；所用的表里都没有时提示最接近的名称。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_field_that_exists_but_is_out_of_reach_is_described_as_such",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_truly_missing_field_keeps_the_closest_names",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_a_wrong_alias_is_reported_with_its_table_and_the_owner",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_invented_column_is_reported_with_the_columns_of_that_table",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_columns_of_tables_outside_the_selection_are_not_listed",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_unparsable_statement_gets_the_general_message"
+      ]
+    },
+    {
+      "id": "QAHINT-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "单个条件没有命中时，指出条件值实际存在的列，同表优先；查找限定在所选范围内，不扫描超过 20 万行的表和视图，列数和结果数有上限，单字、数字和含通配符的值不查找。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_an_empty_filter_points_to_the_column_that_holds_the_value",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_value_is_also_looked_up_in_other_tables_of_the_ontology",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_lookup_stays_inside_the_selected_tables",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_large_tables_views_and_unreadable_databases_are_not_scanned",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_short_numeric_and_wildcard_values_are_not_looked_up",
+        "tests/unit/test_qa_repair_hints_dr219.py::test_the_lookup_is_bounded"
+      ]
+    },
+    {
+      "id": "QAHINT-03",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问数上下文给出未选中表的列名，以库中实际列为准，与已选表有关系的表优先，总长度有上限；放不下或读不到列的表只列表名。",
+      "tests": [
+        "tests/unit/test_qa_repair_hints_dr219.py::test_unselected_tables_are_listed_with_their_real_columns"
+      ]
+    },
+    {
+      "id": "FANOUT-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "子表键单列受主键或唯一约束时按一对一处理，不因此拦下父侧的合计；同一父表下另有一对多子表时，父侧与这张一对一子表的合计仍拦下；复合键、部分索引、没有约束或读不到结构时照旧按一对多处理。",
+      "tests": [
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_a_parent_total_over_a_one_to_one_child_passes",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_several_one_to_one_children_pass_together",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_children_without_a_single_column_constraint_are_still_blocked",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_a_one_to_one_child_is_still_multiplied_by_a_sibling",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_an_unreadable_schema_is_treated_as_one_to_many",
+        "tests/unit/test_fanout_one_to_one_dr219.py::test_children_joined_directly_are_only_multiplied_by_a_repeating_side"
+      ]
+    },
+    {
+      "id": "QACHECK-01",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问题要求占比、份额等比例时，查询取用的列名本身就含该词即视为已体现，不再要求做除法；其他情况仍要求比例计算。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_column_that_already_is_the_share_needs_no_division"
+      ]
+    },
+    {
+      "id": "QACHECK-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "问题点到的对象只是另一个名称的一部分时（查询所用对象的多词名称全部出现在问题里，或该英文单词每次都紧跟另一个实词），意图核对只提示、不拦截；单独点名而查询未用到的对象仍判不一致。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_longer_object_name_wins_over_the_word_it_contains",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_word_that_only_modifies_another_noun_does_not_name_the_object"
+      ]
+    },
+    {
+      "id": "FANOUT-02",
+      "decision": "DR-219",
+      "status": "implemented",
+      "criterion": "同一张表按同一列与自身的分组汇总关联、且至少一侧恰好按该列分组时，不要求跨表关联证据；两侧都会重复、列不同、表不同或分组更细时仍拦下，汇总值被明细重复后再聚合仍按扇出拦下。",
+      "tests": [
+        "tests/unit/test_bench_false_blocks_dr219.py::test_a_table_may_be_compared_with_its_own_group_summary",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_other_self_joins_still_need_evidence",
+        "tests/unit/test_bench_false_blocks_dr219.py::test_the_group_value_is_still_repeated_by_its_members"
+      ]
     }
   ],
   "planned_requirements": []

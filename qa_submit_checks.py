@@ -94,7 +94,9 @@ def _met(req: dict, sql: str) -> bool:
                 or re.search(rf"<=\s*{value}\b|<\s*{value + 1}\b", text) is not None)
     if kind == "distinct":
         return "DISTINCT" in upper or "GROUP BY" in upper
-    return "/" in text                                  # share
+    # DR-219 列本身就是占比(「市场份额」「全年占比」)时直接取用即可,不必再做一次除法
+    tree = None if "/" in text else _parse(text)
+    return "/" in text or (tree is not None and any(req["phrase"].lower() in c.name.lower() for c in tree.find_all(exp.Column)))
 
 
 _HINTS = {"year": "查询里没有这个年份", "month": "查询里没有这个年月",
@@ -165,10 +167,48 @@ def _filters(tree: exp.Expression) -> list:
     return out
 
 
-def probe_empty_filters(sql: str, run: Runner, limit: int = 4) -> list:
+def missing_column(sql: str, ref: str, columns: dict) -> str:
+    """「别名.字段」里的别名对应哪张表、那张表有哪些字段、所用的哪些表有这个字段。认不出别名时返回空串。"""
+    alias, _, name = ref.replace('"', "").rpartition(".")
+    tree = _parse(sql)
+    if tree is None:
+        return ""
+    tables = {t.name.lower(): t.name for t in tree.find_all(exp.Table) if t.alias_or_name.lower() == alias.lower()}
+    if not alias or len(tables) != 1 or not columns.get(next(iter(tables))):
+        return ""                                   # 没有别名、别名重复或指向子查询:由调用方给一般提示
+    key, table = next(iter(tables.items()))
+    owners = [t for t, cols in columns.items() if t != key and name.lower() in {c.lower() for c in cols}]
+    note = f"“{alias}.{name}”引用错误:表 {table} 没有字段“{name}”,它的字段是:{'、'.join(columns[key][:30])}。"
+    if owners:
+        return note + f"所用的表里,{'、'.join(owners[:5])} 有这个字段。不要原样重复这个引用。"
+    near = closest(name, sorted({c for cols in columns.values() for c in cols}))
+    return note + (f"所用的表里最接近的字段是:{'、'.join(near)}。" if near else "") + "不要原样重复这个引用。"
+
+
+def _wanted_text(pred: exp.Expression) -> str:
+    """条件里要找的文本;数字、单字和只有通配符的模式不足以据此去别的列里找。"""
+    lit = pred.expression if isinstance(pred, (exp.EQ, exp.Like, exp.ILike)) else None
+    text = str(lit.this).strip("%_ ") if isinstance(lit, exp.Literal) and lit.is_string else ""
+    return text if len(text) >= 2 and "%" not in text else ""
+
+
+def locate_value(text: str, columns, run: Runner, limit: int = 3, budget: int = 80) -> list:
+    """这个文本实际存在哪些列里(整值相等,不区分大小写)→ ["表.列"]。columns 按优先顺序给出,最多查 budget 列。"""
+    lit = exp.Literal.string(text).sql(dialect="sqlite")
+    found: list = []
+    for table, column in list(columns)[:budget]:
+        if run(f"SELECT 1 AS hit FROM {_ident(table)} WHERE lower({_ident(column)}) = lower({lit}) LIMIT 1"):
+            found.append(f"{table}.{column}")
+            if len(found) >= limit:
+                break
+    return found
+
+
+def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> list:
     """查询没有结果时,逐个单独执行过滤条件;查不到的条件给出该列实际存的值 → 说明列表。
 
-    run(sql) 返回行(dict 列表),被拒绝或出错时返回 None。最多核对 limit 个条件。"""
+    run(sql) 返回行(dict 列表),被拒绝或出错时返回 None。最多核对 limit 个条件。
+    columns 是可供查找的 (表, 文本列):条件写错列时,指出这个值实际存在哪一列(DR-219)。"""
     tree = _parse(sql)
     if tree is None:
         return []
@@ -194,6 +234,14 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4) -> list:
         else:
             common = run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
                          f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            wanted = _wanted_text(pred)
+            used = table.name.lower()
+            elsewhere = locate_value(wanted, sorted(
+                ((t, c) for t, c in columns if (t.lower(), c.lower()) != (used, column.lower())),
+                key=lambda tc: tc[0].lower() != used), run) if wanted else []
+            if elsewhere:
+                note += (f"「{wanted}」实际存在于 {'、'.join(elsewhere)}:如果问题指的就是它,请改用这一列作条件,"
+                         "不在同一张表时按已核实的关系关联过去。")
             if common:
                 note += "该列常见的取值:" + "、".join(repr(r.get("v")) for r in common) + "。"
             elif common is not None:

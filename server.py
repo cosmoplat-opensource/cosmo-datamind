@@ -1433,6 +1433,32 @@ def _table_cols(table):
     return cols
 
 
+_UNIQUE_CACHE: dict = {}
+
+
+def _unique_columns(table):
+    """单独一列就受主键或唯一约束的列(小写)。按这样的列关联时,每个父行至多对应一行,不会放大父侧的合计(DR-219)。
+    只认数据库声明的约束;复合键、部分索引不算,读不到时返回空集(照旧按一对多处理)。"""
+    t, db_path = (table or "").lower(), _qa_db()
+    if not re.fullmatch(_SQL_IDENT, t):
+        return frozenset()
+    key = (db_path, t, _stat_sig(db_path, str(db_path) + "-wal"))
+    if key not in _UNIQUE_CACHE:
+        try:
+            with closing(ro_connect(db_path)) as con:
+                pk = [r[1].lower() for r in con.execute(f'PRAGMA table_info("{t}")') if r[5]]
+                out = set(pk) if len(pk) == 1 else set()
+                for r in con.execute(f'PRAGMA index_list("{t}")').fetchall():
+                    cols = [c[2] for c in con.execute("SELECT * FROM pragma_index_info(?)", (r[1],))]
+                    if r[2] and not r[4] and len(cols) == 1 and cols[0]:
+                        out.add(cols[0].lower())
+        except (sqlite3.Error, OSError):
+            return frozenset()
+        if len(_UNIQUE_CACHE) > 1024: _UNIQUE_CACHE.clear()
+        _UNIQUE_CACHE[key] = frozenset(out)
+    return _UNIQUE_CACHE[key]
+
+
 _VALUES_CACHE: dict = {}
 _KEYISH = re.compile(r"(^id$|_id$|_no$|_uuid$|_time$|_date$|^date$)")
 
@@ -1873,6 +1899,35 @@ def _question_hits(question, col, cn):
     return sum(1 for g in grams if g in q)
 
 
+_REST_COLUMNS_CHARS = 6000             # 上下文里未选中表的列名总长度上限
+
+
+def _column_name_lines(others, ir, shown):
+    """未选中的表 → (带列名的行, 只列表名的条目)(DR-219)。
+
+    连接提示会经过这些表,只给表名时模型只能猜列名。列名按长度预算给出,与已选表有关系的表优先;放不下的只列表名。"""
+    linked = set()
+    for r in ir.get("relations") or []:
+        ends = {str(r.get("source_table") or r.get("source_concept") or "").lower(),
+                str(r.get("target_table") or r.get("target_concept") or "").lower()}
+        if ends & shown:
+            linked |= ends
+    by_name = {str(o.get("name") or "").lower(): t for t, o in others.items()}
+    linked |= {by_name[x] for x in linked if x in by_name}
+    named, rest, left = [], [], _REST_COLUMNS_CHARS
+    for t in sorted(others, key=lambda t: t not in linked)[:400]:
+        o = others[t]
+        title = f'{o["table"]}({o["cn"]})' if o.get("cn") else o["table"]
+        cols = _table_cols(o["table"]) or [a["col"] for a in o.get("attrs") or [] if a.get("col")]     # 以库中实际列为准
+        line = f"{title}: {', '.join(cols)}"
+        if cols and len(line) <= left:
+            named.append(line)
+            left -= len(line)
+        else:
+            rest.append(title)
+    return named, rest
+
+
 def _obj_cols_text(o, limit=30, question=""):
     """对象的列清单文本:优先本体自带 attrs(含中文名),缺失则回落到库里现读的列名。
     问题提到的列排在前面,不被列数上限截掉;低基数列附上库中实际取值(DR-077)。"""
@@ -1884,7 +1939,11 @@ def _obj_cols_text(o, limit=30, question=""):
     def _label(col, cn):
         desc = str((ext.get(col.lower()) or {}).get("desc") or "").strip()
         return cn or desc[:80]
-    cols = [(a["col"], _label(a["col"], a.get("cn") or dict_cn.get(a["col"].lower(), ""))) for a in attrs] or \
+    def _attr_cn(a):
+        # DR-219 模型补的候选含义排在正式名称之后:先用人工或字典给的名称,都没有时才用候选
+        known, guess = dict_cn.get(a["col"].lower(), ""), a.get("cn")
+        return (_label(a["col"], known) or guess) if a.get("cn_source") == "model" else _label(a["col"], guess or known)
+    cols = [(a["col"], _attr_cn(a)) for a in attrs] or \
         [(c, _label(c, dict_cn.get(c.lower(), ""))) for c in _table_cols(o.get("table"))]
     vals_of = {col: None if _KEYISH.search(col.lower()) else _col_values(o.get("table"), col) for col, _cn in cols}
     def _rank(c):
@@ -2579,9 +2638,10 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     if _ar: lines.append(_ar)
     # DR-080 列出其余表名:召回不全时模型会编造表名;给出全部表名后,可先探查再用
     _shown = {(o.get("table") or "").lower() for o in picked}
-    _rest = [f'{o["table"]}({o.get("cn") or ""})' if o.get("cn") else o["table"]
-             for o in ir.get("objects", []) if o.get("table") and o["table"].lower() not in _shown]
-    _rest = list(dict.fromkeys(_rest))[:400]
+    _others = {o["table"].lower(): o for o in ir.get("objects", []) if o.get("table") and o["table"].lower() not in _shown}
+    _named, _rest = _column_name_lines(_others, ir, _shown)
+    if _named:
+        lines.append("库中其他表的列名(需要时可直接使用;不要引用这里没有的列):\n" + "\n".join(_named))
     if _rest:
         lines.append("库中其他表(未展开列;需要时先探查列与取值):" + "、".join(_rest))
     if _found:                                   # DR-080 问句里的取值在库中的出处,按此写筛选条件
@@ -2824,6 +2884,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
     if parsed:
         runtime_join.augment(runtime_join.sql_pairs(parsed), relkeys, parents, _qa_db(), real, companions)
     joined_parents: dict = {}                    # 查询块 → {作为 1:N 父侧出现的表: 父侧的别名集合}
+    single_children: set = set()                 # (查询块, 子表别名):子表键有唯一约束,每个父行至多一行
     child_edges: dict = {}                       # 查询块 → {父表别名: {子表别名: (子表, 父表)}}
     many_to_many: dict = {}                      # 查询块 → [(别名a, 表a, 别名b, 表b, 键, 共同的父表)]
     # 连接条件不只写在 ON 后面:带括号的 ON、ON 里 AND 之后的第二个等式、逗号连接或 CROSS JOIN 配 WHERE,
@@ -2860,7 +2921,11 @@ def _validate_sql_ontology(sql, ir, strict=False):
         elif parent:
             # 哪一侧是父,看等式两边哪一列是父键;自关联(员工→上级)两侧是同一张表,不能按表名判断
             _pa, _ca_al = (b, a) if _a_is_child else (a, b)
-            joined_parents.setdefault(_blk, {}).setdefault(parent, set()).add(_pa)
+            _one = (ca if _a_is_child else cb) in _unique_columns(ta if _a_is_child else tb)
+            if _one:                             # DR-219 一对一:父侧不放大;但同一父行的其他子表仍会放大这张子表
+                single_children.add((_blk, _ca_al))
+            else:
+                joined_parents.setdefault(_blk, {}).setdefault(parent, set()).add(_pa)
             # DR-130 按别名记下「子 → 父」:同一个父表别名下挂了两个子表别名时,子表的行会互相放大
             # 子表取本条等式解析出的表:同一个别名在别的查询块里可能指向另一张表
             child_edges.setdefault(_blk, {}).setdefault(_pa, {})[_ca_al] = (ta if _a_is_child else tb, parent)
@@ -2869,7 +2934,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
             _common = sorted({p for (t1, c1, p, _pk) in parents if (t1, c1) == (ta, ca)}
                              & {p for (t1, c1, p, _pk) in parents if (t1, c1) == (tb, cb)})
             if _common:
-                many_to_many.setdefault(_blk, []).append((a, ta, b, tb, ca, _common[0]))
+                many_to_many.setdefault(_blk, []).append((a, ta, b, tb, (ca, cb), _common[0]))
         _sc = scopes.get((ta, ca, tb, cb))
         if _sc:
             # 键按租户 / 字典分组复用:只按编号关联会把不同租户(工厂、企业)的同号记录串在一起
@@ -2917,15 +2982,20 @@ def _validate_sql_ontology(sql, ir, strict=False):
         jp, kids_of = joined_parents.get(blk) or {}, child_edges.get(blk) or {}
         multiplied = {}                          # 别名 → (这张表, 让它重复的另一张表, 共同的父表, 是否多对多)
         for _pa, kids in kids_of.items():
-            if len(kids) > 1:
-                for al, (t, p) in kids.items():
-                    multiplied[al] = (t, next(t2 for a2, (t2, _p2) in sorted(kids.items()) if a2 != al), p, False)
+            for al, (t, p) in kids.items():
+                other = next((t2 for a2, (t2, _p2) in sorted(kids.items())
+                              if a2 != al and (blk, a2) not in single_children), None)
+                if other:
+                    multiplied[al] = (t, other, p, False)
         for a, ta, b, tb, _key, p in many_to_many.get(blk) or []:
-            multiplied.setdefault(a, (ta, tb, p, True)); multiplied.setdefault(b, (tb, ta, p, True))
+            if _key[1] not in _unique_columns(tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
+                multiplied.setdefault(a, (ta, tb, p, True))
+            if _key[0] not in _unique_columns(ta):
+                multiplied.setdefault(b, (tb, ta, p, True))
         if not (jp or multiplied) or re.match(r"distinct\b", args, re.I):
             continue
         if args == "*":
-            if fn == "count" and multiplied:
+            if fn == "count" and len(multiplied) > 1:
                 t, other, p, m2m = sorted(multiplied.values())[0]
                 return False, (f"扇出风险:COUNT(*) 数的是 {t} 与 {other} 两张表的行两两组合的个数,"
                                f"不是任何一张表的行数(已拦截);要数哪张表就写 COUNT(DISTINCT 那张表的主键)")
@@ -2965,6 +3035,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
         # 上传表不会有本体关系证据:兼容模式下与上传表的关联只要求写出连接键,严格模式仍须有证据
         problem = query_evidence.join_problem(sql, relkeys, companions, scopes, parents,
                                               unverifiable=None if strict else (lambda t: t.startswith("up.")),
+                                              single=lambda table, column: column in _unique_columns(table),
                                               verify=lambda pair: bool(runtime_join.augment([pair], relkeys, parents, _qa_db(), real)))
         if problem:
             return False, problem
@@ -3056,8 +3127,15 @@ def _sole_column_owners(tables):
     return {c: t for c, t in owner.items() if t}
 
 
-def _qa_missing_reference(sql, error):
-    """仅回显查询中已有的表名或字段名，不传递数据库异常原文。"""
+def _qa_used_columns(sql, allowed=None):
+    """语句里出现的表 → {表名小写: 字段名}(DR-219)。读不到时返回空;allowed 给出时只取范围内的表。"""
+    names = {w.casefold() for w in re.findall(r"[\w$]+", sql)}
+    return {t.casefold(): _table_cols(t) for t in _qa_known_names(sql, "表")
+            if t.casefold() in names and (allowed is None or t.casefold() in allowed)}
+
+
+def _qa_missing_reference(sql, error, allowed=None):
+    """仅回显查询中已有的表名和这些表的字段名，不传递数据库异常原文。allowed 给出时，不列出范围外表的字段。"""
     kind, _, identifier = str(error).partition(": ")
     label = {"no such table": "表", "no such column": "字段"}.get(kind)
     if not label:
@@ -3066,7 +3144,15 @@ def _qa_missing_reference(sql, error):
     token = next((word for word in re.findall(r"[\w$]+", sql) if word.casefold() == name), "")
     if not token:
         return f"查询引用的{label}不存在。"
-    near = qa_submit_checks.closest(token, _qa_known_names(sql, label))      # DR-214
+    if label == "字段":                                                       # DR-219 说清是哪张表没有、谁有
+        where = qa_submit_checks.missing_column(sql, identifier, _qa_used_columns(sql, allowed))
+        if where:
+            return where
+    known = _qa_known_names(sql, label)
+    if label == "字段" and name in {k.casefold() for k in known}:             # DR-219 字段存在,只是所在位置取不到
+        return (f"查询里的字段“{token}”在它出现的位置取不到:所用的表里有这个字段,但这一处引用的表别名没有它,"
+                "或内层查询没有把它选出来。请改用拥有该字段的表的别名,或在内层查询的结果列里加上它。")
+    near = qa_submit_checks.closest(token, known)      # DR-214
     hint = "最接近的有:" + "、".join(near) + "。" if near else ""
     return f"查询引用的{label}“{token}”不存在。" + hint
 
@@ -3121,7 +3207,7 @@ def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
             if denied:
                 scope = "所选本体与数据表" if strict else "显式选择的数据表"
                 return False, "表 " + denied[0] + " 不在" + scope + "范围内"
-            return False, _qa_missing_reference(sql, exc) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
+            return False, _qa_missing_reference(sql, exc, allowed) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
         except OSError:
             return False, "无法打开所选表的数据源"
     return True, ""
@@ -3554,7 +3640,33 @@ def _probe_runner(clean=None, scope=None, gate=None):
     return run
 
 
-def _filter_probe(sql, clean=None, scope=None, gate=None):
+_VALUE_LOOKUP_ROWS = 200_000          # 超过这个行数的表不逐列查找条件值
+
+
+def _text_columns(ir):
+    """本体里各表的文本列 → [(表, 列)],供空结果时查找条件值实际存在哪一列(DR-219)。大表不逐列扫描。"""
+    out = []
+    try:
+        with closing(ro_connect(_qa_db())) as con:
+            # 只认真正的表:视图取 rowid 在旧版 SQLite 里返回空值而不报错,估不出大小
+            real = {r[0].lower() for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for o in (ir or {}).get("objects") or []:
+                t = str(o.get("table") or "")
+                if t.lower() not in real or not re.fullmatch(_SQL_IDENT, t):
+                    continue
+                try:
+                    if (con.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] or 0) > _VALUE_LOOKUP_ROWS:
+                        continue
+                except sqlite3.Error:                     # 无 rowid 的表:估不出大小就不查
+                    continue
+                out += [(t, a["col"]) for a in o.get("attrs") or []
+                        if a.get("col") and re.search(r"char|text|clob|string|^$", str(a.get("type") or ""), re.I)]
+    except (sqlite3.Error, OSError):
+        return []
+    return out
+
+
+def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
     """查询没有结果时逐个核对过滤条件(DR-214)。探查同样只读、限定范围、经过执行闸;失败的探查不下结论。"""
     def rows(probe):
         if not sql_is_readonly(probe) or (scope is not None and not scope(probe)[0]):
@@ -3566,7 +3678,7 @@ def _filter_probe(sql, clean=None, scope=None, gate=None):
         except Exception:                                        # noqa: BLE001
             return None
     try:
-        return qa_submit_checks.probe_empty_filters(sql, rows)
+        return qa_submit_checks.probe_empty_filters(sql, rows, columns=_text_columns(ir))
     except Exception:                                            # noqa: BLE001
         _LOG.debug("过滤条件核对失败", exc_info=True)
         return []
@@ -7423,7 +7535,7 @@ def _chat_impl():
         # DR-214 确定性核对:问题写明的要求是否体现;没有结果(或汇总全为空)时逐个核对过滤条件
         hints = qa_submit_checks.unmet(review.requirements, sql)
         if data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql)):
-            found = _filter_probe(sql, clean_rules, review.scope, gate)
+            found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)
             if found:
                 steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
             hints += found
@@ -7661,7 +7773,7 @@ def chat_stream():
                 nrow = len(data["rows"])
                 yield push("exec_sql", True, f"[{idx}] 执行查询 → {nrow} 行 × {len(data['columns'])} 列")
                 if not nrow or qa_submit_checks.aggregate_found_nothing(data["rows"], sql):
-                    found = _filter_probe(sql, clean_rules, review.scope, gate)     # DR-214
+                    found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)     # DR-214
                     if found:
                         yield push("filter_probe", False, f"[{idx}] " + " ".join(found)[:400])
                 for _st in _clean_steps(data):
@@ -11987,6 +12099,8 @@ def _data_grounding(db, ir, workload, ask=None, deadline=None, cancel=None):
         con.close()
     ask = ask or (lambda prompt: _concept_ask(prompt, deadline, cancel))
     naming = data_grounding.name_objects(ir, prof, eg["groundings"], vg, ask, llm_json.extract, should_stop=stop)
+    if os.environ.get("DATAMIND_COLUMN_MEANING", "1") != "0":                 # DR-219
+        naming["meanings"] = data_grounding.name_columns(ir, prof, ask, llm_json.extract, should_stop=stop)
     ir["term_groundings"] = {"evidence": eg["groundings"], "value": vg, "rejected": eg["rejected"][:200],
                              "naming_rejected": naming["rejected"][:200]}
     labels = data_grounding.labels_of(ir)
@@ -12630,6 +12744,10 @@ def build_inquire():
                        f"按数据核对用语与命名 · 口径说明里的用语 → 列 {len(_grounded['groundings'])} 条(数据核验)· 取值反查 {len(_grounded['values'])} 条 · "
                        f"候选名:表 {_gn['tables_named']}/{_gn['tables_considered']}、列 {_gn['columns_named']} · "
                        f"理由在数据里找不到而未采用 {len(_gn['rejected'])} 条")
+            _gm = _gn.get("meanings") or {}
+            if _gm.get("columns_considered"):
+                yield push("column_meaning", True, f"列含义 · {_gm['columns_named']}/{_gm['columns_considered']} 列补上候选中文名(待审)· "
+                                                   f"同表重名未采用 {_gm['ambiguous']} 列")
         except Exception as exc:                 # noqa: BLE001
             yield push("data_grounding", False, f"按数据核对用语与命名未完成:{type(exc).__name__};不影响关系产物")
         _gbrief, _grepair = _concept_inputs(_grounded)
