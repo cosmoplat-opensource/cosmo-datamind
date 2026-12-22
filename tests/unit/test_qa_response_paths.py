@@ -133,6 +133,7 @@ def test_answer_revision_must_pass_validation(planned, monkeypatch, repair):
     planned("SELECT COUNT(*) AS n FROM fact_sales_order")
     monkeypatch.setattr(server, "_verify_answer", lambda *a: repair)
     monkeypatch.setattr(server, "_checked_plan_sql", lambda q, sql, *a, **kw: (sql != "invalid", "rejected"))
+    monkeypatch.setattr(server.qa_submit_checks, "aggregate_found_nothing", lambda *a: True)   # 查不到数据时才核对(DR-220)
     reply = chat(answer_style="exact")
     if "invalid_table" in repair:
         assert reply.status_code == 409 and "error" in reply.json

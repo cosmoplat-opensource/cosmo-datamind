@@ -192,24 +192,25 @@ def _keyed_objects(missed, kb, sql, ir):
 
 
 # 英文虚词和问句常用词:跟在对象名后面时,对象名是中心词而不是修饰语
-_FUNCTION_WORDS = frozenset("""a an the and or nor but of in on at to for from by with without within into onto over under between among
+FUNCTION_WORDS = frozenset("""a an the and or nor but of in on at to for from by with without within into onto over under between among
     during before after since until than as per via about against is are was were be been being am do does did done has have had having
     can could may might must shall should will would not no that which who whom whose what when where why how there here this these those
     it its they them their he she his her we our you your i my if then also only each every all any some more most less least""".split())
 
 
-def _words(name):
+def name_words(name):
     """标识符或名称 → 小写英文词(拆下划线和驼峰,去掉复数 s)。"""
     parts = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", str(name or ""))
-    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in map(str.lower, parts)}
+    return {w[:-3] + "y" if len(w) > 4 and w.endswith("ies") else
+            w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in map(str.lower, parts)}
 
 
 def _named_by_words(question, keys, ir):
     """SQL 所用的对象名由两个以上的词组成,且全部出现在问题里(breeding code → Breeding_Codes):
     问题说的就是它,较短的同词对象(Code)只是碰巧匹配(DR-219)。"""
-    said = _words((question or "").lower())
+    said = name_words((question or "").lower())
     for i, o in enumerate(ir.get("objects", [])):
-        if object_key(o, i) in keys and any(len(w) >= 2 and w <= said for w in map(_words, (o.get("name"), o.get("table")))):
+        if object_key(o, i) in keys and any(len(w) >= 2 and w <= said for w in map(name_words, (o.get("name"), o.get("table")))):
             return True
     return False
 
@@ -219,7 +220,7 @@ def _modifies_next_word(question, name):
     if not re.fullmatch(r"[A-Za-z]+", str(name or "")):
         return False
     after = re.findall(r"(?<![a-z0-9_])%s(?![a-z0-9_])(?:\s+([a-z]+))?" % re.escape(name.lower()), (question or "").lower())
-    return bool(after) and all(w and w not in _FUNCTION_WORDS for w in after)
+    return bool(after) and all(w and w not in FUNCTION_WORDS for w in after)
 
 
 def cross_check(question, sql, ir):

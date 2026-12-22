@@ -5805,6 +5805,71 @@
         "tests/unit/test_bench_false_blocks_dr219.py::test_other_self_joins_still_need_evidence",
         "tests/unit/test_bench_false_blocks_dr219.py::test_the_group_value_is_still_repeated_by_its_members"
       ]
+    },
+    {
+      "id": "TBLRECALL-01",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "英文问句按整词匹配对象名、表名和列名，忽略大小写和单复数，虚词与词内片段不算命中。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_english_words_match_whole_words_regardless_of_case_and_plural"
+      ]
+    },
+    {
+      "id": "TBLRECALL-02",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "选中的表之外，其余表按得分顺序继续展开说明，直到合计长度或补齐时间达到上限；放不下的只列列名。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_tables_beyond_the_ranked_ones_are_described_while_the_budget_lasts"
+      ]
+    },
+    {
+      "id": "TBLRECALL-03",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "按列缓存可容纳一个大库的全部列，不因列数超过一千而清空重读。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_column_caches_hold_every_column_of_a_large_database"
+      ]
+    },
+    {
+      "id": "TBLRECALL-04",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "一张表的列数超过展示上限时，与问题相关的列排在前面，其余的列仍给出列名；列名过多时注明总列数，不静默丢弃。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_columns_beyond_the_limit_are_still_named"
+      ]
+    },
+    {
+      "id": "NODATA-01",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "规划提示允许在缺少所需数据时说明缺什么而不给出查询；此时不返回结果，回答写明原因，状态为未作答。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_planner_may_report_missing_data_instead_of_substituting"
+      ]
+    },
+    {
+      "id": "EXECFAIL-01",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "查询执行失败时，具体原因（去掉文件路径）交给模型改写，超时给出改写方向；给使用者的提示不含数据库报错原文。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_the_failure_reason_reaches_the_model_but_not_the_user",
+        "tests/unit/test_qa_table_recall_dr220.py::test_a_timeout_is_explained_as_such"
+      ]
+    },
+    {
+      "id": "SELFCHK-01",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "结果正常且没有核对发现时不让模型改写查询；出错、查不到数据或核对有发现时才改写，改写须过校验才采用。",
+      "tests": [
+        "tests/unit/test_qa_explore.py::test_exact_answer_is_checked_against_its_result_and_revised",
+        "tests/unit/test_qa_response_paths.py::test_answer_revision_must_pass_validation"
+      ]
     }
   ],
   "planned_requirements": []

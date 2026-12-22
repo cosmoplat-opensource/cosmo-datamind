@@ -20,13 +20,13 @@ def test_low_cardinality_columns_carry_actual_values():
 
 def test_question_columns_survive_the_column_limit():
     text = server._obj_cols_text(_wide_object(), limit=4, question="各工单的状态分布")
-    assert text.split(", ")[0].startswith("status(")          # 问题提到「状态」,该列排第一
-    assert len(text.split(", ")) == 4
+    assert text.split("\n")[0].split(", ")[0].startswith("status(")          # 问题提到「状态」,该列排第一
+    assert len(text.split("\n")[0].split(", ")) == 4
 
 
 def test_key_and_high_cardinality_columns_get_no_values():
     text = server._obj_cols_text(_wide_object(), question="")
-    for chunk in text.split(", "):
+    for chunk in text.split("\n")[0].split(", "):
         if chunk.startswith(("order_id(", "batch_no(", "actual_quantity(")):
             assert "取值" not in chunk
 
@@ -36,7 +36,7 @@ def test_missing_attribute_names_fall_back_to_in_db_dictionary():
     for a in obj["attrs"]:
         a["cn"] = ""                                         # 模型抽取的属性常常没有中文名
     text = server._obj_cols_text(obj, limit=4, question="各工单的状态分布")
-    assert text.split(", ")[0].startswith("status(工单状态;取值:")      # 中文名取自 dim_column_metadata
+    assert text.split("\n")[0].split(", ")[0].startswith("status(工单状态;取值:")      # 中文名取自 dim_column_metadata
 
 
 def test_column_whose_value_is_named_in_question_ranks_first():
@@ -45,7 +45,7 @@ def test_column_whose_value_is_named_in_question_ranks_first():
     for a in obj["attrs"]:
         a["cn"] = ""
     text = server._obj_cols_text(obj, limit=3, question="2025 年已完成的有多少?")
-    assert text.split(", ")[0].startswith("status(")
+    assert text.split("\n")[0].split(", ")[0].startswith("status(")
 
 
 def test_related_lookup_table_named_in_question_is_recalled():
