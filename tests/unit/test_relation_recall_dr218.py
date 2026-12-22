@@ -147,15 +147,14 @@ def test_a_failed_declaration_does_not_erase_a_relation_proved_by_data():
 # ── 自相矛盾的证据 ──────────────────────────────────────
 def test_scoped_key_evidence_does_not_inherit_the_failed_single_key_trial(make_sqlite):
     """编码只在类别内唯一,子表侧恰好唯一:单列尝试判「方向反了」,复合键成立后不能还带着这个结论。"""
+    kinds, codes = ("dev", "line", "site"), [f"M{i}" for i in range(1, 13)]
     db = make_sqlite({
-        "metric_def": ("obj_type TEXT, metric_code TEXT, nm TEXT",
-                       [(k, f"M{i}", f"{k}{i}") for k in ("dev", "line", "site") for i in range(1, 9)]),
-        "metric_use": ("obj_type TEXT, metric_code TEXT", [("dev", f"M{i}") for i in range(1, 5)]
-                       + [("line", f"M{i}") for i in range(5, 7)] + [("site", f"M{i}") for i in range(7, 9)])})
+        "metric_def": ("obj_code TEXT, metric_code TEXT, nm TEXT", [(k, c, k + c) for k in kinds for c in codes]),
+        "metric_use": ("meta_obj_type TEXT, metric_code TEXT", [(kinds[i % 3], c) for i, c in enumerate(codes)])})
     r = _adjudicate(db, ("metric_def", "metric_use"), "metric_use", "metric_def", "metric_code")
-    if r["status"] == "verified":
-        assert r["evidence"].get("direction") != "reverse"
-        assert build_quality.audit_verified_evidence({"relations": [r]})["valid"]
+    assert r["status"] == "verified" and r["evidence"]["source"] == "scoped_key", r
+    assert r["evidence"]["direction"] == "child_to_parent"
+    assert build_quality.audit_verified_evidence({"relations": [r]})["valid"]
     ev = server._scoped_evidence({"scope": {}, "child_key": "a,b"})
     assert ev == {"scope": {}, "child_key": "a,b", "theta": dao_core.MIN_OVERLAP, "direction": "child_to_parent"}
 
@@ -173,3 +172,40 @@ def test_contradictory_relation_is_isolated_and_the_rest_of_the_graph_stays_usab
     assert "旧说明" in bad["note"] and "降为候选" in bad["note"]
     assert build_quality.audit_verified_evidence(ir)["valid"]
     assert build_quality.isolate_contradictions(ir) == 0
+
+
+# ── 归属判断的边界 ──────────────────────────────────────
+def test_generic_stem_never_proves_ownership(make_sqlite):
+    """id = id:取值再全也只是各表自己的编号,泛词不参与归属判断。"""
+    codes = [f"K{i * 31}" for i in range(1, 41)]
+    tables = {"alpha": ("id TEXT, a TEXT", [(c, "a") for c in codes])}
+    for t in ("beta", "gamma", "delta"):
+        tables[t] = ("id TEXT, b TEXT", [(codes[i % 20], "b") for i in range(60)])
+    r = _adjudicate(make_sqlite(tables), tuple(tables), "beta", "alpha", "id")
+    assert r["status"] == "candidate" and "key_owner" not in r["evidence"]
+
+
+def test_failed_ownership_check_is_reported_and_proves_nothing(make_sqlite, monkeypatch):
+    def broken(*_):
+        raise sqlite3.OperationalError("interrupted")
+
+    monkeypatch.setattr(server.runtime_join, "_dense_small_ints", broken)
+    extracted = {"objects": [{"name": t, "table": t} for t in FUND],
+                 "relations": [{"source": "dividend", "target": "archives", "verb": "属于",
+                                "child_key": "inner_code", "parent_key": "inner_code"}]}
+    db = _fund(make_sqlite)
+    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    assert all(r["status"] != "verified" for r in ir["relations"])
+    assert any(e["operation"] == "key_registry" for e in ir["scenario"]["query_errors"])
+
+
+def test_interrupted_count_leaves_the_owner_unknown(make_sqlite, monkeypatch):
+    """登记表的去重计数本身失败时,同样只记错误、不核实。"""
+    monkeypatch.setattr(server, "qi", lambda name: '"missing' + str(name) + '"')
+    extracted = {"objects": [{"name": t, "table": t} for t in FUND],
+                 "relations": [{"source": "dividend", "target": "archives", "verb": "属于",
+                                "child_key": "inner_code", "parent_key": "inner_code"}]}
+    db = _fund(make_sqlite)
+    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    assert all(r["status"] != "verified" for r in ir["relations"])
+    assert any(e["operation"] == "key_registry" for e in ir["scenario"]["query_errors"])

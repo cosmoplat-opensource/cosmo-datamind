@@ -11295,6 +11295,14 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
     _affixes = key_links.local_affixes(tc)
     _registry_cache: dict = {}
 
+    def _dense(table, col):
+        """是否为从小整数起的稠密编号;取数失败(含裁决时限到)按「是」处理,不拿它当证据。"""
+        try:
+            return runtime_join._dense_small_ints(con, table, col)
+        except sqlite3.Error as exc:
+            record_query_error("key_registry", table, col, exc)
+            return True
+
     def _registry(col):
         """同名列的登记表(DR-218):带该列的表里,取值唯一且不同取值最多的那一张;并列、或取值是从小整数起的
         稠密编号(值域天然互相包含)时不认。返回 (表名, 不同取值数) 或 None。"""
@@ -11310,7 +11318,7 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                         found.append((d, t, c))
                 found.sort(reverse=True)
                 if found and len(holders) <= 200 and (len(found) == 1 or found[0][0] > found[1][0]) \
-                        and not runtime_join._dense_small_ints(con, found[0][1], found[0][2]):
+                        and not _dense(found[0][1], found[0][2]):
                     _registry_cache[low] = (found[0][1], found[0][0])
             except sqlite3.Error as exc:
                 record_query_error("key_registry", "", col, exc)
@@ -11684,7 +11692,7 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                                  # 归属定不下来的共享键(两张表登记得一样全):不是编号巧合,留给人判断(DR-218)
                                  **({"owner_unclear": True} if _shared and punique and ov >= dao_core.MIN_OVERLAP
                                     and key_links._stem(pcol) not in key_links._GENERIC
-                                    and not runtime_join._dense_small_ints(con, tt, pcol) else {}),
+                                    and not _dense(tt, pcol) else {}),
                                  **({"orphans": _orph} if _orph else {})}
                         if best is None or ov > best[0]: best = (ov, trial_status, reason, trial)
                         if best_single is None or ov > best_single[0]: best_single = (ov, trial_status, reason, trial)

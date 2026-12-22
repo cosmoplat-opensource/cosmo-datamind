@@ -5660,7 +5660,10 @@
         "tests/unit/test_relation_recall_dr218.py::test_hub_key_without_name_evidence_is_owned_by_the_table_that_registers_it",
         "tests/unit/test_relation_recall_dr218.py::test_hub_key_with_two_equal_registries_is_left_to_a_person",
         "tests/unit/test_relation_recall_dr218.py::test_a_narrower_unique_table_is_not_the_registry",
-        "tests/unit/test_relation_recall_dr218.py::test_dense_numbers_do_not_prove_ownership"
+        "tests/unit/test_relation_recall_dr218.py::test_dense_numbers_do_not_prove_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_generic_stem_never_proves_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_failed_ownership_check_is_reported_and_proves_nothing",
+        "tests/unit/test_relation_recall_dr218.py::test_interrupted_count_leaves_the_owner_unknown"
       ]
     },
     {
