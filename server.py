@@ -1240,7 +1240,38 @@ def _join_hints(ir, tables, pairs=None):
                                       "key": f"{at}.{k1} = {mtab}.{k2} ∧ {mtab}.{k3} = {bt}.{k4}"})
                     added += 1
             if added >= 3: break
-    return out
+    return out + _association_hints(ir, tables)
+
+
+def _association_hints(ir, tables, limit=3):
+    """两张子表只经同一张父表相连时,提醒模型真正的对应关系记在哪张关联表里(DR-218)。
+
+    理赔与保单条款都指向标的物,经标的物连接只说明「保的是同一件东西」;哪笔理赔对应哪项条款记在理赔条款表里。
+    只提示,不拦截:「同一个系的学生和课程」这类问法本来就该经父表连接。"""
+    picked = {str(t).lower() for t in tables if t}
+    rels, sk, tk = _rels(ir)
+    o2t = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
+    up: dict = {}                                    # 子表 → {父表: 连接条件}
+    for l in rels:
+        ck, pk, _ = _rel_keys(l)
+        st, tt = o2t.get(l.get(sk)), o2t.get(l.get(tk))
+        cs, ps = dao_core.key_columns(ck), dao_core.key_columns(pk)
+        if not cq_check.relation_is_strong(l) or not st or not tt or st == tt or not cs or len(cs) != len(ps):
+            continue
+        up.setdefault(st, {})[tt] = " AND ".join(f"{st}.{c} = {tt}.{p}" for c, p in zip(cs, ps, strict=True))
+    found = []
+    for link in sorted(up):
+        ends = sorted(up[link])
+        for i, a in enumerate(ends):
+            for b in ends[i + 1:]:
+                shared = sorted((set(up.get(a, {})) & set(up.get(b, {}))) - {link, a, b})
+                hit = len({a.lower(), b.lower()} & picked)
+                if shared and hit:
+                    found.append((-hit, a, b, link, shared))
+    return [f"⚠ {a} 与 {b} 的对应关系记录在 {link}:{up[link][a]} AND {up[link][b]};"
+            f"只经 {'、'.join(shared[:2])} 连接得到的是「属于同一个 {shared[0]}」,不是两者的对应关系"
+            for _, a, b, link, shared in sorted(found)[:limit]]
+
 
 _REG_CACHE: dict[str, Any] = {"base": {}}
 _WINDOW_CACHE: dict = {}

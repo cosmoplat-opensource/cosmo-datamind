@@ -219,3 +219,39 @@ def test_generic_word_counts_when_the_table_itself_is_named_after_it(make_sqlite
         tables[t] = ("order_id INTEGER, x TEXT", [(ids[i % 40], "x") for i in range(80)])
     r = _adjudicate(make_sqlite(tables), tuple(tables), "shop_items", "shop_orders", "order_id")
     assert r["status"] == "verified" and r["evidence"]["key_owner"]["rule"] == "local_name"
+
+
+# ── 关系变多以后的连接路径 ──────────────────────────────
+def _rel(child, ck, parent, pk, status="verified"):
+    return {"source_concept": child, "target_concept": parent, "verb": "关联", "status": status,
+            "evidence": {"child_key": ck, "parent_key": pk, "overlap": 100.0, "parent_unique": True, "name_ok": True}}
+
+
+def _claims(*extra):
+    names = ("claim", "coverage", "claim_coverage", "asset")
+    return {"objects": [{"name": t, "table": t} for t in names],
+            "relations": [_rel("claim", "asset_id", "asset", "asset_id"), _rel("coverage", "asset_id", "asset", "asset_id"), *extra]}
+
+
+def test_hint_names_the_association_table_when_siblings_share_a_parent():
+    ir = _claims(_rel("claim_coverage", "claim_id", "claim", "claim_id"),
+                 _rel("claim_coverage", "coverage_id,eff_date", "coverage", "coverage_id,eff_date"))
+    hints = [h for h in server._join_hints(ir, ["claim", "coverage", "asset"]) if h.startswith("⚠")]
+    assert len(hints) == 1 and "对应关系记录在 claim_coverage" in hints[0]
+    assert "claim_coverage.coverage_id = coverage.coverage_id AND claim_coverage.eff_date = coverage.eff_date" in hints[0]
+    assert "属于同一个 asset" in hints[0]
+
+
+def test_no_association_hint_without_a_proven_association_table():
+    unproven = _claims(_rel("claim_coverage", "claim_id", "claim", "claim_id"),
+                       _rel("claim_coverage", "coverage_id", "coverage", "coverage_id", "candidate"))
+    assert not server._association_hints(unproven, ["claim", "coverage"])
+    assert not server._association_hints(_claims(), ["claim", "coverage"])
+    proven = _claims(_rel("claim_coverage", "claim_id", "claim", "claim_id"),
+                     _rel("claim_coverage", "coverage_id", "coverage", "coverage_id"))
+    assert not server._association_hints(proven, ["asset"])          # 问题没涉及这两张表
+
+
+def test_declared_fk_to_the_same_column_of_the_same_table_is_not_a_relation():
+    r = _collect("CREATE TABLE child(ref TEXT REFERENCES child(ref)); INSERT INTO child VALUES('a'),('b');")
+    assert r["status"] == "candidate"

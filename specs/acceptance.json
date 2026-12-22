@@ -5677,7 +5677,8 @@
         "tests/unit/test_relation_recall_dr218.py::test_declared_fk_data_check_still_refuses_orphans_and_duplicate_parents",
         "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_a_missing_parent_column_does_not_break_the_build",
         "tests/unit/test_relation_recall_dr218.py::test_unwitnessed_declared_fk_stays_in_the_graph_for_review",
-        "tests/unit/test_relation_recall_dr218.py::test_a_failed_declaration_does_not_erase_a_relation_proved_by_data"
+        "tests/unit/test_relation_recall_dr218.py::test_a_failed_declaration_does_not_erase_a_relation_proved_by_data",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_the_same_column_of_the_same_table_is_not_a_relation"
       ]
     },
     {
@@ -5688,6 +5689,16 @@
       "tests": [
         "tests/unit/test_relation_recall_dr218.py::test_scoped_key_evidence_does_not_inherit_the_failed_single_key_trial",
         "tests/unit/test_relation_recall_dr218.py::test_contradictory_relation_is_isolated_and_the_rest_of_the_graph_stays_usable"
+      ]
+    },
+    {
+      "id": "RECALL-04",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "两张子表指向同一张父表、又有一张已核实的关联表同时指向这两张子表时，给模型的连接提示写明对应关系记录在关联表里及其连接键；关联表的任一端未核实、或问题未涉及这两张表时不提示。只提示，不拦截经父表连接的查询。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_hint_names_the_association_table_when_siblings_share_a_parent",
+        "tests/unit/test_relation_recall_dr218.py::test_no_association_hint_without_a_proven_association_table"
       ]
     }
   ],

@@ -56,6 +56,8 @@ def collect(con, table, cols_of, primary_keys, record_error=None):
         ck, pk = ",".join(child_columns), ",".join(c or "" for c in parent_columns)
         valid_keys = (dao_core.key_columns(ck) and dao_core.key_columns(pk)
                       and len(child_columns) == len(parent_columns)
+                      # 某列引用自己表里的同一列恒成立,不表达任何关联(DR-218)
+                      and not (parent == table and child_columns == parent_columns)
                       and parent in cols_of)
         count = orphans.get(fk_id, 0)
         # 零孤儿行只有在确有引用值时才构成证据:空表或外键列全为 NULL 时,
