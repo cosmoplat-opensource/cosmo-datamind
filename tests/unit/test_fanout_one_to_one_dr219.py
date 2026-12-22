@@ -77,5 +77,5 @@ def test_children_joined_directly_are_only_multiplied_by_a_repeating_side():
     sql = "SELECT SUM({}) FROM {} x JOIN {} y ON x.aid = y.aid"
     assert "多对多" not in _v(sql.format("x.fee", "payment", "reserve"))[1]
     assert "多对多" not in _v(sql.format("x.w", "note", "payment"))[1]
-    assert "多对多" in _v(sql.format("y.fee", "note", "payment"))[1]
+    assert "扇出风险" in _v(sql.format("y.fee", "note", "payment"))[1]
     assert "多对多" in _v(sql.format("x.w", "note", "pair"))[1]
