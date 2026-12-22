@@ -5843,6 +5843,15 @@
       ]
     },
     {
+      "id": "TBLRECALL-05",
+      "decision": "DR-220",
+      "status": "implemented",
+      "criterion": "所有展开的表都给出彼此间已验证的关联，与问题相关的表之间的关联在前；展示给使用者的关联与给模型的提示数量一致。",
+      "tests": [
+        "tests/unit/test_qa_table_recall_dr220.py::test_filled_tables_come_with_their_join_hints"
+      ]
+    },
+    {
       "id": "NODATA-01",
       "decision": "DR-220",
       "status": "implemented",

@@ -1166,7 +1166,7 @@ def _live_filter_ok(sql, alias, spec):
     return True
 
 
-def _join_hints(ir, tables, pairs=None):
+def _join_hints(ir, tables, pairs=None, limit=12):
     """选中表之间的本体关系 → JOIN 提示行(⋈ 前缀;沿本体关系召回的实现)。
     只给 verified/asserted(人审断言)关系;键取关系证据里的 child_key/parent_key。
 
@@ -1179,7 +1179,12 @@ def _join_hints(ir, tables, pairs=None):
     rels, sk, tk = _rels(ir)
     o2t = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
     out = []
-    for l in rels:
+    # DR-220 条数有上限时,先给排在前面(与问题更相关)的表之间的关系
+    rank = {str(t).lower(): i for i, t in reversed(list(enumerate(tables))) if t}
+
+    def order(l):
+        return max(rank.get(str(o2t.get(l.get(k)) or "").lower(), len(rank)) for k in (sk, tk))
+    for l in sorted(rels, key=order):
         if not cq_check.relation_is_strong(l): continue
         st, tt = o2t.get(l.get(sk)), o2t.get(l.get(tk))
         if not st or not tt or st.lower() not in tl or tt.lower() not in tl: continue
@@ -1205,10 +1210,10 @@ def _join_hints(ir, tables, pairs=None):
                           "status": l.get("status"), "key": key, "hop": 1,
                           "key_src": ksrc, "has_key": bool(ck and pk and not bad),
                           "dropped_key": (f"{ck}↔{pk}" if bad else "")})
-        if len(out) >= 12: break
+        if len(out) >= limit: break
     # 两跳路径召回(DR-022):选中表间无直接关系、但经一张中间表可达 → 给出完整 JOIN 链。
     # 「累计产量最高的产线」这类跨两跳聚合,缺路径提示时引擎最易自造错误 JOIN。
-    if len(out) < 12:
+    if len(out) < limit:
         adj = {}                                     # table → [(邻表, 本端键, 邻端键)]
         for l in rels:
             if not cq_check.relation_is_strong(l): continue
@@ -1902,6 +1907,7 @@ def _question_hits(question, col, cn):
 
 
 _CONTEXT_FILL_SECS = 3                 # 补齐表说明的时间上限:首次读大表的列取值较慢,读过即有缓存
+_CONTEXT_JOIN_HINTS = 40               # 展开的表之间关联提示的条数上限(DR-220)
 _CONTEXT_TABLE_CHARS = 16000           # 展开表说明的总长度预算(DR-220);按相关度选中的表不受它限制
 
 
@@ -2452,7 +2458,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             hits = [x for x in [c.get('name'), *(c.get('aliases') or [])]
                     if isinstance(x, str) and x and x.casefold() in question.casefold()]
             semantic_hits.setdefault(c['table'].lower(), []).extend(hits or [c['name']])
-    def table_context(picked, degree):
+    def table_lines(picked, degree):
         lines = []
         for obj in picked:
             cols = _obj_cols_text(obj, question=question)
@@ -2460,13 +2466,16 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             count = degree.get(obj.get("name"), 0)
             master = f",主数据·被 {count} 条已验证关系引用" if count >= 5 else ""
             lines.append(f'表 {obj["table"]}({obj.get("cn","")}{",业务别称:" + aliases if aliases else ""}{master}): {cols}')
+        return lines
+
+    def join_lines(picked):
         pairs = [] if trace is not None else None
-        hints = _join_hints(ir, [o.get("table") for o in picked], pairs=pairs)
+        hints = _join_hints(ir, [o.get("table") for o in picked], pairs=pairs, limit=_CONTEXT_JOIN_HINTS)
         if trace is not None:
             trace["relations"] = pairs
         if hints:
-            lines.append("表间关系(本体已验证,JOIN 优先用这些键):\n" + "\n".join(hints))
-        return lines
+            return ["表间关系(本体已验证,JOIN 优先用这些键):\n" + "\n".join(hints)]
+        return []
 
     def add_semantics(lines, picked):
         tables = [o["table"] for o in picked]
@@ -2568,7 +2577,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             _trace_objs(trace, picked, "数据源限定")
             if trace is not None:
                 trace["scoped"] = True
-            return add_semantics(table_context(picked, {}), picked)
+            return add_semantics(table_lines(picked, {}) + join_lines(picked), picked)
         if trace is not None:
             trace["focus_miss"] = len(ft)             # 点选的表在本体里一张都没有 → 转打分召回,不静默当作已限定
     tabs, hmap = [], {}
@@ -2659,7 +2668,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     have.update((o.get("table") or "").lower() for o in extras)
     picked += extras
     _trace_objs(trace, extras, "沿本体关系召回", hmap)
-    lines = table_context(picked, _deg)
+    lines = table_lines(picked, _deg)
     # DR-220 名额之外按长度预算补齐:库不大时没有理由只展开十来张表,漏掉的表模型看不到取值和含义
     left = _CONTEXT_TABLE_CHARS - sum(map(len, lines))
     more, misses, stop_at = [], 0, time.monotonic() + _CONTEXT_FILL_SECS
@@ -2669,7 +2678,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         if (o.get("table") or "").lower() in have:
             continue
         have.add(o["table"].lower())
-        _line = table_context([o], _deg)[0]
+        _line = table_lines([o], _deg)[0]
         if len(_line) <= left:
             left -= len(_line)
             more.append(o)
@@ -2677,6 +2686,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
         else:
             misses += 1
     picked += more                                  # 补齐的表不记入召回依据:它们不是因为与问题相关才入选
+    lines += join_lines(picked)                     # 关联提示覆盖所有展开的表,补齐的表也要知道怎么连
     _ar = _arithmetic_lines(ir, [o.get("table") for o in picked])
     if _ar: lines.append(_ar)
     # DR-080 列出其余表名:召回不全时模型会编造表名;给出全部表名后,可先探查再用

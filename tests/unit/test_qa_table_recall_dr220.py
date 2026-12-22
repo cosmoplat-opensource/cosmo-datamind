@@ -96,3 +96,19 @@ def test_the_failure_reason_reaches_the_model_but_not_the_user(monkeypatch):
 def test_a_timeout_is_explained_as_such():
     assert "执行超时" in server._execution_reason(RuntimeError("interrupted"))
     assert server._execution_reason(ValueError()) == "ValueError"
+
+
+def test_filled_tables_come_with_their_join_hints(library, monkeypatch):
+    server._qa_anchor_ir()[0]["relations"] = [
+        {"source_concept": f"T{i}", "target_concept": "Claims" if i == 9 else f"T{i + 1}", "verb": "属于", "status": "verified",
+         "evidence": {"child_key": "id", "parent_key": "id", "source": "declared_fk"}} for i in range(10)]
+    trace = {}
+    ctx = server.build_context("What is the state of each claim?", trace=trace)
+    hints = [line for line in ctx.splitlines() if line.startswith("⋈")]
+    assert hints[0].startswith("⋈ T9.id = Claims.id")            # 与问题相关的表之间的关系在前
+    assert len([h for h in hints if h.startswith("⋈ ")]) == 10
+    assert len(trace["relations"]) == len(hints)                  # 展示给使用者的与给模型的一致
+    assert [o["table"] for o in trace["objects"]][0] == "Claims"
+    monkeypatch.setattr(server, "_CONTEXT_JOIN_HINTS", 2)
+    ctx = server.build_context("What is the state of each claim?")
+    assert [h[:18] for h in ctx.splitlines() if h.startswith("⋈")][0] == "⋈ T9.id = Claims.i"
