@@ -5648,6 +5648,58 @@
       "status": "implemented",
       "criterion": "问题长度上限由 DATAMIND_MAX_QUESTION_CHARS 配置，默认 16000，夹在 1000~64000，非数字按默认。",
       "tests": ["tests/unit/test_server_review_fixes_1216.py::test_question_limit_is_configurable_and_clamped"]
+    },
+    {
+      "id": "RECALL-01",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "同名单列在多张表里出现、父键在数据上唯一时：剥掉按本库表名统计的公共首尾词元后父表核心名等于键词根，或父表在带该列的表里取值唯一且不同取值严格最多、又不是从小整数起的稠密编号，即可核实，并在 evidence.key_owner 写明依据；两张表登记得一样全时标 owner_unclear 留给人审。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_local_affixes_come_from_the_table_names_of_this_database",
+        "tests/unit/test_relation_recall_dr218.py::test_same_named_key_owned_by_the_parent_after_removing_the_common_prefix",
+        "tests/unit/test_relation_recall_dr218.py::test_hub_key_without_name_evidence_is_owned_by_the_table_that_registers_it",
+        "tests/unit/test_relation_recall_dr218.py::test_hub_key_with_two_equal_registries_is_left_to_a_person",
+        "tests/unit/test_relation_recall_dr218.py::test_a_narrower_unique_table_is_not_the_registry",
+        "tests/unit/test_relation_recall_dr218.py::test_dense_numbers_do_not_prove_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_generic_stem_never_proves_ownership",
+        "tests/unit/test_relation_recall_dr218.py::test_generic_word_counts_when_the_table_itself_is_named_after_it",
+        "tests/unit/test_relation_recall_dr218.py::test_failed_ownership_check_is_reported_and_proves_nothing",
+        "tests/unit/test_relation_recall_dr218.py::test_interrupted_count_leaves_the_owner_unknown"
+      ]
+    },
+    {
+      "id": "RECALL-02",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "声明外键的约束检查无法执行时，父键唯一且引用行零孤儿即可核实并记 data_validated；有孤儿、父键重复或列不存在的保持候选；没有引用数据的声明外键留在图谱待审并标 unwitnessed；未通过的声明不覆盖已由数据核实的关系。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_without_a_parent_constraint_is_checked_on_the_data",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_data_check_still_refuses_orphans_and_duplicate_parents",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_a_missing_parent_column_does_not_break_the_build",
+        "tests/unit/test_relation_recall_dr218.py::test_unwitnessed_declared_fk_stays_in_the_graph_for_review",
+        "tests/unit/test_relation_recall_dr218.py::test_a_failed_declaration_does_not_erase_a_relation_proved_by_data",
+        "tests/unit/test_relation_recall_dr218.py::test_declared_fk_to_the_same_column_of_the_same_table_is_not_a_relation"
+      ]
+    },
+    {
+      "id": "RECALL-03",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "类别作用域复合键的证据不含单列尝试的方向与结论；构建收尾时，证据与已验证状态矛盾的关系降为候选并写明原因，其余关系和人工确认的关系不受影响。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_scoped_key_evidence_does_not_inherit_the_failed_single_key_trial",
+        "tests/unit/test_relation_recall_dr218.py::test_contradictory_relation_is_isolated_and_the_rest_of_the_graph_stays_usable"
+      ]
+    },
+    {
+      "id": "RECALL-04",
+      "decision": "DR-218",
+      "status": "implemented",
+      "criterion": "两张子表指向同一张父表、又有一张已核实的关联表同时指向这两张子表时，给模型的连接提示写明对应关系记录在关联表里及其连接键；关联表的任一端未核实、或问题未涉及这两张表时不提示。只提示，不拦截经父表连接的查询。",
+      "tests": [
+        "tests/unit/test_relation_recall_dr218.py::test_hint_names_the_association_table_when_siblings_share_a_parent",
+        "tests/unit/test_relation_recall_dr218.py::test_no_association_hint_without_a_proven_association_table"
+      ]
     }
   ],
   "planned_requirements": []
