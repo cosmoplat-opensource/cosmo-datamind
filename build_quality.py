@@ -44,7 +44,8 @@ def audit_verified_evidence(ir):
                        (isinstance(legacy_sources, list) and "schema-fk" in legacy_sources))
         label = f"{relation.get(source_key) or '?'}→{relation.get(target_key) or '?'}"
         for role in evidence.get('role_keys') or []:
-            if role.get('source') == 'declared_fk' and (role.get('schema_validated') is not True
+            if role.get('source') == 'declared_fk' and (
+                    (role.get('schema_validated') is not True and role.get('data_validated') is not True)
                     or role.get('orphan_count') != 0 or not role.get('referencing_rows')
                     or not role.get('child_key') or not role.get('parent_key')):
                 issues.append({'type': 'verified_invalid_role_key', 'relation': label, 'index': index,
@@ -67,7 +68,7 @@ def audit_verified_evidence(ir):
                            "desc": "verified 关系的取证被截断或未完成",
                            "fix": "用完整值域重新取证；样本重叠不得冒充全量验证"})
         if declared_fk:
-            if (evidence.get("schema_validated") is False or
+            if ((evidence.get("schema_validated") is False and evidence.get("data_validated") is not True) or
                     (isinstance(evidence.get("orphan_count"), (int, float)) and evidence["orphan_count"] > 0)):
                 issues.append({"type": "verified_invalid_declared_fk", "relation": label, "index": index,
                                "desc": "声明外键的约束校验失败或存在孤儿引用",
@@ -99,6 +100,26 @@ def audit_verified_evidence(ir):
                            "desc": "verified 关系证据显示方向为反向",
                            "fix": "按唯一侧为父重新定向,原边不得保持 verified"})
     return {"checked": checked, "issue_count": len(issues), "valid": not issues, "issues": issues}
+
+
+def isolate_contradictions(ir):
+    """构建收尾时,把证据与「已验证」矛盾的关系降为候选并写明原因(DR-218),返回条数。
+
+    一条坏边只影响它自己,不应让整张图无法问数。人工确认(asserted)的关系不动;
+    已保存的图谱在问数时仍按 audit_verified_evidence 严格检查。"""
+    relations, _, _ = _relations(ir)
+    found = {}
+    for issue in audit_verified_evidence(ir)["issues"]:
+        found.setdefault(issue["index"], []).append(issue)
+    for index, issues in found.items():
+        relation = relations[index]
+        relation["status"] = "candidate"
+        if "evidence_status" in relation:
+            relation["evidence_status"] = "candidate"
+        relation["evidence"] = {**(relation.get("evidence") or {}), "isolated": [i["type"] for i in issues]}
+        relation["note"] = "；".join(x for x in (
+            str(relation.get("note") or ""), "证据与已验证状态矛盾,降为候选:" + "、".join(i["desc"] for i in issues)) if x)
+    return len(found)
 
 
 def audit_grounding(ir):

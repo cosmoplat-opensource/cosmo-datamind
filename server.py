@@ -47,6 +47,7 @@ import key_links        # DR-069:按键名补提关系候选(跨轮、关联表�
 import feedback_replay  # DR-137:反馈的回放验证
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
 import runtime_join  # DR-217:连接键运行时核验
+from data_catalog import qi
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
@@ -11243,6 +11244,11 @@ def _scoped_key(con, cache, child_table, child_key, parent_table, parent_key, ch
     return {"overlap": round(ov, 1), "evidence": evidence, "note": note}
 
 
+def _scoped_evidence(evidence):
+    """复合键的证据单独成立,不继承单列尝试的字段:那次尝试的方向、结论说的是另一组键(DR-218)。"""
+    return {**evidence, "theta": dao_core.MIN_OVERLAP, "direction": "child_to_parent"}
+
+
 def _poly_condition(con, child_table, key, parent_table, parent_key, disc, min_rows=5, cache=None):
     """多态引用按判别值分条件比对:返回重叠最高且达标的 {column, value, overlap},否则 None。
     父列取值与按判别值分组的子列取值各查一次、在内存里求交集(DR-070:相关子查询在无索引大表上逐行扫描)。"""
@@ -11285,6 +11291,40 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
     tc = ev["tab_cols"]; low2real = {t.lower(): t for t in tc}
     # 列名在多少张表里出现:同名而父表并不拥有的共享列(模板列 legacy_code、明细表里的 order_id)不算键名依据(DR-074)
     _colfreq = collections.Counter(c.lower() for cols in tc.values() for c, _ in cols)
+
+    _affixes = key_links.local_affixes(tc)
+    _registry_cache: dict = {}
+
+    def _registry(col):
+        """同名列的登记表(DR-218):带该列的表里,取值唯一且不同取值最多的那一张;并列、或取值是从小整数起的
+        稠密编号(值域天然互相包含)时不认。返回 (表名, 不同取值数) 或 None。"""
+        low = col.lower()
+        if low not in _registry_cache:
+            _registry_cache[low] = None
+            found = []
+            holders = [(t, c) for t, cols in tc.items() for c, _ in cols if c.lower() == low]
+            try:
+                for t, c in holders[:200]:
+                    n, d = con.execute(f"SELECT COUNT({qi(c)}), COUNT(DISTINCT {qi(c)}) FROM {qi(t)}").fetchone()
+                    if n and n == d and d >= dao_core.MIN_DISTINCT:
+                        found.append((d, t, c))
+                found.sort(reverse=True)
+                if found and len(holders) <= 200 and (len(found) == 1 or found[0][0] > found[1][0]) \
+                        and not runtime_join._dense_small_ints(con, found[0][1], found[0][2]):
+                    _registry_cache[low] = (found[0][1], found[0][0])
+            except sqlite3.Error as exc:
+                record_query_error("key_registry", "", col, exc)
+        return _registry_cache[low]
+
+    def _key_owner(key, tt):
+        """共享列规则的例外:这列确实归父表所有的依据,没有则 None(DR-218)。只看单列。"""
+        stem = key_links._stem(key)
+        if "," in str(key) or not stem or stem in key_links._GENERIC:
+            return None
+        if stem == key_links.local_core(tt, _affixes):
+            return {"rule": "local_name", "core": stem}
+        reg = _registry(key)
+        return {"rule": "widest_unique", "distinct": reg[1]} if reg and reg[0] == tt else None
 
     def _shared_cols(key, pcol, tt):
         """同名且父表并不拥有的共享列(单列或复合):模板列 legacy_code、同粒度汇总表的 (date, dim_emp_id)。"""
@@ -11571,6 +11611,9 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                         _shared = not _contract and _shared_cols(key, pcol, tt)
                         if _shared and len(pk_t) == 1 and pk_t[0].lower() == str(pcol).lower():
                             _shared = False             # 父表声明该列为主键:列归父表所有,不是模板列(cik 之于 companies,DR-085)
+                        _owner = _key_owner(pcol, tt) if name_supported and _shared and punique else None
+                        if _owner:
+                            _shared = False
                         if name_supported and _shared:
                             name_supported = False      # 同名共享列(模板列、同粒度汇总表的维度键)不是引用依据
                         reverse = ov >= dao_core.MIN_OVERLAP and dao_core.should_reverse(cunique, punique)
@@ -11637,6 +11680,11 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                                  **({"condition": {"column": _cond["column"], "value": _cond["value"]},
                                      "condition_overlap": _cond["overlap"]} if _cond else {}),
                                  **({"value_pattern": _vp} if _vp else {}),
+                                 **({"key_owner": _owner} if _owner else {}),
+                                 # 归属定不下来的共享键(两张表登记得一样全):不是编号巧合,留给人判断(DR-218)
+                                 **({"owner_unclear": True} if _shared and punique and ov >= dao_core.MIN_OVERLAP
+                                    and key_links._stem(pcol) not in key_links._GENERIC
+                                    and not runtime_join._dense_small_ints(con, tt, pcol) else {}),
                                  **({"orphans": _orph} if _orph else {})}
                         if best is None or ov > best[0]: best = (ov, trial_status, reason, trial)
                         if best_single is None or ov > best_single[0]: best_single = (ov, trial_status, reason, trial)
@@ -11717,7 +11765,7 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
                     # 用单键的最佳尝试判断,模型给了复合键提示(重叠更高)时也要试
                     _sk = _scoped_key(con, _vcache, ts, best_single[3]["child_key"], tt, best_single[3]["parent_key"], cs, ct)
                     if _sk:
-                        status, overlap, ev_keys = "verified", _sk["overlap"], {**best_single[3], **_sk["evidence"]}
+                        status, overlap, ev_keys = "verified", _sk["overlap"], _scoped_evidence(_sk["evidence"])
                         note = _sk["note"]
                 if status != "verified" and best is not None:
                     best_ov, _best_status, best_reason, best_evidence = best
@@ -12624,6 +12672,9 @@ def build_inquire():
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
             yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端是只取了最新部分行的大表,证据标为不完整;其中在抽样上成立的转为候选,等全量数据核对")
+        _niso = build_quality.isolate_contradictions(ir)
+        if _niso:
+            yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
         # DR-073 候选分流:凭已记录的证据自动驳回明显不成立的、暂缓无数据的,其余按证据强弱排出审阅顺序
         _tri = relation_triage.triage(ir, keep=set(_review_snap))
         yield push("relation_triage", True,

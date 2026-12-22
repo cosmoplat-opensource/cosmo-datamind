@@ -31,7 +31,8 @@ def test_key_declared_as_parent_primary_key_is_not_a_template_column(make_sqlite
     assert st and all(v == "verified" for v in st.values()), st
 
 
-def test_shared_column_without_parent_primary_key_still_goes_to_review(make_sqlite):
+def test_shared_column_is_verified_on_data_when_the_parent_registers_it(make_sqlite):
+    """DR-218 改变了 DR-085 的这一条:没有声明主键时,数据上唯一且覆盖最全的那张表就是登记表,不再一律送审。"""
     ir = _adjudicate(_db(make_sqlite, parent_pk=False))
-    st = [r["status"] for r in ir["relations"] if r.get("target_concept") == "companies"]
-    assert st and "verified" not in st
+    rels = [r for r in ir["relations"] if r.get("target_concept") == "companies"]
+    assert rels and all(r["status"] == "verified" and r["evidence"]["key_owner"] for r in rels)
