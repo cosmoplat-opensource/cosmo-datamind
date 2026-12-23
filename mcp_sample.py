@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import traceback
 import urllib.request
 
 from mcp_transport import UpstreamError, _log
@@ -97,7 +98,8 @@ class Sample:
                         with contextlib.redirect_stdout(sys.stderr):      # 标准输出只能传协议消息
                             self._app = _start()
                     except Exception as e:
-                        _log(f"示例数据加载失败 {e!r}")
+                        at = traceback.extract_tb(e.__traceback__)[-1]
+                        _log(f"示例数据加载失败 {e!r} · {os.path.basename(at.filename)}:{at.lineno}")
         return self._app is not None
 
     def request(self, method, path, payload=None):

@@ -43,15 +43,21 @@ def check_sample(command):
     lines = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}})
              for i, (n, a) in enumerate(calls)]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DATAMIND_", "PYTHON"))}
+    before = set(Path(tempfile.gettempdir()).glob("datamind-sample-*"))
     done = subprocess.run([command], input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8",
                           timeout=120, cwd=tempfile.gettempdir(), env=env)
     texts = {r["id"]: r["result"]["content"][0]["text"] for r in map(json.loads, done.stdout.splitlines())}
     expected = ("ready=true", '"销售额"', "不通过")
-    return [f"示例数据 {calls[i][0]}: {texts.get(i, done.stderr)[:400]}" for i, want in enumerate(expected)
-            if "示例数据" not in texts.get(i, "") or want not in texts[i]]
+    problems = [f"示例数据 {calls[i][0]}: {texts.get(i, '没有回答')[:400]}" for i, want in enumerate(expected)
+                if "示例数据" not in texts.get(i, "") or want not in texts[i]]
+    left = set(Path(tempfile.gettempdir()).glob("datamind-sample-*")) - before
+    problems += [f"退出后仍留有临时目录 {p.name}: {[f.name for f in p.rglob('*')][:20]}" for p in left]
+    return problems + ([done.stderr[-3000:]] if problems else [])
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")         # Windows 默认编码写不出中文
     bin_dir = Path(sys.argv[1])
     problems = check(str(bin_dir / "cosmo-datamind-mcp"), [t["name"] for t in mcp_action_server.TOOLS])
     problems += check(str(bin_dir / "cosmo-datamind-build-mcp"), [t["name"] for t in mcp_build_server.TOOLS])

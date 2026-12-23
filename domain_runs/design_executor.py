@@ -28,6 +28,9 @@ class DesignExecutor:
         return self.thread is not None and self.thread.is_alive()
 
     def start(self):
+        if fcntl is None:
+            _LOG.warning("当前系统没有文件锁，不启动机器人设计的后台执行")
+            return
         with self._lifecycle:
             self._start()
 
