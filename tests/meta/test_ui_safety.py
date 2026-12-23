@@ -56,7 +56,7 @@ def test_style_variables_and_grids_match_their_use():
     root = re.search(r":root\{[^}]*\}", INDEX).group(0)
     for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX)):
         assert var + ":" in root, var
-    kpis = INDEX[INDEX.index("启用类型") - 200:INDEX.index("acStatusText('failed'))}</div>")]
+    kpis = INDEX[INDEX.index("tx('action.enabled_types')") - 200:INDEX.index("acStatusText('failed'))}</div>")]
     assert kpis.count('class="kpi"') == 5 and "repeat(5,1fr)" in kpis
 
 
