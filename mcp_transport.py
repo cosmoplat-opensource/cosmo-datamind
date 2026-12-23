@@ -119,17 +119,18 @@ def serve(service, title, tools, call_tool, instructions=None):
             if not msg:
                 _write({"jsonrpc": "2.0", "id": None, "error": _INVALID})
                 continue
-            replies = [r for r in (_handle(service, title, tools, call_tool, m, state, instructions) for m in msg) if r is not None]
+            replies = [r for r in (_handle(service, title, tools, call_tool, m, instructions, state) for m in msg) if r is not None]
             if replies:
                 _write(replies)
             continue
-        reply = _handle(service, title, tools, call_tool, msg, state, instructions)
+        reply = _handle(service, title, tools, call_tool, msg, instructions, state)
         if reply is not None:
             _write(reply)
 
 
-def _handle(service, title, tools, call_tool, msg, state, instructions=None):
-    """处理一条消息,返回应答对象;通知返回 None。"""
+def _handle(service, title, tools, call_tool, msg, instructions=None, state=None):
+    """处理一条消息,返回应答对象;通知返回 None。state 保存本会话协商的协议版本,单独处理一条消息时可省略。"""
+    state = {} if state is None else state
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
     if "method" not in msg and ("result" in msg or "error" in msg):
