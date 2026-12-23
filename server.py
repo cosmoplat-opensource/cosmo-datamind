@@ -7882,6 +7882,9 @@ def _chat_impl():
                 with gate.execution(revised):
                     rewritten = q(revised, attach_uploads=True, clean=clean_rules)
                 if nothing:
+                    if rewritten["rows"] and qa_submit_checks.changed_numbers(q_eff, asked, revised):       # 保留空结果,不改用户给的数
+                        steps.append({"step": "self_check", "ok": False, "info": "改写换掉了条件里的数,不采用"})
+                        break
                     pairs = qa_submit_checks.shortened_texts(asked, revised)
                     other = qa_submit_checks.other_names(pairs, revised, _probe_rows(clean_rules, review.scope, gate)) if rewritten["rows"] else []
                     if other:                              # 保留原来的空结果,不用别的对象作答

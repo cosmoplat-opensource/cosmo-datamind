@@ -254,6 +254,30 @@ def other_names(pairs: list, sql: str, run: Runner) -> list:
     return out
 
 
+def changed_numbers(question: str, before: str, after: str) -> list:
+    """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-225)。
+
+    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或两者只差十的整数次幂(80000 → '8万'、20 → 0.2)。问题里没有的数是模型选的编码,可以改。"""
+    def numbers(sql):
+        out = {}
+        for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
+            out.setdefault(column.lower(), []).extend(str(x.this) for x in (pred.expressions if isinstance(pred, exp.In) else [pred.expression]))
+        return out
+
+    def digits(value):
+        return value.replace(".", "").strip("0")
+    def found(text):
+        return {digits(n) for n in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
+    old, new, said = numbers(before), numbers(after), found(question)
+    changed = []
+    for column, values in old.items():
+        now = set().union(*map(found, new.get(column, [])))
+        for value in values:
+            if now and re.fullmatch(r"\d+(?:\.\d+)?", value) and digits(value) in said - now:
+                changed.append((column, value, new[column][0]))
+    return changed
+
+
 def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
     """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
     lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"

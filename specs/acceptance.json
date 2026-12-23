@@ -6071,6 +6071,16 @@
       ]
     },
     {
+      "id": "ASKED-NUMBER-01",
+      "decision": "DR-225",
+      "status": "implemented",
+      "criterion": "查不到数据时，改写把问题里写明的数换成另一个数的不采用，保留空结果；只换写法或换算单位、修正模型选的编码时照常采用。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_number_given_in_the_question_is_not_replaced",
+        "tests/unit/test_text_numbers_dr224.py::test_an_empty_result_is_kept_when_the_number_was_replaced"
+      ]
+    },
+    {
       "id": "EMPTY-RECHECK-01",
       "decision": "DR-224",
       "status": "implemented",
