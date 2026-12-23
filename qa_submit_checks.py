@@ -167,8 +167,9 @@ def _filters(tree: exp.Expression) -> list:
     return out
 
 
-def missing_column(sql: str, ref: str, columns: dict) -> str:
-    """「别名.字段」里的别名对应哪张表、那张表有哪些字段、所用的哪些表有这个字段。认不出别名时返回空串。"""
+def missing_column(sql: str, ref: str, columns: dict, primary=lambda table: ()) -> str:
+    """「别名.字段」里的别名对应哪张表、那张表有哪些字段、所用的哪些表有这个字段。认不出别名时返回空串。
+    primary(表) → 主键列(小写):拥有该字段的表的主键在本表里也有时,写明怎样关联过去取(DR-221)。"""
     alias, _, name = ref.replace('"', "").rpartition(".")
     tree = _parse(sql)
     if tree is None:
@@ -180,7 +181,11 @@ def missing_column(sql: str, ref: str, columns: dict) -> str:
     owners = [t for t, cols in columns.items() if t != key and name.lower() in {c.lower() for c in cols}]
     note = f"“{alias}.{name}”引用错误:表 {table} 没有字段“{name}”,它的字段是:{'、'.join(columns[key][:30])}。"
     if owners:
-        return note + f"所用的表里,{'、'.join(owners[:5])} 有这个字段。不要原样重复这个引用。"
+        here = {c.lower(): c for c in columns[key]}
+        route = next(((t, here[pk[0]]) for t in owners for pk in [primary(t)] if len(pk) == 1 and pk[0] in here), None)
+        how = (f"{table} 的 {route[1]} 就是 {route[0]} 的主键:每处要取 {table} 这类记录的 {name},都单独关联一次 {route[0]}"
+               f"(按 {route[1]} 相等),用那次关联的别名取 {name}。") if route else ""
+        return note + f"所用的表里,{'、'.join(owners[:5])} 有这个字段。{how}不要原样重复这个引用。"
     near = closest(name, sorted({c for cols in columns.values() for c in cols}))
     return note + (f"所用的表里最接近的字段是:{'、'.join(near)}。" if near else "") + "不要原样重复这个引用。"
 

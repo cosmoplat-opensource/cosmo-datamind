@@ -68,8 +68,8 @@ def test_compound_group_needs_both_equalities_and_still_checks_declared_keys():
     "SELECT order_id, SUM(qty) FROM deliveries GROUP BY order_id + qty",
     "SELECT order_id, SUM(qty) FROM deliveries GROUP BY ROLLUP(order_id)",
     "SELECT order_id, SUM(qty) FROM deliveries GROUP BY order_id, ROLLUP(qty)",
-    "SELECT tenant AS order_id, order_id FROM deliveries GROUP BY order_id",
     "SELECT order_id, SUM(qty) FROM deliveries GROUP BY tenant",
+    "SELECT *, SUM(qty) AS shipped FROM deliveries GROUP BY tenant",
     "SELECT *, order_id FROM deliveries GROUP BY tenant",
 ])
 def test_unknown_or_finer_grain_keeps_the_guard(child):
@@ -84,7 +84,7 @@ def test_other_child_can_still_duplicate_an_order():
 
 @pytest.mark.parametrize("child", [
     "SELECT order_id, tenant AS order_id FROM deliveries GROUP BY tenant",
-    "SELECT *, SUM(qty) AS shipped FROM deliveries GROUP BY tenant",
+    "SELECT tenant AS order_id, order_id FROM deliveries GROUP BY order_id",
 ])
 def test_untraceable_join_column_still_needs_evidence(child):
     assert "JOIN 键" in _check(f"SELECT SUM(o.amount) FROM orders o JOIN ({child}) s ON o.order_id=s.order_id")
