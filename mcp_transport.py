@@ -7,10 +7,31 @@ import urllib.error
 import urllib.request
 
 SUPPORTED_PROTOS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_STRUCTURED_FROM = "2025-06-18"
 # MCP 客户端与目录从 initialize 读取此版本。须与 packaging/mcp/pyproject.toml、server.json 一致
 # (单测锁定);发版工作流按 git 标签改写三处并校验。
 __version__ = "1.1.5"
 _LOG_CTRL = re.compile(r"\r\n|[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _supports_structured(protocol_version):
+    """MCP 2025-06-18 起支持 tools/call structuredContent 与 tools/list outputSchema。"""
+    return isinstance(protocol_version, str) and protocol_version >= _STRUCTURED_FROM
+
+
+def _tools_for_protocol(tools, protocol_version):
+    """旧协议客户端不认 outputSchema:返回去掉它的副本,不改动共享 TOOLS。
+
+    未 initialize 的会话保持既有行为(原样返回 tools),避免破坏离线/旧调用方;
+    只有明确协商到旧版本时才剥离 outputSchema。"""
+    if protocol_version is None or _supports_structured(protocol_version):
+        return tools
+    out = []
+    for tool in tools:
+        if "outputSchema" in tool:
+            tool = {k: v for k, v in tool.items() if k != "outputSchema"}
+        out.append(tool)
+    return out
 
 
 def _log(msg):
@@ -83,6 +104,7 @@ def serve(service, title, tools, call_tool, instructions=None):
 
     批量(JSON-RPC 2.0 / MCP 2025-03-26):逐个处理,所有应答合成一个数组写在同一行;
     全是通知时不写任何东西;空数组或非对象元素按规范答 -32600。"""
+    state = {"protocol_version": None}
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -97,16 +119,16 @@ def serve(service, title, tools, call_tool, instructions=None):
             if not msg:
                 _write({"jsonrpc": "2.0", "id": None, "error": _INVALID})
                 continue
-            replies = [r for r in (_handle(service, title, tools, call_tool, m, instructions) for m in msg) if r is not None]
+            replies = [r for r in (_handle(service, title, tools, call_tool, m, state, instructions) for m in msg) if r is not None]
             if replies:
                 _write(replies)
             continue
-        reply = _handle(service, title, tools, call_tool, msg, instructions)
+        reply = _handle(service, title, tools, call_tool, msg, state, instructions)
         if reply is not None:
             _write(reply)
 
 
-def _handle(service, title, tools, call_tool, msg, instructions=None):
+def _handle(service, title, tools, call_tool, msg, state, instructions=None):
     """处理一条消息,返回应答对象;通知返回 None。"""
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": _INVALID}
@@ -129,8 +151,10 @@ def _handle(service, title, tools, call_tool, msg, instructions=None):
         return reply(error={"code": -32602, "message": "params must be an object"})
     if method == "initialize":
         want = params.get("protocolVersion")
+        negotiated = want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0]
+        state["protocol_version"] = negotiated
         result = {
-            "protocolVersion": want if want in SUPPORTED_PROTOS else SUPPORTED_PROTOS[0],
+            "protocolVersion": negotiated,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": service, "title": title, "version": __version__},
         }
@@ -142,16 +166,27 @@ def _handle(service, title, tools, call_tool, msg, instructions=None):
     if method == "ping":
         return reply({})
     if method == "tools/list":
-        return reply({"tools": tools})
+        return reply({"tools": _tools_for_protocol(tools, state.get("protocol_version"))})
     if method == "tools/call":
         name = params.get("name", "")
         args = params.get("arguments", {})
         if not isinstance(args, dict):
             return reply(error={"code": -32602, "message": "arguments must be an object"})
         try:
-            text, is_err = call_tool(name, args)
+            out = call_tool(name, args)
         except Exception as e:
             _log(f"[{service}] 工具 {name} 执行异常 {e!r}")
-            text, is_err = "工具执行异常(%s),详见服务端日志" % type(e).__name__, True
-        return reply({"content": [{"type": "text", "text": text}], "isError": bool(is_err)})
+            out = ("工具执行异常(%s),详见服务端日志" % type(e).__name__, True)
+        structured = None
+        if isinstance(out, tuple) and len(out) == 3:
+            text, is_err, structured = out[0], out[1], out[2]
+        elif isinstance(out, tuple) and len(out) == 2:
+            text, is_err = out[0], out[1]
+        else:
+            _log(f"[{service}] 工具 {name} 返回了非法结果形状")
+            text, is_err = "工具执行异常(TypeError),详见服务端日志", True
+        result = {"content": [{"type": "text", "text": text}], "isError": bool(is_err)}
+        if structured is not None and _supports_structured(state.get("protocol_version")):
+            result["structuredContent"] = structured
+        return reply(result)
     return reply(error={"code": -32601, "message": f"method not found: {method}"})

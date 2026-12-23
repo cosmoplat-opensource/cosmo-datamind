@@ -214,3 +214,150 @@ def test_initialize_reports_current_server_version(module, monkeypatch, capsys):
     info = json.loads(capsys.readouterr().out)["result"]["serverInfo"]
     assert info["version"] == mcp_transport.__version__
     assert info["version"] != "0.1.0"
+
+
+def _rpc_lines(*requests):
+    return "\n".join(json.dumps(r) for r in requests) + "\n"
+
+
+def _action_http(responses):
+    def fake(method, path, payload=None):
+        return responses[(method, path)], None
+    return fake
+
+
+def _assert_outcome_matches_text(result, action_id):
+    text = result["content"][0]["text"]
+    structured = result["structuredContent"]
+    outcome = structured["outcome"]
+    assert structured["id"] == action_id
+    assert set(outcome) == {"status", "mode", "writeback", "retry_safe", "next"}
+    # DR-211:文本结论行与 structuredContent 必须是同一个 _outcome() 结果。
+    assert actions._outcome_line(outcome) in text
+    assert outcome["status"] in actions._STATUS_ZH
+    assert outcome["writeback"] in actions._WRITEBACK_ZH
+    assert outcome["next"] in actions._NEXT_ZH
+    return outcome
+
+
+@pytest.mark.parametrize("tool_name,path,payload,record_key,response", [
+    ("invoke_action", "/api/action/invoke", {"action_id": "dispatch", "params": {"line": "一线"}, "operator": "张三"},
+     None, {"id": "a1", "status": "executed", "execution_mode": "decision_capture", "real_writeback": False,
+            "ok": True, "result": {"summary": "已登记"}}),
+    ("get_action_status", "/api/action/log", {"id": "a1"},
+     "items", [{"id": "a1", "action_cn": "派工", "status": "pending", "operator": "张三", "ts": "2026-09-03 10:00",
+                "execution_mode": "decision_capture", "real_writeback": False}]),
+])
+def test_new_protocol_action_tools_return_structured_content(monkeypatch, capsys, tool_name, path, payload, record_key, response):
+    resp = {"items": response} if record_key else response
+    monkeypatch.setattr(actions, "_http", _action_http({("POST" if tool_name == "invoke_action" else "GET", path): resp}))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool_name, "arguments": payload}},
+    )))
+    actions.main()
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    result = messages[1]["result"]
+    outcome = _assert_outcome_matches_text(result, "a1")
+    assert not result["isError"]
+    assert outcome == actions._outcome(resp["items"][0] if record_key else resp)
+
+
+def test_old_protocol_omits_structured_content_and_output_schema(monkeypatch, capsys):
+    resp = {"id": "a1", "status": "executed", "execution_mode": "decision_capture", "real_writeback": False, "ok": True, "result": {}}
+    monkeypatch.setattr(actions, "_http", _action_http({("POST", "/api/action/invoke"): resp}))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "invoke_action",
+                                                                      "arguments": {"action_id": "dispatch", "params": {}, "operator": "张三"}}},
+    )))
+    actions.main()
+    init, listed, called = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert init["result"]["protocolVersion"] == "2025-03-26"
+    assert all("outputSchema" not in t for t in listed["result"]["tools"])
+    assert "structuredContent" not in called["result"]
+    assert actions._outcome_line(actions._outcome(resp)) in called["result"]["content"][0]["text"]
+
+
+def test_new_protocol_tools_list_exposes_output_schema_only_for_action_tools(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    )))
+    actions.main()
+    listed = [json.loads(line) for line in capsys.readouterr().out.splitlines()][1]["result"]["tools"]
+    by = {t["name"]: t for t in listed}
+    assert set(by["invoke_action"]["outputSchema"]["required"]) == {"id", "outcome"}
+    assert by["get_action_status"]["outputSchema"]["properties"]["outcome"]["required"] == [
+        "status", "mode", "writeback", "retry_safe", "next"]
+    props = by["invoke_action"]["outputSchema"]["properties"]["outcome"]["properties"]
+    assert props["status"]["enum"] == list(actions._STATUS_ZH)
+    assert props["writeback"]["enum"] == list(actions._WRITEBACK_ZH)
+    assert props["next"]["enum"] == list(actions._NEXT_ZH)
+    assert props["mode"] == {"type": "string"}  # mode 来自记录,是自由文本
+    for name, tool in by.items():
+        if name in {"invoke_action", "get_action_status"}:
+            assert "outputSchema" in tool
+        else:
+            assert "outputSchema" not in tool
+
+
+def test_legacy_two_tuple_tool_still_works_through_serve(monkeypatch, capsys):
+    def call(name, args):
+        return "ok-text", False
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "legacy", "arguments": {}}},
+    )))
+    mcp_transport.serve("svc", "Svc", [], call)
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    result = messages[1]["result"]
+    assert result["content"][0]["text"] == "ok-text"
+    assert result["isError"] is False
+    assert "structuredContent" not in result
+
+
+def test_error_path_omits_structured_content(monkeypatch, capsys):
+    monkeypatch.setattr(actions, "_http", lambda *a, **k: (None, "DataMind 服务不可达"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "invoke_action",
+                                                                      "arguments": {"action_id": "dispatch", "params": {}, "operator": "张三"}}},
+    )))
+    actions.main()
+    result = [json.loads(line) for line in capsys.readouterr().out.splitlines()][1]["result"]
+    assert result["isError"] is True
+    assert "structuredContent" not in result
+    assert "发起失败" in result["content"][0]["text"]
+
+
+def test_batch_after_initialize_respects_negotiated_version(monkeypatch, capsys):
+    resp = {"id": "a1", "status": "executed", "execution_mode": "decision_capture", "real_writeback": False, "ok": True, "result": {}}
+    monkeypatch.setattr(actions, "_http", _action_http({("POST", "/api/action/invoke"): resp}))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        [{"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "invoke_action",
+                                                                        "arguments": {"action_id": "dispatch", "params": {}, "operator": "张三"}}}],
+    )))
+    actions.main()
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    batch = messages[1]
+    listed = next(m for m in batch if m["id"] == 2)
+    called = next(m for m in batch if m["id"] == 3)
+    assert all("outputSchema" not in t for t in listed["result"]["tools"])
+    assert "structuredContent" not in called["result"]
+
+
+def test_shared_tools_not_mutated_after_old_version_tools_list(monkeypatch, capsys):
+    before = {t["name"]: ("outputSchema" in t) for t in actions.TOOLS}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    )))
+    actions.main()
+    after = {t["name"]: ("outputSchema" in t) for t in actions.TOOLS}
+    assert before == after
+    assert after["invoke_action"] is True and after["get_action_status"] is True
