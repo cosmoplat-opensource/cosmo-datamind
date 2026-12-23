@@ -397,7 +397,7 @@ def hub_keys(db):
 
 
 def _parent_incomplete(db, table):
-    """只读抽样时记录的取全状态(_dm_tables.coverage):父表没有取全时,本地找不到的引用行不能算孤儿(DR-224)。
+    """只读抽样时记录的取全状态(_dm_tables.coverage):父表没有取全时,本地找不到的引用行不能算孤儿(DR-225)。
     没有这项记录的库按取全处理。"""
     try:
         row = db.con.execute("SELECT coverage FROM _dm_tables WHERE lower(table_name) = lower(?)", (table,)).fetchone()
@@ -408,7 +408,7 @@ def _parent_incomplete(db, table):
 
 def _unmatched(db, ct, fk_id, cols, pt, parent_cols):
     """这一条外键在本地对不上的引用行数;父键没有主键或唯一约束、无从判断时返回 None。
-    整表检查会因为同表另一条外键的父键没有约束而报错,这时单独核对这一条(DR-224)。"""
+    整表检查会因为同表另一条外键的父键没有约束而报错,这时单独核对这一条(DR-225)。"""
     try:
         return sum(row[3] == fk_id for row in db.con.execute(f'PRAGMA foreign_key_check({q(ct)})'))
     except sqlite3.Error:

@@ -81,7 +81,7 @@ def name_related(child_col, parent_table, parent_col):
 
 def _declared_key(con, ta, cols_a, tb, cols_b):
     """库里声明了恰好由这几对列组成的外键:返回 (子表, (子列…), 父表, (父列…)),否则 None。
-    组合外键只写出其中几列不算:少写的列会让每一行连上多行(DR-224)。父键有重复时也不算,交给数据核验。"""
+    组合外键只写出其中几列不算:少写的列会让每一行连上多行(DR-225)。父键有重复时也不算,交给数据核验。"""
     for child, ccols, parent, pcols in ((ta, cols_a, tb, cols_b), (tb, cols_b, ta, cols_a)):
         wanted = {(c.lower(), p.lower()) for c, p in zip(ccols, pcols)}
         groups: dict = {}

@@ -840,7 +840,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
     if not head:
         return None
     basis, kv, results, lines = [], [(label, rid)], [], []
-    read = [root["table"]]                          # 实际读过的表:有的读取不在结果的 SQL 里,标注数据范围时要用(DR-224)
+    read = [root["table"]]                          # 实际读过的表:有的读取不在结果的 SQL 里,标注数据范围时要用(DR-225)
     kv += [(k, head[0].get(k)) for k in root.get("show") or [] if k in head[0]]
     rows_of = {root["table"]: head}                 # 每张表已取到的行,供后续各跳按声明的父表取键
     prev = root["table"]

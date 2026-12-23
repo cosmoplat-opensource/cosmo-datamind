@@ -46,7 +46,7 @@ def audit_verified_evidence(ir):
         for role in evidence.get('role_keys') or []:
             if role.get('source') == 'declared_fk' and (
                     (role.get('schema_validated') is not True and role.get('data_validated') is not True)
-                    # 父表在抽样库里没有取全时孤儿数未知,改看有没有对得上的行(DR-224)
+                    # 父表在抽样库里没有取全时孤儿数未知,改看有没有对得上的行(DR-225)
                     or (role.get('orphan_count') != 0 and not (role.get('parent_incomplete') is True and role.get('matched_rows')))
                     or not role.get('referencing_rows')
                     or not role.get('child_key') or not role.get('parent_key')):
