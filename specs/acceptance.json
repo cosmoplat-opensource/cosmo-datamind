@@ -6008,6 +6008,16 @@
       "tests": [
         "tests/unit/test_answer_basis_dr221.py::test_a_table_sharing_its_primary_key_with_another_carries_that_tables_attributes"
       ]
+    },
+    {
+      "id": "PROFILE-LANG-01",
+      "decision": "DR-222",
+      "status": "implemented",
+      "criterion": "画像与知识检索接口仅在 lang=en 时使用英文字段标签，中文业务内容保持原文。",
+      "tests": [
+        "tests/unit/test_concept_profile.py::test_profile_language_preserves_business_text",
+        "tests/unit/test_concept_profile.py::test_profile_language_on_both_routes"
+      ]
     }
   ],
   "planned_requirements": []

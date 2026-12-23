@@ -143,7 +143,7 @@ def public_view(agent):
 
 # ── 知识库(RAG) ──────────────────────────────────────────────────────────────
 
-def knowledge_chunks(agent, read_doc, profiles):
+def knowledge_chunks(agent, read_doc, profiles, lang="zh"):
     """把智能体的知识来源切成片段。read_doc(name)→文本;profiles 是本体概念画像列表。"""
     chunks = []
     for name in agent["knowledge"]["docs"]:
@@ -154,7 +154,7 @@ def knowledge_chunks(agent, read_doc, profiles):
         import concept_profile
         for p in profiles or []:
             chunks.append({"source": RUN_SOURCE_ONTOLOGY, "path": p.get("cn") or p.get("name") or "",
-                           "text": concept_profile.render(p), "line": 0})
+                           "text": concept_profile.render(p, lang=lang), "line": 0})
     for i, c in enumerate(chunks):
         c["no"] = i + 1
     return chunks
