@@ -1,4 +1,6 @@
 """DR-224:存成文本的数值、空结果的逐列说明与再次核对、查询准备失败的原因。"""
+import sqlite3
+
 import pytest
 
 import qa_submit_checks as C
@@ -181,6 +183,32 @@ def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
     assert "没有查到「已完成工单」,以下结果按「已完成」查询" in reply["narrative"]
     reply, _ = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("已完成")])
     assert "没有查到" not in reply["narrative"]
+
+
+def test_a_fragment_of_other_names_is_not_an_answer(monkeypatch):
+    """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-225)。"""
+    reply, _ = _ask(monkeypatch, COUNT.format("未完成工单"), ["SELECT COUNT(*) AS n FROM fact_production_order WHERE status LIKE '%完成%' HAVING n > 0"])
+    assert "没有查到「未完成工单」" in reply["narrative"] and "已完成" in reply["narrative"]
+    assert "以下结果按" not in reply["narrative"]
+    assert "未完成工单" in reply["results"][0]["sql"]
+
+
+@pytest.mark.parametrize("before, after, names", [
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%恒祥%'", ["南方恒祥债券", "易方达恒祥"]),
+    ("n = '上海机场'", "n LIKE '%上海%'", []),                       # 库里就有「上海」这个取值
+    ("n = '上海机场'", "n = '上海'", []),
+    ("n LIKE '%张立中%'", "n LIKE '%张立中%' OR n LIKE '%张立%'", ["张立新"]),
+    ("n LIKE '%Acme East%'", "n LIKE '%ACME%'", ["Acme West"]),
+])
+def test_a_shorter_name_must_be_a_stored_value(before, after, names):
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE t (n TEXT)")
+    con.executemany("INSERT INTO t VALUES (?)", [(v,) for v in ("南方恒祥债券", "易方达恒祥", "上海", "上海浦东", "张立新", "Acme West")])
+    a, b = ("SELECT * FROM t WHERE " + x for x in (before, after))
+    found = C.other_names(C.shortened_texts(a, b), b, lambda s: [dict(r) for r in con.execute(s)])
+    assert [x[2] for x in found] == ([names] if names else [])
+    assert C.other_names(C.shortened_texts(a, b), b, lambda s: None) == []
 
 
 @pytest.mark.parametrize("question, answered", [

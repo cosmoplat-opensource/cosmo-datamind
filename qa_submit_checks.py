@@ -231,6 +231,29 @@ def shortened_texts(before: str, after: str) -> list:
     return [(o, n) for n in new if n and n not in old for o in old if n.casefold() in o.casefold() and n.casefold() != o.casefold()]
 
 
+def other_names(pairs: list, sql: str, run: Runner) -> list:
+    """改短后的名称在库里是不是一个完整的取值;只是别的名称里的一段时,查到的是别的对象 → [(原文, 改短后的, [库里的名称])]。
+
+    「上海机场」改成库里就有的「上海」可以采用;「天弘恒祥」改成「恒祥」命中的是另一只基金,不能当作答案(DR-225)。"""
+    tree = _parse(sql)
+    out = []
+    for old, new in pairs if tree is not None else []:
+        found = []
+        for table, column, pred in _filters(tree):
+            if _wanted_text(pred) != new:
+                continue
+            c_sql, lit = _ident(column), exp.Literal.string(new).sql(dialect="sqlite")
+            rows = run(f"SELECT {c_sql} AS v, lower(CAST({c_sql} AS TEXT)) = lower({lit}) AS whole FROM {_table_sql(table)} "
+                       f"WHERE instr(lower(CAST({c_sql} AS TEXT)), lower({lit})) > 0 GROUP BY {c_sql} ORDER BY whole DESC, v LIMIT 6")
+            if rows is None or any(x["whole"] for x in rows):     # 查不了就不下结论,仍按原来的方式说明
+                found = []
+                break
+            found += [str(x["v"]) for x in rows if str(x["v"]) not in found]
+        if found:
+            out.append((old, new, found[:6]))
+    return out
+
+
 def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
     """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
     lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"

@@ -3941,8 +3941,8 @@ def _text_columns(ir):
     return out
 
 
-def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
-    """查询没有结果时逐个核对过滤条件(DR-214)。探查同样只读、限定范围、经过执行闸;失败的探查不下结论。"""
+def _probe_rows(clean=None, scope=None, gate=None):
+    """→ 执行一条探查语句的函数:只读、限定范围、经过执行闸;不允许或失败时返回 None。"""
     def rows(probe):
         if not sql_is_readonly(probe) or (scope is not None and not scope(probe)[0]):
             return None
@@ -3952,8 +3952,13 @@ def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
                 return q(probe, limit=20, attach_uploads=True, clean=clean)["rows"]
         except Exception:                                        # noqa: BLE001
             return None
+    return rows
+
+
+def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
+    """查询没有结果时逐个核对过滤条件(DR-214)。失败的探查不下结论。"""
     try:
-        return qa_submit_checks.probe_empty_filters(sql, rows, columns=_text_columns(ir))
+        return qa_submit_checks.probe_empty_filters(sql, _probe_rows(clean, scope, gate), columns=_text_columns(ir))
     except Exception:                                            # noqa: BLE001
         _LOG.debug("过滤条件核对失败", exc_info=True)
         return []
@@ -3972,6 +3977,14 @@ def _shortened_caveat(pairs):
     if not pairs:
         return ""
     return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + ",可能包含其他对象,请核对。"
+
+
+def _other_names_caveat(found):
+    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-225)。"""
+    if not found:
+        return ""
+    return "\n\n" + "\n".join(f"没有查到「{old}」。库里名称含「{new}」的有:" + "、".join(names) + "。如果要找的是其中之一,请用完整名称再问。"
+                              for old, new, names in found)
 
 
 def _execution_reason(exc):
@@ -7817,6 +7830,7 @@ def _chat_impl():
         return jsonify(gate.failure(exc)), 409
     results = []
     widened: list = []
+    others: list = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
             sql = review.prepare(a.get("sql", ""), results, steps, ctx, a.get("title") or "")
@@ -7839,6 +7853,7 @@ def _chat_impl():
         # DR-224 改写后重新核对:出现了新的发现就再改一次,发现没有变化说明改不动,到此为止
         reported: set = set()
         shortened: list = []
+        asked = sql
         for attempt in range(_MAX_REPAIRS + 1):
             nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
             hints = qa_submit_checks.unmet(review.requirements, sql) + text_numbers.problems(sql, _text_number)
@@ -7867,7 +7882,13 @@ def _chat_impl():
                 with gate.execution(revised):
                     rewritten = q(revised, attach_uploads=True, clean=clean_rules)
                 if nothing:
-                    shortened += qa_submit_checks.shortened_texts(sql, revised)
+                    pairs = qa_submit_checks.shortened_texts(asked, revised)
+                    other = qa_submit_checks.other_names(pairs, revised, _probe_rows(clean_rules, review.scope, gate)) if rewritten["rows"] else []
+                    if other:                              # 保留原来的空结果,不用别的对象作答
+                        others += [x for x in other if x not in others]
+                        steps.append({"step": "self_check", "ok": False, "info": "改写后查到的是别的名称,不采用"})
+                        break
+                    shortened += pairs
                 data, sql, err = rewritten, revised, ""
                 steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
             except QAContractError as exc:
@@ -7889,6 +7910,7 @@ def _chat_impl():
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
         text += _shortened_caveat(widened)
+        text += _other_names_caveat(others)
         text += _assumption_caveat(plan)
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
