@@ -1,10 +1,10 @@
 """Single-owner design execution and explicit startup recovery — DR-152."""
-import fcntl
 import logging
 import os
 import threading
 from pathlib import Path
 
+from file_lock import fcntl
 from .robotics_design_service import DesignService
 
 _LOG = logging.getLogger(__name__)

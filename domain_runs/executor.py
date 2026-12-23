@@ -1,5 +1,4 @@
 """Single-owner local build supervisor with disposable compute children — DR-146 / DR-147."""
-import fcntl
 import logging
 import math
 import multiprocessing
@@ -9,6 +8,7 @@ from pathlib import Path
 import threading
 import time
 
+from file_lock import fcntl
 from domains.robotics.source_validation import issue
 from srv_context import confine
 

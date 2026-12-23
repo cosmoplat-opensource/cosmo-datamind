@@ -11,6 +11,8 @@ DataMind ships two MCP servers in the PyPI package [`cosmo-datamind-mcp`](https:
 
 Both servers call a running DataMind workbench over HTTP, so start the workbench first with [Docker or from source](../../README.en.md#use-it). If it is not on `http://localhost:8092`, give the server the environment variable `DATAMIND_URL` in your client's configuration.
 
+**Try it before deploying**: from 1.2.0, when no address is configured and no workbench is running locally, `datamind` answers from a bundled 108-table synthetic manufacturing database. Docker and a model key are not needed. Every answer is labelled as sample data, and anything written goes to a temporary directory that is removed on exit. If `DATAMIND_URL` is set but cannot be reached, you get the error, never sample data. `datamind-build` needs a running workbench.
+
 Check the install:
 
 ```bash

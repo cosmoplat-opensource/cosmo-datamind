@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""DR-212 安装后的 MCP 包与仓库源码一致:两个入口都能握手,工具列表与源码相同,initialize 带 instructions。
+"""DR-212 安装后的 MCP 包与仓库源码一致:两个入口都能握手,工具列表与源码相同,initialize 带 instructions,
+不设地址时能用附带的示例数据取数(DR-223)。
 
 用法: python scripts/mcp_wheel_smoke.py <装好包的虚拟环境 bin 目录>
-在仓库外的干净虚拟环境里运行入口,确认打包没有漏文件、入口能启动。只用标准库。
+在仓库外的干净虚拟环境里运行入口,确认打包没有漏文件、入口能启动。本脚本只用标准库。
 """
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,8 +25,8 @@ REQUESTS = "\n".join(json.dumps(m) for m in (
 
 
 def check(command, expected):
-    out = subprocess.run([command], input=REQUESTS, capture_output=True, text=True, timeout=30,
-                         cwd="/", env={"DATAMIND_URL": "http://127.0.0.1:9"}).stdout
+    out = subprocess.run([command], input=REQUESTS, capture_output=True, text=True, encoding="utf-8", timeout=30,
+                         cwd=tempfile.gettempdir(), env={**os.environ, "DATAMIND_URL": "http://127.0.0.1:9"}).stdout
     replies = {r["id"]: r["result"] for r in map(json.loads, out.splitlines())}
     names = [t["name"] for t in replies[2]["tools"]]
     problems = []
@@ -34,10 +37,25 @@ def check(command, expected):
     return problems
 
 
+def check_sample(command):
+    """DR-223 不设地址时用附带的示例服务回答:能就绪、能取到指标数据,每次都注明是示例数据。"""
+    calls = [("check_readiness", {}), ("query_metric", {"name": "销售额"}), ("check_sql", {"sql": "SELECT * FROM no_such_table"})]
+    lines = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}})
+             for i, (n, a) in enumerate(calls)]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DATAMIND_", "PYTHON"))}
+    done = subprocess.run([command], input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8",
+                          timeout=120, cwd=tempfile.gettempdir(), env=env)
+    texts = {r["id"]: r["result"]["content"][0]["text"] for r in map(json.loads, done.stdout.splitlines())}
+    expected = ("ready=true", '"销售额"', "不通过")
+    return [f"示例数据 {calls[i][0]}: {texts.get(i, done.stderr)[:400]}" for i, want in enumerate(expected)
+            if "示例数据" not in texts.get(i, "") or want not in texts[i]]
+
+
 def main():
     bin_dir = Path(sys.argv[1])
     problems = check(str(bin_dir / "cosmo-datamind-mcp"), [t["name"] for t in mcp_action_server.TOOLS])
     problems += check(str(bin_dir / "cosmo-datamind-build-mcp"), [t["name"] for t in mcp_build_server.TOOLS])
+    problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"))
     for p in problems:
         print(p, file=sys.stderr)
     print("MCP 包冒烟检查:" + ("通过" if not problems else f"{len(problems)} 项不符"))

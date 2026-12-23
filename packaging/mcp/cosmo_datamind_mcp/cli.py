@@ -15,7 +15,15 @@ def _load(name):
     return importlib.import_module(name)
 
 
-def _run(name, label, purpose, registration):
+def _utf8():
+    """MCP 规定用 UTF-8 传输;Windows 的标准输入输出默认是本地编码,中文会读错或写不出来。"""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
+def _run(name, label, purpose, registration, note=""):
+    _utf8()
     if sys.argv[1:] == ["--version"]:
         print(_load("mcp_transport").__version__)
         return
@@ -23,7 +31,7 @@ def _run(name, label, purpose, registration):
         print(f"{label} · {purpose}")
         print("不带参数时通过标准输入输出运行 MCP 服务。")
         print("--version  显示版本号。\n--help     显示帮助。")
-        print("DATAMIND_URL 指定 DataMind 服务地址，默认为 http://localhost:8092。")
+        print("DATAMIND_URL 指定 DataMind 服务地址，默认为 http://localhost:8092。" + note)
         print(f"在 Claude Code 中注册服务，请运行以下命令。\n{registration}")
         return
     mod = _load(name)
@@ -35,6 +43,7 @@ def actions():
     _run(
         "mcp_action_server", "datamind-actions", "查询业务概念和指标、检查 SQL 并提交动作。",
         "claude mcp add datamind -- uvx cosmo-datamind-mcp",
+        "\n没有设置地址、本机也没有运行 DataMind 时，使用随包附带的示例数据回答，每次回答都会注明。",
     )
 
 

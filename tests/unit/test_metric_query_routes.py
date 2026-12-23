@@ -76,3 +76,10 @@ def test_missing_and_unbound_metric_and_legacy_query_failure(sales, monkeypatch)
     assert failed.status_code == 400 and "指标查询失败" in failed.json["error"]
     assert "offline" not in failed.get_data(as_text=True)
     assert "sales" in failed.json["sql"]
+
+
+def test_a_grain_written_as_one_word_is_not_read_as_its_first_letter(sales):
+    sales.append({"name": "收入", "table": "sales", "measure": {"agg": "sum", "col": "amount"}, "time": {"col": "stamp", "grain": "day"}})
+    result = get("收入")
+    assert result.status_code == 200, result.json
+    assert [row["期间"] for row in result.json["data"]["rows"]] == ["2024-02-01", "2024-02-02"]

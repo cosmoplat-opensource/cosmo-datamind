@@ -114,7 +114,7 @@ class JsonStore:
                          0o666 if self._mode is None else self._mode)
             try:
                 with os.fdopen(fd, "wb") as fp:
-                    if self._mode is not None:
+                    if self._mode is not None and hasattr(os, "fchmod"):      # Windows 3.13 之前没有 fchmod
                         os.fchmod(fp.fileno(), self._mode)   # umask 只会收紧权限;这里对齐成确切的值
                     fp.write(payload)
                     fp.flush()

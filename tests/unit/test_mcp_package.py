@@ -46,6 +46,17 @@ def test_entry_points_log_then_serve(monkeypatch):
     assert calls.count(("main",)) == 2
 
 
+def test_streams_are_switched_to_utf8(monkeypatch):
+    cli, seen = _load_cli(), []
+    for name in ("stdin", "stdout", "stderr"):
+        monkeypatch.setattr(sys, name, SimpleNamespace(reconfigure=lambda encoding, name=name: seen.append((name, encoding))))
+    cli._utf8()
+    monkeypatch.setattr(sys, "stdin", object())           # 被替换成没有 reconfigure 的对象时照常运行
+    cli._utf8()
+    monkeypatch.undo()
+    assert seen[:3] == [("stdin", "utf-8"), ("stdout", "utf-8"), ("stderr", "utf-8")] and len(seen) == 5
+
+
 def test_version_uses_transport_without_starting_server(monkeypatch, capsys):
     cli = _load_cli()
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -96,11 +107,10 @@ def test_load_puts_package_dir_first_so_flat_imports_resolve(tmp_path, monkeypat
             sys.modules.pop(name, None)
 
 
-def test_packaged_modules_exist_and_need_only_stdlib():
+def test_mcp_front_modules_need_only_stdlib():
     text = (PKG / "pyproject.toml").read_text(encoding="utf-8")
     sources = re.findall(r'^"\.\./\.\./([\w.]+)" = "cosmo_datamind_mcp/\1"$', text, re.M)
-    assert sorted(set(sources)) == ["mcp_action_server.py", "mcp_build_server.py", "mcp_transport.py", "runtime_settings.py"]
-    assert re.search(r"^dependencies = \[\]$", text, re.M)
+    assert sorted(set(sources)) == ["mcp_action_server.py", "mcp_build_server.py", "mcp_sample.py", "mcp_transport.py", "runtime_settings.py"]
     local = {Path(s).stem for s in sources}
     for src in set(sources):
         for mod in re.findall(r"^(?:from|import) ([\w.]+)", (ROOT / src).read_text(encoding="utf-8"), re.M):
@@ -128,3 +138,29 @@ def test_server_json_matches_package():
     assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL"]
     for script in re.findall(r'^[\w-]+ = "cosmo_datamind_mcp\.cli:(\w+)"$', pyproject, re.M):
         assert hasattr(_load_cli(), script)
+
+
+def _build_hook(monkeypatch):
+    """hatchling 只在打包时可用,这里换成空壳来检查文件清单。"""
+    for name in ("hatchling", "hatchling.builders", "hatchling.builders.hooks", "hatchling.builders.hooks.plugin"):
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "hatchling.builders.hooks.plugin.interface", SimpleNamespace(BuildHookInterface=object))
+    spec = importlib.util.spec_from_file_location("hatch_build_under_test", PKG / "hatch_build.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_sample_service_ships_only_committed_files_once(monkeypatch):
+    hook = _build_hook(monkeypatch)
+    listed = ["server.py", "mcp_transport.py", "test_all.py", "tests/unit/x.py", "workdir/demo_ir.json", "scripts/a.py",
+              "examples/demo_metrics.db", "examples/other.db", "README.md", ""]
+    monkeypatch.setattr(hook.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="\0".join(listed).encode()) if cmd[:2] == ["git", "ls-files"] else None)
+    assert list(hook.files()) == ["server.py", "mcp_transport.py", "workdir/demo_ir.json", "examples/demo_metrics.db"]
+    build = hook.SampleService()
+    build.build_config = SimpleNamespace(target_config={"force-include": {"../../mcp_transport.py": "x"}})
+    data = {"force_include": {}}
+    build.initialize("standard", data)
+    placed = {k.replace(str(ROOT) + "/", "") for k in data["force_include"]}
+    assert placed == {"server.py", "workdir/demo_ir.json", "examples/demo_metrics.db"}
+    assert all(v.startswith("cosmo_datamind_mcp/sample_service/") for v in data["force_include"].values())
