@@ -6129,6 +6129,17 @@
       "tests": [
         "tests/unit/test_text_numbers_dr224.py::test_the_reason_a_query_cannot_be_prepared_is_passed_on"
       ]
+    },
+    {
+      "id": "MCP-LANG-01",
+      "decision": "DR-225",
+      "status": "implemented",
+      "criterion": "动作工具可选英文提示，默认中文，保留结构、状态码和业务原文。",
+      "tests": [
+        "tests/unit/test_mcp_english.py::test_tool_schemas_and_fallback",
+        "tests/unit/test_mcp_english.py::test_english_preserves_records_and_errors",
+        "tests/unit/test_action_outcome.py::test_mcp_and_ui_use_the_same_english_labels"
+      ]
     }
   ],
   "planned_requirements": []

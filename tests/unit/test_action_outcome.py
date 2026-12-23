@@ -248,3 +248,14 @@ def _error_without_code(tree, functions):
 def test_every_error_the_mcp_server_can_see_has_a_code(name):
     tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
     assert _error_without_code(tree, _CODED[name]) == []
+
+
+def test_mcp_and_ui_use_the_same_english_labels():
+    en = _ui_dict("en")
+    for prefix, table, codes in (("action.status.", mcp._STATUS_EN, srv_actions.OUTCOME_STATUSES),
+                                 ("action.writeback.", mcp._WRITEBACK_EN, srv_actions.OUTCOME_WRITEBACK),
+                                 ("action.next.", mcp._NEXT_EN, srv_actions.OUTCOME_NEXT)):
+        assert set(table) == set(codes)
+        for code in codes:
+            if code != "none":
+                assert en[prefix + code] == table[code], code

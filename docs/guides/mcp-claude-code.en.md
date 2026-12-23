@@ -2,7 +2,7 @@
 
 [中文](mcp-claude-code.md) · **English**
 
-DataMind ships two stdio MCP servers that any MCP client can use. This guide uses Claude Code and the bundled demo database to walk through looking up a business concept, reading a metric definition, and checking SQL before it runs. The tool output below was captured on the demo database; the tool messages are in Chinese for now, so English glosses are given after each block.
+DataMind ships two stdio MCP servers that any MCP client can use. This guide uses Claude Code and the bundled demo database to walk through looking up a business concept, reading a metric definition, and checking SQL before it runs. The tool output below was captured on the demo database; these examples use the default Chinese messages, so English glosses are given after each block.
 
 Both servers use only the Python standard library. They call a running DataMind instance over HTTP, so start DataMind first.
 
@@ -10,6 +10,16 @@ Both servers use only the Python standard library. They call a running DataMind 
 | --- | --- | --- |
 | `mcp_action_server.py` | `check_readiness`, `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `search_docs`, `list_actions`, `invoke_action`, `get_action_status` | Check readiness, look up the ontology and metrics, check SQL before it runs, search documents, record proposed actions |
 | `mcp_build_server.py` | `list_build_sources`, `start_build`, `get_build`, `wait_build`, `get_quality`, `review_queue`, and more | Start ontology builds, follow progress, read the review queue |
+
+## Choose the action server language
+
+Set `DATAMIND_MCP_LANG=en` in the action server environment and restart it. For a source checkout, register the server with the variable set:
+
+```bash
+claude mcp add datamind -e DATAMIND_MCP_LANG=en -- python3 "$PWD/mcp_action_server.py"
+```
+
+Only the exact value `en` enables English. Other values and an unset variable keep Chinese. The switch covers tool and argument descriptions, instructions, fixed response text and the sample data notice. Current DataMind servers also return English concept labels. Older versions may return Chinese labels. Business data, SQL, server errors and machine-readable codes are preserved. The separate build server is unchanged.
 
 ## 1. Start DataMind
 
@@ -127,7 +137,7 @@ The first line returned by `invoke_action` and `get_action_status` is a fixed-fo
 结论:status=unknown(结果未知) · writeback=unknown(是否写回未知，须人工核对业务系统) · retry_safe=false · next=reconcile(由人核对业务系统后在动作中心处置，不要重复发起)
 ```
 
-Use `writeback` (`written`, `not_written` or `unknown`) to tell whether the business system was changed, and submit again only when `retry_safe=true`. The codes stay the same; only the text in brackets is in Chinese for now ([#23](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/23)).
+Use `writeback` (`written`, `not_written` or `unknown`) to tell whether the business system was changed, and submit again only when `retry_safe=true`. The codes stay the same in both languages.
 
 Errors from DataMind end with a code in square brackets, such as `指标不存在 [metric_not_found]` (metric not found), so agents can branch on the code.
 
