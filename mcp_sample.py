@@ -114,9 +114,16 @@ class Sample:
 SAMPLE = Sample()
 
 
-def with_notice(call_tool):
+NOTICE_EN = ("[Sample data] No DataMind connection. These results use a bundled synthetic manufacturing "
+             "database, not your data. Metric approvals are for demonstration only. "
+             "Set DATAMIND_URL and restart this service to connect to your deployment.\n")
+
+
+def with_notice(call_tool, *, english=False):
     """每次回答都注明是示例数据,不能只在开头说一次:调用方可能只摘取其中一条结果。"""
+    notice = NOTICE_EN if english else NOTICE
+
     def call(name, args):
         out = call_tool(name, args)
-        return (NOTICE + out[0], *out[1:]) if SAMPLE._app is not None else out
+        return (notice + out[0], *out[1:]) if SAMPLE._app is not None else out
     return call
