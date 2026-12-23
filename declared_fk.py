@@ -37,14 +37,13 @@ def collect(con, table, cols_of, primary_keys, record_error=None):
         return []
     if not groups:
         return []
-    orphans, schema_validated = {}, True
+    orphans, schema_validated, schema_error, unsettled = {}, True, None, False
     try:
         # Streaming counts avoid retaining arbitrarily many violation rows.
         for row in con.execute(f"PRAGMA foreign_key_check({qi(table)})"):
             orphans[row[3]] = orphans.get(row[3], 0) + 1
     except Exception as exc:
-        report("foreign_key_check", table, "", exc)
-        schema_validated = False
+        schema_error, schema_validated = exc, False      # 下面逐条核对;有哪条核对不了才报告
     links = []
     table_names = {name.casefold(): name for name in cols_of}
     for fk_id, rows in groups.items():
@@ -78,6 +77,7 @@ def collect(con, table, cols_of, primary_keys, record_error=None):
                     data_validated, count = _check_on_data(con, table, child_columns, parent, parent_columns)
                 except Exception as exc:
                     report("declared_fk_data", table, ck, exc)
+            unsettled = unsettled or not valid_keys or bool(referencing and count is None)
         # DR-224 父表在抽样库里没有取全:本地找不到的引用行不能算孤儿,约束由源库保证。
         # 仍要求至少有一行在本地对得上,并且父键有主键或唯一约束(缺行的父表证明不了键唯一);否则留待人工核对。
         # 整表检查会因为同表另一条外键的父键没有约束而报错,所以逐条看自己的父键,不受另一条影响。
@@ -116,6 +116,8 @@ def collect(con, table, cols_of, primary_keys, record_error=None):
             link["self_ref"] = True
             evidence["self_ref"] = True
         links.append(link)
+    if unsettled:
+        report("foreign_key_check", table, "", schema_error)
     return links
 
 

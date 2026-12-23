@@ -195,6 +195,20 @@ def test_each_foreign_key_is_judged_on_its_own(tmp_path):
         handle.con.close()
 
 
+def test_a_key_that_was_checked_on_its_own_is_not_a_failed_query(tmp_path, make_sqlite):
+    """整表检查报错、但每条外键都已单独核对过:没有漏掉证据,不应提示「取证查询失败」;核对不了时照旧报告。"""
+    db, _ = _sample(tmp_path, Source(SKU, {"customer": 100, "orders": 40, "product": 5}, SKU_FK), full=60)
+    ir = quick_build.build(db, str(tmp_path / "graph.json"), "t")
+    assert {r["target_concept"]: r["status"] for r in ir["relations"]} == {"customer": "verified", "product": "verified"}
+    assert ir["scenario"]["query_errors"] == []
+    assert not any(i["type"] == "adjudication_query_errors" for i in ir["build_quality"]["review_queue"])
+    repeated = make_sqlite({"p": ("code TEXT", [("a",), ("a",)]), "c": ("ref TEXT REFERENCES p(code)", [("a",)])}, "repeated.db")
+    errors = []
+    with closing(sqlite3.connect(repeated)) as con:
+        declared_fk.collect(con, "c", {"p": ["code"], "c": ["ref"]}, {}, lambda op, *_a: errors.append(op))
+    assert errors == ["foreign_key_check"]
+
+
 def _replay(db, links):
     ir = {"objects": [{"name": t, "table": t} for t in ("orders", "customer", "product")],
           "relations": [{**link, "status": "verified"} for link in links]}

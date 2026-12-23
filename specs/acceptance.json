@@ -6181,6 +6181,7 @@
         "tests/unit/test_sample_coverage_dr224.py::test_orphans_against_a_complete_parent_still_refute_the_declaration",
         "tests/unit/test_sample_coverage_dr224.py::test_cross_check_accepts_a_declaration_whose_parent_is_partial",
         "tests/unit/test_sample_coverage_dr224.py::test_each_foreign_key_is_judged_on_its_own",
+        "tests/unit/test_sample_coverage_dr224.py::test_a_key_that_was_checked_on_its_own_is_not_a_failed_query",
         "tests/unit/test_sample_coverage_dr224.py::test_the_deployed_replay_uses_the_same_rule_for_partial_parents"
       ]
     },
@@ -6207,7 +6208,7 @@
       "id": "SAMPLE-COV-05",
       "decision": "DR-224",
       "status": "delivered",
-      "criterion": "抽样完成时给出没有取全的表数和未能读取外键声明的数据源，有这类情况时对话框不自动关闭。",
+      "criterion": "抽样完成时给出没有取全的表数和未能读取外键声明的数据源；有这类情况时对话框保持打开，由使用者看完再切换到新数据源。",
       "tests": [
         "tests/unit/test_sample_coverage_dr224.py::test_sampling_endpoint_reports_and_registers_incomplete_tables",
         "tests/unit/test_build_ui.py::test_build_ui_behavior"
