@@ -124,22 +124,23 @@ MCP (Model Context Protocol) is how AI agents call outside tools. Start the work
   "mcpServers": {
     "datamind": {
       "command": "uvx",
-      "args": ["cosmo-datamind-mcp"]
+      "args": ["cosmo-datamind-mcp"],
+      "env": { "DATAMIND_MCP_LANG": "en" }
     }
   }
 }
 ```
 
-In VS Code or Cursor, one click adds it: [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%257D) [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXX0%3D)
+In VS Code or Cursor, one click adds it: [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%252C%2522env%2522%253A%257B%2522DATAMIND_MCP_LANG%2522%253A%2522en%2522%257D%257D) [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXSwiZW52Ijp7IkRBVEFNSU5EX01DUF9MQU5HIjoiZW4ifX0%3D)
 
 For Claude Code (`--scope user` makes it available in every project):
 
 ```bash
-claude mcp add --scope user datamind -- uvx cosmo-datamind-mcp
+claude mcp add --scope user datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datamind-mcp
 claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
 ```
 
-Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
+`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are. Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
 
 - `datamind`: `check_readiness` reports whether the service, data source, ontology and metrics are ready, `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, `search_docs` searches uploaded documents and ontology concepts, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
 - `datamind-build`: `list_build_sources` and `list_build_skills` show data sources and build skills, `start_build`, `wait_build` and `get_build` start and follow ontology builds, `get_quality` and `review_queue` show quality and items to review, and `list_built_graphs` lists built graphs
