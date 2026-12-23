@@ -361,3 +361,21 @@ def test_shared_tools_not_mutated_after_old_version_tools_list(monkeypatch, caps
     after = {t["name"]: ("outputSchema" in t) for t in actions.TOOLS}
     assert before == after
     assert after["invoke_action"] is True and after["get_action_status"] is True
+
+
+@pytest.mark.parametrize("broken", ["just text", ("one",), ("a", False, None, "extra"), None])
+def test_malformed_tool_result_becomes_an_error_instead_of_breaking_the_session(monkeypatch, capsys, broken):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_rpc_lines(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "broken", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "ping"},
+    )))
+    mcp_transport.serve("svc", "Svc", [], lambda name, args: broken)
+    called, ping = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert called["result"]["isError"] is True and "structuredContent" not in called["result"]
+    assert ping["result"] == {}                         # 会话继续可用
+
+
+def test_record_without_an_id_gives_no_structured_content():
+    assert actions._structured({"status": "executed"}) is None
+    assert actions._structured({"id": 5, "status": "executed"}) is None
+    assert actions._structured(None) is None
