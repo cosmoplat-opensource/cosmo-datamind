@@ -1,10 +1,10 @@
 """Single-owner design execution and explicit startup recovery — DR-152."""
-import fcntl
 import logging
 import os
 import threading
 from pathlib import Path
 
+from file_lock import fcntl
 from .robotics_design_service import DesignService
 
 _LOG = logging.getLogger(__name__)
@@ -28,6 +28,9 @@ class DesignExecutor:
         return self.thread is not None and self.thread.is_alive()
 
     def start(self):
+        if fcntl is None:
+            _LOG.warning("当前系统没有文件锁，不启动机器人设计的后台执行")
+            return
         with self._lifecycle:
             self._start()
 

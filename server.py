@@ -5089,8 +5089,9 @@ def metric_quick():
     name = hit.get("name") or name
     if metric_contract.is_contract(hit):
         try:
-            _grain = (hit.get("time") or {}).get("grain") or ["month"]
-            sql = metric_contract.compile_sql(hit, grain=_grain[0] if (hit.get("time") or {}).get("col") else None)
+            # 图谱里的粒度可能写成一个字符串("day"),先规范成列表再取;直接取 [0] 得到的是首字母
+            _grain = metric_contract.normalize(hit)["time"]["grain"]
+            sql = metric_contract.compile_sql(hit, grain=_grain[0] if _grain else None)
         except ValueError:
             return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。", "code": "contract_not_compilable"}), 400
         measure = hit["measure"]

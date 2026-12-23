@@ -5365,7 +5365,7 @@
       "tests": [
         "tests/unit/test_mcp_package.py::test_entry_points_log_then_serve",
         "tests/unit/test_mcp_package.py::test_load_puts_package_dir_first_so_flat_imports_resolve",
-        "tests/unit/test_mcp_package.py::test_packaged_modules_exist_and_need_only_stdlib",
+        "tests/unit/test_mcp_package.py::test_mcp_front_modules_need_only_stdlib",
         "tests/unit/test_mcp_package.py::test_server_json_matches_package"
       ]
     },
@@ -6017,6 +6017,27 @@
       "tests": [
         "tests/unit/test_concept_profile.py::test_profile_language_preserves_business_text",
         "tests/unit/test_concept_profile.py::test_profile_language_on_both_routes"
+      ]
+    },
+    {
+      "id": "MCP-SAMPLE-01",
+      "decision": "DR-223",
+      "status": "implemented",
+      "criterion": "没有设置连接、本机也没有 DataMind 时用示例数据回答，每次注明；设置了连接时从不改用示例数据；示例不改动安装的文件。",
+      "tests": [
+        "tests/unit/test_mcp_sample.py::test_a_configured_connection_is_never_replaced_by_sample_data",
+        "tests/unit/test_mcp_sample.py::test_every_sample_answer_says_so_and_real_answers_do_not",
+        "tests/unit/test_mcp_sample.py::test_start_works_on_a_copy_and_leaves_the_installed_files_alone",
+        "tests/unit/test_mcp_package.py::test_sample_service_ships_only_committed_files_once"
+      ]
+    },
+    {
+      "id": "METRIC-GRAIN-01",
+      "decision": "DR-223",
+      "status": "implemented",
+      "criterion": "指标的时间粒度写成单个字符串时，即时取数按该粒度返回结果。",
+      "tests": [
+        "tests/unit/test_metric_query_routes.py::test_a_grain_written_as_one_word_is_not_read_as_its_first_letter"
       ]
     }
   ],

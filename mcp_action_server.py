@@ -26,12 +26,14 @@ initialize 返回 instructions(DR-212),按实际开放的工具说明推荐的�
 
 传输:MCP stdio(逐行 JSON-RPC 2.0)。日志走 stderr,stdout 只出协议消息。
 配置示例(Claude Code): claude mcp add datamind-actions -- python3 <本文件绝对路径>
-环境变量:DATAMIND_URL;未设时由 DATAMIND_HOST/DATAMIND_PORT 组合(缺省 localhost:8092)
+环境变量:DATAMIND_URL;未设时由 DATAMIND_HOST/DATAMIND_PORT 组合(缺省 localhost:8092)。
+安装包在都没有设置、本机也没有 DataMind 时改用附带的示例数据(DR-223)
 """
 import json
 import os
 import urllib as urllib
 
+import mcp_sample
 from mcp_transport import SUPPORTED_PROTOS as SUPPORTED_PROTOS, _log, request_json, serve
 from runtime_settings import _default_base as _default_base, service_url
 
@@ -291,6 +293,8 @@ TOOLS = [
 
 
 def _http(method, path, payload=None):
+    if mcp_sample.SAMPLE.active(BASE):              # DR-223 没有连接部署时用随包附带的示例数据
+        return mcp_sample.SAMPLE.request(method, path, payload)
     return request_json(_SERVICE, BASE + path, method, payload, 15)
 
 
@@ -609,7 +613,7 @@ def scoped(profile):
 def main():
     agent_id = (os.environ.get("DATAMIND_AGENT") or "").strip()
     if not agent_id:
-        serve(_SERVICE, "DataMind 动作层", TOOLS, call_tool, instructions(t["name"] for t in TOOLS))
+        serve(_SERVICE, "DataMind 动作层", TOOLS, mcp_sample.with_notice(call_tool), instructions(t["name"] for t in TOOLS))
         return
     profile, err = agent_profile(agent_id)
     if profile is None:

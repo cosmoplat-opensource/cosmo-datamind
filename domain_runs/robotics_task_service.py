@@ -6,7 +6,6 @@ requests are idempotent, and immutable versions/runs remain the source of truth.
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
-import fcntl
 import json
 import logging
 import os
@@ -14,6 +13,7 @@ from pathlib import Path
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from file_lock import fcntl
 from xml.sax import SAXException
 
 from rdflib import RDF, RDFS, Graph, URIRef, Namespace

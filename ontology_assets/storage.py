@@ -230,11 +230,12 @@ class Storage:
             created = _TRANSACTION_FILES.get()
             if created is not None:
                 created.append(target)
-            directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            if hasattr(os, "O_DIRECTORY"):       # Windows 不能打开目录来落盘
+                directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         expected = digest(content)
         self.read_bytes(relative, expected)
         return expected

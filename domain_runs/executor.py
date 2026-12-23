@@ -1,5 +1,4 @@
 """Single-owner local build supervisor with disposable compute children — DR-146 / DR-147."""
-import fcntl
 import logging
 import math
 import multiprocessing
@@ -9,6 +8,7 @@ from pathlib import Path
 import threading
 import time
 
+from file_lock import fcntl
 from domains.robotics.source_validation import issue
 from srv_context import confine
 
@@ -71,6 +71,9 @@ class BuildExecutor:
             self.start()
 
     def start(self):
+        if fcntl is None:
+            _LOG.warning("当前系统没有文件锁，不启动机器人构建的后台执行")
+            return
         with self._lifecycle:
             if self._thread is not None and self._thread.is_alive():
                 return

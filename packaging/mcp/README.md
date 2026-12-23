@@ -6,7 +6,7 @@ MCP servers for [COSMO DataMind](https://github.com/cosmoplat-opensource/cosmo-d
 
 <!-- mcp-name: io.github.cosmoplat-opensource/cosmo-datamind -->
 
-The servers speak MCP over stdio, use only the Python standard library, and call a running DataMind instance over HTTP.
+The servers speak MCP over stdio and call a running DataMind instance over HTTP. If none is running, `cosmo-datamind-mcp` answers from a bundled sample database, so you can try the tools first.
 
 | Command | Tools |
 | --- | --- |
@@ -20,6 +20,20 @@ What the agent gets:
 - Read a metric's registered definition. `query_metric` only returns numbers for metrics a person has certified.
 - Check its own SQL before running it: unverified joins, fan-out double counting and tables that do not exist are reported.
 - Record proposed actions. Risky ones wait for human approval in DataMind.
+
+## Try it without a deployment
+
+From version 1.2.0:
+
+```bash
+claude mcp add datamind -- uvx cosmo-datamind-mcp
+```
+
+Then ask your agent: "Is DataMind ready? Query 销售额 (sales) for me." The package runs the real DataMind service in-process on a 108-table synthetic manufacturing database. No Docker and no model key are needed.
+
+Every sample answer is labelled as sample data. Sample mode is used only when no connection is configured and nothing answers on `http://localhost:8092`. If you set `DATAMIND_URL` and it cannot be reached, you get the error, never sample data. Everything is written to a temporary directory and removed when the server exits.
+
+To use your own data, follow the two steps below.
 
 ## 1. Start DataMind
 
