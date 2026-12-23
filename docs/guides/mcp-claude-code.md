@@ -11,6 +11,8 @@ DataMind 自带两个 MCP 服务，任何支持 MCP 的智能体都能接入。�
 | `mcp_action_server.py` | `check_readiness`、`search_concept`、`describe_metric`、`query_metric`、`check_sql`、`search_docs`、`list_actions`、`invoke_action`、`get_action_status` | 检查是否就绪、查本体和指标、执行前检查 SQL、检索知识库、登记动作决策 |
 | `mcp_build_server.py` | `list_build_sources`、`start_build`、`get_build`、`wait_build`、`get_quality`、`review_queue` 等 | 发起本体构建、跟踪进度、看人审队列 |
 
+动作服务设置 `DATAMIND_MCP_LANG=en` 后重启可使用英文提示。未设置或其他值仍为中文。业务原文、接口报错和状态码保留，构建服务不受影响。见[英文配置示例](mcp-claude-code.en.md#choose-the-action-server-language)。
+
 ## 1. 启动 DataMind
 
 ```bash

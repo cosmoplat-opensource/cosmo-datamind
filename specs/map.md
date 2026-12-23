@@ -410,3 +410,5 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 概念画像的英文字段标签
 
 [DR-222 概念画像支持英文字段标签](decisions/DR-222-profile-labels.md) ／ [PROFILE-LANG-01 验收映射](acceptance.json)。
+
+[DR-225 MCP 动作工具可选英文提示](decisions/DR-225-mcp-language.md) ／ [MCP-LANG-01 验收映射](acceptance.json)。
