@@ -176,10 +176,10 @@ def agents_export(agent_id):
                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
-def _chunks_for(agent):
+def _chunks_for(agent, lang="zh"):
     _brief_, ir = _brief(agent)
     profiles = concept_profile.build(ir) if agent["knowledge"]["ontology"] else []
-    return AS.knowledge_chunks(agent, _DEPS["read_doc"], profiles)
+    return AS.knowledge_chunks(agent, _DEPS["read_doc"], profiles, lang=lang)
 
 
 _LIMIT = re.compile(r"^\d{1,2}$")
@@ -206,7 +206,7 @@ def knowledge_search():
         if graph not in options:
             return jsonify({"error": "所选本体不存在或当前不可用", "code": "graph_not_found", "field": "graph"}), 400
         agent = {"graph": graph, "knowledge": {"docs": sorted(_DEPS["list_docs"]())[:AS.MAX_DOCS], "ontology": True}}
-    hits = AS.search(_chunks_for(agent), q, limit)
+    hits = AS.search(_chunks_for(agent, request.args.get("lang", "zh")), q, limit)
     return jsonify({"hits": hits, "rendered": AS.render_hits(hits)})
 
 
