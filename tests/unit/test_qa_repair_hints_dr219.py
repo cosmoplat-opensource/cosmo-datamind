@@ -69,7 +69,7 @@ def test_an_unparsable_statement_gets_the_general_message():
 
 def test_an_empty_filter_points_to_the_column_that_holds_the_value(library):
     found = server._filter_probe("SELECT amount FROM holding WHERE fund_abbr = '20国开08'", ir=IR)
-    assert len(found) == 1 and "实际存在于 holding.bond_abbr" in found[0]
+    assert len(found) == 1 and "holding.bond_abbr = '20国开08'" in found[0]
 
 
 def test_the_value_is_also_looked_up_in_other_tables_of_the_ontology(library):
@@ -99,7 +99,7 @@ def test_short_numeric_and_wildcard_values_are_not_looked_up():
         return [{"n": 0}] if "COUNT" in sql else []
     for cond in ("a = '王'", "a = 5", "a LIKE '%x%y%'", "a IN ('aa', 'bb')"):
         C.probe_empty_filters(f"SELECT * FROM t WHERE {cond}", run, columns=[("t", "b")])
-    assert not [c for c in calls if "hit" in c]
+    assert not [c for c in calls if "EXISTS" in c]
 
 
 def test_the_lookup_is_bounded():
@@ -107,10 +107,18 @@ def test_the_lookup_is_bounded():
 
     def run(sql):
         calls.append(sql)
-        return [{"hit": 1}]
-    assert C.locate_value("甲乙", [("t", f"c{i}") for i in range(9)], run) == ["t.c0", "t.c1", "t.c2"]
-    calls.clear()
-    assert C.locate_value("甲乙", [("t", f"c{i}") for i in range(9)], lambda s: calls.append(s), budget=4) == [] and len(calls) == 4
+        return [{"i": i} for i in range(9) if f"SELECT {i} AS i" in sql]
+    columns = [("t", f"c{i}") for i in range(9)]
+    assert C.locate_value("甲乙", columns, run) == ["t.c0", "t.c1", "t.c2"]
+    assert len(calls) == 1                                    # 各列一次查完
+    assert C.locate_value("甲乙", columns, run, budget=2) == ["t.c0", "t.c1"]
+    assert C.locate_value("甲乙", [], run) == []
+
+
+def test_tables_that_may_not_be_read_are_skipped_in_the_lookup():
+    def run(sql):
+        return None if "secret" in sql else [{"i": i} for i in range(3) if f"SELECT {i} AS i" in sql]
+    assert C.locate_value("甲乙", [("secret", "a"), ("t", "b"), ("t", "c")], run) == ["t.b", "t.c"]
 
 
 def test_unselected_tables_are_listed_with_their_real_columns(library, monkeypatch):

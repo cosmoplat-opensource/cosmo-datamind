@@ -144,14 +144,25 @@ def _table_sql(table: exp.Table) -> str:
     return (_ident(table.db) + "." if table.db else "") + _ident(table.name)
 
 
+def _only_table(select, tables):
+    """没写表名的列:它所在的那层查询只用到一张表时就是那张表;带关联或子查询来源时不下结论。"""
+    origin = select.args.get("from_") if select is not None else None
+    if origin is None or select.args.get("joins"):
+        return None
+    return next((t for t in tables if t is origin.this), None)
+
+
 def _filters(tree: exp.Expression) -> list:
     """WHERE / HAVING 里「列 与 常量」比较的条件 → [(表, 列名, 条件)]。表按别名或唯一的那张表认定。"""
     ctes = _cte_names(tree)
     tables = [t for t in tree.find_all(exp.Table) if t.name and t.name.lower() not in ctes]
     by_alias = {t.alias_or_name.lower(): t for t in tables}
-    out = []
+    out, seen = [], set()
     for clause in list(tree.find_all(exp.Where)) + list(tree.find_all(exp.Having)):
         for pred in clause.find_all(exp.EQ, exp.In, exp.Like, exp.ILike):
+            if id(pred) in seen:                         # 子查询里的条件会从外层和内层各遍历到一次
+                continue
+            seen.add(id(pred))
             col = pred.this if isinstance(pred.this, exp.Column) else None
             if col is None:
                 continue
@@ -161,7 +172,7 @@ def _filters(tree: exp.Expression) -> list:
                 values = [pred.expression]
             if not values or not all(isinstance(v, exp.Literal) for v in values):
                 continue
-            table = by_alias.get(col.table.lower()) if col.table else (tables[0] if len({t.name.lower() for t in tables}) == 1 else None)
+            table = by_alias.get(col.table.lower()) if col.table else _only_table(col.find_ancestor(exp.Select), tables)
             if table is not None:
                 out.append((table, col.name, pred))
     return out
@@ -200,13 +211,26 @@ def _wanted_text(pred: exp.Expression) -> str:
 def locate_value(text: str, columns, run: Runner, limit: int = 3, budget: int = 80) -> list:
     """这个文本实际存在哪些列里(整值相等,不区分大小写)→ ["表.列"]。columns 按优先顺序给出,最多查 budget 列。"""
     lit = exp.Literal.string(text).sql(dialect="sqlite")
-    found: list = []
-    for table, column in list(columns)[:budget]:
-        if run(f"SELECT 1 AS hit FROM {_ident(table)} WHERE lower({_ident(column)}) = lower({lit}) LIMIT 1"):
-            found.append(f"{table}.{column}")
-            if len(found) >= limit:
-                break
-    return found
+    wanted = list(columns)[:budget]
+
+    def hits(part):
+        # 各列合成一条查询:逐列执行时,每次都要重新核对图谱版本,几十列要等几十秒(DR-224)
+        return run(" UNION ALL ".join(
+            f"SELECT {i} AS i WHERE EXISTS (SELECT 1 FROM {_ident(t)} WHERE lower({_ident(c)}) = lower({lit}))" for i, (t, c) in part))
+    numbered = list(enumerate(wanted))
+    rows = hits(numbered) if numbered else []
+    if rows is None:                                    # 有的表不在允许范围内:按表分开查,查不了的表跳过
+        tables = list(dict.fromkeys(t for t, _c in wanted))
+        rows = [r for t in tables for r in hits([x for x in numbered if x[1][0] == t]) or []]
+    return [".".join(wanted[i]) for i in sorted(r["i"] for r in rows)][:limit]
+
+
+def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
+    """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
+    lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"
+    stored = f"lower(CAST({column_sql} AS TEXT))"
+    return run(f"SELECT {column_sql} AS v, COUNT(*) AS n FROM {table_sql} WHERE instr({stored}, {lit}) > 0 "
+               f"OR (length({column_sql}) >= 3 AND instr({lit}, {stored}) > 0) GROUP BY {column_sql} ORDER BY n DESC LIMIT 8") or []
 
 
 def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> list:
@@ -237,20 +261,24 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> li
             stored = "、".join(repr(r.get("v")) for r in same)
             note += f"按文本不区分大小写比对能找到:{stored},请按库里的类型和写法改写条件。"
         else:
-            common = run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
-                         f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
             wanted = _wanted_text(pred)
+            near = _similar_values(wanted, t_sql, c_sql, run) if wanted else []
+            common = near or run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
+                                 f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
             used = table.name.lower()
             elsewhere = locate_value(wanted, sorted(
                 ((t, c) for t, c in columns if (t.lower(), c.lower()) != (used, column.lower())),
                 key=lambda tc: tc[0].lower() != used), run) if wanted else []
             if elsewhere:
-                note += (f"「{wanted}」实际存在于 {'、'.join(elsewhere)}:如果问题指的就是它,请改用这一列作条件,"
-                         "不在同一张表时按已核实的关系关联过去。")
+                note += (f"「{wanted}」这个取值存在于 {'、'.join(elsewhere)}:如果问题指的就是它,把条件改成 "
+                         f"{elsewhere[0]} = {exp.Literal.string(wanted).sql(dialect='sqlite')},不在同一张表时按已核实的关系关联过去。")
+            # 逐处写明是哪张表的哪一列:只说「该列」时,模型会把这些取值用到上面建议的另一列上(DR-224)
+            here = f"{table.name}.{column}"
             if common:
-                note += "该列常见的取值:" + "、".join(repr(r.get("v")) for r in common) + "。"
+                note += (f"{here} 里{'与它相近的' if near else '常见的'}取值:" + "、".join(repr(r.get("v")) for r in common)
+                         + (f"(只适用于 {here},不能用在别的列上)。" if elsewhere else "。"))
             elif common is not None:
-                note += "该列没有非空值。"
+                note += f"{here} 没有非空值。"
         findings.append(note)
     return findings
 
