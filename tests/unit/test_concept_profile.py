@@ -50,3 +50,45 @@ def test_profile_matches_metric_relation_and_definition_independently():
     hits = CP.search(CP.build(ir), "销售金额 客户 购买承诺")
     order = next(item for item in hits if item["key"] == "order")
     assert {"销售金额", "客户", "购买承诺"} <= set(order["hits"])
+
+
+def test_profile_language_preserves_business_text():
+    profile = CP.build(IR)[2]
+    zh = """对象 销售订单(fact_sales_order,表 fact_sales_order)
+别名:订单
+定义:记录客户购买承诺的业务单据
+属性:金额(amount)、客户编号(cust_id)
+关系:销售订单 归属 客户[verified]
+指标:销售金额[certified] SUM(amount) · 汇总:可以相加"""
+    assert CP.render(profile) == CP.render(profile, lang="fr") == zh
+    assert CP.render(profile, lang="en") == """Object 销售订单(fact_sales_order, table fact_sales_order)
+Aliases: 订单
+Definition: 记录客户购买承诺的业务单据
+Columns: 金额(amount), 客户编号(cust_id)
+Relations: 销售订单 归属 客户[verified]
+Metrics: 销售金额[certified] SUM(amount) · 汇总:可以相加"""
+
+
+def test_profile_language_on_both_routes(monkeypatch):
+    from flask import Flask
+
+    import bp_agents
+    import bp_semantic
+
+    app = Flask(__name__)
+    app.register_blueprint(bp_agents.bp_agents)
+    app.register_blueprint(bp_semantic.bp_semantic)
+    monkeypatch.setitem(bp_semantic._deps, "load_graph", lambda key: IR)
+    monkeypatch.setattr(bp_agents, "_graph_options", lambda: [{"id": "demo"}])
+    monkeypatch.setattr(bp_agents, "_brief", lambda agent: ("", IR))
+    monkeypatch.setitem(bp_agents._DEPS, "list_docs", lambda: [])
+    monkeypatch.setitem(bp_agents._DEPS, "read_doc", lambda name: "")
+    client = app.test_client()
+    for path in ("/api/ont/profile", "/api/knowledge/search"):
+        def result(lang, path=path):
+            data = client.get(path, query_string={"graph": "demo", "q": "销售订单", **lang}).get_json()
+            return data["rendered"] if isinstance(data["rendered"], str) else data["rendered"][0]
+
+        assert result({}) == result({"lang": "invalid"})
+        assert "对象 销售订单" in result({})
+        assert "Object 销售订单" in result({"lang": "en"})

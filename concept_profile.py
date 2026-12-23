@@ -106,20 +106,22 @@ def search(profiles, query, limit=5):
     return [{"score": s, "hits": h, **{k: v for k, v in p.items() if k != "text"}} for s, _, h, p in scored[:limit]]
 
 
-def render(profile):
+def render(profile, lang="zh"):
     """一段可直接喂给模型或人的画像文本(确定性)。"""
     p = profile
-    lines = [f"对象 {p['cn'] or p['name']}({p['name']}{',表 ' + p['table'] if p['table'] else ''})"]
+    en = lang == "en"
+    obj, table, sep = ("Object", ", table ", ", ") if en else ("对象", ",表 ", "、")
+    lines = [f"{obj} {p['cn'] or p['name']}({p['name']}{table + p['table'] if p['table'] else ''})"]
     if p["aliases"]:
-        lines.append("别名:" + "、".join(p["aliases"]))
+        lines.append(("Aliases: " if en else "别名:") + sep.join(p["aliases"]))
     if p["definition"]:
-        lines.append("定义:" + p["definition"])
+        lines.append(("Definition: " if en else "定义:") + p["definition"])
     if p["columns"]:
-        lines.append("属性:" + "、".join((c["cn"] + "(" + c["col"] + ")") if c["cn"] else c["col"] for c in p["columns"][:20]))
+        lines.append(("Columns: " if en else "属性:") + sep.join((c["cn"] + "(" + c["col"] + ")") if c["cn"] else c["col"] for c in p["columns"][:20]))
     if p["relations"]:
-        lines.append("关系:" + "; ".join(
+        lines.append(("Relations: " if en else "关系:") + "; ".join(
             (f"{p['cn'] or p['name']} {r['verb']} {r['cn']}" if r["direction"] == "out" else f"{r['cn']} {r['verb']} {p['cn'] or p['name']}")
             + f"[{r['status']}]" for r in p["relations"][:10]))
     if p["metrics"]:
-        lines.append("指标:" + "; ".join(f"{m['name']}[{m['status']}]" + (f" {m['caliber']}" if m["caliber"] else "") for m in p["metrics"][:10]))
+        lines.append(("Metrics: " if en else "指标:") + "; ".join(f"{m['name']}[{m['status']}]" + (f" {m['caliber']}" if m["caliber"] else "") for m in p["metrics"][:10]))
     return "\n".join(lines)

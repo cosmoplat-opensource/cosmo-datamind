@@ -37,9 +37,10 @@ def ont_profile():
         limit = 5 if "limit" not in request.args else request.args.get("limit", type=int)
         if not limit or limit < 1:
             return jsonify({"error": "limit 应为正整数", "code": "invalid_param"}), 400
+        lang = request.args.get("lang", "zh")
         hits = concept_profile.search(profiles, q, limit=limit)
         return jsonify({"graph": key, "q": q, "hits": hits,
-                        "rendered": [concept_profile.render(h) for h in hits]})
+                        "rendered": [concept_profile.render(h, lang=lang) for h in hits]})
     return jsonify({"graph": key, "count": len(profiles),
                     "profiles": [{k: v for k, v in p.items() if k != "text"} for p in profiles]})
 
