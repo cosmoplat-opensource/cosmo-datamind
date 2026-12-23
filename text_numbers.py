@@ -27,6 +27,7 @@ def _read(text):
 
 def describe(values):
     """列的取值 → {"marks": 要去掉的符号, "units": 数字后面出现的各种单位, "mixed": 单位是否不一致, "uneven": 位数是否不同,
+    "measured": 有没有证据说明它是计量值(符号、千分位或小数;「1995JA」「2a」「42 某街」这类编号、等级、地址没有),
     "example": 取值};不是文本数值列时返回 None。符号和单位都取自这一列的实际取值,不预设清单。"""
     texts = [v for v in values if isinstance(v, str) and v.strip()]
     hits = [(v.strip(), *r) for v in texts if (r := _read(v))]
@@ -40,6 +41,7 @@ def describe(values):
     marked = [v for v, m, n, unit in hits if m or "," in n or (mixed and unit)]
     return {"marks": sorted(marks), "units": sorted(suffixes - {""}), "mixed": mixed,
             "uneven": len({len(n.replace(",", "").split(".")[0]) for _v, _m, n, _u in hits}) > 1,
+            "measured": bool(marks) or any("." in n for _v, _m, n, _u in hits),
             "example": (marked or [hits[0][0]])[0][:24]}
 
 
@@ -54,13 +56,13 @@ def advice(found):
     if found["marks"]:
         steps.append("用 REPLACE 去掉 " + "、".join(f"'{m}'" for m in found["marks"]))
     if found["mixed"]:
-        steps.append("各行单位不一致(" + "、".join(f"'{u}'" for u in found["units"]) + "),按单位含义换算到同一量级")
+        steps.append("各行单位不一致(" + "、".join(f"'{u}'" for u in found["units"]) + ");是计量单位时按含义换算到同一量级,是等级或编号时不要换算")
     return ",".join([*steps, "再 CAST 成 REAL"]) if steps else "先 CAST 成 REAL"
 
 
 def column_hint(found):
-    """写进列说明的提示。只提示直接转换会出错的列:纯数字文本多是编号,逐列说明只会添乱。"""
-    if not found or not _lossy(found):
+    """写进列说明的提示。只提示确知是计量值、直接转换又会出错的列:纯数字和带后缀的整数多是编号,逐列说明只会添乱。"""
+    if not found or not (_lossy(found) and found["measured"]):
         return ""
     return f"数值存成了文本,如 '{found['example']}';计算、比较、排序前{advice(found)}"
 
@@ -75,7 +77,7 @@ def _numeric(node):
 
 
 def _use(column):
-    """这一列在查询里被怎样当作数使用 → ("arith"|"order", 说明);没有当作数、或已经去过符号时返回 None。"""
+    """这一列在查询里被怎样当作数使用 → ("arith"|"compare"|"order", 说明);没有当作数、或已经去过符号时返回 None。"""
     node, cast = column, False
     while node.parent is not None and not isinstance(node.parent, (exp.Select, exp.Subquery)):
         up = node.parent
@@ -90,7 +92,7 @@ def _use(column):
         elif isinstance(up, _RANGE):
             others = [x for x in (up.args.get(k) for k in ("this", "expression", "low", "high")) if x is not None and x is not node]
             if cast or any(_numeric(x) for x in others):
-                return ("arith" if cast else "order"), "比较大小"
+                return ("arith" if cast else "compare"), "比较大小"
             return None
         elif not isinstance(up, (exp.Paren, exp.Coalesce)):
             return None
@@ -120,7 +122,8 @@ def problems(sql, profile):
             if not found:
                 continue
             lossy = _lossy(found)
-            if lossy or (use[0] == "order" and found["uneven"]):
+            # 按编号、等级排序是正常用法;没有证据说明是计量值时,只在查询真的拿它计算或与数比较时提醒
+            if (lossy and (found["measured"] or use[0] != "order")) or (not lossy and use[0] != "arith" and found["uneven"]):
                 seen.add((table.lower(), col.name.lower()))
                 wrong = "数据库会把它当成 0 或只取开头的数字" if lossy else "数据库会按文字顺序而不是数值大小处理"
                 out.append(f"{table}.{col.name} 的数值存成了文本(如 '{found['example']}'),查询直接用它{use[1]},{wrong};请{advice(found)}。")

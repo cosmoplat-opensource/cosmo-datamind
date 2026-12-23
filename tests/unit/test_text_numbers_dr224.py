@@ -17,7 +17,7 @@ import text_numbers as T
 def test_kinds_of_stored_numbers_are_read_from_the_values(values, marks, units, mixed):
     found = T.describe(values)
     assert (found["marks"], found["units"], found["mixed"]) == (marks, units, mixed)
-    assert bool(T.column_hint(found)) is bool(marks or mixed)
+    assert bool(T.column_hint(found)) is bool(marks or "2.8M" in values)     # 整数带不同后缀,可能是编号
 
 
 @pytest.mark.parametrize("values", [
@@ -26,6 +26,18 @@ def test_kinds_of_stored_numbers_are_read_from_the_values(values, marks, units, 
 ])
 def test_dates_codes_and_words_are_not_numbers(values):
     assert T.describe(values) is None and T.column_hint(None) == ""
+
+
+CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"]]
+
+
+@pytest.mark.parametrize("values", CODES)
+def test_codes_grades_and_addresses_are_not_announced_as_quantities(values):
+    found = T.describe(values)
+    assert found["mixed"] and not found["measured"] and T.column_hint(found) == ""
+    look = lambda t, c: found                                        # noqa: E731
+    assert T.problems("SELECT MAX(code) FROM t ORDER BY code", look) == []
+    assert "是等级或编号时不要换算" in T.problems("SELECT SUM(code) FROM t", look)[0]
 
 
 PROFILE = {("t", "price"): T.describe(["$140", "$20"]), ("t", "size"): T.describe(["1000万", "10亿"]),
