@@ -6061,6 +6061,16 @@
       ]
     },
     {
+      "id": "CODE-SUFFIX-01",
+      "decision": "DR-225",
+      "status": "implemented",
+      "criterion": "只有少数取值带后缀的编号列不当作计量值，不写进列说明；多数取值带单位的列照常提示。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_codes_grades_and_addresses_are_not_announced_as_quantities",
+        "tests/unit/test_text_numbers_dr224.py::test_kinds_of_stored_numbers_are_read_from_the_values"
+      ]
+    },
+    {
       "id": "EMPTY-RECHECK-01",
       "decision": "DR-224",
       "status": "implemented",

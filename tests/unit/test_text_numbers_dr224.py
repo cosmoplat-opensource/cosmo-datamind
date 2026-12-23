@@ -30,7 +30,7 @@ def test_dates_codes_and_words_are_not_numbers(values):
     assert T.describe(values) is None and T.column_hint(None) == ""
 
 
-CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"]]
+CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"], ["6.01", "6.041", "18.03", "1.27J"]]
 
 
 @pytest.mark.parametrize("values", CODES)
