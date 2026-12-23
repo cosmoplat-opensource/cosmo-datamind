@@ -225,6 +225,12 @@ def locate_value(text: str, columns, run: Runner, limit: int = 3, budget: int = 
     return [".".join(wanted[i]) for i in sorted(r["i"] for r in rows)][:limit]
 
 
+def shortened_texts(before: str, after: str) -> list:
+    """改写时把条件里的文本改短了 → [(原文, 改短后的)]。查不到「天弘恒祥」就改查「恒祥」,得到的可能是别的对象,要告诉提问者。"""
+    old, new = (dict.fromkeys(_wanted_text(p) for _t, _c, p in _filters(tree)) if (tree := _parse(s)) is not None else {} for s in (before, after))
+    return [(o, n) for n in new if n and n not in old for o in old if n.casefold() in o.casefold() and n.casefold() != o.casefold()]
+
+
 def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
     """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
     lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"

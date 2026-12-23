@@ -163,3 +163,21 @@ def test_repeated_findings_or_the_limit_end_the_revisions(monkeypatch):
     assert len(seen) == 1
     _, seen = _ask(monkeypatch, COUNT.format("a1"), [COUNT.format(x) for x in ("b2", "c3", "d4", "e5")])
     assert len(seen) == server._MAX_REPAIRS
+
+
+@pytest.mark.parametrize("before, after, found", [
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%恒祥%'", [("天弘恒祥", "恒祥")]),
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%天弘恒祥%' OR m LIKE '%恒祥%'", [("天弘恒祥", "恒祥")]),
+    ("n = '浙江'", "n = '浙江省'", []),
+    ("n = 'boeing'", "n = 'BOEING'", []),
+    ("n = '甲乙'", "((", []),
+])
+def test_a_shortened_name_is_noticed(before, after, found):
+    assert C.shortened_texts("SELECT * FROM t WHERE " + before, "SELECT * FROM t WHERE " + after) == found
+
+
+def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
+    reply, _ = _ask(monkeypatch, COUNT.format("已完成工单"), [COUNT.format("已完成")])
+    assert "没有查到「已完成工单」,以下结果按「已完成」查询" in reply["narrative"]
+    reply, _ = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("已完成")])
+    assert "没有查到" not in reply["narrative"]

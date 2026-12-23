@@ -3967,6 +3967,13 @@ def _requirement_caveat(requirements, sqls):
     return "\n\n注意:问题写明了" + "、".join(f"「{r['phrase']}」" for r in left) + ",查询里没有看到对应的条件,请核对结果是否符合这项要求。"
 
 
+def _shortened_caveat(pairs):
+    """按原名称查不到、改用较短的名称才查到时,在答案里说明(DR-224)。"""
+    if not pairs:
+        return ""
+    return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + ",可能包含其他对象,请核对。"
+
+
 def _execution_reason(exc):
     """查询执行失败的具体原因,供模型改写(DR-220)。只说「执行失败」时模型无从改起。"""
     text = re.sub(r"\s+", " ", _strip_paths(exc))[:200]
@@ -7806,6 +7813,7 @@ def _chat_impl():
     except QAContractError as exc:
         return jsonify(gate.failure(exc)), 409
     results = []
+    widened: list = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
             sql = review.prepare(a.get("sql", ""), results, steps, ctx, a.get("title") or "")
@@ -7827,6 +7835,7 @@ def _chat_impl():
         # DR-220 精确作答原先每次都核对;结果正常又没有发现时,改写把对的改错多于把错的改对
         # DR-224 改写后重新核对:出现了新的发现就再改一次,发现没有变化说明改不动,到此为止
         reported: set = set()
+        shortened: list = []
         for attempt in range(_MAX_REPAIRS + 1):
             nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
             hints = qa_submit_checks.unmet(review.requirements, sql) + text_numbers.problems(sql, _text_number)
@@ -7853,7 +7862,10 @@ def _chat_impl():
                 break
             try:
                 with gate.execution(revised):
-                    data, sql, err = q(revised, attach_uploads=True, clean=clean_rules), revised, ""
+                    rewritten = q(revised, attach_uploads=True, clean=clean_rules)
+                if nothing:
+                    shortened += qa_submit_checks.shortened_texts(sql, revised)
+                data, sql, err = rewritten, revised, ""
                 steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
             except QAContractError as exc:
                 return jsonify(gate.failure(exc)), 409
@@ -7861,6 +7873,8 @@ def _chat_impl():
                 steps.append({"step": "self_check", "ok": False, "info": "改写后的查询执行失败，请核对字段和计算表达式。"})
                 break
         if data is not None and not err:
+            if data["rows"]:
+                widened += [x for x in shortened if x[1] in sql and x not in widened]
             for _st in _clean_steps(data):
                 steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, []),
@@ -7871,6 +7885,7 @@ def _chat_impl():
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
+        text += _shortened_caveat(widened)
         text += _assumption_caveat(plan)
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明

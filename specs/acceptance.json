@@ -6061,6 +6061,16 @@
       ]
     },
     {
+      "id": "SHORTENED-NAME-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "按原名称查不到、改写成较短的名称才查到数据时，答案写明原名称和实际使用的名称；名称没有变短时不出现这句话。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_shortened_name_is_noticed",
+        "tests/unit/test_text_numbers_dr224.py::test_the_answer_says_when_a_shorter_name_was_used"
+      ]
+    },
+    {
       "id": "PREPARE-REASON-01",
       "decision": "DR-224",
       "status": "implemented",
