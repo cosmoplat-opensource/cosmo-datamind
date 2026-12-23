@@ -22,7 +22,7 @@ SQLite（默认，示例库就是 SQLite）、MySQL 和 Doris、PostgreSQL；装
 不会。数据源以只读方式打开，问数执行的是只读 SQL。本体、上传的表、审计记录等写在工作目录（默认 `workdir/`）里。
 
 **在 Docker 里怎么换成自己的 SQLite 库？**
-挂载文件并设置 `DATAMIND_DB`：`-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`。用 `docker-compose.yml` 时，按文件里的注释取消挂载那一行。
+挂载文件并设置 `DATAMIND_DB`：`-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`。用 `docker-compose.yml` 时，按文件里的注释取消挂载那一行。完整步骤见[接上自己的数据库](own-database.md)。
 
 **构建的本体存在哪里，升级会丢吗？**
 存在工作目录里。源码运行时升级前先备份 `workdir/`，步骤见[安装部署的“升级”](../../INSTALL.md#升级)。用 `docker-compose.yml` 时工作目录在卷 `datamind-workdir` 里，`docker compose pull && docker compose up -d` 升级不会丢。直接 `docker run --rm` 的容器删掉后数据随之消失。

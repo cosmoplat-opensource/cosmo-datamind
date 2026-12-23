@@ -6071,6 +6071,15 @@
       ]
     },
     {
+      "id": "METRIC-NAME-EN-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "未配置模型时，名称带空格的登记指标可以用英文按月提问；问题里有未识别的条件时仍说明无法回答。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_metric_with_spaces_in_its_name_is_answered_without_a_model"
+      ]
+    },
+    {
       "id": "PREPARE-REASON-01",
       "decision": "DR-224",
       "status": "implemented",

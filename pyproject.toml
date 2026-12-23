@@ -3,7 +3,7 @@
 [project]
 name = "cosmo-datamind"
 # 版本与 MCP 包、server.json 同号(单测锁定),发版工作流按标签一并改写
-version = "1.1.5"
+version = "1.2.0"
 description = "数据治理、工业本体与深度问数工作台"
 requires-python = ">=3.10"
 

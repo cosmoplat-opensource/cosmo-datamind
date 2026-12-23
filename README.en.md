@@ -11,7 +11,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Your Own Database**](docs/guides/own-database.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 
