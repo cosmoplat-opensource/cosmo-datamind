@@ -33,6 +33,37 @@ function load({href = 'http://localhost/#home', store = new Map(), language = 'z
 }
 
 const cases = {
+  action_center_filters_and_prompts_in_both_languages() {
+    const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+    const log = fs.readFileSync(path.join(root, 'ui/modules/action-log.js'), 'utf8');
+    for (const [lang, label, status, message] of [
+      ['zh', '状态筛选', '待审批', '当前筛选无记录'],
+      ['en', 'Filter by status', 'Awaiting approval', 'No records match the current filters.'],
+    ]) {
+      const {ctx, I18N} = load();
+      I18N.set(lang);
+      const view = {}, filter = {value: 'pending'}, notices = [];
+      Object.assign(ctx, {
+        $: id => ({'#ac_log': view, '#acf_status': filter})[id],
+        esc: String, toast: (...args) => notices.push(args),
+        AC_LOG: [
+          {status: 'pending', action_cn: '库存复核', operator: '王五'},
+          {status: 'denied', action_cn: '发货', operator: '赵六'},
+        ],
+      });
+      vm.runInContext(log, ctx);
+      vm.runInContext(index.slice(index.indexOf('function acStatusText('), index.indexOf('function goReview(')), ctx);
+      vm.runInContext(index.slice(index.indexOf('function acLogRender('), index.indexOf('async function acOpen(')), ctx);
+      ctx.acLogRender();
+      assert.ok(view.innerHTML.includes(`aria-label="${label}"`));
+      assert.ok(view.innerHTML.includes(`value="pending" selected>${status}</option>`));
+      assert.ok(view.innerHTML.includes('库存复核') && view.innerHTML.includes('王五'));
+      assert.ok(!view.innerHTML.includes('发货'));
+      filter.value = 'failed';
+      ctx.acLogCsv();
+      assert.deepEqual(notices, [[message, false]]);
+    }
+  },
   async agent_studio_uses_the_current_language_and_preserves_data() {
     const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
     const nodes = Object.fromEntries(
