@@ -5879,6 +5879,135 @@
         "tests/unit/test_qa_explore.py::test_exact_answer_is_checked_against_its_result_and_revised",
         "tests/unit/test_qa_response_paths.py::test_answer_revision_must_pass_validation"
       ]
+    },
+    {
+      "id": "LINEAGE-01",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "子查询、CTE、并集和 SELECT * 中的列能追到原表原列；算出来的列、重名的列和有歧义的列不下结论。",
+      "tests": [
+        "tests/unit/test_join_lineage_dr221.py::test_a_column_is_traced_to_its_base_columns",
+        "tests/unit/test_join_lineage_dr221.py::test_star_is_expanded_or_followed"
+      ]
+    },
+    {
+      "id": "LINEAGE-02",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "给定的列能否唯一确定一行，按主键、分组、去重、单行汇总和逐级关联推导；证明不了时按会重复处理。",
+      "tests": [
+        "tests/unit/test_join_lineage_dr221.py::test_rows_per_key_follow_functional_dependencies",
+        "tests/unit/test_join_lineage_dr221.py::test_unproven_joins_and_repeated_rows_stay_blocked"
+      ]
+    },
+    {
+      "id": "LINEAGE-03",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "多表并列的书写顺序不影响关联校验；有依据的键经过子查询后仍然有效。",
+      "tests": [
+        "tests/unit/test_join_lineage_dr221.py::test_joins_that_follow_from_the_evidence_pass"
+      ]
+    },
+    {
+      "id": "KEYDOM-01",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "两列指向同一父键时可以关联；没有父表的共享编码须列名相关、取值域一致且不是连续编号，汇总时按多对多拦截。",
+      "tests": [
+        "tests/unit/test_join_lineage_dr221.py::test_two_columns_pointing_at_the_same_parent_may_be_joined",
+        "tests/unit/test_join_lineage_dr221.py::test_shared_codes_without_a_parent_need_name_values_and_variety",
+        "tests/unit/test_join_lineage_dr221.py::test_gate_uses_the_inferred_joins"
+      ]
+    },
+    {
+      "id": "KEYDOM-02",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "复合键中已写的列在数据里能唯一确定一行时不要求写全，否则仍要求写全。",
+      "tests": [
+        "tests/unit/test_join_lineage_dr221.py::test_extra_conditions_and_redundant_composite_columns",
+        "tests/unit/test_join_lineage_dr221.py::test_composite_keys_and_scoped_relations_inside_subqueries"
+      ]
+    },
+    {
+      "id": "BASIS-01",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "查询给出的不是所问的事实时重新规划一次，仍不是则说明缺少什么；三方独立判断一致认为不是才算，缺少结论的一方不算反对。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_only_a_unanimous_no_means_the_data_is_missing",
+        "tests/unit/test_answer_basis_dr221.py::test_a_missing_or_malformed_verdict_is_not_a_no",
+        "tests/unit/test_answer_basis_dr221.py::test_a_substitute_is_replanned_once_and_may_end_as_unavailable"
+      ]
+    },
+    {
+      "id": "BASIS-02",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "模型说缺少数据时，先取一条最贴近的查询，用同一标准判断；用词有出入时照常作答并写明理解。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_missing_data_claims_face_the_same_judgement",
+        "tests/unit/test_answer_basis_dr221.py::test_the_reading_is_stated_when_wording_differs",
+        "tests/unit/test_answer_basis_dr221.py::test_judges_see_the_tables_and_every_real_column_the_query_uses"
+      ]
+    },
+    {
+      "id": "OUTCOL-01",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "精确作答时去掉问题没有要求的输出列，不改动计算、筛选、分组和排序；看不出每一行是谁时不删。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_columns_nobody_asked_for_are_dropped_without_touching_the_calculation",
+        "tests/unit/test_answer_basis_dr221.py::test_columns_that_tell_rows_apart_stay",
+        "tests/unit/test_answer_basis_dr221.py::test_trimming_only_runs_for_exact_answers"
+      ]
+    },
+    {
+      "id": "BASIS-03",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "问句中的纯数字编号和大写短码能给出所在的表和列，年份与日期不算。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_codes_in_the_question_are_located"
+      ]
+    },
+    {
+      "id": "REPAIR-03",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "校验改写后出现新的问题时再改一次，同一问题不重复改。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_a_new_problem_gets_another_repair_but_the_same_one_does_not"
+      ]
+    },
+    {
+      "id": "FAMILY-11",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "业务库中同词根但列结构不同的表各自建对象；同族成员表在按范围构建后仍在图谱中并可查询。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_same_name_root_with_other_columns_is_another_concept",
+        "tests/unit/test_answer_basis_dr221.py::test_members_of_a_family_stay_in_a_scoped_build_and_can_be_queried"
+      ]
+    },
+    {
+      "id": "TBLRECALL-06",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "选表时英文词按在当前库中的区分度计分，少见的词权重高于处处出现的词；全部表都放得下时不重排。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_rare_words_outweigh_common_ones_when_choosing_tables"
+      ]
+    },
+    {
+      "id": "ISA-01",
+      "decision": "DR-221",
+      "status": "implemented",
+      "criterion": "主键同时是另一张表主键的表，判断数据依据时写明逐行对应；各自编号的同名键与另有主键的一对一引用不算。",
+      "tests": [
+        "tests/unit/test_answer_basis_dr221.py::test_a_table_sharing_its_primary_key_with_another_carries_that_tables_attributes"
+      ]
     }
   ],
   "planned_requirements": []

@@ -242,12 +242,13 @@ def is_metadata_table(table):
     return table in build_prep.META_TABLES or table.split("__")[-1].startswith("_dm_")
 
 
-def verify(ir, scope, base=None, include_actions=False):
-    """写盘前核查新增绑定，迭代构建不得删除上一轮的对象。"""
+def verify(ir, scope, base=None, include_actions=False, kin=()):
+    """写盘前核查新增绑定，迭代构建不得删除上一轮的对象。kin 是随代表表挂上的同族成员表,不在清单里也允许。"""
     previous = (base or {}).get("objects", [])
     old_keys = ir_shape.object_aliases(previous)
     allowed = {t.casefold() for t in scope}
     allowed.update(t.casefold() for o in previous for t in ir_shape.table_bindings(o))
+    allowed.update(t.casefold() for t in kin)
     seen = set()
     for obj in ir["objects"]:
         bindings = ir_shape.table_bindings(obj)

@@ -53,13 +53,18 @@ def test_a_table_may_be_compared_with_its_own_group_summary():
 
 
 @pytest.mark.parametrize("sql", [
-    "SELECT a.id FROM t a JOIN t b ON a.grp = b.grp",                              # 两边都会重复
+    "SELECT COUNT(*) FROM t a JOIN t b ON a.grp = b.grp",                          # 两边都会重复,要数行时不行
     f"SELECT c.id FROM t c JOIN {GROUP} n ON c.id = n.grp",                         # 不是同一列
     f"SELECT c.id FROM u c JOIN {GROUP} n ON c.grp = n.grp",                        # 不是同一张表
-    f"SELECT c.id FROM t c JOIN {EACH} n ON c.grp = n.grp",                         # 汇总粒度比连接键细
+    f"SELECT SUM(c.a) FROM t c JOIN {EACH} n ON c.grp = n.grp",                     # 汇总粒度比连接键细
 ])
 def test_other_self_joins_still_need_evidence(sql):
     assert "JOIN 键不在本体已验证关系上" in _join(sql)
+
+
+def test_listing_pairs_from_the_same_table_is_allowed():
+    """DR-221 同一张表的同一列必然是同一个编号:只列明细时行重复不影响含义。"""
+    assert _join("SELECT a.id, b.id FROM t a JOIN t b ON a.grp = b.grp") == ""
 
 
 def test_the_group_value_is_still_repeated_by_its_members():

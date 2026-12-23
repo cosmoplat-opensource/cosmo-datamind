@@ -156,6 +156,17 @@ def _layer(table):
     return m.group(1).lower() if m else ""
 
 
+SAME_CONCEPT = 0.5     # 业务库里两张表算同一概念的副本,至少要有一半的列相同
+
+
+def _similar(biz, cols, a, b):
+    """两张表的列重合度;除通用列外没有别的列时按全部列比较。"""
+    x, y = biz[a], biz[b]
+    if not x and not y:
+        x, y = {c.lower() for c in cols[a]}, {c.lower() for c in cols[b]}
+    return len(x & y) / max(1, len(x | y))
+
+
 def table_families(cols, rows=None):
     """同一业务词根的表归为一族(一个概念);单个短词根还要求业务列相似,防止误并。
 
@@ -182,13 +193,14 @@ def table_families(cols, rows=None):
         rank = lambda t: (bool(NOISE.search(_bare(t))), LAYER_RANK.get(_layer(t), 6),
                           -(rows.get(t) or 0), -len(cols[t]), t)
         members = sorted(members, key=rank)
-        if len(core.split("_")) < 2:
+        # DR-221 名字的词根相同只是线索,还要列结构相近才是同一概念的副本。湖仓各层的副本会增减列,
+        # 词根又有两个词以上时可以放宽;业务库里同词根的表常是不同的单据或明细,归并后会从图谱里消失
+        need = SAME_CONCEPT if layered < 0.3 else 0.2 if len(core.split("_")) < 2 else 0
+        if need:
             rep = members[0]
-            keep = [rep] + [m for m in members[1:]
-                            if len(biz[rep] & biz[m]) / max(1, len(biz[rep] | biz[m])) >= 0.2]
-            if len(keep) < 2:
+            members = [rep] + [m for m in members[1:] if _similar(biz, cols, rep, m) >= need]
+            if len(members) < 2:
                 continue
-            members = keep
         fams.append({"core": core, "representative": members[0], "members": members,
                      "layers": sorted({_layer(t) or "-" for t in members})})
     fams.sort(key=lambda f: (-len(f["members"]), f["core"]))
@@ -377,12 +389,14 @@ def summary_text(hints):
     return "概念层线索 · " + (" · ".join(parts) if parts else "表与概念基本一一对应")
 
 
-def attach_families(ir, hints):
+def attach_families(ir, hints, scope=None):
     """构建产物里,绑定到某个表族成员的对象挂上全族成员表:一个概念,多张表。
+    按范围构建时(scope),代表表在范围内的族同样要挂:分轮计划只排代表表,不挂的话成员表会从图谱里消失(DR-221)。
 
     同一族被建成多个对象时不删除,只在后来者上标出与谁同族,留给复核合并。返回统计。
     """
-    by_table = {t: f for f in hints.get("families") or [] for t in f["members"]}
+    by_table = {t: f for f in hints.get("families") or [] for t in f["members"]
+                if not scope or f["representative"] in scope}
     owner, attached, dup = {}, 0, 0
     for o in ir.get("objects") or []:
         t = o.get("table") or ((o.get("tables") or [None])[0])
