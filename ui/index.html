@@ -364,16 +364,16 @@ a{color:var(--acc)}
     <div class="card" id="as_try" style="margin-top:12px"><h4 data-i18n="studio.search_title">检索知识库</h4><div class="row" style="gap:8px"><input id="as_q" aria-label="检索内容" data-i18n-aria-label="studio.search_label" placeholder="输入要找的内容" data-i18n-placeholder="studio.search_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()" data-i18n="studio.search_btn">检索</button></div><div id="as_hits"></div>
      <h4 data-i18n="studio.try_title">试聊</h4><div class="row" style="gap:8px"><input id="as_run_q" aria-label="试聊问题" data-i18n-aria-label="studio.try_label" placeholder="问一个业务问题，看智能体如何调用工具" data-i18n-placeholder="studio.try_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()" data-i18n="qa.send">发送</button></div>
      <div class="muted" data-i18n="studio.try_note">试聊需要已配置智能引擎；试聊中不会真正发起业务动作。</div><div id="as_run_out"></div></div></div></div></div>
- <div class="page" id="p_actioncenter"><h2>动作中心 <span class="muted">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
-  <div class="card" id="ac_types"><div class="muted">加载中…</div></div>
+ <div class="page" id="p_actioncenter"><h2><span data-i18n="action.title">动作中心</span> <span class="muted" data-i18n="action.intro">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
+  <div class="card" id="ac_types"><div class="muted" data-i18n="action.loading">加载中…</div></div>
   <div class="card scroll" id="ac_pending" style="margin-top:12px;display:none"></div>
-  <div class="card scroll" id="ac_log" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
+  <div class="card scroll" id="ac_log" style="margin-top:12px"><div class="muted" data-i18n="action.loading">加载中…</div></div></div>
  <div id="ac_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="acm_title">发起动作</h3>
+  <h3 style="margin:0 0 4px" id="acm_title" data-i18n="action.start">发起动作</h3>
   <div class="muted" id="acm_sub" style="font-size:12px;margin-bottom:12px"></div>
   <div id="acm_fields"></div>
-  <div style="margin-bottom:14px"><label for="acm_op"><span id="acm_oplabel">操作人</span>(姓名或工号，必填)</label><br><input id="acm_op" style="width:100%;margin-top:4px"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="acmClose()">取消</button><button id="acm_ok" onclick="acmSubmit()">提交动作</button></div>
+  <div style="margin-bottom:14px"><label for="acm_op"><span id="acm_oplabel" data-i18n="action.operator">操作人</span><span data-i18n="action.identity">(姓名或工号，必填)</span></label><br><input id="acm_op" style="width:100%;margin-top:4px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="acmClose()" data-i18n="action.cancel">取消</button><button id="acm_ok" onclick="acmSubmit()" data-i18n="action.submit">提交动作</button></div>
  </div></div>
  <div id="sk_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
   <h3 style="margin:0 0 4px" id="skm_title">技能</h3>
@@ -402,17 +402,17 @@ a{color:var(--acc)}
    <button id="skc_run" onclick="skcRun()">开始对比</button></div>
  </div></div>
  <div id="act_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:560px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="actm_title">新建动作类型</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:12px">类型化参数 + 风险分级；高风险动作发起后须人工审批。自建类型可编辑/删除，历史审计始终保留。</div>
-  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_cn" placeholder="动作名称(如：冻结生产批次)" style="flex:1">
-   <select id="actm_risk" style="width:150px"><option value="high">高风险·须审批</option><option value="low">低风险·直接登记</option></select></div>
-  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_obj" placeholder="绑定业务表(可空，如 fact_production_order)" style="flex:1">
-   <input id="actm_creator" placeholder="创建人(必填)" style="width:150px"></div>
-  <textarea id="actm_desc" rows="2" placeholder="动作说明(何时用/作用是什么)" style="width:100%;margin-bottom:10px;resize:vertical"></textarea>
-  <div style="margin-bottom:6px;font-size:13px">参数 schema <span class="muted" style="font-size:12px">name 用小写英文下划线；下拉型填选项</span></div>
+  <h3 style="margin:0 0 4px" id="actm_title" data-i18n="action.new_type">新建动作类型</h3>
+  <div class="muted" style="font-size:12px;margin-bottom:12px" data-i18n="action.type_help">类型化参数 + 风险分级；高风险动作发起后须人工审批。自建类型可编辑/删除，历史审计始终保留。</div>
+  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_cn" data-i18n-placeholder="action.name_hint" placeholder="动作名称(如：冻结生产批次)" style="flex:1">
+   <select id="actm_risk" style="width:150px"><option value="high" data-i18n="action.high">高风险·须审批</option><option value="low" data-i18n="action.low">低风险·直接登记</option></select></div>
+  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_obj" data-i18n-placeholder="action.table_hint" placeholder="绑定业务表(可空，如 fact_production_order)" style="flex:1">
+   <input id="actm_creator" data-i18n-placeholder="action.creator_hint" placeholder="创建人(必填)" style="width:150px"></div>
+  <textarea id="actm_desc" rows="2" data-i18n-placeholder="action.desc_hint" placeholder="动作说明(何时用/作用是什么)" style="width:100%;margin-bottom:10px;resize:vertical"></textarea>
+  <div style="margin-bottom:6px;font-size:13px"><span data-i18n="action.schema">参数 schema</span> <span class="muted" style="font-size:12px" data-i18n="action.schema_help">name 用小写英文下划线；下拉型填选项</span></div>
   <div id="actm_rows" style="margin-bottom:10px"></div>
-  <input id="actm_eff" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" style="width:100%;margin-bottom:14px">
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="$('#act_modal').style.display='none'">取消</button><button onclick="actmSubmit()">保存</button></div>
+  <input id="actm_eff" data-i18n-placeholder="action.effect_hint" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" style="width:100%;margin-bottom:14px">
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="$('#act_modal').style.display='none'" data-i18n="action.cancel">取消</button><button onclick="actmSubmit()" data-i18n="action.save">保存</button></div>
  </div></div>
  <div id="rv_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:460px;padding:18px 20px">
   <h3 style="margin:0 0 4px" id="rvm_title">评审</h3>
@@ -1061,10 +1061,10 @@ async function acTypes(){if(!AC_TYPES){const d=await J('/api/actions').catch(()=
 async function acCenter(){const d=await J('/api/actions').catch(()=>({types:[],pending:0}));AC_TYPES=d.types||[];
  const en=AC_TYPES.filter(t=>t.enabled!==false).length;
  $('#ac_types').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
-   <h3 style="margin:0">动作类型 <span class="muted" style="font-weight:400;font-size:12px">启用 ${en}/${AC_TYPES.length} · 内置类型只能停用或修改说明，自建类型可编辑、删除</span></h3>
-   <button onclick="actNew()">+ 新建动作类型</button></div>`
+   <h3 style="margin:0">${esc(tx('action.types'))} <span class="muted" style="font-weight:400;font-size:12px">${esc(tx('action.enabled_summary',{count:en,total:AC_TYPES.length}))}</span></h3>
+   <button onclick="actNew()">+ ${esc(tx('action.new_type'))}</button></div>`
   +`<div class="kpis" style="grid-template-columns:repeat(5,1fr);margin-bottom:10px">
-    <div class="kpi"><div class="n" style="color:#4A5FF3">${en}/${AC_TYPES.length}</div><div class="l">启用类型</div></div>
+    <div class="kpi"><div class="n" style="color:#4A5FF3">${en}/${AC_TYPES.length}</div><div class="l">${esc(tx('action.enabled_types'))}</div></div>
     <div class="kpi"><div class="n" style="color:#d97706">${d.pending||0}</div><div class="l">${esc(acStatusText('pending'))}</div></div>
     <div class="kpi"><div class="n" style="color:#16a34a">${d.executed||0}</div><div class="l">${esc(acStatusText('executed'))}</div></div>
     <div class="kpi"><div class="n" style="color:#dc2626">${d.denied||0}</div><div class="l">${esc(acStatusText('denied'))}</div></div>
@@ -1072,14 +1072,14 @@ async function acCenter(){const d=await J('/api/actions').catch(()=>({types:[],p
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px">'
   +AC_TYPES.map(t=>{const off=t.enabled===false;
    return `<div class="step" style="border:1px solid #E5E9F2;border-radius:8px;padding:10px 12px;${off?'opacity:.55;background:#FAFAFA':''}">
-    <b>${esc(t.cn)}</b> <span class="tag ${t.risk==='high'?'warn':'ok'}">${t.risk==='high'?'高风险·须审批':'低风险·直接登记'}</span>
-    ${off?'<span class="tag" style="background:#F4F4F5">已停用</span>':''}${t.builtin===false?'<span class="tag" style="background:#EEF2FF;color:#4A5FF3">自建</span>':''}
-    <div class="muted" style="font-size:12px;margin:4px 0">${esc(t.desc)} · 作用对象:${esc(t.object)}</div>
+    <b>${esc(t.cn)}</b> <span class="tag ${t.risk==='high'?'warn':'ok'}">${t.risk==='high'?tx('action.high'):tx('action.low')}</span>
+    ${off?`<span class="tag" style="background:#F4F4F5">${esc(tx('action.disabled'))}</span>`:''}${t.builtin===false?`<span class="tag" style="background:#EEF2FF;color:#4A5FF3">${esc(tx('action.custom'))}</span>`:''}
+    <div class="muted" style="font-size:12px;margin:4px 0">${esc(t.desc)} · ${esc(tx('action.target'))}:${esc(t.object)}</div>
     <div class="muted" style="font-size:12px">${esc(t.source||'')}</div>
     <div class="row" style="gap:6px;margin-top:6px">
-     ${off?'':`<button class="ghost" onclick="acOpen(${jsAttr(t.id)})">发起</button>`}
-     <button class="ghost" onclick="actToggle(${jsAttr(t.id)},${off})">${off?'启用':'停用'}</button>
-     ${t.builtin===false?`<button class="ghost" onclick="actEdit(${jsAttr(t.id)})">编辑</button><button class="ghost" style="color:#b91c1c" onclick="actDel(${jsAttr(t.id)})">删除</button>`:''}
+     ${off?'':`<button class="ghost" onclick="acOpen(${jsAttr(t.id)})">${esc(tx('action.launch'))}</button>`}
+     <button class="ghost" onclick="actToggle(${jsAttr(t.id)},${off})">${off?tx('action.enable'):tx('action.disable')}</button>
+     ${t.builtin===false?`<button class="ghost" onclick="actEdit(${jsAttr(t.id)})">${esc(tx('action.edit'))}</button><button class="ghost" style="color:#b91c1c" onclick="actDel(${jsAttr(t.id)})">${esc(tx('action.delete'))}</button>`:''}
     </div></div>`;}).join('')+'</div>';
  acLogLoad();}
 // ── 动作类型管理(DR-020)──
@@ -1087,53 +1087,53 @@ let ACTM=null;
 function actNew(){ACTM={mode:'create'};actmRender({params:[{name:'',cn:'',type:'text',required:true}]});}
 function actEdit(tid){const t=AC_TYPES.find(x=>x.id===tid);if(!t)return;ACTM={mode:'edit',id:tid};
  actmRender(JSON.parse(JSON.stringify(t)));}
-function actmRender(t){$('#actm_title').textContent=ACTM.mode==='create'?'新建动作类型':'编辑动作类型:'+(t.cn||'');
+function actmRender(t){$('#actm_title').textContent=ACTM.mode==='create'?tx('action.new_type'):tx('action.edit_type',{name:t.cn||''});
  $('#actm_cn').value=t.cn||'';$('#actm_obj').value=t.object_table||'';$('#actm_risk').value=t.risk||'high';
  $('#actm_desc').value=t.desc||'';$('#actm_eff').value=(t.effects&&t.effects[0]&&t.effects[0].event)||'';
  $('#actm_creator').value=localStorage.getItem('rv_reviewer')||'';
  ACTM.params=(t.params||[]).map(p=>({...p}));actmRows();$('#act_modal').style.display='flex';}
 function actmRows(){$('#actm_rows').innerHTML=ACTM.params.map((p,i)=>`<div class="row" style="gap:6px;margin-bottom:6px;align-items:center">
-  <input placeholder="name(英文)" value="${esc(p.name||'')}" style="width:110px" oninput="ACTM.params[${i}].name=this.value">
-  <input placeholder="中文名" value="${esc(p.cn||'')}" style="width:100px" oninput="ACTM.params[${i}].cn=this.value">
-  <select aria-label="参数类型" style="width:86px" onchange="ACTM.params[${i}].type=this.value;actmRows()"><option value="text" ${p.type==='text'?'selected':''}>短文本</option><option value="textarea" ${p.type==='textarea'?'selected':''}>长文本</option><option value="number" ${p.type==='number'?'selected':''}>数字</option><option value="select" ${p.type==='select'?'selected':''}>下拉</option></select>
-  ${p.type==='select'?`<input placeholder="选项，逗号分隔" value="${esc((p.options||[]).join(','))}" style="flex:1" oninput="ACTM.params[${i}].options=this.value.split(/[,,]/).filter(x=>x.trim())">`:''}
-  <label style="font-size:12px;white-space:nowrap"><input type="checkbox" ${p.required?'checked':''} onchange="ACTM.params[${i}].required=this.checked"> 必填</label>
+  <input placeholder="${esc(tx('action.param_key'))}" value="${esc(p.name||'')}" style="width:110px" oninput="ACTM.params[${i}].name=this.value">
+  <input placeholder="${esc(tx('action.param_name'))}" value="${esc(p.cn||'')}" style="width:100px" oninput="ACTM.params[${i}].cn=this.value">
+  <select aria-label="${esc(tx('action.param_type'))}" style="width:86px" onchange="ACTM.params[${i}].type=this.value;actmRows()"><option value="text" ${p.type==='text'?'selected':''}>${esc(tx('action.short'))}</option><option value="textarea" ${p.type==='textarea'?'selected':''}>${esc(tx('action.long'))}</option><option value="number" ${p.type==='number'?'selected':''}>${esc(tx('action.number'))}</option><option value="select" ${p.type==='select'?'selected':''}>${esc(tx('action.select'))}</option></select>
+  ${p.type==='select'?`<input placeholder="${esc(tx('action.options'))}" value="${esc((p.options||[]).join(','))}" style="flex:1" oninput="ACTM.params[${i}].options=this.value.split(/[,,]/).filter(x=>x.trim())">`:''}
+  <label style="font-size:12px;white-space:nowrap"><input type="checkbox" ${p.required?'checked':''} onchange="ACTM.params[${i}].required=this.checked"> ${esc(tx('action.required'))}</label>
   <span class="x" onclick="ACTM.params.splice(${i},1);actmRows()">✕</span></div>`).join('')
- +`<button class="ghost" style="font-size:12px" onclick="ACTM.params.push({name:'',cn:'',type:'text',required:false});actmRows()">+ 加参数</button>`;}
+ +`<button class="ghost" style="font-size:12px" onclick="ACTM.params.push({name:'',cn:'',type:'text',required:false});actmRows()">+ ${esc(tx('action.add_param'))}</button>`;}
 async function actmSubmit(){const body={cn:$('#actm_cn').value.trim(),object_table:$('#actm_obj').value.trim(),
   risk:$('#actm_risk').value,desc:$('#actm_desc').value.trim(),effects_note:$('#actm_eff').value.trim(),
   creator:$('#actm_creator').value.trim(),params:ACTM.params.filter(p=>p.name&&p.name.trim())};
- if(!body.cn){toast('动作名称必填',false);return;}
- if(!body.creator){toast('创建人必填',false);return;}
+ if(!body.cn){toast(tx('action.need_name'),false);return;}
+ if(!body.creator){toast(tx('action.need_creator'),false);return;}
  try{localStorage.setItem('rv_reviewer',body.creator);}catch(_){}
  const url=ACTM.mode==='create'?'/api/action/type':'/api/action/type/update';
  if(ACTM.mode==='edit')body.id=ACTM.id;
  const d=await J(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}
- $('#act_modal').style.display='none';toast(ACTM.mode==='create'?'动作类型已创建':'已保存',true);AC_TYPES=null;acCenter();}
+ $('#act_modal').style.display='none';toast(ACTM.mode==='create'?tx('action.created'):tx('action.saved'),true);AC_TYPES=null;acCenter();}
 function acOperator(what){let who='';try{who=localStorage.getItem('rv_reviewer')||'';}catch(_){}
- who=(window.prompt(what+'须记录操作人，请填写姓名或工号',who)||'').trim();if(!who){toast('未填写操作人，已取消',false);return '';}
+ who=(window.prompt(tx('action.operator_prompt',{what}),who)||'').trim();if(!who){toast(tx('action.cancelled'),false);return '';}
  try{localStorage.setItem('rv_reviewer',who);}catch(_){}return who;}
-async function actToggle(tid,enable){const operator=acOperator(enable?'启用动作类型':'停用动作类型');if(!operator)return;
+async function actToggle(tid,enable){const operator=acOperator(enable?tx('action.enable_type'):tx('action.disable_type'));if(!operator)return;
  const d=await J('/api/action/type/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid,enabled:!!enable,operator})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}toast(enable?'已启用':'已停用(不可再发起，历史审计保留)',true);AC_TYPES=null;acCenter();}
+ if(d.error){toast(d.error,false);return;}toast(enable?tx('action.enabled'):tx('action.disabled_note'),true);AC_TYPES=null;acCenter();}
 let ACT_DEL_ARM={};
 async function actDel(tid){const t=AC_TYPES.find(x=>x.id===tid);
- if(!ACT_DEL_ARM[tid]){ACT_DEL_ARM[tid]=1;toast('再点一次「删除」确认移除「'+(t?t.cn:tid)+'」(历史审计保留)',false);
+ if(!ACT_DEL_ARM[tid]){ACT_DEL_ARM[tid]=1;toast(tx('action.confirm_delete',{name:t?t.cn:tid}),false);
   setTimeout(()=>{delete ACT_DEL_ARM[tid];},4000);return;}
- delete ACT_DEL_ARM[tid];const operator=acOperator('删除动作类型');if(!operator)return;
+ delete ACT_DEL_ARM[tid];const operator=acOperator(tx('action.delete_type'));if(!operator)return;
  const d=await J('/api/action/type/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tid,operator})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}toast('已删除',true);AC_TYPES=null;acCenter();}
+ if(d.error){toast(d.error,false);return;}toast(tx('action.deleted'),true);AC_TYPES=null;acCenter();}
 let AC_LOG=[];
-async function acLogLoad(){const d=await J('/api/action/log').catch(e=>({error:''+e}));if(d.error||!Array.isArray(d.items)){AC_LOG=[];$('#ac_log').innerHTML=`<div class="tag warn" style="margin:8px 0">加载失败:${esc(d.error||'返回内容不正确')}，请刷新重试</div>`;return;}AC_LOG=d.items;
+async function acLogLoad(){const d=await J('/api/action/log').catch(e=>({error:''+e}));if(d.error||!Array.isArray(d.items)){AC_LOG=[];$('#ac_log').innerHTML=`<div class="tag warn" style="margin:8px 0">${esc(tx('action.load_error',{reason:d.error||tx('action.invalid_response')}))}</div>`;return;}AC_LOG=d.items;
  const pend=AC_LOG.filter(x=>x.status==='pending');
  const pd=$('#ac_pending');
  if(pend.length){pd.style.display='block';
-  pd.innerHTML=`<h3 style="margin:0 0 8px">待审批(高风险动作)</h3><table><tr><th>时间</th><th>动作</th><th>参数</th><th>操作人</th><th>审批</th></tr>`
+  pd.innerHTML=`<h3 style="margin:0 0 8px">${esc(tx('action.pending_title'))}</h3><table><tr><th>${esc(tx('action.time'))}</th><th>${esc(tx('action.action'))}</th><th>${esc(tx('action.params'))}</th><th>${esc(tx('action.operator'))}</th><th>${esc(tx('action.approval'))}</th></tr>`
    +pend.map(x=>`<tr style="background:#FFFBEB"><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td><b>${esc(x.action_cn)}</b></td>
     <td class="muted" style="font-size:12px">${esc(Object.entries(x.params||{}).map(([k,v])=>k+':'+v).join(' · ').slice(0,300))}</td>
     <td>${esc(x.operator)}</td>
-     <td><button class="ghost" onclick="acApprove(${jsAttr(x.id)},'approve')">批准登记</button> <button class="ghost" style="color:#b91c1c" onclick="acApprove(${jsAttr(x.id)},'deny')">驳回</button></td></tr>`).join('')+'</table>';}
+     <td><button class="ghost" onclick="acApprove(${jsAttr(x.id)},'approve')">${esc(tx('action.approve'))}</button> <button class="ghost" style="color:#b91c1c" onclick="acApprove(${jsAttr(x.id)},'deny')">${esc(tx('action.deny'))}</button></td></tr>`).join('')+'</table>';}
  else pd.style.display='none';
  acLogRender();}
 function acLogRender(){const items=AC_LOG;
@@ -1142,48 +1142,48 @@ function acLogRender(){const items=AC_LOG;
  const kw=(($('#acf_kw')&&$('#acf_kw').value)||'').trim();
  const rows=acLogRows();
  $('#ac_log').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
-   <h3 style="margin:0">动作记录<span class="muted" style="font-weight:400;font-size:12px"> ${rows.length}/${items.length} 条</span></h3>
-   <div class="row" style="gap:6px"><select id="acf_status" aria-label="状态筛选" onchange="acLogRender()" style="width:110px">
+   <h3 style="margin:0">${esc(tx('action.records'))}<span class="muted" style="font-weight:400;font-size:12px"> ${esc(tx('action.count',{count:rows.length,total:items.length}))}</span></h3>
+   <div class="row" style="gap:6px"><select id="acf_status" aria-label="${esc(tx('action.filter'))}" onchange="acLogRender()" style="width:110px">
      <option value="" ${st===''?'selected':''}>${esc(tx('action.all_status'))}</option>${['pending','executed','denied','failed','executing','unknown'].map(v=>`<option value="${v}" ${st===v?'selected':''}>${esc(acStatusText(v))}</option>`).join('')}</select>
-    <input id="acf_kw" placeholder="搜动作/操作人/参数…" value="${esc(kw)}" style="width:180px" oninput="acLogRender()">
-    <button class="ghost" onclick="acLogCsv()" ${rows.length?'':'disabled'} title="导出当前筛选的 ${rows.length} 条记录">导出 CSV</button></div></div>`
-  +(rows.length?'<table><tr><th>时间</th><th>动作</th><th>状态</th><th>操作人</th><th>审批人/意见</th><th>效果</th></tr>'
+    <input id="acf_kw" placeholder="${esc(tx('action.search'))}" value="${esc(kw)}" style="width:180px" oninput="acLogRender()">
+    <button class="ghost" onclick="acLogCsv()" ${rows.length?'':'disabled'} title="${esc(tx('action.export_title',{count:rows.length}))}">${esc(tx('action.export'))}</button></div></div>`
+  +(rows.length?`<table><tr><th>${esc(tx('action.time'))}</th><th>${esc(tx('action.action'))}</th><th>${esc(tx('action.status_label'))}</th><th>${esc(tx('action.operator'))}</th><th>${esc(tx('action.review'))}</th><th>${esc(tx('action.effects'))}</th></tr>`
    +rows.slice(0,60).map(x=>`<tr><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td>${esc(x.action_cn)}</td>
-    <td><span class="tag ${SB[x.status]||'warn'}">${esc(acStatusText(x.status))}</span>${x.outcome&&!['pending','denied'].includes(x.status)?`<div class="muted ac-wb" style="font-size:12px">${esc(acWritebackText(x.outcome.writeback))}</div>`:''}${x.status==='unknown'?` <button class="ghost ac-resolve" style="padding:1px 8px;font-size:12px" onclick="acResolve(${jsAttr(x.id)})">处置</button>`:''}</td><td>${esc(x.operator)}</td>
-    <td class="muted" style="font-size:12px">${esc(x.approver||'-')}${x.approve_comment?' · '+esc(x.approve_comment):''}${x.resolved_by?`<div>处置:${esc(x.resolved_by)} · ${esc(x.resolve_comment||'')} · ${esc(x.resolve_ts||'')}</div>`:''}</td>
+    <td><span class="tag ${SB[x.status]||'warn'}">${esc(acStatusText(x.status))}</span>${x.outcome&&!['pending','denied'].includes(x.status)?`<div class="muted ac-wb" style="font-size:12px">${esc(acWritebackText(x.outcome.writeback))}</div>`:''}${x.status==='unknown'?` <button class="ghost ac-resolve" style="padding:1px 8px;font-size:12px" onclick="acResolve(${jsAttr(x.id)})">${esc(tx('action.resolve'))}</button>`:''}</td><td>${esc(x.operator)}</td>
+    <td class="muted" style="font-size:12px">${esc(x.approver||'-')}${x.approve_comment?' · '+esc(x.approve_comment):''}${x.resolved_by?`<div>${esc(tx('action.resolved_by'))}${esc(x.resolved_by)} · ${esc(x.resolve_comment||'')} · ${esc(x.resolve_ts||'')}</div>`:''}</td>
     <td class="muted" style="font-size:12px">${esc((x.effects||[]).join(' / '))||'-'}</td></tr>`).join('')+'</table>'
-   :'<div class="muted">'+(items.length?'无匹配记录(调整筛选)':'暂无记录。可在动作类型卡上「发起」，或从诊断结果发起')+'</div>');
+   :'<div class="muted">'+(items.length?tx('action.no_match'):tx('action.empty'))+'</div>');
  const el=$('#acf_kw');if(el&&kw){el.focus();el.setSelectionRange(kw.length,kw.length);}}
-async function acOpen(tid,prefill){if($('#acm_ok'))$('#acm_ok').textContent='提交动作';
- await acTypes();const t=AC_TYPES.find(x=>x.id===tid);if(!t){toast('动作类型不存在',false);return;}
- ACM={t,mode:'invoke'};$('#acm_oplabel').textContent='操作人';
- $('#acm_title').textContent='发起动作:'+t.cn;
- $('#acm_sub').textContent=t.desc+(t.risk==='high'?' —— 高风险：提交后进入审批队列':' —— 低风险：提交后直接形成动作记录，不写回业务系统');
+async function acOpen(tid,prefill){if($('#acm_ok'))$('#acm_ok').textContent=tx('action.submit');
+ await acTypes();const t=AC_TYPES.find(x=>x.id===tid);if(!t){toast(tx('action.missing_type'),false);return;}
+ ACM={t,mode:'invoke'};$('#acm_oplabel').textContent=tx('action.operator');
+ $('#acm_title').textContent=tx('action.start_named',{name:t.cn});
+ $('#acm_sub').textContent=t.desc+(t.risk==='high'?tx('action.high_note'):tx('action.low_note'));
  $('#acm_fields').innerHTML=t.params.map(p=>{
   const v=esc((prefill&&prefill[p.name])||'');
-  if(p.type==='select')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><select id="acm_p_${esc(p.name)}" style="width:100%;margin-top:4px"><option value="">请选择</option>${(p.options||[]).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
-  if(p.type==='textarea')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><textarea id="acm_p_${esc(p.name)}" rows="3" style="width:100%;margin-top:4px;resize:vertical">${v}</textarea></div>`;
-  return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?'(必填)':''}</label><br><input id="acm_p_${esc(p.name)}" value="${v}" style="width:100%;margin-top:4px"></div>`;}).join('');
+  if(p.type==='select')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?tx('action.required_suffix'):''}</label><br><select id="acm_p_${esc(p.name)}" style="width:100%;margin-top:4px"><option value="">${esc(tx('action.choose'))}</option>${(p.options||[]).map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`;
+  if(p.type==='textarea')return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?tx('action.required_suffix'):''}</label><br><textarea id="acm_p_${esc(p.name)}" rows="3" style="width:100%;margin-top:4px;resize:vertical">${v}</textarea></div>`;
+  return `<div style="margin-bottom:10px"><label for="acm_p_${esc(p.name)}">${esc(p.cn)}${p.required?tx('action.required_suffix'):''}</label><br><input id="acm_p_${esc(p.name)}" value="${v}" style="width:100%;margin-top:4px"></div>`;}).join('');
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';
  $('#ac_modal').style.display='flex';}
 function acmClose(){$('#ac_modal').style.display='none';ACM=null;}
 async function acmSubmit(){if(!ACM)return;
  if(ACM.mode==='resolve'){const operator=$('#acm_op').value.trim();const outcome=$('#acm_p_outcome').value;const comment=$('#acm_p_comment').value.trim();
-  if(!outcome){toast('请选择核对结果',false);return;}if(!operator){toast('处置人必填',false);$('#acm_op').focus();return;}if(!comment){toast('核对依据必填',false);$('#acm_p_comment').focus();return;}
+  if(!outcome){toast(tx('action.need_outcome'),false);return;}if(!operator){toast(tx('action.need_resolver'),false);$('#acm_op').focus();return;}if(!comment){toast(tx('action.need_evidence'),false);$('#acm_p_comment').focus();return;}
   const d=await J('/api/action/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:ACM.id,outcome,operator,comment})}).catch(e=>({error:''+e}));
   if(d.error){toast(d.error,false);return;}
   try{localStorage.setItem('rv_reviewer',operator);}catch(e){}
-  acmClose();toast(outcome==='executed'?'已记为已执行':'已记为未执行',true);acLogLoad();return;}
+  acmClose();toast(outcome==='executed'?tx('action.marked_done'):tx('action.marked_failed'),true);acLogLoad();return;}
  if(ACM.mode==='approve'){const approver=$('#acm_op').value.trim();const comment=($('#acm_p_comment')&&$('#acm_p_comment').value.trim())||'';
-  if(!approver){toast('审批人必填',false);return;}
+  if(!approver){toast(tx('action.need_reviewer'),false);return;}
   const d=await J('/api/action/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:ACM.id,decision:ACM.decision,approver,comment})}).catch(e=>({error:''+e}));
   if(d.error){toast(d.error,false);return;}
   try{localStorage.setItem('rv_reviewer',approver);}catch(e){}
   acmClose();acToast(d);acLogLoad();return;}
  const t=ACM.t;const params={};
  for(const p of t.params){const el=$('#acm_p_'+p.name);const v=(el&&el.value.trim())||'';
-  if(p.required&&!v){toast('「'+p.cn+'」必填',false);el&&el.focus();return;}params[p.name]=v;}
- const operator=$('#acm_op').value.trim();if(!operator){toast('操作人必填',false);$('#acm_op').focus();return;}
+  if(p.required&&!v){toast(tx('action.need_field',{name:p.cn}),false);el&&el.focus();return;}params[p.name]=v;}
+ const operator=$('#acm_op').value.trim();if(!operator){toast(tx('action.need_operator'),false);$('#acm_op').focus();return;}
  try{localStorage.setItem('rv_reviewer',operator);}catch(e){}
  const d=await J('/api/action/invoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action_id:t.id,params,operator})}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}
@@ -1374,18 +1374,18 @@ async function egTest(r,btn){const out=$('#eg_t_'+r);out.textContent='测试中(
  out.innerHTML=d.ok?`<span style="color:#16a34a">✓ 连通 · ${d.seconds}s · 回复:${esc((d.reply||'').slice(0,40))}</span>`
   :`<span style="color:#b91c1c">✗ 不可用 · ${d.seconds||''}s · ${esc((d.reply||d.error||'').slice(0,120))}</span>`;}
 function acResolve(id){const x=AC_LOG.find(r=>r.id===id);if(!x)return;ACM={mode:'resolve',id};
- $('#acm_title').textContent='处置结果未知的动作:'+(x.action_cn||'');
- $('#acm_sub').textContent='执行器已收到请求,但没有拿到完整的回执。请先到业务系统核对这次动作实际有没有生效,再在这里记下结论。系统不会重新发起。';
- $('#acm_fields').innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:10px">记录 ${esc(x.id)} · ${esc(x.ts||'')} · 参数:${esc(Object.entries(x.params||{}).map(([k,v])=>k+'='+v).join(';')||'无')}</div>
-  <div style="margin-bottom:10px"><label for="acm_p_outcome">核对结果(必填)</label><br><select id="acm_p_outcome" style="width:100%;margin-top:4px"><option value="">请选择</option><option value="executed">已执行(业务系统里已生效)</option><option value="failed">未执行(业务系统里没有生效)</option></select></div>
-  <div style="margin-bottom:10px"><label for="acm_p_comment">核对依据(必填)</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="在哪个系统、看到了什么"></textarea></div>`;
- if($('#acm_ok'))$('#acm_ok').textContent='记下处置结论';$('#acm_oplabel').textContent='处置人';
+ $('#acm_title').textContent=tx('action.resolve_title',{name:x.action_cn||''});
+ $('#acm_sub').textContent=tx('action.resolve_help');
+ $('#acm_fields').innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:10px">${esc(tx('action.record'))} ${esc(x.id)} · ${esc(x.ts||'')} · ${esc(tx('action.params'))}:${esc(Object.entries(x.params||{}).map(([k,v])=>k+'='+v).join(';')||tx('action.none'))}</div>
+  <div style="margin-bottom:10px"><label for="acm_p_outcome">${esc(tx('action.outcome'))}</label><br><select id="acm_p_outcome" style="width:100%;margin-top:4px"><option value="">${esc(tx('action.choose'))}</option><option value="executed">${esc(tx('action.done'))}</option><option value="failed">${esc(tx('action.not_done'))}</option></select></div>
+  <div style="margin-bottom:10px"><label for="acm_p_comment">${esc(tx('action.evidence'))}</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="${esc(tx('action.evidence_hint'))}"></textarea></div>`;
+ if($('#acm_ok'))$('#acm_ok').textContent=tx('action.save_outcome');$('#acm_oplabel').textContent=tx('action.resolver');
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';$('#ac_modal').style.display='flex';}
-function acApprove(id,decision){ACM={mode:'approve',id,decision};$('#acm_oplabel').textContent='审批人';
- $('#acm_ok').textContent=decision==='approve'?'提交审批(批准)':'提交审批(驳回)';
- $('#acm_title').textContent=decision==='approve'?'批准登记该动作':'驳回该动作';
- $('#acm_sub').textContent=decision==='approve'?'批准后形成动作记录；当前不会写回业务系统':'驳回必须填写意见';
- $('#acm_fields').innerHTML=`<div style="margin-bottom:10px"><label for="acm_p_comment">审批意见${decision==='deny'?'(必填)':'(可选)'}</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px"></textarea></div>`;
+function acApprove(id,decision){ACM={mode:'approve',id,decision};$('#acm_oplabel').textContent=tx('action.reviewer');
+ $('#acm_ok').textContent=decision==='approve'?tx('action.submit_approve'):tx('action.submit_deny');
+ $('#acm_title').textContent=decision==='approve'?tx('action.approve_title'):tx('action.deny_title');
+ $('#acm_sub').textContent=decision==='approve'?tx('action.approve_note'):tx('action.deny_note');
+ $('#acm_fields').innerHTML=`<div style="margin-bottom:10px"><label for="acm_p_comment">${esc(tx('action.comment'))}${decision==='deny'?tx('action.required_suffix'):tx('action.optional')}</label><br><textarea id="acm_p_comment" rows="3" style="width:100%;margin-top:4px"></textarea></div>`;
  $('#acm_op').value=localStorage.getItem('rv_reviewer')||'';
  $('#ac_modal').style.display='flex';}
 function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.governance)return gvGraphDetail(n);const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
@@ -2375,7 +2375,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.agentstudio)asRefreshLang();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.agentstudio)asRefreshLang();if(loaded.actioncenter)acCenter();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>
