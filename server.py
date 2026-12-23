@@ -1467,7 +1467,7 @@ _COLUMN_CONS: contextvars.ContextVar = contextvars.ContextVar("column_cons", def
 
 @contextmanager
 def _shared_column_reads():
-    """这段时间内,逐列读取取值、空值率等共用同一个只读连接(DR-226)。
+    """这段时间内,逐列读取取值、空值率等共用同一个只读连接(DR-227)。
 
     SQLite 每次新连接都要重新解析全部表结构;几千张表的库上,逐列打开连接会让一次提问花上几分钟。"""
     if _COLUMN_CONS.get() is not None:
@@ -4001,7 +4001,7 @@ def _shortened_caveat(pairs):
 
 
 def _other_names_caveat(found):
-    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-225)。"""
+    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-226)。"""
     if not found:
         return ""
     return "\n\n" + "\n".join(f"没有查到「{old}」。库里名称含「{new}」的有:" + "、".join(names) + "。如果要找的是其中之一,请用完整名称再问。"

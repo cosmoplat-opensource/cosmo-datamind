@@ -6052,7 +6052,7 @@
     },
     {
       "id": "OTHER-NAME-01",
-      "decision": "DR-225",
+      "decision": "DR-226",
       "status": "implemented",
       "criterion": "空结果改写把名称改短后，短名称是该列完整取值时采用并注明；只是其他名称里的一段时不采用，保留空结果并列出库里的名称。",
       "tests": [
@@ -6062,7 +6062,7 @@
     },
     {
       "id": "CODE-SUFFIX-01",
-      "decision": "DR-225",
+      "decision": "DR-226",
       "status": "implemented",
       "criterion": "只有少数取值带后缀的编号列不当作计量值，不写进列说明；多数取值带单位的列照常提示。",
       "tests": [
@@ -6072,7 +6072,7 @@
     },
     {
       "id": "ASKED-NUMBER-01",
-      "decision": "DR-225",
+      "decision": "DR-226",
       "status": "implemented",
       "criterion": "查不到数据时，改写把问题里写明的数换成另一个数的不采用，保留空结果；只换写法或换算单位、修正模型选的编码时照常采用。",
       "tests": [
@@ -6082,14 +6082,14 @@
     },
     {
       "id": "SHARED-READ-01",
-      "decision": "DR-226",
+      "decision": "DR-227",
       "status": "implemented",
       "criterion": "组织一次提问的上下文时，逐列读取共用一个只读连接并在结束时关闭；其他线程各自打开，读取时限不带到下一次读取，读到的内容不变。",
       "tests": [
-        "tests/unit/test_shared_column_reads_dr226.py::test_one_connection_serves_all_columns_and_is_closed",
-        "tests/unit/test_shared_column_reads_dr226.py::test_other_threads_open_their_own_connection",
-        "tests/unit/test_shared_column_reads_dr226.py::test_a_time_limit_does_not_leak_to_the_next_read",
-        "tests/unit/test_shared_column_reads_dr226.py::test_building_the_context_does_not_reconnect_per_column"
+        "tests/unit/test_shared_column_reads_dr227.py::test_one_connection_serves_all_columns_and_is_closed",
+        "tests/unit/test_shared_column_reads_dr227.py::test_other_threads_open_their_own_connection",
+        "tests/unit/test_shared_column_reads_dr227.py::test_a_time_limit_does_not_leak_to_the_next_read",
+        "tests/unit/test_shared_column_reads_dr227.py::test_building_the_context_does_not_reconnect_per_column"
       ]
     },
     {

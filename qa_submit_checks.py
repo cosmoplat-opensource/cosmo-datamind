@@ -234,11 +234,13 @@ def shortened_texts(before: str, after: str) -> list:
 def other_names(pairs: list, sql: str, run: Runner) -> list:
     """改短后的名称在库里是不是一个完整的取值;只是别的名称里的一段时,查到的是别的对象 → [(原文, 改短后的, [库里的名称])]。
 
-    「上海机场」改成库里就有的「上海」可以采用;「天弘恒祥」改成「恒祥」命中的是另一只基金,不能当作答案(DR-225)。"""
+    「上海机场」改成库里就有的「上海」可以采用;「天弘恒祥」改成「恒祥」命中的是另一只基金,不能当作答案(DR-226)。"""
     tree = _parse(sql)
-    out = []
-    for old, new in pairs if tree is not None else []:
-        found = []
+    out: list = []
+    if tree is None:
+        return out
+    for old, new in pairs:
+        found: list = []
         for table, column, pred in _filters(tree):
             if _wanted_text(pred) != new:
                 continue
@@ -255,11 +257,11 @@ def other_names(pairs: list, sql: str, run: Runner) -> list:
 
 
 def changed_numbers(question: str, before: str, after: str) -> list:
-    """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-225)。
+    """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-226)。
 
     只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或两者只差十的整数次幂(80000 → '8万'、20 → 0.2)。问题里没有的数是模型选的编码,可以改。"""
     def numbers(sql):
-        out = {}
+        out: dict = {}
         for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
             out.setdefault(column.lower(), []).extend(str(x.this) for x in (pred.expressions if isinstance(pred, exp.In) else [pred.expression]))
         return out
