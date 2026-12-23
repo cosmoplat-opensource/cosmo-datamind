@@ -54,6 +54,7 @@ from data_catalog import qi
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
+import text_numbers  # DR-224:存成文本的数值
 import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结果逐个核对过滤条件、最接近的名称
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
@@ -1533,6 +1534,31 @@ def _col_values(table, col, cap=10):
     return _VALUES_CACHE[key]
 
 
+_TEXT_NUMBER_CACHE: dict = {}
+
+
+def _text_number(table, col):
+    """列的数值是否存成了文本(DR-224),按实际取值判断;不是或读不到时返回 None。"""
+    raw = (table or "").lower()
+    db_path, t = (UPLOAD_DB, raw[3:]) if raw.startswith("up.") else (_qa_db(), raw)
+    if not t or not re.fullmatch(_SQL_IDENT, t) or not re.fullmatch(_SQL_IDENT, col or ""):
+        return None
+    key = (db_path, t, col.lower(), _stat_sig(db_path, str(db_path) + "-wal"))
+    if key not in _TEXT_NUMBER_CACHE:
+        if len(_TEXT_NUMBER_CACHE) > _COLUMN_CACHE_MAX: _TEXT_NUMBER_CACHE.clear()
+        try:
+            with closing(ro_connect(db_path)) as con:
+                deadline = time.monotonic() + 1
+                con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+                # 先取一段再去重:整列去重在大表上太慢
+                rows = con.execute(f'SELECT DISTINCT v FROM (SELECT "{col}" AS v FROM "{t}" WHERE typeof("{col}") = \'text\' LIMIT 5000) '
+                                   f"LIMIT {text_numbers.SAMPLE}").fetchall()
+            _TEXT_NUMBER_CACHE[key] = text_numbers.describe([r[0] for r in rows])
+        except sqlite3.Error:
+            _TEXT_NUMBER_CACHE[key] = None
+    return _TEXT_NUMBER_CACHE[key]
+
+
 _DICT_CN_CACHE: dict = {}
 _EXT_DICT_CACHE: dict = {}
 _NULL_CACHE: dict = {}
@@ -2028,6 +2054,9 @@ def _obj_cols_text(o, limit=30, question=""):
         nr = _null_ratio(o.get("table"), col)
         if nr is not None and nr >= 0.5:
             hint = (hint + ";" if hint else "") + f"抽样多为空(约{round(nr * 100)}%)"
+        stored = text_numbers.column_hint(_text_number(o.get("table"), col))        # DR-224
+        if stored:
+            hint = (hint + ";" if hint else "") + stored
         if not hint and _DATEISH.search(col):         # DR-080 日期列给出一个实际取值,模型按实际格式写条件
             ex = _col_sample(o.get("table"), col)
             hint = f"取值示例:{ex}" if ex else ""
@@ -3288,6 +3317,19 @@ def _qa_missing_reference(sql, error, allowed=None):
     return f"查询引用的{label}“{token}”不存在。" + hint
 
 
+def _qa_prepare_reason(sql, error):
+    """查询无法准备的具体原因(DR-224)。只说「无法准备」时模型无从改起,所以转述数据库给出的原因。
+
+    准备阶段不读业务数据,原因里只有语句自己的片段;冒号后面和引号里的名称必须出现在语句里,否则(例如来自视图内部)仍给一般提示。"""
+    text = re.sub(r"\s+", " ", str(error)).strip()
+    named = re.findall(r'"([^"]*)"', text) + ([text.partition(": ")[2]] if ": " in text and '"' not in text else [])
+    words = [w for n in named for w in re.findall(r"[\w$]+", n)]
+    body = sql.casefold()
+    if not text or len(text) > 160 or any(w.casefold() not in body for w in words):
+        return "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
+    return f"数据库无法执行这条查询，原因是：{text}。"
+
+
 def _qa_known_names(sql, label):
     """表:库里(含上传表)的全部表和视图名;字段:语句里出现的表的字段名。读不到时返回空,不影响原有提示。"""
     try:
@@ -3344,7 +3386,7 @@ def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
             if denied:
                 scope = "所选本体与数据表" if strict else "显式选择的数据表"
                 return False, "表 " + denied[0] + " 不在" + scope + "范围内"
-            return False, _qa_missing_reference(sql, exc, allowed) or "无法在所选表范围内准备查询，请核对表名、字段名和查询语法。"
+            return False, _qa_missing_reference(sql, exc, allowed) or _qa_prepare_reason(sql, exc)
         except OSError:
             return False, "无法打开所选表的数据源"
     return True, ""
@@ -3923,6 +3965,13 @@ def _requirement_caveat(requirements, sqls):
     if not left:
         return ""
     return "\n\n注意:问题写明了" + "、".join(f"「{r['phrase']}」" for r in left) + ",查询里没有看到对应的条件,请核对结果是否符合这项要求。"
+
+
+def _shortened_caveat(pairs):
+    """按原名称查不到、改用较短的名称才查到时,在答案里说明(DR-224)。"""
+    if not pairs:
+        return ""
+    return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + ",可能包含其他对象,请核对。"
 
 
 def _execution_reason(exc):
@@ -7764,6 +7813,7 @@ def _chat_impl():
     except QAContractError as exc:
         return jsonify(gate.failure(exc)), 409
     results = []
+    widened: list = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
             sql = review.prepare(a.get("sql", ""), results, steps, ctx, a.get("title") or "")
@@ -7781,37 +7831,50 @@ def _chat_impl():
         except Exception as exc:
             steps.append({"step": "exec_sql", "ok": False, "info": review.execution_failure(a.get("title", ""))})
             err = _execution_reason(exc)          # 原因只交给模型改写,不展示给使用者
-        # DR-214 确定性核对:问题写明的要求是否体现;没有结果(或汇总全为空)时逐个核对过滤条件
-        hints = qa_submit_checks.unmet(review.requirements, sql)
-        nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
-        if nothing:
-            found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)
-            if found:
-                steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
-            hints += found
         # DR-080 按结果核对:只在出错、查不到数据或核对有发现时让模型改写,改写后照样过本体约束校验。
         # DR-220 精确作答原先每次都核对;结果正常又没有发现时,改写把对的改错多于把错的改对
-        if review.engine_plan and (err or hints or nothing):
+        # DR-224 改写后重新核对:出现了新的发现就再改一次,发现没有变化说明改不动,到此为止
+        reported: set = set()
+        shortened: list = []
+        for attempt in range(_MAX_REPAIRS + 1):
+            nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
+            hints = qa_submit_checks.unmet(review.requirements, sql) + text_numbers.problems(sql, _text_number)
+            if nothing:
+                found = _filter_probe(sql, clean_rules, review.scope, gate, ir_gate)
+                if found:
+                    steps.append({"step": "filter_probe", "ok": False, "info": " ".join(found)[:400]})
+                hints += found
+            fresh = {x for x in (err, *hints) if x} - reported
+            if not review.engine_plan or attempt == _MAX_REPAIRS or not (fresh or (nothing and attempt == 0)):
+                break
+            reported |= fresh
             _seen = data if data is not None else {"columns": [], "rows": [], "error": err}
             if hints:
                 _seen = {**_seen, "hints": hints}
             revised = _bounded(lambda _s=sql, _d=_seen: _verify_answer(q_eff, ctx, _s, _d), 60)
-            if revised:
-                okr, whyr = review.check_analysis(revised, a.get("title") or "", results)
-                if okr:
-                    try:
-                        with gate.execution(revised):
-                            data, sql, err = q(revised, attach_uploads=True, clean=clean_rules), revised, ""
-                        steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
-                    except QAContractError as exc:
-                        return jsonify(gate.failure(exc)), 409
-                    except Exception:
-                        steps.append({"step": "self_check", "ok": False, "info": "改写后的查询执行失败，请核对字段和计算表达式。"})
-                else:
-                    steps.append({"step": "self_check", "ok": False, "info": "改写被本体约束校验拦下:" + str(whyr)[:80]})
-            elif exact and data is not None:
-                steps.append({"step": "self_check", "ok": True, "info": "按结果核对:无需改写"})
+            if not revised:
+                if exact and data is not None:
+                    steps.append({"step": "self_check", "ok": True, "info": "按结果核对:无需改写"})
+                break
+            okr, whyr = review.check_analysis(revised, a.get("title") or "", results)
+            if not okr:
+                steps.append({"step": "self_check", "ok": False, "info": "改写被本体约束校验拦下:" + str(whyr)[:80]})
+                break
+            try:
+                with gate.execution(revised):
+                    rewritten = q(revised, attach_uploads=True, clean=clean_rules)
+                if nothing:
+                    shortened += qa_submit_checks.shortened_texts(sql, revised)
+                data, sql, err = rewritten, revised, ""
+                steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
+            except QAContractError as exc:
+                return jsonify(gate.failure(exc)), 409
+            except Exception:
+                steps.append({"step": "self_check", "ok": False, "info": "改写后的查询执行失败，请核对字段和计算表达式。"})
+                break
         if data is not None and not err:
+            if data["rows"]:
+                widened += [x for x in shortened if x[1] in sql and x not in widened]
             for _st in _clean_steps(data):
                 steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, []),
@@ -7822,6 +7885,7 @@ def _chat_impl():
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
+        text += _shortened_caveat(widened)
         text += _assumption_caveat(plan)
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明

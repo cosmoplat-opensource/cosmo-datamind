@@ -6039,6 +6039,45 @@
       "tests": [
         "tests/unit/test_metric_query_routes.py::test_a_grain_written_as_one_word_is_not_read_as_its_first_letter"
       ]
+    },
+    {
+      "id": "TEXT-NUMBER-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "按实际取值识别存成文本的数值列，查询未换算就计算、比较或排序时提示改写；编号、日期和已换算的写法不提示。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_kinds_of_stored_numbers_are_read_from_the_values",
+        "tests/unit/test_text_numbers_dr224.py::test_a_query_using_the_raw_text_is_reported"
+      ]
+    },
+    {
+      "id": "EMPTY-RECHECK-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "空结果提示写明每个取值属于哪张表的哪一列；改写后出现新的发现时再改一次，没有新发现时停止。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_values_of_the_original_column_are_not_mistaken_for_the_suggested_one",
+        "tests/unit/test_text_numbers_dr224.py::test_a_rewrite_with_new_findings_is_revised_again"
+      ]
+    },
+    {
+      "id": "SHORTENED-NAME-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "按原名称查不到、改写成较短的名称才查到数据时，答案写明原名称和实际使用的名称；名称没有变短时不出现这句话。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_shortened_name_is_noticed",
+        "tests/unit/test_text_numbers_dr224.py::test_the_answer_says_when_a_shorter_name_was_used"
+      ]
+    },
+    {
+      "id": "PREPARE-REASON-01",
+      "decision": "DR-224",
+      "status": "implemented",
+      "criterion": "查询无法准备时给出数据库报告的原因；原因涉及查询以外的名称时只给一般提示。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_the_reason_a_query_cannot_be_prepared_is_passed_on"
+      ]
     }
   ],
   "planned_requirements": []

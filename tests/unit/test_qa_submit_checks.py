@@ -224,7 +224,7 @@ def test_conditions_that_are_not_column_against_literal_are_not_probed(run):
 def test_a_column_with_no_stored_value_says_so(run):
     run("UPDATE orders SET status = NULL")
     found = C.probe_empty_filters("SELECT * FROM orders WHERE status = 'Open'", run)
-    assert len(found) == 1 and "该列没有非空值" in found[0]
+    assert len(found) == 1 and "orders.status 没有非空值" in found[0]
 
 
 def test_the_review_prompt_carries_the_findings(monkeypatch):

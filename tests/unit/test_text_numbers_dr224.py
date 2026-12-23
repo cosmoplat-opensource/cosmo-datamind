@@ -1,0 +1,183 @@
+"""DR-224:存成文本的数值、空结果的逐列说明与再次核对、查询准备失败的原因。"""
+import pytest
+
+import qa_submit_checks as C
+import server
+import text_numbers as T
+
+
+@pytest.mark.parametrize("values, marks, units, mixed", [
+    (["$140", "$1,200", "-$9.5"], ["$", ","], [], False),
+    (["₹5", "€7"], ["€", "₹"], [], False),
+    (["1000万", "10亿"], [], ["万", "亿"], True),
+    (["19M", "2.8M", "300k"], [], ["M", "k"], True),
+    (["22.7%", "3%"], [], ["%"], False),
+    (["9", "10"], [], [], False),
+])
+def test_kinds_of_stored_numbers_are_read_from_the_values(values, marks, units, mixed):
+    found = T.describe(values)
+    assert (found["marks"], found["units"], found["mixed"]) == (marks, units, mixed)
+    assert bool(T.column_hint(found)) is bool(marks or "2.8M" in values)     # 整数带不同后缀,可能是编号
+
+
+@pytest.mark.parametrize("values", [
+    ["2021-01-02", "2022-01-02"], ["19:20", "10:00"], ["A12", "A13"], ["1.2.3", "2.0.1"], ["alpha", "beta"], ["$5"], [None, 3, ""],
+    [f"{i} unit{chr(97 + i)}" for i in range(9)],
+])
+def test_dates_codes_and_words_are_not_numbers(values):
+    assert T.describe(values) is None and T.column_hint(None) == ""
+
+
+CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"]]
+
+
+@pytest.mark.parametrize("values", CODES)
+def test_codes_grades_and_addresses_are_not_announced_as_quantities(values):
+    found = T.describe(values)
+    assert found["mixed"] and not found["measured"] and T.column_hint(found) == ""
+    look = lambda t, c: found                                        # noqa: E731
+    assert T.problems("SELECT MAX(code) FROM t ORDER BY code", look) == []
+    assert "是等级或编号时不要换算" in T.problems("SELECT SUM(code) FROM t", look)[0]
+
+
+PROFILE = {("t", "price"): T.describe(["$140", "$20"]), ("t", "size"): T.describe(["1000万", "10亿"]),
+           ("t", "votes"): T.describe(["9", "10"]), ("t", "year"): T.describe(["2020", "2021"]), ("t", "rate"): T.describe(["22.7%", "3%"])}
+
+
+def _problems(sql):
+    return T.problems(sql, lambda t, c: PROFILE.get((t.lower(), c.lower())))
+
+
+@pytest.mark.parametrize("sql, column", [
+    ("SELECT SUM(price) FROM t", "t.price"),
+    ("SELECT a.price * 2 FROM t a JOIN u ON u.id = a.id", "t.price"),
+    ("SELECT id FROM t WHERE CAST(price AS REAL) > (SELECT AVG(x) FROM u)", "t.price"),
+    ("SELECT id FROM t WHERE size > 1000000000", "t.size"),
+    ("SELECT id FROM t WHERE votes BETWEEN 5 AND 20", "t.votes"),
+    ("SELECT id FROM t ORDER BY COALESCE((votes), 0) DESC", "t.votes"),
+    ("SELECT MAX(rate) FROM t", "t.rate"),
+])
+def test_a_query_using_the_raw_text_is_reported(sql, column):
+    found = _problems(sql)
+    assert len(found) == 1 and column in found[0] and "CAST 成 REAL" in found[0]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT SUM(CAST(REPLACE(price, '$', '') AS REAL)) FROM t",
+    "SELECT id FROM t WHERE CAST(votes AS INTEGER) > 5 ORDER BY CAST(votes AS INTEGER)",
+    "SELECT id FROM t WHERE year >= 2020 ORDER BY year",
+    "SELECT AVG(rate) FROM t",
+    "SELECT id FROM t WHERE price = '$140' AND votes > other AND lower(size) = 'x'",
+    "SELECT COUNT(price), unknown + 1 FROM t",
+    "SELECT price + 1 FROM t JOIN u ON u.id = t.id",                 # 没写表名又有关联:分不清是哪张表的列
+    "WITH t AS (SELECT 1 AS price) SELECT SUM(price) FROM t",
+    "not sql (((",
+])
+def test_converted_or_unclear_uses_are_left_alone(sql):
+    assert _problems(sql) == []
+
+
+@pytest.fixture
+def library(make_sqlite):
+    path = make_sqlite({"goods": ("name TEXT, price TEXT", [("a", "$9"), ("b", "$1,200")]),
+                        "city": ("code TEXT, city_name TEXT", [("M", "MONTREAL"), ("T", "TORONTO")]),
+                        "airport": ("code TEXT, city TEXT, location TEXT", [("YUL", "M", "MONTREAL, QUEBEC"), ("YYZ", "T", "TORONTO, ONTARIO")])},
+                       fname="dr224.db")
+    token = server._QA_DB.set(path)
+    yield path
+    server._QA_DB.reset(token)
+
+
+def test_the_column_description_warns_about_text_amounts(library):
+    text = server._obj_cols_text({"table": "goods", "attrs": [{"col": "name"}, {"col": "price"}]})
+    assert "数值存成了文本" in text and "REPLACE 去掉 '$'、','" in text
+    assert server._text_number("goods", "name") is None
+    assert server._text_number("goods; drop", "price") is None and server._text_number("nope", "price") is None
+
+
+def test_the_profile_cache_is_bounded(library, monkeypatch):
+    monkeypatch.setattr(server, "_COLUMN_CACHE_MAX", 0)
+    monkeypatch.setattr(server, "_TEXT_NUMBER_CACHE", {"old": None})
+    assert server._text_number("goods", "price")["marks"] == ["$", ","]
+    server._text_number("goods", "name")
+    assert "old" not in server._TEXT_NUMBER_CACHE and len(server._TEXT_NUMBER_CACHE) == 1
+
+
+IR = {"objects": [{"table": "city", "attrs": [{"col": "city_name", "type": "TEXT"}]},
+                  {"table": "airport", "attrs": [{"col": "location", "type": "TEXT"}]}]}
+
+
+def test_values_of_the_original_column_are_not_mistaken_for_the_suggested_one(library):
+    note, = server._filter_probe("SELECT code FROM airport WHERE location = 'MONTREAL'", ir=IR)
+    assert "把条件改成 city.city_name = 'MONTREAL'" in note
+    assert "airport.location 里与它相近的取值:'MONTREAL, QUEBEC'(只适用于 airport.location" in note
+    assert "TORONTO" not in note and "该列" not in note
+
+
+def test_an_unqualified_column_is_attributed_to_its_own_level():
+    def filters(sql):
+        return [(t.name, c) for t, c, _p in C._filters(C._parse(sql))]
+    assert filters("SELECT 1 FROM a JOIN b ON a.i = b.i WHERE a.n > (SELECT SUM(n) FROM c WHERE d = 'x')") == [("c", "d")]
+    assert filters("SELECT 1 FROM a JOIN b ON a.i = b.i WHERE d = 'x'") == []
+    assert filters("SELECT 1 FROM (SELECT * FROM a) WHERE d = 'x'") == []
+
+
+@pytest.mark.parametrize("sql, part", [
+    ("SELECT name FROM goods ORDER BY name LIMIT 1 UNION ALL SELECT name FROM goods", "ORDER BY clause should come after UNION ALL"),
+    ("SELECT code FROM city JOIN airport ON city.code = airport.city", "ambiguous column name: code"),
+    ("SELECT nosuch(name) FROM goods", "no such function: nosuch"),
+])
+def test_the_reason_a_query_cannot_be_prepared_is_passed_on(library, sql, part):
+    ok, reason = server._qa_scope_check(sql, {"objects": []}, focus_tables=["goods", "city", "airport"])
+    assert not ok and "原因是" in reason and part in reason
+
+
+@pytest.mark.parametrize("error", ["", "x" * 200, "malformed view: hidden_view", 'near "secret": syntax error'])
+def test_names_outside_the_query_are_not_revealed(error):
+    assert server._qa_prepare_reason("SELECT 1", error).startswith("无法在所选表范围内准备查询")
+
+
+def _ask(monkeypatch, first, rewrites):
+    monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **k: {"analyses": [{"title": "答", "sql": first}]})
+    seen, left = [], list(rewrites)
+
+    def verify(question, ctx, sql, data):
+        seen.append(data.get("hints") or [])
+        return left.pop(0) if left else None
+    monkeypatch.setattr(server, "_verify_answer", verify)
+    reply = server.app.test_client().post("/api/chat", json={"q": "工单有多少", "nocache": 1, "answer_style": "exact"}).get_json()
+    return reply, seen
+
+
+COUNT = "SELECT COUNT(*) AS n FROM fact_production_order WHERE status = '{}'"
+
+
+def test_a_rewrite_with_new_findings_is_revised_again(monkeypatch):
+    reply, seen = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("finished"), COUNT.format("已完成")])
+    assert len(seen) == 2 and "'done'" in seen[0][0] and "'finished'" in seen[1][0]
+    assert reply["results"][0]["data"]["rows"][0]["n"] > 0
+
+
+def test_repeated_findings_or_the_limit_end_the_revisions(monkeypatch):
+    _, seen = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("done") + " AND 1 = 1"] * 5)
+    assert len(seen) == 1
+    _, seen = _ask(monkeypatch, COUNT.format("a1"), [COUNT.format(x) for x in ("b2", "c3", "d4", "e5")])
+    assert len(seen) == server._MAX_REPAIRS
+
+
+@pytest.mark.parametrize("before, after, found", [
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%恒祥%'", [("天弘恒祥", "恒祥")]),
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%天弘恒祥%' OR m LIKE '%恒祥%'", [("天弘恒祥", "恒祥")]),
+    ("n = '浙江'", "n = '浙江省'", []),
+    ("n = 'boeing'", "n = 'BOEING'", []),
+    ("n = '甲乙'", "((", []),
+])
+def test_a_shortened_name_is_noticed(before, after, found):
+    assert C.shortened_texts("SELECT * FROM t WHERE " + before, "SELECT * FROM t WHERE " + after) == found
+
+
+def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
+    reply, _ = _ask(monkeypatch, COUNT.format("已完成工单"), [COUNT.format("已完成")])
+    assert "没有查到「已完成工单」,以下结果按「已完成」查询" in reply["narrative"]
+    reply, _ = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("已完成")])
+    assert "没有查到" not in reply["narrative"]
