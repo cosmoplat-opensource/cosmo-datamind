@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.en.md",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "cosmo-datamind-mcp",
-      "version": "1.1.5",
+      "version": "1.2.0",
       "transport": {
         "type": "stdio"
       },

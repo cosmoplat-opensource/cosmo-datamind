@@ -34,7 +34,7 @@ Numbers reported to users come only from certified metrics. This rule cannot be 
 After saving, the page shows a command like:
 
 ```bash
-claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMIND_AGENT=agent_xxxxxxxxxxxx -- uvx --from 'cosmo-datamind-mcp>=1.1.5' cosmo-datamind-mcp
+claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMIND_AGENT=agent_xxxxxxxxxxxx -- uvx --from 'cosmo-datamind-mcp>=1.2.0' cosmo-datamind-mcp
 ```
 
 With `DATAMIND_AGENT` set, the MCP server reads the agent's configuration from the workbench at startup, exposes only the selected tools, and pins the graph and knowledge base to that agent. If it cannot read the configuration (the workbench is down or the agent was deleted), it exposes no tools at all. After editing an agent, restart the MCP client or server to pick up the change.

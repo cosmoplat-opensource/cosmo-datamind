@@ -50,6 +50,8 @@ PAGES = {
     "docs/guide/README.md": "docs/guide/index.md",
     "docs/guides/mcp-claude-code.md": "docs/guides/mcp-claude-code.md",
     "docs/guides/mcp-claude-code.en.md": "docs/guides/mcp-claude-code.en.md",
+    "docs/guides/own-database.md": "docs/guides/own-database.md",
+    "docs/guides/own-database.en.md": "docs/guides/own-database.en.md",
     "docs/guides/mcp-clients.md": "docs/guides/mcp-clients.md",
     "docs/guides/mcp-clients.en.md": "docs/guides/mcp-clients.en.md",
     "docs/guides/faq.md": "docs/guides/faq.md",

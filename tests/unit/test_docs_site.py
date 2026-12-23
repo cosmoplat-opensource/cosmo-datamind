@@ -121,7 +121,7 @@ def test_stage_replaces_old_output_and_writes_robots_with_sitemap(tmp_path, caps
         f"google-site-verification: {site.GOOGLE_VERIFICATION_FILE}")
     assert re.fullmatch(r"[0-9a-f]{32}", site.INDEXNOW_KEY)
     assert (out / f"{site.INDEXNOW_KEY}.txt").read_text(encoding="utf-8") == site.INDEXNOW_KEY
-    assert "staged 23 pages" in capsys.readouterr().out
+    assert f"staged {len(site.PAGES)} pages" in capsys.readouterr().out
 
 
 def test_site_verification_meta_is_optional_and_injected_from_environment():

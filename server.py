@@ -4243,7 +4243,7 @@ def fallback_plan(question, ir=None, focus_tables=None):
     owner = ("(?:" + "|".join(map(re.escape, owners)) + ")?的?") if owners else ""
     # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
     # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
-    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}", "", remaining)
+    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}|{_MONTHLY_EN}", "", remaining, flags=re.I)
     if span is False:
         return {"analyses": [], "note": note, "unavailable": "所问期间的起点晚于终点，请核对年月。"}
     if remaining or not named:
@@ -4294,9 +4294,11 @@ def _metric_terms(question, contracts):
                     if isinstance(w, str) and len(w) >= 2), key=lambda t: -len(t[0]))
     rest, hits, at = question, [], {}
     for word, i in terms:
-        if word.lower() in rest.lower():
-            at.setdefault(i, rest.lower().index(word.lower()))
-            rest = re.sub(re.escape(word), "\0", rest, flags=re.I)
+        # 问句在匹配前已去掉空白,名称也要这样比,否则带空格的名称(「Net sales」)永远对不上
+        found = re.search(r"\s*".join(map(re.escape, re.sub(r"\s+", "", word))), rest, flags=re.I)
+        if found:
+            at.setdefault(i, found.start())
+            rest = re.sub(found.re, "\0", rest)
             if i not in hits:
                 hits.append(i)
     return sorted(hits, key=lambda i: at[i]), rest.replace("\0", "")              # 按问题里的先后
@@ -4325,6 +4327,7 @@ def _time_owners(c, ir):
 
 _FILLER = (r"请问|请|帮我|查询|查看|查一下|看一下|看看|看|统计|汇总|合计|展示|列出|分析|计算|对比|比较|"
            r"如何|怎么样|是多少|有多少|多少|情况|数据|分别|一下|的|与|和|及|[，、,]")
+_MONTHLY_EN = r"(?:by|per|each|every)month|monthly|showme|howmany|what(?:is|are|were)(?:the)?|\?"      # 问句已去掉空白
 _RANK_ASKED = re.compile(r"排名|排行榜|排行|名次|(?:前|top)(\d{1,4})(?:名|位|个)?|最(?:高|多|大)的?", re.I)
 
 

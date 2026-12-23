@@ -181,3 +181,23 @@ def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
     assert "没有查到「已完成工单」,以下结果按「已完成」查询" in reply["narrative"]
     reply, _ = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("已完成")])
     assert "没有查到" not in reply["narrative"]
+
+
+@pytest.mark.parametrize("question, answered", [
+    ("Completed orders by month", True), ("How many completed orders per month?", True), ("monthly COMPLETED ORDERS", True),
+    ("按月统计Completed orders", True), ("Completed orders by month in Berlin", False), ("Completed orders by customer", False),
+])
+def test_a_metric_with_spaces_in_its_name_is_answered_without_a_model(make_sqlite, question, answered):
+    path = make_sqlite({"orders": ("order_id INTEGER, order_date TEXT, status TEXT",
+                                   [(1, "2026-01-03", "completed"), (2, "2026-01-09", "cancelled"), (3, "2026-02-01", "completed")])}, fname="shop.db")
+    ir = {"objects": [{"name": "orders", "table": "orders", "attrs": []}], "metric_layers": {"atomic": [
+        {"id": "m", "name": "Completed orders", "table": "orders", "measure": {"col": "order_id", "agg": "count"},
+         "filters": [{"col": "status", "op": "=", "value": "completed"}], "time": {"col": "order_date", "grain": "month"}}]}}
+    token = server._QA_DB.set(path)
+    try:
+        plan = server.fallback_plan(question, ir)
+    finally:
+        server._QA_DB.reset(token)
+    assert bool(plan["analyses"]) is answered
+    if answered:
+        assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == "月度Completed orders"

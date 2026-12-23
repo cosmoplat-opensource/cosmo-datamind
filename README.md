@@ -11,7 +11,7 @@
 [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**MCP 服务**](docs/guides/mcp-clients.md) · [**常见问题**](docs/guides/faq.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**接自己的数据库**](docs/guides/own-database.md) · [**MCP 服务**](docs/guides/mcp-clients.md) · [**常见问题**](docs/guides/faq.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 

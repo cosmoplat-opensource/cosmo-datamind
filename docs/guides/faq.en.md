@@ -22,7 +22,7 @@ SQLite (the default; the sample database is SQLite), MySQL and Doris, and Postgr
 No. Data sources are opened read-only and questions run read-only SQL. Ontologies, uploaded tables and audit records are written to the work directory (`workdir/` by default).
 
 **How do I use my own SQLite file in Docker?**
-Mount it and set `DATAMIND_DB`: `-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`. With `docker-compose.yml`, uncomment the mount line as the comments in the file describe.
+Mount it and set `DATAMIND_DB`: `-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`. With `docker-compose.yml`, uncomment the mount line as the comments in the file describe. [Connect your own database](own-database.en.md) has the full walkthrough.
 
 **Where are built ontologies stored, and do upgrades keep them?**
 In the work directory. When running from source, back up `workdir/` before upgrading (see INSTALL.md). With `docker-compose.yml` the work directory is the `datamind-workdir` volume, so `docker compose pull && docker compose up -d` keeps it. A container started with `docker run --rm` loses its data when it is removed.
