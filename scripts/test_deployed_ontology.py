@@ -113,11 +113,43 @@ def declared_fk_ids(con, child, ck, parent, pk):
     return matches
 
 
+def parent_is_partial(con, parent):
+    """Read-only samples record whether each table was copied in full (DR-224); other databases have no such record."""
+    try:
+        row = con.execute("SELECT coverage FROM _dm_tables WHERE lower(table_name) = lower(?)", (parent,)).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return bool(row and row[0] and row[0] != "complete")
+
+
+def replay_declared_fk(con, child, ck, parent, pk, matching):
+    """Replay one declared FK. Rows missing from a partial parent are not orphans, but at least one row must match."""
+    present = " AND ".join(f"c.{qi(col)} IS NOT NULL" for col in ck)
+    try:
+        orphans = sum(row[3] in matching for row in con.execute(f"PRAGMA foreign_key_check({qi(child)})"))
+    except sqlite3.OperationalError:
+        # SQLite refuses the whole table when another FK on it targets an unconstrained column: replay this FK alone.
+        keys = ", ".join(qi(col) for col in pk)
+        filled = " AND ".join(f"{qi(col)} IS NOT NULL" for col in pk)
+        if con.execute(f"SELECT 1 FROM {qi(parent)} WHERE {filled} GROUP BY {keys} HAVING COUNT(*) > 1 LIMIT 1").fetchone():
+            raise AssertionError("Verified declared FK targets a repeated parent key") from None
+        on = " AND ".join(f"p.{qi(b)} = c.{qi(a)}" for a, b in zip(ck, pk, strict=True))
+        orphans = con.execute(f"SELECT COUNT(*) FROM {qi(child)} AS c WHERE {present} AND NOT EXISTS "
+                              f"(SELECT 1 FROM {qi(parent)} AS p WHERE {on})").fetchone()[0]
+    if not orphans:
+        return {"orphan_rows": 0}
+    if not parent_is_partial(con, parent):
+        raise AssertionError(f"Verified declared FK has {orphans} orphan rows")
+    matched = con.execute(f"SELECT COUNT(*) FROM {qi(child)} AS c WHERE {present}").fetchone()[0] - orphans
+    if matched <= 0:
+        raise AssertionError("Verified declared FK has no matching row in its partial parent")
+    return {"orphan_rows": None, "parent_incomplete": True, "matched_rows": matched}
+
+
 def audit_relations(con, ir):
     objs = objects_by_key(ir)
     rels, sk, tk = relations(ir)
     checked, issues, rows = 0, [], []
-    fk_violations = {}
     for index, rel in enumerate(rels):
         if rel.get("status") != "verified":
             continue
@@ -135,12 +167,7 @@ def audit_relations(con, ir):
                 matching = declared_fk_ids(con, child, ck, parent, pk)
                 if not matching:
                     raise AssertionError("Claimed FK does not match a real schema constraint")
-                if child not in fk_violations:
-                    fk_violations[child] = Counter(row[3] for row in con.execute(f"PRAGMA foreign_key_check({qi(child)})"))
-                violations = sum(fk_violations[child][ident] for ident in matching)
-                if violations:
-                    raise AssertionError(f"Verified declared FK has {violations} orphan rows")
-                record.update(method="foreign_key_check", orphan_rows=violations)
+                record.update(method="foreign_key_check", **replay_declared_fk(con, child, ck, parent, pk, matching))
             else:
                 measured = independently_measure(con, child, ck, parent, pk)
                 if not measured["parent_unique"] or measured["overlap"] < 60:

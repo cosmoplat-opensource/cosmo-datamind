@@ -18,6 +18,9 @@ Running from source has not been tested on Windows. Use Docker Desktop to run th
 **Which databases can it connect to?**
 SQLite (the default; the sample database is SQLite), MySQL and Doris, and PostgreSQL. With a JDK and the Hive JDBC driver it can also connect to Hive and Spark Thrift Server; see [INSTALL.md](../../INSTALL.md). CSV, TSV and Excel files can be uploaded in the UI and used as tables.
 
+**Do answers on an external database cover all of its data?**
+Not always. MySQL and Doris are first sampled read-only into a local copy, and both building and question answering run on that copy: tables of up to 50,000 rows are copied in full, larger ones keep only the latest 20,000 rows. When an answer uses a table that was not copied in full, it opens with 「基于部分数据」 (based on partial data) and the approximate row counts on both sides; totals, counts and rankings then do not represent the whole. Relations between tables are verified on the same local copy: when a table was not copied in full, relations without a foreign key declared in the source stay candidates until someone checks them against the source and confirms them. Resample databases sampled by an earlier version, and rebuild their ontologies.
+
 **Will it change my data?**
 No. Data sources are opened read-only and questions run read-only SQL. Ontologies, uploaded tables and audit records are written to the work directory (`workdir/` by default).
 

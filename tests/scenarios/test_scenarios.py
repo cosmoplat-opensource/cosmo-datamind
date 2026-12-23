@@ -50,3 +50,9 @@ def test_governed_orders(results):
 def test_governance_cycle(results):
     checks = [c for c in results if c.scenario == "跨域术语与上游质量"]
     assert len(checks) == 5 and all(c.ok for c in checks), checks
+
+
+def test_sampled_source_states_its_scope(results):
+    checks = [c for c in results if c.scenario == "外部库抽样"]
+    assert len(checks) == 12, [c.id for c in checks]
+    assert all(c.ok for c in checks), "\n".join(f"{c.id}: {c.detail}" for c in checks if not c.ok)

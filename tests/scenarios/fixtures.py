@@ -267,3 +267,106 @@ def governance_cycle(path):
     return {"db":path, "term":"单号", "job_id":37, "after_repair":85,
             "sales_question":"已交付订单金额总计", "recovered_amount":55,
             "mapping":"SELECT SUM(amt) AS total FROM raw_lines WHERE state='done'"}
+
+
+class _MySQLCursor:
+    def __init__(self, source):
+        self.source, self.description, self.rows = source, None, []
+
+    def execute(self, sql, args=None):
+        if sql.upper().startswith("SET"):
+            return
+        con, shown = self.source.con, self.source.aliases
+        names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        columns = [(shown.get(t, t), r) for t in names for r in con.execute(f"PRAGMA table_info({t})")]
+        if "information_schema.TABLES" in sql:
+            self.description = [("t",), ("n",), ("c",)]
+            self.rows = [(shown.get(t, t), self.source.estimates.get(t, 0), "") for t in names]
+        elif "COLLATION_NAME" in sql:
+            self.description = [("t",), ("c",), ("co",)]
+            self.rows = [(t, r[1], self.source.collation if r[2].upper() == "TEXT" else None) for t, r in columns]
+        elif "information_schema.COLUMNS" in sql:
+            self.description = [("t",), ("c",), ("ty",), ("k",), ("cm",)]
+            self.rows = [(t, r[1], r[2], "PRI" if r[5] else "", "") for t, r in columns]
+        elif "information_schema.KEY_COLUMN_USAGE" in sql:
+            if self.source.foreign_keys is None:
+                raise RuntimeError("denied")
+            self.description = [("t",), ("n",), ("c",), ("rt",), ("rc",)]
+            self.rows = list(self.source.foreign_keys)
+        else:
+            if any(f"`{t}`" in sql for t in self.source.fail):
+                raise RuntimeError("timeout")
+            for stored, name in shown.items():
+                sql = sql.replace(f"FROM `{name}`", f"FROM `{stored}`")
+            cur = con.execute(sql)
+            self.description, self.rows = cur.description, cur.fetchall()
+
+    def fetchall(self):
+        return list(self.rows)
+
+    def close(self):
+        pass
+
+
+class MySQLSource:
+    """用 SQLite 冒充的 MySQL 源库,供只读抽样使用。estimates 是源库报出的估计行数,foreign_keys 为 None 表示没有权限读外键声明。
+
+    aliases:{建表用的名字: 源库报出的表名},用来表示只差大小写的两张表(SQLite 自己建不出来);collation 是文本列的排序规则。"""
+
+    def __init__(self, tables, estimates, foreign_keys=(), fail=(), aliases=None, collation="utf8mb4_0900_ai_ci"):
+        self.con = sqlite3.connect(":memory:", check_same_thread=False)
+        for name, (ddl, rows) in tables.items():
+            self.con.execute(f"CREATE TABLE {name} ({ddl})")
+            self.con.executemany(f"INSERT INTO {name} VALUES ({','.join('?' * len(rows[0]))})", rows)
+        self.estimates, self.foreign_keys, self.fail = estimates, foreign_keys, set(fail)
+        self.aliases, self.collation = aliases or {}, collation
+
+    def cursor(self):
+        return _MySQLCursor(self)
+
+    def close(self):
+        pass
+
+
+def sampled_source(path):
+    """外部库只读抽样后的数据源(DR-224)。标准答案取自源库全量数据。
+
+    - 客户、订单都超过抽样上限,各取最新的行:订单引用的客户大多不在本地,源库声明了外键;
+    - 设备表估计行数偏小,全量导出触顶;本地设备编号唯一,全量上有旧版本重复——抽样上成立、全量上不成立的假关系;
+    - 区域表估计行数偏大,实际已经取全;
+    - 订单还按商品编码引用商品表的唯一列(不是主键),有的编码大小写不同,源库按不区分大小写比较;
+    - 发货按「订单号 + 行号」引用订单行:只按订单号关联,金额会变成三倍。"""
+    import ext_sample
+    rnd = random.Random(224)
+    tables = {
+        "customer": ("id INTEGER PRIMARY KEY, customer_name TEXT", [(i, f"客户{i}") for i in range(1, 301)]),
+        "orders": ("id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER, sku TEXT",
+                   [(i, rnd.randint(1, 300), 10, f"{'s' if i % 7 == 0 else 'S'}{i % 5 + 1}") for i in range(1, 401)]),
+        "device": ("id INTEGER PRIMARY KEY, device_no TEXT", [(i, f"D{i if i > 60 else i + 60:04d}") for i in range(1, 161)]),
+        "alarm": ("id INTEGER PRIMARY KEY, device_no TEXT", [(i, f"D{rnd.randint(61, 160):04d}") for i in range(1, 81)]),
+        "region": ("id INTEGER PRIMARY KEY, region_name TEXT", [(i, f"区域{i}") for i in range(1, 41)]),
+        "store": ("id INTEGER PRIMARY KEY, region_id INTEGER", [(i, rnd.randint(1, 40)) for i in range(1, 61)]),
+        "product": ("id INTEGER PRIMARY KEY, sku TEXT", [(i, f"S{i}") for i in range(1, 6)]),
+        "order_line": ("order_id INTEGER, line_no INTEGER, PRIMARY KEY (order_id, line_no)", [(o, n) for o in range(1, 31) for n in (1, 2, 3)]),
+        "shipment": ("id INTEGER PRIMARY KEY, order_id INTEGER, line_no INTEGER, amount INTEGER",
+                     [(o * 10 + n, o, n, 100) for o in range(1, 31) for n in (1, 2, 3)]),
+    }
+    source = MySQLSource(tables, {"customer": 310, "orders": 390, "device": 90, "alarm": 80, "region": 48, "store": 60},
+                         [("orders", "fk_customer", "customer_id", "customer", "id"), ("orders", "fk_product", "sku", "product", "sku"),
+                          ("shipment", "fk_line", "order_id", "order_line", "order_id"), ("shipment", "fk_line", "line_no", "order_line", "line_no")])
+    ext_sample.sample(ext_sample.open_readonly(source), path, full=100, sample_rows=50)
+
+    def full(sql):
+        return source.con.execute(sql).fetchone()[0]
+    rel = lambda s, t, ck, pk: {"source": s, "target": t, "verb": "关联", "child_key": ck, "parent_key": pk}      # noqa: E731
+    return {"db": path, "orders": full("SELECT COUNT(*) FROM orders"), "stores": full("SELECT COUNT(*) FROM store"),
+            "shipped": full("SELECT SUM(amount) FROM shipment"),
+            "device_no_unique": full("SELECT COUNT(*) = COUNT(DISTINCT device_no) FROM device"),
+            "proposal": {"objects": [{"name": t, "cn": cn, "table": t, "kind": "object"} for t, cn in (
+                ("customer", "客户"), ("orders", "订单"), ("device", "设备"), ("alarm", "告警"), ("region", "区域"), ("store", "门店"),
+                ("product", "商品"), ("order_line", "订单行"), ("shipment", "发货"))],
+                "relations": [rel("orders", "customer", "customer_id", "id"), rel("alarm", "device", "device_no", "device_no"),
+                              rel("store", "region", "region_id", "id")]},
+            "expect": {("orders", "customer"): ("verified", None), ("alarm", "device"): ("candidate", None),
+                       ("store", "region"): ("verified", None), ("orders", "product"): ("verified", None),
+                       ("shipment", "order_line"): ("verified", None)}}

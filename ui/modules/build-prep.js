@@ -173,10 +173,14 @@
         }
       }
       if (!done) throw new Error('连接中断，未收到完成结果');
-      msg.textContent = `完成:${done.tables} 张表 · ${done.rows.toLocaleString()} 行` + (done.failed.length ? ` · ${done.failed.length} 张读取失败` : '');
+      const unread = (done.foreign_keys_unread || []).join('、');
+      const notes = (done.failed.length ? ` · ${done.failed.length} 张读取失败` : '')
+        + (done.incomplete_tables ? ` · ${done.incomplete_tables} 张没有取全，用到这些表的问数答案会注明「基于部分数据」` : '')
+        + (unread ? ` · 未能读取「${unread}」的外键声明` : '');
+      msg.textContent = `完成:${done.tables} 张表 · ${done.rows.toLocaleString()} 行` + notes;
       toast('已导入为数据源:' + done.conn.name);
       await bcSources(); bcSelectSrc(done.conn.id);
-      setTimeout(() => { m.style.display = 'none'; }, 1200);
+      if (!notes) setTimeout(() => { m.style.display = 'none'; }, 1200);   // 有需要留意的情况时不自动关闭
     } catch (e) {
       msg.textContent = '抽样失败:' + (e && e.message || e);
       if (reader) reader.cancel().catch(() => {});      // 出错后不再读取剩余的流

@@ -275,7 +275,42 @@ def run_business(tmp):
 def run_all(tmp):
     return (run_lakehouse(tmp) + run_business(tmp) + run_semantic_catalog(tmp)
             + run_multi_database(tmp) + run_merge_contract(tmp) + run_shift_metrics(tmp)
-            + run_governed_orders(tmp) + run_governance_cycle(tmp))
+            + run_governed_orders(tmp) + run_governance_cycle(tmp) + run_sampled_source(tmp))
+
+
+def run_sampled_source(tmp):
+    server, name = _server(), "外部库抽样"
+    work = Path(tmp) / "work_sampled"
+    work.mkdir(parents=True, exist_ok=True)
+    fx = fixtures.sampled_source(str(Path(tmp) / "sampled.db"))
+    checks = [Check(name, "问题场景成立:设备编号在全量数据上不唯一", not fx["device_no_unique"])]
+    with _patched(server, WORK=str(work), _BUILD_CONN_F=str(work / "build_connections.json"),
+                  _build_intent=lambda *a, **k: {}, _build_summary=lambda *a, **k: "摘要",
+                  _llm_semantic_review=lambda *a, **k: None, _match_qa_skill=lambda _q: None,
+                  narrative_llm=lambda *a, **k: "查询完成。"):
+        _steps, done, ir, error = _build(server, _register(server, work, fx["db"], "抽样回归库"), fx["proposal"])
+        checks.append(Check(name, "构建走完", done is not None, error or ""))
+        if not ir:
+            return checks
+        checks += _relation_checks(name, ir, fx["expect"])
+        orders = _ask(server, done["graph_key"], "SELECT COUNT(*) AS n FROM orders")
+        local = (_rows(orders) or [{}])[0].get("n")
+        checks.append(Check(name, "问数:局部计数与全量不同时,答案先说明基于部分数据",
+                            local != fx["orders"] and orders["narrative"].startswith("【基于部分数据】")
+                            and [t["table"] for t in orders.get("data_coverage", [])] == ["orders"], str(orders.get("narrative"))[:80]))
+        joined = _ask(server, done["graph_key"], "SELECT COUNT(*) AS n FROM orders o JOIN customer c ON c.id = o.customer_id")
+        checks.append(Check(name, "问数:沿源库声明的外键关联,两张表的范围都写明",
+                            {t["table"] for t in joined.get("data_coverage", [])} == {"orders", "customer"}, str(joined.get("narrative"))[:80]))
+        stores = _ask(server, done["graph_key"], "SELECT COUNT(*) AS n FROM store s JOIN region r ON r.id = s.region_id")
+        checks.append(Check(name, "问数:取全的表答案等于全量标准答案,不加说明",
+                            _rows(stores) == [{"n": fx["stores"]}] and stores["narrative"] == "查询完成。", str(stores.get("narrative"))[:80]))
+        shipped = "SELECT SUM(s.amount) AS n FROM shipment s JOIN order_line l ON l.order_id = s.order_id"
+        partial_key = _ask(server, done["graph_key"], shipped)
+        checks.append(Check(name, "问数:组合外键只写一列会放大合计,拒绝作答", _gate_blocked(partial_key, "复合键") and not _rows(partial_key),
+                            str(_rows(partial_key))))
+        whole_key = _ask(server, done["graph_key"], shipped + " AND l.line_no = s.line_no")
+        checks.append(Check(name, "问数:组合外键写全时答案等于全量标准答案", _rows(whole_key) == [{"n": fx["shipped"]}], str(_rows(whole_key))))
+    return checks
 
 
 def run_shift_metrics(tmp):

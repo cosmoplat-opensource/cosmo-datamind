@@ -1798,6 +1798,91 @@ def _qa_lookup_card(question, results, ir, prep, metric_cards, narrative):
         return None
 
 
+_PARTIAL_CACHE: dict = {}
+
+
+def _partial_tables(queries, path=None):
+    """这些查询读到、但在本地没有取全的表(DR-224)→ [{"table", "state", "local_rows", "source_rows"}]。
+
+    queries:SQL 原文;没有 SQL 的结果(规则汇总、逐行求值)给出它的文字内容,按表名匹配。
+    不是抽样库时返回空列表;核对不了时抛出异常,由调用方说明,不当作已经取全。"""
+    path = path or _qa_db()
+    sig, hit = _stat_sig(path), _PARTIAL_CACHE.get(path)
+    if not hit or hit[0] != sig:
+        with closing(ro_connect(path)) as con:
+            hit = _PARTIAL_CACHE[path] = (sig, ext_sample.incomplete_tables(con))
+    partial = hit[1]
+    if not partial:
+        return []
+
+    def connect():
+        con = ro_connect(path)
+        try:
+            _attach_uploads(con)                 # 查询可能同时读上传表,不挂上就解析不了
+        except (sqlite3.Error, OSError):
+            pass                                 # 挂不上时解析失败,转为下面的按表名匹配,不会漏标
+        return con
+    import qa_query_status
+    read = set()
+    for text in queries:
+        # 数据库解析不了的(不是 SQL,或缺少挂载)按文字匹配:宁可多标一张表,不漏标
+        tables = qa_query_status.tables_read(text, connect)
+        read |= {t.casefold() for t in tables} if tables else {
+            t.casefold() for t in partial if re.search(r"(?<![A-Za-z0-9_])" + re.escape(t) + r"(?![A-Za-z0-9_])", text, re.I)}
+    return [{"table": t, **item} for t, item in partial.items() if t.casefold() in read]
+
+
+def _coverage_label(partial):
+    """没有取全的表写进答案的说明。partial 为 None 表示没能核对。"""
+    if partial is None:
+        return "【数据范围未核对】未能核对所查的表是否取全，以下数值可能不代表全量。\n\n"
+    if not partial:
+        return ""
+    named = "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial[:5]) + (f"；另有 {len(partial) - 5} 张表" if len(partial) > 5 else "")
+    return f"【基于部分数据】本次用到的表在本地没有取全：{named}。以下数值只反映已取到的数据，不代表全量。\n\n"
+
+
+def _checked_partial_tables(queries, path=None):
+    """同 _partial_tables,核对不了时返回 None,由调用方写明没有核对。"""
+    try:
+        return _partial_tables(queries, path)
+    except (sqlite3.Error, OSError):
+        return None
+
+
+def _answer_coverage(results, card=None, tables=()):
+    """答案用到的、没有取全的表;核对不了时返回 None。tables 是不在结果 SQL 里、但作答时读过的表。"""
+    queries = [str(r.get("sql") or json.dumps((r.get("data") or {}).get("rows") or [], ensure_ascii=False, default=str))
+               for r in results if isinstance(r, dict)]
+    queries += [str(b.get("text") or "") for b in (card or {}).get("basis") or [] if isinstance(b, dict) and b.get("kind") == "sql"]
+    queries += [str(t) for t in tables]
+    return _checked_partial_tables(queries) if queries else []
+
+
+def _qa_mark_coverage(resp):
+    """所有问数答案的共同出口:用到没有取全的表时,在正文、摘要和步骤里写明,不让局部结果看起来像全量(DR-224)。"""
+    card = resp.get("evidence_card") if isinstance(resp.get("evidence_card"), dict) else None
+    partial = _answer_coverage(resp.get("results") or [], card, resp.pop("read_tables", None) or ())
+    label = _coverage_label(partial)
+    if not label:
+        return resp
+    observability.count("qa.coverage_check_failed" if partial is None else "qa.partial_data")
+    resp["narrative"] = label + str(resp.get("narrative") or "")
+    resp["summary"] = (label.strip() + str(resp.get("summary") or ""))[:1200]      # 追问沿用摘要,范围说明随之带上
+    if partial:
+        resp["data_coverage"] = partial
+    if not any(s.get("step") == "data_coverage" for s in resp.get("steps") or []):  # 流式作答在生成说明之前已经推送过
+        resp.setdefault("steps", []).append(_coverage_step(partial))
+    return resp
+
+
+def _coverage_step(partial):
+    """用到没有取全的表不是执行失败,界面按提示展示;核对不了才算失败。"""
+    return {"step": "data_coverage", "ok": partial is not None,
+            "info": "未能核对所查的表是否取全" if partial is None else
+            "数据提示 · 基于部分数据:" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial[:5])}
+
+
 def _qa_attach_record(resp, question, keys):
     """DR-122 给答案配上结果记录:每个结果一个编号,依据卡引用同一个编号;文字说明里的数字到结果里找出处,
     找不到的在依据卡上提示。出错不影响答案。"""
@@ -1845,7 +1930,7 @@ def _qa_attach_record(resp, question, keys):
         resp["answer_record"] = rec
     except Exception:            # noqa: BLE001 —— 记录是附加信息,不能让答案失败
         pass
-    return resp
+    return _qa_mark_coverage(resp)           # 在数值核对之后:说明里的行数不是查询结果,不参与核对
 
 
 _QA_ROUTE_CN = {"lookup": "查数(NL2SQL)", "judge": "判定(规则求值)", "whatif": "推演(调用动作)", "explain": "解释(约束与规则)",
@@ -4748,12 +4833,17 @@ def narrative_llm(question, results, steps, emit=None):
             break
     else:
         return None
+    # DR-224 「查询返回的行完整」不等于「查到的数据完整」:所查的表没有取全时,不能让模型把局部数值说成全量
+    whole = _answer_coverage(results) == []
+    completeness = ("不要说数据不完整、只有部分样本或无法汇总。" if whole else
+                    "所查的数据表在本地只取到了一部分，数值只反映已取到的数据。不要写成全部、总计或全量，不要据此推断整体规模、趋势或占比，"
+                    "也不要自行估算全量。数据范围由系统另行注明，不必重复。")
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
               "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
               "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
-              "每项查询结果都是完整的，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
+              + ("每项查询结果都是完整的" if whole else "每项查询返回的行都已列全") + "，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
               "否则样本只摘录了其中几行，各数值列在全部行上的合计、最大、最小、首行和末行已算好列在「全部行的统计」里，"
-              "需要时直接引用，不要从摘录的几行推算总量、排名或趋势。不要说数据不完整、只有部分样本或无法汇总。"
+              "需要时直接引用，不要从摘录的几行推算总量、排名或趋势。" + completeness +
               "按时间字段识别期间。缺少直接依据时不推断原因。")
     for drv in _drv_order():
         if drv not in available(): continue
@@ -5261,7 +5351,14 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
         problem = _governance(db).blocking(sql=sql)
         if problem:
             return jsonify({"error": problem, "code": "governance_blocked"}), 409
-        return jsonify({"version":metric.get("model_version"), "metric_id":metric.get("id"),
+        partial = _checked_partial_tables([sql], db)
+        if partial is None:                           # 核对不了不影响取数,但要写明(DR-224)
+            observability.count("qa.coverage_check_failed")
+            note += "；未能核对所查的表是否取全，可能不代表全量"
+        elif partial:                                 # DR-224 界面和 MCP 工具都展示计算规则说明,范围写在这里
+            note += "；基于部分数据：" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial) + "，不代表全量"
+        return jsonify({**({"data_coverage": partial} if partial else {}),
+                        "version":metric.get("model_version"), "metric_id":metric.get("id"),
                         "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
@@ -8183,6 +8280,11 @@ def chat_stream():
                 yield push("exec_sql", False, review.execution_failure(f"[{idx}] {title}"))
         if results:
             yield push("review", True, f"已取得 {len(results)} 项查询结果，共 {len(analyses)} 项分析")
+            _partial = _answer_coverage(results)
+            if (_label := _coverage_label(_partial)):            # 先说明范围,再出正文
+                _cs = _coverage_step(_partial)
+                yield push(_cs["step"], _cs["ok"], _cs["info"])
+                yield {"type": "narrative_delta", "text": _label}
             yield {"type": "status", "text": "正在整理查询结果…"}
             def summarize(emit):
                 if review.output_unit is not None:
@@ -9822,7 +9924,7 @@ def build_connect_sample():
                 cur = {"id": "conn_" + uuid.uuid4().hex[:6], "kind": "sqlite", "builtin": False, "path": out}
                 cl.insert(0, cur)
             cur.update(name=name, sampled_from=ids, sampled_at=time.strftime("%Y-%m-%d %H:%M"),
-                       sample_stats={k: total[k] for k in ("tables", "rows")})
+                       sample_stats={k: total[k] for k in ("tables", "rows", "incomplete")})
             _atomic_json(_BUILD_CONN_F, cl)
         return cur
 
@@ -9834,7 +9936,7 @@ def build_connect_sample():
                 pymysql = __import__("pymysql")
             except ImportError:
                 qq.put(("error", "未安装 MySQL 驱动:pip install pymysql 后重启服务")); return
-            total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": []}
+            total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": [], "foreign_keys_unread": []}
             dst = ext_sample.open_target(out)
             for c in conns:
                 u = _parse_dsn(c.get("dsn")); sec = _conn_secret(c.get("id"))
@@ -9852,6 +9954,10 @@ def build_connect_sample():
                 for k in ("tables", "rows"): total[k] += st[k]
                 total["failed"] += st["failed"]; total["sampled"] += st["sampled"]
                 total["truncated"] += st.get("truncated", [])
+                if st["foreign_keys_error"]:
+                    total["foreign_keys_unread"].append(c["name"])
+                    observability.count("ext_sample.foreign_keys_unread", error=st["foreign_keys_error"])
+            total["incomplete"] = len(ext_sample.incomplete_tables(dst))
             ext_sample.finish_target(dst, out)
             dst = None
             qq.put(("done", total, register(total)))
@@ -9895,7 +10001,8 @@ def build_connect_sample():
                                                          "未登记为新数据源;请先移除不再使用的连接后重试"}); return
                 yield _sse_event({"type": "done", "conn": _mask_conn(cur), "tables": total["tables"], "rows": total["rows"],
                            "sampled_tables": len(total["sampled"]), "truncated": total["truncated"][:20],
-                           "failed": total["failed"][:20]})
+                           "failed": total["failed"][:20], "incomplete_tables": total["incomplete"],
+                           "foreign_keys_unread": total["foreign_keys_unread"]})
                 return
     return Response(stream_with_context(gen()), mimetype="text/event-stream")
 
@@ -11201,42 +11308,29 @@ _CODE_VALUE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_\-]{5,40}$")
 
 
 def _mark_sample_limited(ir, db):
-    """只读抽样时大表只取最新部分行(_dm_tables 的估计行数大于抽样行数):涉及这类表的关系,重叠率与孤儿比例
-    可能是抽样造成的,写进证据并在说明里注明(DR-073)。返回标注条数。"""
+    """只读抽样时有的表没有取全:涉及这类表的关系,重叠率与孤儿比例可能是抽样造成的,写进证据并在说明里注明(DR-073)。
+    是否取全以抽样时的记录为准,不看源库的估计行数(DR-224)。返回标注条数。"""
     try:
         con = ro_connect(db)
     except (sqlite3.Error, OSError):
         return 0
     try:
-        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dm_tables'").fetchone():
-            return 0
-        est = {t: n for t, n in con.execute("SELECT table_name, rows_est FROM _dm_tables") if isinstance(n, (int, float))}
-        trunc = {}
-        for t, n in est.items():
-            st = _safe_ident(t)
-            if not st or n <= 0:
-                continue
-            try:
-                have = con.execute(f'SELECT COUNT(*) FROM "{st}"').fetchone()[0]
-            except sqlite3.Error:
-                continue
-            if have and n > have * 1.05:
-                trunc[t] = (have, int(n))
+        partial = ext_sample.incomplete_tables(con)
     finally:
         con.close()
-    if not trunc:
+    if not partial:
         return 0
     o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
     n = 0
     for r in _rels(ir)[0]:
         ct, pt = o2t.get(r.get("source_concept")), o2t.get(r.get("target_concept"))
-        sides = {k: f"抽样 {trunc[t][0]} / 约 {trunc[t][1]} 行" for k, t in (("child", ct), ("parent", pt)) if t in trunc}
+        sides = {k: ext_sample.coverage_text(partial[t]) for k, t in (("child", ct), ("parent", pt)) if t in partial}
         if not sides:
             continue
         ev = r.setdefault("evidence", {})
         ev["sample_limited"] = sides
         if "parent" in sides and (ev.get("orphans") or ev.get("orphan_tolerant") or r.get("status") != "verified"):
-            r["note"] = str(r.get("note") or "") + f"(父表为抽样截断:{sides['parent']},孤儿比例可能偏高,全量数据上可能成立)"
+            r["note"] = str(r.get("note") or "") + f"(父表为抽样截断,{sides['parent']};孤儿比例可能偏高,全量数据上可能成立)"
         # DR-100 抽样库上算出的重叠率与父键唯一性不是完整证据。数据库声明的外键是模式层面的事实,不受抽样影响;
         # 其余关系如实标为证据不完整,已判 verified 的转为候选,等全量数据核对。
         if ev.get("source") != "declared_fk" and ev.get("declared") is not True:
@@ -13222,7 +13316,7 @@ def build_inquire():
             yield push("codebook_links", True, f"同一子键指向多个父表 · {_ndp} 条改为候选(保留名称最吻合的父表)")
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
-            yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端是只取了最新部分行的大表,证据标为不完整;其中在抽样上成立的转为候选,等全量数据核对")
+            yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端在本地没有取全,证据标为不完整;其中在抽样上成立的转为候选,须由人在源库核对后确认")
         _niso = build_quality.isolate_contradictions(ir)
         if _niso:
             yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
