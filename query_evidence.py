@@ -350,6 +350,12 @@ def _measure_columns(expr):
             yield from _measure_columns(operand)
 
 
+def _totals(node):
+    """Whether this query block computes a total that repeated rows would change."""
+    return any(agg.find_ancestor(exp.Select) is node and not isinstance(agg.this, exp.Distinct)
+               for agg in node.find_all(exp.Sum, exp.Avg, exp.Count))
+
+
 def _fanout_problem(node, parents):
     for agg in node.find_all(exp.Sum, exp.Avg, exp.Count):
         if agg.find_ancestor(exp.Select) is not node or isinstance(agg.this, exp.Distinct):
@@ -377,51 +383,6 @@ def _fanout_problem(node, parents):
     return ""
 
 
-def _join_source(source):
-    """Follow unchanged columns through single-source projections and group keys."""
-    if isinstance(source, exp.Table):
-        return _table(source), None
-    if (
-        not isinstance(source, Scope)
-        or not isinstance(source.expression, exp.Select)
-        or len(source.selected_sources) != 1
-        or source.outer_columns
-    ):
-        raise GovernanceInputError("无法还原派生列")
-    name, (_, source_table) = next(iter(source.selected_sources.items()))
-    table, upstream = _join_source(source_table)
-    projections = source.expression.expressions
-    if len(projections) == 1 and projections[0].is_star:
-        return table, upstream
-    mapped = {}
-    for p in projections:
-        raw = p.unalias()
-        if isinstance(raw, exp.Column) and (not raw.table or raw.table.lower() == name.lower()):
-            key = raw.name.lower()
-            if upstream is None or key in upstream:
-                mapped[p.alias_or_name.lower()] = key if upstream is None else upstream[key]
-    return table, mapped
-
-
-def _grouped_on(source, joined):
-    """Prove at most one child row per match, using names before lineage tracing."""
-    if not isinstance(source, Scope):
-        return False
-    group = source.expression.args.get("group")
-    # Extra grouping levels (ROLLUP, CUBE, GROUPING SETS) can repeat the key.
-    if not group or not group.expressions or set(group.args) != {"expressions"}:
-        return False
-    projections = source.expression.expressions
-    names = [p.alias_or_name.lower() for p in projections]
-    if len(set(names)) != len(names) or any(p.is_star for p in projections):
-        return False
-    covered = {
-        p.unalias().name.lower() for p in projections
-        if p.alias_or_name.lower() in joined and isinstance(p.unalias(), exp.Column)
-    }
-    return all(isinstance(key, exp.Column) and key.name.lower() in covered for key in group.expressions)
-
-
 def relation_keys(child, parent, evidence):
     """Emit oriented keys with every required column, including verified alternative roles."""
     for spec in [evidence, *(evidence.get("role_keys") or [])]:
@@ -440,32 +401,46 @@ def relation_keys(child, parent, evidence):
             yield (parent, y, child, x), reverse
 
 
-def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None, single=None):
+def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None,
+                 single=None, columns=None, redundant=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING.
     ``unverifiable(table)`` marks inputs that can never carry relation evidence (uploaded tables in
     compatibility mode): a join touching one still needs an explicit key, but not an evidenced one.
-    ``single(table, column)`` tells whether a child key is declared unique: such a join is one-to-one
-    and does not repeat the parent row."""
+    ``single(table, column)`` tells whether a column is declared unique: such a join is one-to-one
+    and does not repeat the other row. ``columns(table)`` lists a table's columns, to expand ``*``.
+    ``redundant(pair)`` tells whether this column alone already identifies the row of a composite key.
+
+    DR-221: keys are traced to their base columns through any nesting of subqueries, CTEs and unions, and
+    whether a join repeats rows is derived from what each input is unique on (see join_lineage)."""
+    import join_lineage
+
     if not re.search(r"\bjoin\b|\bfrom\b[^;]*,", sql, re.I):
         return ""
+    columns = columns or (lambda table: ())
+    keys_of = {(pair[2], pair[3]) for pair in parents if pair not in companions}
+    composite = {(pair[2], frozenset(r for _l, r in cols)) for pair, alts in companions.items() if pair in parents for cols in alts}
+
+    def unique(table, cols):
+        return any((table, c) in keys_of or (single is not None and single(table, c)) for c in cols) or any(
+            t == table and group <= cols for t, group in composite)
+
     try:
-        tree = parse(sql)
+        tree = join_lineage.name_derived_tables(parse(sql))
         for block in traverse_scope(tree):
             node = block.expression
             if not isinstance(node, exp.Select) or not node.args.get("joins"):
                 continue
             src = _sources(node)
             sources = {k.lower(): v for k, (_, v) in block.selected_sources.items()}
-            physical = {k: _join_source(v) for k, v in sources.items()}
-            aliases = {k: v[0] for k, v in physical.items()}
-
-            def column(alias, key, physical=physical):
-                mapping = physical[alias][1]
-                return mapping.get(key, "") if mapping is not None else key
+            derived = {k: not isinstance(v, exp.Table) for k, v in sources.items()}
+            aliases = {k: k if derived[k] else _table(v) for k, v in sources.items()}
 
             seen = {src[0].alias_or_name.lower()}
-            bound_parents = {}
-            for join in node.args["joins"]:
+            repeated = {}
+            # A comma list may name the tables in any order: what matters is that every input ends up connected.
+            waiting, stuck = list(node.args["joins"]), 0
+            while waiting:
+                join = waiting.pop(0)
                 right = join.this.alias_or_name.lower()
                 keys = set()
                 on = join.args.get("on")
@@ -475,71 +450,83 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     ):
                         continue
                     x, y = part.this, part.expression
-                    if x.table.lower() == right:
-                        x, y = y, x
-                    if y.table.lower() == right and x.table.lower() in seen:
-                        keys.add((x.table.lower(), x.name.lower(), y.name.lower()))
+                    ax, ay = (join_lineage._owner(block, c, columns, 0) for c in (x, y))
+                    if ax == right:
+                        x, y, ax, ay = y, x, ay, ax
+                    if ay == right and ax in seen:
+                        keys.add((ax, x.name.lower(), y.name.lower()))
                 if join.args.get("using") and len(seen) == 1:
                     keys.update(
                         (next(iter(seen)), u.name.lower(), u.name.lower()) for u in join.args["using"]
                     )
-                projected_keys = keys
-                keys = {(a, column(a, x), column(right, y)) for a, x, y in projected_keys}
-                valid = False
-                for a in {a for a, _x, _y in keys}:
-                    # DR-219: a table compared with its own per-group summary (each row vs. its group's average)
-                    # joins a column to itself, so no cross-table evidence is needed. One side must be grouped on
-                    # exactly the joined columns; otherwise it is a many-to-many self join and stays blocked.
-                    if aliases[a] != aliases[right] or any(x != y or not x for b, x, y in keys if b == a):
+                traced = {
+                    (a, x, y): (join_lineage.origins(sources[a], x, columns), join_lineage.origins(sources[right], y, columns))
+                    for a, x, y in keys
+                }
+                base = {(a, l[1], r[1]) for (a, _x, _y), (ls, rs) in traced.items() for l in ls for r in rs}
+
+                def one_per(alias, cols):
+                    return join_lineage.at_most_one(sources[alias], cols, unique, columns)  # noqa: B023
+
+                # A single-row input (an ungrouped total, LIMIT 1) can be combined with anything.
+                valid = one_per(right, ()) or all(one_per(a, ()) for a in seen)
+                for a in sorted({a for a, _x, _y in keys}):
+                    mine = [(k, traced[k]) for k in keys if k[0] == a]
+                    left_one, right_one = one_per(a, {k[1] for k, _ in mine}), one_per(right, {k[2] for k, _ in mine})
+                    # Two computed keys (both sides summed by month) carry no identifier; one row per key is enough.
+                    evidenced = (left_one or right_one) and all(
+                        join_lineage.computed(sources[a], x, columns) and join_lineage.computed(sources[right], y, columns)
+                        for (_a, x, y), _ in mine)
+                    for _key, (ls, rs) in mine:
+                        if ls and ls == rs:
+                            # Both sides are the same column of the same table, so the key needs no cross-table
+                            # evidence. Without a unique side the rows repeat: fine for a listing, not for a total.
+                            evidenced |= left_one or right_one or not _totals(node)
+                            continue
+                        pairs = [(*left, *other) for left in ls for other in rs]
+                        if not pairs or not all(p in allowed or (verify is not None and verify(p)) for p in pairs):
+                            continue
+                        for pair in pairs:
+                            alternatives = companions.get(pair)
+                            if alternatives and not any(
+                                all((a, lcol, rcol) in base for lcol, rcol in cols) for cols in alternatives
+                            ) and not (redundant is not None and redundant(pair)):
+                                return f"复合键关联 {pair[0]} 与 {pair[2]} 须同时包含全部键列"
+                            if pair in scopes:
+                                if derived[a] or derived[right]:
+                                    return "带有效行约束的关联须显式保留来源表和限制条件"
+                                issue = _check_join_scope(
+                                    scopes[pair], {aliases[a]: a, aliases[right]: right}, base, a,
+                                    [*_parts(on), *_predicates(node)],
+                                )
+                                if issue:
+                                    return issue
+                            if matched is not None:
+                                matched.add(pair)
+                        evidenced = True
+                    if not evidenced:
                         continue
-                    mine = [(l, r) for b, l, r in projected_keys if b == a]
-                    left_one, right_one = _grouped_on(sources[a], {l for l, _ in mine}), _grouped_on(sources[right], {r for _, r in mine})
-                    if left_one or right_one:
-                        valid = True
-                        if not (left_one and right_one):
-                            owner = a if left_one else right
-                            bound_parents[owner] = aliases[owner]
-                for a, x, y in keys:
-                    pair = (aliases[a], x, aliases[right], y)
-                    # verify(pair):本体里没有的键对,由调用方在数据上核验(DR-217),通过时它负责补进 allowed / parents
-                    if pair not in allowed and not (verify is not None and verify(pair)):
-                        continue
-                    alternatives = companions.get(pair)
-                    if alternatives and not any(
-                        all((a, lcol, rcol) in keys for lcol, rcol in cols) for cols in alternatives
-                    ):
-                        return f"复合键关联 {pair[0]} 与 {pair[2]} 须同时包含全部键列"
-                    if pair in scopes:
-                        if physical[a][1] is not None or physical[right][1] is not None:
-                            return "带有效行约束的关联须显式保留来源表和限制条件"
-                        issue = _check_join_scope(
-                            scopes[pair],
-                            {aliases[a]: a, aliases[right]: right},
-                            keys,
-                            a,
-                            [*_parts(on), *_predicates(node)],
-                        )
-                        if issue:
-                            return issue
-                    reverse = (pair[2], pair[3], pair[0], pair[1])
-                    parent = parents.get(pair) or parents.get(reverse)
-                    if parent:
-                        owner, child = (right, a) if aliases[right] == parent else (a, right)
-                        joined = {l if child == a else r for alias, l, r in projected_keys if alias == a}
-                        child_key = pair[:2] if parents.get(pair) else pair[2:]
-                        if not (single and single(*child_key)) and not _grouped_on(sources[child], joined):
-                            bound_parents[owner] = parent
-                    if matched is not None:
-                        matched.add(pair)
                     valid = True
+                    # verify() may have just registered a key as unique, so look again.
+                    left_one, right_one = one_per(a, {k[1] for k, _ in mine}), one_per(right, {k[2] for k, _ in mine})
+                    for alias, other_one, cols in ((a, right_one, 0), (right, left_one, 1)):
+                        if not other_one:
+                            tables = sorted({t for _k, sides in mine for t, _c in sides[cols]})
+                            repeated[alias] = aliases[alias] if not derived[alias] else "、".join(tables) or alias
                 if not valid and keys and unverifiable and (
                     unverifiable(aliases[right]) or all(unverifiable(aliases[a]) for a, _x, _y in keys)
                 ):
                     valid = True
+                if not valid and stuck < len(waiting):
+                    waiting.append(join)
+                    stuck += 1
+                    continue
                 if not valid:
+                    right = (waiting or [join])[0].this.alias_or_name.lower()
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"
                 seen.add(right)
-            problem = _fanout_problem(node, bound_parents)
+                stuck = 0
+            problem = _fanout_problem(node, repeated)
             if problem:
                 return problem
     except (SqlglotError, ValueError, RecursionError, KeyError, IndexError):

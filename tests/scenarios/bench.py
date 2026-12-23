@@ -243,7 +243,7 @@ def run_business(tmp):
         got = {r["类型"]: r["n"] for r in (_rows(r2b) or [])}
         checks.append(Check(name, "问数:被拦下的 SQL 按拦截原因修正一次后答案正确",
                             repairs == 1 and got == fx["truth_devices_by_type"]
-                            and any("修正一次" in s["info"] for s in r2b.get("steps", [])),
+                            and sum(s["step"] == "sql_repair" for s in r2b.get("steps", [])) == 1,
                             f"实际修正 {repairs} 次，查询结果 {got}"))
         # 删除标记写成 'N'/'Y':条件按复核观察到的取值生成,固定写 = 0 的 SQL 会被拦下
         naive_e = ("SELECT e.energy_name AS 能源, COUNT(*) AS n FROM measure_relation m "

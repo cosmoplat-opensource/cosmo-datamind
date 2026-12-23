@@ -8,6 +8,7 @@
 (两张表各自的自增 id),此时还要求子键名与父表名或父键名有词元关联。
 通过的连接只放行本次查询,并登记为待评审的候选关系,不写成已核实关系。
 """
+import contextlib
 import contextvars
 import json
 import os
@@ -16,8 +17,13 @@ import sqlite3
 import threading
 import time
 
+import join_lineage
+
 MIN_CONTAINMENT = 0.9          # 子侧不同取值落在父侧的比例下限(孤儿率 ≤ 10%)
 MIN_MATCHED = 2                # 至少这么多个不同取值能对上,单个取值重合不算证据
+MIN_DOMAIN = 10                # 没有父表的共享编码至少要有这么多个不同取值,状态、类别这类短码不算
+SAME_NAME_OVERLAP = 0.5         # 列名完全相同的共享编码,取值重合的比例下限
+MAX_HUBS = 8                   # 找共同父键时最多核验这么多个候选
 SAMPLE_LIMIT = 5000            # 子侧最多取这么多个不同取值做包含检查
 TIME_LIMIT = float(os.environ.get("DATAMIND_RUNTIME_JOIN_SECONDS") or 2.0)
 
@@ -155,29 +161,7 @@ def _check(con, ta, ca, tb, cb):
 
 def check_pair(db, ta, ca, tb, cb):
     """核验一对连接键 → {"ok", "reason"|("how","child","parent",...)}。只读、有时间上限、按库文件版本缓存。"""
-    try:
-        mtime = os.path.getmtime(db)
-    except (OSError, TypeError):
-        return {"ok": False, "reason": "数据源不可读,无法核验连接键"}
-    key = (str(db), mtime, ta.lower(), ca.lower(), tb.lower(), cb.lower())
-    with _LOCK:
-        if key in _CACHE:
-            return _CACHE[key]
-    deadline = time.monotonic() + TIME_LIMIT
-    try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
-        try:
-            con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
-            res = _check(con, ta, ca, tb, cb)
-        finally:
-            con.close()
-    except sqlite3.Error:
-        res = {"ok": False, "reason": f"{ta}.{ca}={tb}.{cb} 核验超时或出错,未放行"}
-    with _LOCK:
-        if len(_CACHE) > 4096:
-            _CACHE.clear()
-        _CACHE[key] = res
-    return res
+    return _cached(db, (ta.lower(), ca.lower(), tb.lower(), cb.lower()), lambda con: _check(con, ta, ca, tb, cb))
 
 
 def _tuple_unique(con, table, cols):
@@ -220,27 +204,98 @@ def _check_composite(con, ta, cols_a, tb, cols_b):
 
 def check_composite(db, ta, cols_a, tb, cols_b):
     """组合键(多列同时相等)的运行时核验:与单列相同的规则,按列组合判断唯一和包含。"""
+    return _cached(db, (ta.lower(), tuple(c.lower() for c in cols_a), tb.lower(), tuple(c.lower() for c in cols_b)),
+                   lambda con: _check_composite(con, ta, list(cols_a), tb, list(cols_b)))
+
+
+def _overlap(con, ta, ca, tb, cb, need=MIN_CONTAINMENT):
+    if _kind(con, ta, ca) is None or _kind(con, ta, ca) != _kind(con, tb, cb):
+        return {"ok": False}
+    for x in ((ta, ca, tb, cb), (tb, cb, ta, ca)):
+        n, hit = _containment(con, *x)
+        if n and hit >= min(MIN_MATCHED, n) and hit / n >= need:
+            return {"ok": True}
+    return {"ok": False}
+
+
+def overlaps(db, ta, ca, tb, cb):
+    """两列取值类型一致,且一侧的取值大多出现在另一侧。只用来判断已有关联依据的两张表之间附加的等值条件。"""
+    return bool(_cached(db, ("overlap", ta.lower(), ca.lower(), tb.lower(), cb.lower()),
+                        lambda con: _overlap(con, ta, ca, tb, cb)).get("ok"))
+
+
+def _cached(db, key, fn):
+    """只读、限时、按库文件版本缓存地执行一次核验。"""
     try:
-        mtime = os.path.getmtime(db)
+        key = (str(db), os.path.getmtime(db), *key)
     except (OSError, TypeError):
         return {"ok": False, "reason": "数据源不可读,无法核验连接键"}
-    key = (str(db), mtime, ta.lower(), tuple(c.lower() for c in cols_a), tb.lower(), tuple(c.lower() for c in cols_b))
     with _LOCK:
         if key in _CACHE:
             return _CACHE[key]
     deadline = time.monotonic() + TIME_LIMIT
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
-        try:
+        with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)) as con:
             con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
-            res = _check_composite(con, ta, list(cols_a), tb, list(cols_b))
-        finally:
-            con.close()
+            res = fn(con)
     except sqlite3.Error:
-        res = {"ok": False, "reason": f"{ta} 与 {tb} 的组合键核验超时或出错,未放行"}
+        res = {"ok": False, "reason": "核验超时或出错,未放行"}
     with _LOCK:
+        if len(_CACHE) > 4096:
+            _CACHE.clear()
         _CACHE[key] = res
     return res
+
+
+def drop_redundant_companions(pairs, companions, db):
+    """登记的是复合键,但其中写出的那一列在当前数据里已经能唯一确定父行时,其余列是多余的,不再要求写全(DR-221)。"""
+    if not enabled() or not db:
+        return
+    for ta, ca, tb, cb in pairs:
+        if (ta, ca, tb, cb) in companions and check_pair(db, ta, ca, tb, cb).get("ok"):
+            companions.pop((ta, ca, tb, cb), None)
+            companions.pop((tb, cb, ta, ca), None)
+
+
+def _shared_parent(ta, ca, tb, cb, relkeys, parents, db, known_tables, columns, companions):
+    """两列都指向同一个父键(同一种对象的编号)时可以互相关联(DR-221)。
+
+    先看已核实的关系;只有一侧有登记时,在数据上核验另一侧是否也指向那个父键;两侧都没有时,
+    在范围内的表里找同名列做父键。返回 (父表, 父键, 依据),找不到返回 None。"""
+    domains = join_lineage.key_domains(parents, skip=companions or ())
+    left, right = domains.get((ta, ca), {(ta, ca)}), domains.get((tb, cb), {(tb, cb)})
+    if left & right:
+        return (*sorted(left & right)[0], "shared")
+    known = [p for p in sorted(left | right) if p not in ((ta, ca), (tb, cb))]
+    named = [(t, c) for t in sorted(known_tables) if t not in (ta, tb)
+             for c in {ca, cb} if columns and c in {x.lower() for x in columns(t)}]
+    for hub in (known + named)[:MAX_HUBS]:
+        found = [side in ds or _points_to(check_pair(db, *key, *hub), hub)
+                 for side, ds, key in ((hub, left, (ta, ca)), (hub, right, (tb, cb)))]
+        if all(found):
+            for key in ((ta, ca), (tb, cb)):
+                relkeys.update({key + hub, hub + key})
+                parents.setdefault(key + hub, hub[0])
+            return (*hub, "data")
+    if name_related(ca, tb, cb) or name_related(cb, ta, ca):
+        if _cached(db, ("domain", ta.lower(), ca.lower(), tb.lower(), cb.lower()),
+                   lambda con: _same_domain(con, ta, ca, tb, cb)).get("ok"):
+            return ("", "", "domain")
+    return None
+
+
+def _same_domain(con, ta, ca, tb, cb):
+    """库里没有父表的共享编码:取值域一致、取值足够多,且不是从小整数起的连续编号(那只是各自的序号)。"""
+    for t, c in ((ta, ca), (tb, cb)):
+        n = con.execute(f"SELECT COUNT(*) FROM (SELECT DISTINCT {_q(c)} FROM {_q(t)} LIMIT {MIN_DOMAIN})").fetchone()[0]
+        if n < MIN_DOMAIN or _dense_small_ints(con, t, c):
+            return {"ok": False}
+    # 列名完全相同时,两个独立来源的编码能对上一半已不可能是巧合;其余是孤儿值,不影响含义
+    return _overlap(con, ta, ca, tb, cb, SAME_NAME_OVERLAP if ca.lower() == cb.lower() else MIN_CONTAINMENT)
+
+
+def _points_to(res, hub):
+    return bool(res.get("ok")) and tuple(x.lower() for x in res["parent"]) == hub
 
 
 def sql_pairs(parsed):
@@ -255,7 +310,7 @@ def sql_pairs(parsed):
     return [p for p in dict.fromkeys(out) if not (p[0].startswith("up.") or p[2].startswith("up."))]
 
 
-def augment(pairs, relkeys, parents, db, known_tables, companions=None):
+def augment(pairs, relkeys, parents, db, known_tables, companions=None, columns=None):
     """把运行时核验通过的键对加进 relkeys / parents(只影响本次校验),并记录下来。
     同一对表之间有多个键对、逐列核验不过时,按组合键核验;通过后各列都放行,并要求连接时写全这组列。"""
     if not enabled() or not db:
@@ -267,6 +322,13 @@ def augment(pairs, relkeys, parents, db, known_tables, companions=None):
             continue
         res = check_pair(db, ta, ca, tb, cb)
         if not res.get("ok"):
+            hub = ta != tb and _shared_parent(ta, ca, tb, cb, relkeys, parents, db, known_tables, columns, companions)
+            if hub:
+                relkeys.update({(ta, ca, tb, cb), (tb, cb, ta, ca)})
+                added.append({"child": f"{ta}.{ca}", "parent": f"{tb}.{cb}", "how": "shared_parent",
+                              "via": f"{hub[0]}.{hub[1]}"} if hub[0] else
+                             {"child": f"{ta}.{ca}", "parent": f"{tb}.{cb}", "how": "shared_domain"})
+                continue
             failed.setdefault((ta, tb), []).append((ca, cb))
             continue
         (ct, ck), (pt, pk) = res["child"], res["parent"]
@@ -306,6 +368,12 @@ def augment(pairs, relkeys, parents, db, known_tables, companions=None):
 def describe(entries):
     parts = []
     for e in entries:
+        if e["how"] == "shared_parent":
+            parts.append(f"{e['child']} 与 {e['parent']}(都指向 {e['via']})")
+            continue
+        if e["how"] == "shared_domain":
+            parts.append(f"{e['child']} 与 {e['parent']}(列名相关、取值域一致,多对多)")
+            continue
         how = "库里声明的外键" if e["how"] == "declared_fk" else f"取值包含 {e.get('containment', 0):.0%}、父键唯一"
         parts.append(f"{e['child']} → {e['parent']}({how})")
     return "运行时核验的连接 · " + ";".join(parts) + "。该连接未经评审,已登记为候选关系"

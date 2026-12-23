@@ -94,7 +94,9 @@ def test_composite_keys_projections_and_aggregate_grain():
     assert not issue(JOIN.replace("o.amount", "SUM(p.price*o.qty)"), parents={PAIR: "products"})
     assert not issue(JOIN.replace("orders o", "(SELECT * FROM orders) o"))
     assert "JOIN 键" in issue(JOIN.replace("p.pid=o.pid", "p.id=p.id"))
-    assert "无法核实" in issue(JOIN.replace("orders o", "(SELECT 1 AS pid) o"))
+    # DR-221 只有一行的常量子查询等于一个筛选条件,不需要关联证据;算出来的键仍然不认
+    assert not issue(JOIN.replace("orders o", "(SELECT 1 AS pid) o"))
+    assert "JOIN 键" in issue(JOIN.replace("orders o", "(SELECT pid + 1 AS pid FROM orders) o"))
     derived = "(SELECT pid FROM (SELECT 1 AS pid FROM orders) x) o"
     assert "JOIN 键" in issue(JOIN.replace("orders o", derived))
 
