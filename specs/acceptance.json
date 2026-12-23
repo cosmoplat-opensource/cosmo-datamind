@@ -6051,6 +6051,16 @@
       ]
     },
     {
+      "id": "OTHER-NAME-01",
+      "decision": "DR-225",
+      "status": "implemented",
+      "criterion": "空结果改写把名称改短后，短名称是该列完整取值时采用并注明；只是其他名称里的一段时不采用，保留空结果并列出库里的名称。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_fragment_of_other_names_is_not_an_answer",
+        "tests/unit/test_text_numbers_dr224.py::test_a_shorter_name_must_be_a_stored_value"
+      ]
+    },
+    {
       "id": "EMPTY-RECHECK-01",
       "decision": "DR-224",
       "status": "implemented",
