@@ -163,3 +163,11 @@ def test_every_sample_answer_says_so_and_real_answers_do_not(monkeypatch):
     text, is_error = call("list_actions", {})
     assert text.startswith(mcp_sample.NOTICE) and is_error is False
     assert json.dumps(s._app.calls[0][:2]) == '["GET", "/api/actions"]'
+
+
+def test_sample_notice_keeps_the_structured_result(monkeypatch):
+    s = mcp_sample.Sample()
+    s._app = object()
+    monkeypatch.setattr(mcp_sample, "SAMPLE", s)
+    out = mcp_sample.with_notice(lambda name, args: mcp_action_server._ToolResult("结论", False, {"id": "a1"}))("invoke_action", {})
+    assert out == (mcp_sample.NOTICE + "结论", False, {"id": "a1"})
