@@ -26,7 +26,7 @@ What the agent gets:
 From version 1.2.0:
 
 ```bash
-claude mcp add datamind -- uvx cosmo-datamind-mcp
+claude mcp add datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datamind-mcp
 ```
 
 Then ask your agent: "Is DataMind ready? Query 销售额 (sales) for me." The package runs the real DataMind service in-process on a 108-table synthetic manufacturing database. No Docker and no model key are needed.
@@ -48,7 +48,7 @@ docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datami
 Claude Code:
 
 ```bash
-claude mcp add datamind -- uvx cosmo-datamind-mcp
+claude mcp add datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datamind-mcp
 ```
 
 Other clients (Cursor, Claude Desktop, VS Code and so on):
@@ -59,14 +59,16 @@ Other clients (Cursor, Claude Desktop, VS Code and so on):
     "datamind": {
       "command": "uvx",
       "args": ["cosmo-datamind-mcp"],
-      "env": { "DATAMIND_URL": "http://localhost:8092" }
+      "env": { "DATAMIND_URL": "http://localhost:8092", "DATAMIND_MCP_LANG": "en" }
     }
   }
 }
 ```
 
+`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are.
+
 `DATAMIND_URL` defaults to `http://localhost:8092`. For the build tools, run `uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp`. `pipx run cosmo-datamind-mcp` or `pip install cosmo-datamind-mcp` also work.
 
-A walkthrough with real tool output is in the [MCP guide](https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.en.md). Tool output is in Chinese for now.
+A walkthrough with real tool output is in the [MCP guide](https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guides/mcp-claude-code.en.md). The build tools still answer in Chinese.
 
 License: Apache-2.0.

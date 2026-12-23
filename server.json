@@ -25,6 +25,13 @@
           "isSecret": false,
           "format": "string",
           "default": "http://localhost:8092"
+        },
+        {
+          "name": "DATAMIND_MCP_LANG",
+          "description": "Set to en for English tool descriptions and messages; any other value keeps Chinese",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
         }
       ]
     }

@@ -135,7 +135,7 @@ def test_server_json_matches_package():
     assert mcp_transport.__version__ == version
     root = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'^version = "(.+)"$', root, re.M).group(1) == version     # 仓库版本与发布版本同号
-    assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL"]
+    assert [v["name"] for v in package["environmentVariables"]] == ["DATAMIND_URL", "DATAMIND_MCP_LANG"]
     for script in re.findall(r'^[\w-]+ = "cosmo_datamind_mcp\.cli:(\w+)"$', pyproject, re.M):
         assert hasattr(_load_cli(), script)
 

@@ -13,6 +13,8 @@ Both servers call a running DataMind workbench over HTTP, so start the workbench
 
 **Try it before deploying**: from 1.2.0, when no address is configured and no workbench is running locally, `datamind` answers from a bundled 108-table synthetic manufacturing database. Docker and a model key are not needed. Every answer is labelled as sample data, and anything written goes to a temporary directory that is removed on exit. If `DATAMIND_URL` is set but cannot be reached, you get the error, never sample data. `datamind-build` needs a running workbench.
 
+**English output**: `DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are. The setting applies to `datamind`; the build server still answers in Chinese.
+
 Check the install:
 
 ```bash
@@ -23,7 +25,7 @@ uvx cosmo-datamind-mcp --help
 ## Claude Code
 
 ```bash
-claude mcp add --scope user datamind -- uvx cosmo-datamind-mcp
+claude mcp add --scope user datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datamind-mcp
 claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
 ```
 
@@ -38,7 +40,8 @@ Edit the configuration file (`~/Library/Application Support/Claude/claude_deskto
   "mcpServers": {
     "datamind": {
       "command": "uvx",
-      "args": ["cosmo-datamind-mcp"]
+      "args": ["cosmo-datamind-mcp"],
+      "env": { "DATAMIND_MCP_LANG": "en" }
     },
     "datamind-build": {
       "command": "uvx",
@@ -50,11 +53,11 @@ Edit the configuration file (`~/Library/Application Support/Claude/claude_deskto
 
 ## Cursor
 
-Click [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXX0%3D) to add `datamind`, or write the same JSON as for Claude Desktop to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` in a project.
+Click [![Add to Cursor](https://img.shields.io/badge/Cursor-Add_Server-000000?style=flat-square)](https://cursor.com/en/install-mcp?name=datamind&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjb3Ntby1kYXRhbWluZC1tY3AiXSwiZW52Ijp7IkRBVEFNSU5EX01DUF9MQU5HIjoiZW4ifX0%3D) to add `datamind`, or write the same JSON as for Claude Desktop to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` in a project.
 
 ## VS Code
 
-Click [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%257D) to add `datamind`. To configure it by hand, write `.vscode/mcp.json` in a project; note that the top-level key is `servers`:
+Click [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square)](https://insiders.vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522datamind%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522cosmo-datamind-mcp%2522%255D%252C%2522env%2522%253A%257B%2522DATAMIND_MCP_LANG%2522%253A%2522en%2522%257D%257D) to add `datamind`. To configure it by hand, write `.vscode/mcp.json` in a project; note that the top-level key is `servers`:
 
 ```json
 {
@@ -62,7 +65,8 @@ Click [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server
     "datamind": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["cosmo-datamind-mcp"]
+      "args": ["cosmo-datamind-mcp"],
+      "env": { "DATAMIND_MCP_LANG": "en" }
     },
     "datamind-build": {
       "type": "stdio",
@@ -81,13 +85,14 @@ Add to `~/.codex/config.toml`:
 [mcp_servers.datamind]
 command = "uvx"
 args = ["cosmo-datamind-mcp"]
+env = { DATAMIND_MCP_LANG = "en" }
 
 [mcp_servers.datamind-build]
 command = "uvx"
 args = ["--from", "cosmo-datamind-mcp", "cosmo-datamind-build-mcp"]
 ```
 
-To point at another workbench, add `env = { DATAMIND_URL = "http://10.0.0.5:8092" }` under the section.
+To point at another workbench, add `DATAMIND_URL = "http://10.0.0.5:8092"` to `env`.
 
 ## Other clients
 
