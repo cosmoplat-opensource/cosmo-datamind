@@ -415,3 +415,5 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 [DR-225 MCP 动作工具可选英文提示](decisions/DR-225-mcp-language.md) ／ [MCP-LANG-01 验收映射](acceptance.json)。
 
 [DR-226 内置示例数据提供英文版本](decisions/DR-226-english-sample.md) ／ [SAMPLE-EN-01～04 验收映射](acceptance.json)。
+
+[DR-228 PostgreSQL 源库的只读抽样](decisions/DR-228-postgres-sampling.md) ／ [PG-SAMPLE-01～04 验收映射](acceptance.json)。

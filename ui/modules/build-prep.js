@@ -125,18 +125,19 @@
   }
 
   /* ── 外部库只读抽样 ── */
-  // 与后端 /api/build/connect/sample 一致：只读抽样目前只支持 MySQL/Doris
+  // 与后端 /api/build/connect/sample 一致：只读抽样目前支持 MySQL/Doris/PostgreSQL
+  const SAMPLED_KINDS = ['mysql', 'doris', 'postgresql', 'postgres', 'pg'];
   function sampleable(s) {
     if (!s || s.kind === 'sqlite' || s.kind === 'api') return false;
     const k = String(s.kind || '').toLowerCase();
-    if (k === 'mysql' || k === 'doris') return true;
+    if (SAMPLED_KINDS.includes(k)) return true;
     const m = /^(?:jdbc:)?([a-z0-9+.-]+):\/\//i.exec(String(s.dsn || '').trim());
-    return k === 'external' && !!m && ['mysql', 'doris'].includes(m[1].toLowerCase());
+    return k === 'external' && !!m && SAMPLED_KINDS.includes(m[1].toLowerCase());
   }
 
   function sampleDlg(id) {
     const ext = (BC._sources || []).filter(sampleable);
-    if (!ext.length) { toast('没有可抽样的外部库(只读抽样目前支持 MySQL/Doris)'); return; }
+    if (!ext.length) { toast('没有可抽样的外部库(只读抽样目前支持 MySQL/Doris/PostgreSQL)'); return; }
     const m = $('#bc_sample_modal');
     m.querySelector('.bs-list').innerHTML = ext.map(s => `<label class="bs-row"><input type="checkbox" value="${esc(s.id)}" ${s.id === id ? 'checked' : ''}> ${esc(s.name)}</label>`).join('');
     m.querySelector('.bs-name').value = '';

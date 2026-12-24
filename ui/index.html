@@ -1875,7 +1875,7 @@ async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sou
   const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)
    :s.kind==='api'?esc(`API 数据源 · ${s.ready?'已取数':'未取数'}`)
    :(window.bcSampleable&&bcSampleable(s))?`外部库 · 已登记 · <a href="#" onclick="event.stopPropagation();event.preventDefault();bcSampleDlg(${jsAttr(s.id)})">只读抽样</a>后可构建`
-   :esc('外部库 · 已登记 · 只读抽样目前支持 MySQL/Doris');
+   :esc('外部库 · 已登记 · 只读抽样目前支持 MySQL/Doris/PostgreSQL');
   return `<div class="bc-srow${on}" onclick="bcSelectSrc(${jsAttr(s.id)})"><span class="dot ${dot}" aria-hidden="true"></span>
    <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)}</div><div class="mt">${meta}</div></div>${del}</div>`;}).join('');
  // 辅助资料；未解析格式只登记来源。
@@ -2012,7 +2012,7 @@ function bcConnectDlg(){$('#bcc_msg').textContent='';const d=BC.def||{};
  $('#bc_conn_modal').style.display='flex';}
 function bccKind(){const k=$('#bcc_kind').value;$('#bcc_path').style.display=k==='sqlite'?'block':'none';
  $('#bcc_dsn').style.display=k==='sqlite'?'none':'block';$('#bcc_cred').style.display=k==='sqlite'?'none':'flex';
- $('#bcc_hint').textContent=k==='sqlite'?'SQLite 文件将实时校验可读表并作为构建数据源。':'外部库登记后，MySQL/Doris 可「只读抽样」到本地再构建(只读会话，不写源库)；凭据加密保存、不回显。';}
+ $('#bcc_hint').textContent=k==='sqlite'?'SQLite 文件将实时校验可读表并作为构建数据源。':'外部库登记后，MySQL/Doris/PostgreSQL 可「只读抽样」到本地再构建(只读会话，不写源库)；凭据加密保存、不回显。';}
 async function bcConnect(){const kind=$('#bcc_kind').value;
  const body={kind,name:$('#bcc_name').value,path:$('#bcc_path').value,dsn:$('#bcc_dsn').value};
  if(kind!=='sqlite'){body.user=$('#bcc_user').value;body.password=$('#bcc_pwd').value;}

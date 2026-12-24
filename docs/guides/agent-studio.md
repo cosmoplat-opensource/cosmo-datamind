@@ -34,7 +34,7 @@
 保存后页面给出一条注册命令，形如：
 
 ```bash
-claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMIND_AGENT=agent_xxxxxxxxxxxx -- uvx --from 'cosmo-datamind-mcp>=1.2.0' cosmo-datamind-mcp
+claude mcp add datamind-xxxxxxxx -e DATAMIND_URL=http://localhost:8092 -e DATAMIND_AGENT=agent_xxxxxxxxxxxx -- uvx --from 'cosmo-datamind-mcp>=1.2.1' cosmo-datamind-mcp
 ```
 
 设置了 `DATAMIND_AGENT` 时，MCP 服务启动后向工作台读取该智能体的配置，只开放勾选的工具，并把图谱和知识库固定为该智能体的。读不到配置（工作台没启动、智能体已删除）时，服务不开放任何工具。修改智能体后，重启 MCP 客户端或服务让新配置生效。

@@ -97,7 +97,7 @@ args = ["--from", "cosmo-datamind-mcp", "cosmo-datamind-build-mcp"]
 
 - **客户端提示找不到 `uvx`**：桌面应用可能读不到终端里的 `PATH`。在终端运行 `which uvx`，把配置里的 `uvx` 换成它输出的完整路径。
 - **工具返回 `DataMind 服务不可达`**：工作台没有启动，或 `DATAMIND_URL` 写错了。浏览器打开该地址能看到工作台才算正常。
-- **想固定版本**：把 `cosmo-datamind-mcp` 换成 `cosmo-datamind-mcp==1.2.0`。
+- **想固定版本**：把 `cosmo-datamind-mcp` 换成 `cosmo-datamind-mcp==1.2.1`。
 - **智能体能不能直接批准动作或认证指标**：不能。工具只能提议和读取，批准和认证只能由人在界面上完成，高风险动作进入人工审批队列。
 
 - **只给智能体开放部分工具**：在工作台的智能体工坊里搭一个智能体，注册时加上环境变量 `DATAMIND_AGENT`，服务就只开放它勾选的工具，见[用智能体工坊搭业务智能体](agent-studio.md)。

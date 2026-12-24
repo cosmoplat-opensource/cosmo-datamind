@@ -9887,7 +9887,7 @@ def build_prep_check():
 
 @app.post("/api/build/connect/sample")
 def build_connect_sample():
-    """外部 MySQL/Doris 只读抽样到本地 SQLite,登记为可构建的数据源。SSE 流式报告进度。
+    """外部 MySQL/Doris/PostgreSQL 只读抽样到本地 SQLite,登记为可构建的数据源。SSE 流式报告进度。
 
     多个外部库可合并进同一个抽样库(表名加「库名__」前缀),跨库关系因此也能被数据验证。
     只读由 ext_sample 三层保证;凭据取自加密的连接凭据存储,不回显、不落进抽样库。"""
@@ -9900,8 +9900,8 @@ def build_connect_sample():
         c = _find_conn(cid)
         if not c or c.get("kind") in ("sqlite", "api"):
             return jsonify({"error": f"「{cid}」不是外部库连接"}), 400
-        if _ext_kind(c) not in ("mysql", "doris"):
-            return jsonify({"error": f"「{c.get('name')}」类型为 {_ext_kind(c)},只读抽样目前支持 MySQL/Doris"}), 400
+        if _ext_kind(c) not in ("mysql", "doris", "postgres"):
+            return jsonify({"error": f"「{c.get('name')}」类型为 {_ext_kind(c)},只读抽样目前支持 MySQL/Doris/PostgreSQL"}), 400
         conns.append(c)
     name = _safe_argv(body.get("name") or (conns[0]["name"] + (" 等" if len(conns) > 1 else "")) + " · 只读抽样",
                       cap=60, default="只读抽样")
@@ -9935,21 +9935,15 @@ def build_connect_sample():
         # 抽样与登记都在工作线程里完成:客户端中途断开不影响结果;任何出口都释放占用标记并向队列报告
         dst = None
         try:
-            try:
-                pymysql = __import__("pymysql")
-            except ImportError:
-                qq.put(("error", "未安装 MySQL 驱动:pip install pymysql 后重启服务")); return
             total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": [], "foreign_keys_unread": []}
             dst = ext_sample.open_target(out)
             for c in conns:
-                u = _parse_dsn(c.get("dsn")); sec = _conn_secret(c.get("id"))
-                prefix = (re.sub(r"[^A-Za-z0-9_]", "_", u["db"] or c["name"]) + "__") if len(conns) > 1 else ""
+                db_name = _parse_dsn(c.get("dsn"))["db"]
+                prefix = (re.sub(r"[^A-Za-z0-9_]", "_", db_name or c["name"]) + "__") if len(conns) > 1 else ""
                 qq.put(("status", f"连接「{c['name']}」(只读会话)…"))
-                con = pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if _ext_kind(c) == "doris" else 3306)),
-                                      user=sec.get("user") or u["user"], password=sec.get("password") or u["password"],
-                                      database=u["db"] or None, charset="utf8mb4", connect_timeout=8, read_timeout=120)
+                con = _ext_connect(c, connect_timeout=8, read_timeout=120)
                 try:
-                    ro = ext_sample.open_readonly(con)
+                    ro = ext_sample.open_readonly(con, kind=_ext_kind(c))
                     st = ext_sample.sample_into(ro, dst, prefix=prefix,
                                                 progress=lambda i, n, t, nm=c["name"]: qq.put(("progress", nm, i, n, t)))
                 finally:
@@ -9960,6 +9954,8 @@ def build_connect_sample():
                 if st["foreign_keys_error"]:
                     total["foreign_keys_unread"].append(c["name"])
                     observability.count("ext_sample.foreign_keys_unread", error=st["foreign_keys_error"])
+            if not total["tables"] and not total["failed"]:
+                raise RuntimeError("没有可读取的表,请检查连接的库名,以及账号是否有查询权限")
             total["incomplete"] = len(ext_sample.incomplete_tables(dst))
             ext_sample.finish_target(dst, out)
             dst = None
@@ -13829,36 +13825,39 @@ def _ext_query(conn, sql, limit=500):
     return out
 
 
+def _ext_connect(conn, connect_timeout, read_timeout):
+    """按连接类型建立驱动连接。驱动未装给明确报错;只读由调用方在取数前设置。"""
+    kind, u, sec = _ext_kind(conn), _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
+    user, pwd = sec.get("user") or u["user"] or "root", sec.get("password") or u["password"] or ""
+    if kind in ("mysql", "doris"):
+        from importlib import import_module
+        try: pymysql = import_module("pymysql")
+        except ImportError: raise RuntimeError("未安装 MySQL 驱动:pip install pymysql 后重启服务") from None
+        return pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if kind == "doris" else 3306)),
+                               user=user, password=pwd, database=u["db"] or None,
+                               connect_timeout=connect_timeout, read_timeout=read_timeout, charset="utf8mb4")
+    if kind == "postgres":
+        try: import psycopg2
+        except ImportError: raise RuntimeError("未安装 PostgreSQL 驱动:pip install psycopg2-binary 后重启服务") from None
+        return psycopg2.connect(host=u["host"], port=int(u["port"] or 5432), user=user,
+                                password=pwd, dbname=u["db"] or "postgres", connect_timeout=connect_timeout)
+    raise RuntimeError(f"不支持的连接类型: {kind}")
+
+
 def _ext_query_raw(conn, sql, limit=500):
     """外部库真查询:只读放行 SELECT/WITH;驱动未装/不可达给明确报错(不静默)。→ {columns, rows}"""
     if not sql_is_readonly(sql): raise ValueError("仅允许只读 SELECT/WITH 查询")
     if not _single_statement(sql): raise ValueError("仅允许单条查询语句(检测到堆叠 SQL)")
     kind = _ext_kind(conn)
-    u = _parse_dsn(conn.get("dsn"))
-    sec = _conn_secret(conn.get("id"))
-    user = sec.get("user") or u["user"] or "root"
-    pwd = sec.get("password") or u["password"] or ""
-    if kind in ("mysql", "doris"):
-        from importlib import import_module
-        try: pymysql = import_module("pymysql")
-        except ImportError: raise RuntimeError("未安装 MySQL 驱动:pip install pymysql 后重启服务") from None
-        con = pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if kind == "doris" else 3306)),
-                              user=user, password=pwd, database=u["db"] or None,
-                              connect_timeout=6, read_timeout=20, charset="utf8mb4")
-    elif kind == "postgres":
-        try: import psycopg2
-        except ImportError: raise RuntimeError("未安装 PostgreSQL 驱动:pip install psycopg2-binary 后重启服务") from None
-        con = psycopg2.connect(host=u["host"], port=int(u["port"] or 5432), user=user,
-                               password=pwd, dbname=u["db"] or "postgres", connect_timeout=6)
-    elif kind == "hive":                           # HiveServer2(Hive 或 Spark Thrift Server)经 JDBC 桥接(DR-163)
+    if kind == "hive":                             # HiveServer2(Hive 或 Spark Thrift Server)经 JDBC 桥接(DR-163)
         import hive_bridge
-        out = hive_bridge.query(conn.get("dsn") or "", sec.get("user") or u["user"] or "", pwd, sql, limit=limit)
+        u, sec = _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
+        out = hive_bridge.query(conn.get("dsn") or "", sec.get("user") or u["user"] or "",
+                                sec.get("password") or u["password"] or "", sql, limit=limit)
         cols = out["columns"]
         rows = [{c: _json_safe_int(r[i]) for i, c in enumerate(cols)} for r in out["rows"]]
         return {"columns": cols, "rows": rows, "truncated": out["truncated"], "engine": out["engine"]}
-    else:
-        raise RuntimeError(f"不支持的连接类型: {kind}")
-
+    con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
     try:
         if kind == "postgres":
             con.set_session(readonly=True)
@@ -13880,7 +13879,7 @@ def _ext_tables(conn):
                              " WHERE c.table_schema=t.table_schema AND c.table_name=t.table_name) AS cols_ "
                              "FROM information_schema.tables t WHERE t.table_schema=DATABASE() ORDER BY 1", limit=500)
     elif kind == "postgres":
-        d = _ext_query(conn, "SELECT relname AS name, n_live_tup AS rows_, "
+        d = _ext_query(conn, "SELECT CASE WHEN schemaname=current_schema() THEN relname ELSE schemaname||'.'||relname END AS name, n_live_tup AS rows_, "
                              "(SELECT COUNT(*) FROM information_schema.columns c WHERE c.table_schema=s.schemaname AND c.table_name=s.relname) AS cols_ "
                              "FROM pg_stat_user_tables s ORDER BY 1", limit=500)
     elif kind == "hive":                           # 只读 JDBC 元数据,不提交查询作业;行数未知时为 None
@@ -13949,13 +13948,15 @@ def conn_preview():
         conn = _find_conn(src)
         if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连预览
             # 外部库的表名进标识符位,只能白名单;长度也限住,避免超长串灌进外部库
-            if not re.match(r"^[A-Za-z0-9_]{1,64}$", table): return jsonify({"error": "非法表名"}), 400
+            # PostgreSQL 不在当前 schema 的表,清单里写作「schema.表名」
+            scoped = r"(?:[A-Za-z0-9_]{1,64}\.)?" if _ext_kind(conn) == "postgres" else ""
+            if not re.match(rf"^{scoped}[A-Za-z0-9_]{{1,64}}$", table): return jsonify({"error": "非法表名"}), 400
             try:
                 # 按方言加标识符引号(MySQL/Doris 用反引号——默认配置下双引号是字符串字面量,
                 # 一律用 " 会让预览直接语法错)。表名已过 ^[A-Za-z0-9_]{1,64}$,引号内不可能出现
                 # 引号字符,故这里是纯粹的边界加固,不引入新的转义问题。
                 qt = "`" if _ext_kind(conn) in ("mysql", "doris", "hive") else '"'
-                return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table}{qt} LIMIT 100", limit=100)})
+                return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table.replace('.', qt + '.' + qt)}{qt} LIMIT 100", limit=100)})
             except Exception as e:
                 return jsonify({"error": _own_error_text(e, "外部库预览失败，请检查连接和表名")})
         return jsonify({"error": f"「{nm}」不可预览(外部库离线)"})

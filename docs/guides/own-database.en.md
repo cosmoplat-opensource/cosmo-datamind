@@ -22,7 +22,7 @@ When running from source, set the same variable: `DATAMIND_DB=/path/to/shop.db p
 
 Open http://127.0.0.1:8092/?lang=en. In the database selector at the top left, 示例主库 (main database) is the file `DATAMIND_DB` points to, and the table count next to it should match yours. The ontologies already in the list belong to the bundled sample. They cannot query your file, so ignore them.
 
-**Not using SQLite?** Register MySQL, Doris or PostgreSQL under Data assets > Connections; drivers and settings are in [INSTALL.md](../../INSTALL.md) (Chinese). For CSV and Excel files, click 上传资料 (upload files) on the Build ontology page; the tables appear under 上传数据库 (uploads).
+**Not using SQLite?** Register MySQL, Doris or PostgreSQL under Data assets > Connections; drivers and settings are in [INSTALL.md](../../INSTALL.md) (Chinese). Then click 只读抽样 (read-only sampling) on that source on the Build ontology page; the local copy it creates is the source for the next steps. For PostgreSQL, every schema the account can read is included, and tables outside the current schema are named `schema__table` locally. For CSV and Excel files, click 上传资料 (upload files) on the Build ontology page; the tables appear under 上传数据库 (uploads).
 
 Parts of the UI are still in Chinese. This guide gives those labels with a translation.
 
