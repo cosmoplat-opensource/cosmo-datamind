@@ -26,6 +26,7 @@ It comes as a web app, a Docker image, and an MCP server for agents such as Clau
 **Model**
 
 - Browse the data catalog and infer relationships between objects from the schema and the values in it; each relationship carries the evidence that verified it, and people review candidates, names and definitions
+- Connect SQLite, MySQL, Doris or PostgreSQL, or upload CSV and Excel files. External databases are sampled to a local copy in a read-only session; the source is never written to
 - Business documents and industry standards can inform the model; export RDF and JSON-LD, and query the graph with SPARQL
 
 **Ask**
