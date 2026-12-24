@@ -68,7 +68,8 @@
 | `key_links.py` | 根据键名、关联表和多态引用补充候选关系，提交数据验证 | DR-069 |
 | `build_inputs.py` | 解析建模表清单，按物理表和字段匹配数据字典，保存前核对表绑定及关系端点 | [使用说明](docs/guides/field-governance.md) |
 | `build_prep.py` | 只读分析外键、软删除、版本字段和分表方式，核对资料覆盖范围并安排分轮建模 | DR-060 |
-| `ext_sample.py` | 在只读会话中按受限语句从 MySQL 或 Doris 抽样到本地 SQLite，保留表与字段注释和声明外键，记录每张表是否取全 | DR-060/227 |
+| `ext_sample_postgres.py` | PostgreSQL 源库的只读抽样方言：按事务只读，读取各 schema 的表、分区、主键、外键与注释 | DR-228 |
+| `ext_sample.py` | 在只读会话中按受限语句从 MySQL、Doris 或 PostgreSQL 抽样到本地 SQLite，保留表与字段注释和声明外键，记录每张表是否取全 | DR-060/227 |
 | `doc_chunks.py` | 按标题拆分文档并保留出处，按涉及的表和业务问题检索相关段落 | DR-059 |
 | `content_quality.py` | 复查信息内容实体的分类和正例证据的位置，不改写历史版本 | DR-052 |
 | `srv_engine.py` | 管理本体引擎的运行时缓存、配置及响应解析 | DR-043/017 |

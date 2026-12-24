@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""外部 MySQL/Doris 只读抽样到本地 SQLite:让外部库也能进入半自动构建的数据验证。
+"""外部 MySQL/Doris/PostgreSQL 只读抽样到本地 SQLite:让外部库也能进入半自动构建的数据验证。
 
 背景:构建取证与关系裁决只读 SQLite。外部库登记后只能浏览,不能构建;而关系能否从
 「待取证」升到「已验证」,取决于有没有真实数据——只凭设计文档提出的关系无法做取值重叠验证,
@@ -20,10 +20,12 @@ SAMPLE 行。行数来自 information_schema 的估计值,可能偏小,因此全
 结果写入 _dm_tables 的 rows_local / coverage;裁决与问数经 incomplete_tables 读取,不自行推断。
 源库声明的外键一并写进本地表结构,SQLite 不强制执行,只作为结构依据。外键两端的文本列在源库不区分大小写时,本地同样不区分。
 
+目录查询、标识符引号和类型判断由游标类给出:MySQL/Doris 在本模块,PostgreSQL 在 ext_sample_postgres(DR-228)。
 连接由调用方建立后传入,本模块不读取、不保存凭据。
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -39,26 +41,68 @@ COMPLETE, TRUNCATED, FAILED = "complete", "truncated", "failed"      # _dm_table
 
 
 class ReadOnlyCursor:
-    """只放行查询语句的游标包装。"""
+    """只放行查询语句的游标包装,并给出源库的表、列、外键。这里是 MySQL/Doris,其他数据库继承后改写。"""
+    deny = _DENY
+    quoted = re.compile(r"'[^']*'|`[^`]*`")               # 引号/反引号内的内容不参与关键字判定
+    folds_names = True                                  # 列名不区分大小写
 
     def __init__(self, con):
         self.con = con
 
+    def _run(self, cur, sql, args):
+        cur.execute(sql, args)
+
     def q(self, sql, args=None):
-        body = re.sub(r"'[^']*'|`[^`]*`", "", sql)          # 引号/反引号内的内容不参与关键字判定
-        if not _ALLOW.match(sql) or _DENY.search(body):
+        if not _ALLOW.match(sql) or self.deny.search(self.quoted.sub("", sql)):
             raise PermissionError("只读抽样拒绝了非查询语句")
         cur = self.con.cursor()
         try:
-            cur.execute(sql, args)
+            self._run(cur, sql, args)
             cols = [d[0] for d in cur.description or []]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
         finally:
             cur.close()
 
+    def quote(self, name):
+        return "`" + str(name).replace("`", "``") + "`"
 
-def open_readonly(con, statement_ms=15000):
+    def affinity(self, t):
+        return _affinity(t)
+
+    def skipped(self, t):
+        return bool(_SKIP_TYPE.search(t or ""))
+
+    def tables(self):
+        """→ [{t: 源库内的唯一标识, name: 本地表名(不含前缀), source: 记录用的源表名, from: 查询用的表名, n: 估计行数, c: 注释}]。
+
+        filtered 为真表示源库可能只让这个账号看到部分行。"""
+        rows = self.q("SELECT TABLE_NAME t, TABLE_ROWS n, TABLE_COMMENT c FROM information_schema.TABLES "
+                      "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")
+        return [{**r, "name": r["t"], "source": r["t"], "from": self.quote(r["t"])} for r in rows]
+
+    def columns(self):
+        """→ [{t: 所属表的标识, c: 列名, ty: 类型, k: 主键列为 PRI, cm: 注释}],按表和列的顺序。"""
+        return self.q("SELECT TABLE_NAME t, COLUMN_NAME c, COLUMN_TYPE ty, COLUMN_KEY k, COLUMN_COMMENT cm "
+                      "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION")
+
+    def foreign_keys(self, columns):
+        """源库声明的外键 → ([(子表, [子列], 父表, [父列])], 比较时不区分大小写的列 {(表, 列名小写)})。只取同一个库内的引用。"""
+        groups = group_keys(self.q(
+            "SELECT TABLE_NAME t, CONSTRAINT_NAME n, COLUMN_NAME c, REFERENCED_TABLE_NAME rt, REFERENCED_COLUMN_NAME rc "
+            "FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_SCHEMA=DATABASE() "
+            "AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION"))
+        if not groups:
+            return [], set()
+        return groups, {(r["t"], r["c"].lower()) for r in self.q(
+            "SELECT TABLE_NAME t, COLUMN_NAME c, COLLATION_NAME co FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA=DATABASE() AND COLLATION_NAME IS NOT NULL") if str(r["co"] or "").lower().endswith("_ci")}
+
+
+def open_readonly(con, statement_ms=15000, kind="mysql"):
     """把一个已建立的 DB-API 连接切到只读会话。失败即中止,不退化为可写会话。"""
+    if kind == "postgres":
+        import ext_sample_postgres
+        return ext_sample_postgres.open_readonly(con, statement_ms)
     cur = con.cursor()
     try:
         cur.execute("SET SESSION TRANSACTION READ ONLY")
@@ -84,16 +128,14 @@ def _qi(name):
     return '"' + str(name).replace('"', '""') + '"'
 
 
-def _bq(name):
-    return "`" + str(name).replace("`", "``") + "`"
-
-
 def _conv(v):
     """驱动返回值 → SQLite 可存的标量。BIT 列以 bytes 返回:≤8 字节按大端整数存,更长的存十六进制。"""
     if v is None or isinstance(v, (int, float, str)):
         return v
     if isinstance(v, (bytes, bytearray)):
         return int.from_bytes(v, "big") if len(v) <= 8 else bytes(v).hex()
+    if isinstance(v, (list, tuple, dict)):                      # PostgreSQL 数组:存 JSON,SQLite 的 json 函数可以读
+        return json.dumps(v, ensure_ascii=False, default=str)
     return str(v)
 
 
@@ -128,36 +170,30 @@ def sample(ro, out_path, prefix="", **kw):
     return stats
 
 
-def _foreign_keys(ro):
-    """源库声明的外键 → ([(子表, [子列], 父表, [父列])], 比较时不区分大小写的列 {(表, 列名小写)})。只取同一个库内的引用。"""
+def group_keys(rows):
+    """逐列的外键声明(t、n 约束、c、rt、rc,已按列序排好)→ [(子表, [子列], 父表, [父列])]。"""
     groups: dict = {}
-    for r in ro.q("SELECT TABLE_NAME t, CONSTRAINT_NAME n, COLUMN_NAME c, REFERENCED_TABLE_NAME rt, REFERENCED_COLUMN_NAME rc "
-                  "FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_SCHEMA=DATABASE() "
-                  "AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION"):
+    for r in rows:
         _child, child_cols, _parent, parent_cols = groups.setdefault((r["t"], r["n"]), (r["t"], [], r["rt"], []))
         child_cols.append(r["c"])
         parent_cols.append(r["rc"])
-    if not groups:
-        return [], set()
-    folded = {(r["t"], r["c"].lower()) for r in ro.q(
-        "SELECT TABLE_NAME t, COLUMN_NAME c, COLLATION_NAME co FROM information_schema.COLUMNS "
-        "WHERE TABLE_SCHEMA=DATABASE() AND COLLATION_NAME IS NOT NULL") if str(r["co"] or "").lower().endswith("_ci")}
-    return list(groups.values()), folded
+    return list(groups.values())
 
 
-def _local_keys(declared, columns, exported):
+def _local_keys(declared, columns, exported, folds_names=True):
     """能写进本地表结构的外键 → {子表: [([子列], 父表, [父列])]}。
 
     按源库的原始表名匹配:源库里只差大小写的两张表,在本地只留得下一张,不能把一张表的外键挂到另一张上。
     两端的表都要导出、列都要存在,否则不写。"""
+    fold = str.lower if folds_names else str
     out: dict = {}
     for child, child_cols, parent, parent_cols in declared:
         if child not in exported or parent not in exported:
             continue
         ends = []
         for table, cols in ((child, child_cols), (parent, parent_cols)):
-            names = {c["c"].lower(): c["c"] for c in columns.get(table, [])}      # MySQL 的列名不区分大小写
-            ends.append([names.get(c.lower()) for c in cols])
+            names = {fold(c["c"]): c["c"] for c in columns.get(table, [])}
+            ends.append([names.get(fold(c)) for c in cols])
         if all(ends[0]) and all(ends[1]):
             out.setdefault(child, []).append((ends[0], parent, ends[1]))
     return out
@@ -165,58 +201,61 @@ def _local_keys(declared, columns, exported):
 
 def sample_into(ro, dst, prefix="", full=FULL, sample_rows=SAMPLE, progress=None, table_filter=None):
     """把一个只读源库抽样写入已打开的目标库(多库合并时表名加 prefix 区分)。"""
-    tabs = ro.q("SELECT TABLE_NAME t, TABLE_ROWS n, TABLE_COMMENT c FROM information_schema.TABLES "
-                "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")
-    cols = ro.q("SELECT TABLE_NAME t, COLUMN_NAME c, COLUMN_TYPE ty, COLUMN_KEY k, COLUMN_COMMENT cm "
-                "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION")
-    by = {}
+    by: dict = {}
+    clashing: dict = {}                                # 只差大小写的列:SQLite 放不下,保留第一列
+    cols = ro.columns()
     for c in cols:
-        by.setdefault(c["t"], []).append(c)
+        kept = by.setdefault(c["t"], [])
+        (clashing.setdefault(c["t"], []) if c["c"].lower() in {k["c"].lower() for k in kept} else kept).append(c)
+    tabs = [t for t in ro.tables() if by.get(t["t"])]
     if table_filter:
-        tabs = [t for t in tabs if table_filter(t["t"])]
+        tabs = [t for t in tabs if table_filter(t["name"])]
     stats = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": [], "foreign_keys": 0,
              "foreign_keys_error": "", "started": time.time()}
     existing = {r[0].lower() for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    exported = set()                                   # 本次能导出的表(源库的原始表名);重名的只有第一张
+    exported = set()                                   # 本次能导出的表(源库内的标识);重名的只有第一张
+    local = {t["t"]: prefix + t["name"] for t in tabs}
     for t in tabs:
-        if (prefix + t["t"]).lower() not in existing:
-            existing.add((prefix + t["t"]).lower())
+        if (prefix + t["name"]).lower() not in existing:
+            existing.add((prefix + t["name"]).lower())
             exported.add(t["t"])
     try:
-        declared, folded = _foreign_keys(ro)
+        declared, folded = ro.foreign_keys(cols)
     except PermissionError:
         raise
     except Exception as exc:                           # 账号没有权限或引擎不支持:外键只是补充依据,不中断抽样,但要报告
         declared, folded, stats["foreign_keys_error"] = [], set(), type(exc).__name__
-    keys = _local_keys(declared, by, exported)
+    keys = _local_keys(declared, by, exported, ro.folds_names)
     # 源库按不区分大小写的规则比较的外键列,本地也这样比较;否则 c001 引用 C001 会被当成孤儿,连接时也连不上
     nocase = {(table, c) for child, group in keys.items() for child_cols, parent, parent_cols in group
               for table, cols in ((child, child_cols), (parent, parent_cols)) for c in cols if (table, c.lower()) in folded}
     for i, t in enumerate(tabs, 1):
-        name = prefix + t["t"]
+        name = local[t["t"]]
         if t["t"] not in exported:                     # 多库合并时前缀相同,或源库表名只差大小写:跳过并记录,不中断整批
             stats["failed"].append({"table": name, "error": "duplicate_name"})
             continue
-        cs = by.get(t["t"], [])
-        keep = [c for c in cs if not _SKIP_TYPE.search(c["ty"] or "")]
-        pk = [c["c"] for c in cs if c["k"] == "PRI"]
-        ddl = ", ".join(f"{_qi(c['c'])} {_affinity(c['ty'])}" + (" COLLATE NOCASE" if (t["t"], c["c"]) in nocase else "") for c in cs)
+        cs = by[t["t"]]
+        for c in clashing.get(t["t"], []):
+            stats["failed"].append({"table": f"{name}.{c['c']}", "error": "duplicate_column"})
+        keep = [c for c in cs if not ro.skipped(c["ty"])]
+        pk = [c["c"] for c in cs + clashing.get(t["t"], []) if c["k"] == "PRI"]
+        ddl = ", ".join(f"{_qi(c['c'])} {ro.affinity(c['ty'])}" + (" COLLATE NOCASE" if (t["t"], c["c"]) in nocase else "") for c in cs)
         if pk and set(pk).issubset(c["c"] for c in keep):
             ddl += ", PRIMARY KEY (" + ", ".join(_qi(p) for p in pk) + ")"
         for child_cols, parent, parent_cols in keys.get(t["t"], []):
             ddl += (f", FOREIGN KEY ({', '.join(map(_qi, child_cols))}) REFERENCES "
-                    f"{_qi(prefix + parent)} ({', '.join(map(_qi, parent_cols))})")
+                    f"{_qi(local[parent])} ({', '.join(map(_qi, parent_cols))})")
             stats["foreign_keys"] += 1
         dst.execute(f"CREATE TABLE {_qi(name)} ({ddl})")
         est = int(t["n"] or 0)
         dst.execute("INSERT INTO _dm_tables (table_name, source_table, comment, rows_est) VALUES (?,?,?,?)",
-                    (name, t["t"], t["c"] or "", est))
+                    (name, t["source"], t["c"] or "", est))
         dst.executemany("INSERT INTO _dm_columns VALUES (?,?,?,?)",
                         [(name, c["c"], c["ty"], c["cm"] or "") for c in cs])
         coverage = FAILED                              # 没有可导出的列、读取出错时都没有取到数据
         if keep:
-            sql = f"SELECT {', '.join(_bq(c['c']) for c in keep)} FROM {_bq(t['t'])}"
-            order = (" ORDER BY " + ", ".join(f"{_bq(p)} DESC" for p in pk)) if pk else ""
+            sql = f"SELECT {', '.join(ro.quote(c['c']) for c in keep)} FROM {t['from']}"
+            order = (" ORDER BY " + ", ".join(f"{ro.quote(p)} DESC" for p in pk)) if pk else ""
             cap = int(sample_rows) if est > full else int(full)
             sql += f"{order} LIMIT {cap + 1}"              # 多取一行,只用来判断后面还有没有
             try:
@@ -234,7 +273,7 @@ def sample_into(ro, dst, prefix="", full=FULL, sample_rows=SAMPLE, progress=None
                         [tuple(_conv(r[n]) for n in names) for r in rows])
                     stored = inserted.rowcount
                     stats["rows"] += stored
-                coverage = TRUNCATED if more or stored < len(rows) else COMPLETE
+                coverage = TRUNCATED if more or stored < len(rows) or t.get("filtered") else COMPLETE
             except PermissionError:
                 raise
             except Exception as exc:

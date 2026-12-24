@@ -6225,6 +6225,49 @@
         "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_to_a_repeated_column_joins_as_many_to_many",
         "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope"
       ]
+    },
+    {
+      "id": "PG-SAMPLE-01",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "登记的 PostgreSQL 源库可以只读抽样并登记为数据源，浏览、抽样和构建前检查都能走通；缺驱动或没有可读的表时说明原因，不登记空数据源。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_a_registered_postgres_source_can_be_browsed_sampled_and_checked",
+        "tests/unit/test_ext_sample_postgres.py::test_endpoint_accepts_postgres",
+        "tests/unit/test_ext_sample_postgres.py::test_endpoint_explains_missing_driver_and_missing_privileges"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-02",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "每条查询在有超时的只读事务中执行，写语句被本地白名单和服务端双重拒绝；一条查询失败不影响后面的查询。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_the_server_refuses_writes_and_a_failed_query_does_not_block_the_next",
+        "tests/unit/test_ext_sample_postgres.py::test_every_query_runs_in_its_own_bounded_transaction"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-03",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "各 schema 中有权限的表连同注释、主键、外键导出，同名表不混淆，分区表只导出一次；未核对的外键不采用，只差大小写的列不会挂错外键。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_catalog_rows_types_and_scope",
+        "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns",
+        "tests/unit/test_ext_sample_postgres.py::test_names_differing_only_in_case_do_not_share_a_foreign_key"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-04",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "取值按类型保存；受行级安全策略约束的表不记为取全，主键读不全时不丢行。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_catalog_rows_types_and_scope",
+        "tests/unit/test_ext_sample_postgres.py::test_types",
+        "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns"
+      ]
     }
   ],
   "planned_requirements": []
