@@ -62,7 +62,7 @@ def main():
     problems = check(str(bin_dir / "cosmo-datamind-mcp"), [t["name"] for t in mcp_action_server.TOOLS])
     problems += check(str(bin_dir / "cosmo-datamind-build-mcp"), [t["name"] for t in mcp_build_server.TOOLS])
     problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"))
-    problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"), "Sales amount", "[Sample data]", "rejected", DATAMIND_MCP_LANG="en")
+    problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"), "Sales amount", "[Sample data]", "Failed", DATAMIND_MCP_LANG="en")
     for p in problems:
         print(p, file=sys.stderr)
     print("MCP 包冒烟检查:" + ("通过" if not problems else f"{len(problems)} 项不符"))
