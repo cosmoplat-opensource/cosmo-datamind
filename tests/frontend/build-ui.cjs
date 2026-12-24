@@ -311,6 +311,29 @@ const cases = {
     assert.equal(Object.hasOwn(calls[3],'model'),false);
     assert.equal(Object.hasOwn(calls[3],'base'),false);
   },
+  async sampling_reports_incomplete_tables() {
+    for (const [extra, expected, stays] of [
+      [{incomplete_tables: 2, foreign_keys_unread: ['订单库']}, /2 张没有取全.*基于部分数据.*未能读取「订单库」的外键声明/, true],
+      [{incomplete_tables: 0, foreign_keys_unread: []}, /^完成:3 张表 · 9 行$/, false],
+    ]) {
+      const f=fixture();
+      const selected=[];                    // 切换数据源会整页刷新:有提示时不能自动切换,否则提示一闪而过
+      f.ctx.setTimeout=fn=>fn(); f.ctx.bcSources=async()=>{}; f.ctx.bcSelectSrc=id=>selected.push(id);
+      f.ctx.fetch=async()=>new Response(`data: ${JSON.stringify({type:'done',conn:{id:'c',name:'抽样库'},tables:3,rows:9,failed:[],...extra})}\n\n`);
+      vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/build-prep.js'),'utf8'),f.ctx);
+      const modal=f.$('#bc_sample_modal'); modal.style.display='flex';
+      modal.querySelectorAll=()=>[{value:'conn_e'}];
+      await f.ctx.bcSampleGo();
+      assert.match(modal.querySelector('.bs-msg').textContent,expected);
+      assert.equal(modal.style.display,stays?'flex':'none');
+      assert.deepEqual(selected,stays?[]:['c']);
+      const use=modal.querySelector('.bs-use');
+      assert.equal(use.style.display,stays?'':'none');
+      if(!stays)continue;
+      f.ctx.bcSampleUse();
+      assert.deepEqual(selected,['c']); assert.equal(modal.style.display,'none');
+    }
+  },
   async engine_empty_registry() {
     const f=fixture();f.ctx.egRenderLLM=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});

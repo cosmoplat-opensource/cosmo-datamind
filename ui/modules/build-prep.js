@@ -142,14 +142,21 @@
     m.querySelector('.bs-name').value = '';
     m.querySelector('.bs-msg').textContent = '';
     m.querySelector('.bs-go').disabled = false;
+    m.querySelector('.bs-use').style.display = 'none';
     m.style.display = 'flex';
+  }
+
+  let sampled = '';                       // 抽样完成、等使用者看完提示再切换的数据源
+  function sampleUse() {
+    $('#bc_sample_modal').style.display = 'none';
+    if (sampled) bcSelectSrc(sampled);
   }
 
   async function sampleGo() {
     const m = $('#bc_sample_modal'), msg = m.querySelector('.bs-msg'), go = m.querySelector('.bs-go');
     const ids = [...m.querySelectorAll('.bs-list input:checked')].map(x => x.value);
     if (!ids.length) { msg.textContent = '请至少选择一个外部库'; return; }
-    go.disabled = true; msg.textContent = '连接中…';
+    go.disabled = true; msg.textContent = '连接中…'; m.querySelector('.bs-use').style.display = 'none';
     let reader = null;
     try {
       const resp = await fetch('/api/build/connect/sample', {method: 'POST',
@@ -173,10 +180,16 @@
         }
       }
       if (!done) throw new Error('连接中断，未收到完成结果');
-      msg.textContent = `完成:${done.tables} 张表 · ${done.rows.toLocaleString()} 行` + (done.failed.length ? ` · ${done.failed.length} 张读取失败` : '');
+      const unread = (done.foreign_keys_unread || []).join('、');
+      const notes = (done.failed.length ? ` · ${done.failed.length} 张读取失败` : '')
+        + (done.incomplete_tables ? ` · ${done.incomplete_tables} 张没有取全，用到这些表的问数答案会注明「基于部分数据」` : '')
+        + (unread ? ` · 未能读取「${unread}」的外键声明` : '');
+      msg.textContent = `完成:${done.tables} 张表 · ${done.rows.toLocaleString()} 行` + notes;
       toast('已导入为数据源:' + done.conn.name);
-      await bcSources(); bcSelectSrc(done.conn.id);
-      setTimeout(() => { m.style.display = 'none'; }, 1200);
+      await bcSources(); sampled = done.conn.id;
+      // 切换数据源会整页刷新,提示随之消失:有需要留意的情况时,由使用者看完再切换
+      if (notes) m.querySelector('.bs-use').style.display = '';
+      else sampleUse();
     } catch (e) {
       msg.textContent = '抽样失败:' + (e && e.message || e);
       if (reader) reader.cancel().catch(() => {});      // 出错后不再读取剩余的流
@@ -191,4 +204,5 @@
   window.bcSampleable = sampleable;
   window.bcSampleDlg = sampleDlg;
   window.bcSampleGo = sampleGo;
+  window.bcSampleUse = sampleUse;
 })();

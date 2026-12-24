@@ -6143,6 +6143,88 @@
         "tests/unit/test_question_text.py::test_evidence_card_and_rule_text_in_english",
         "tests/unit/test_metric_lang.py::test_metric_routes_answer_in_the_requested_language"
       ]
+    },
+    {
+      "id": "SAMPLE-COV-01",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "抽样库按实际取数记录每张表是否取全，估计行数偏大或偏小都不影响判断；没有记录的旧抽样库按保守规则推断。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_coverage_comes_from_the_rows_fetched_not_from_the_estimate",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_table_without_exportable_columns_is_not_reported_as_complete",
+        "tests/unit/test_sample_coverage_dr227.py::test_samples_made_before_coverage_was_recorded_are_judged_conservatively",
+        "tests/unit/test_sample_coverage_dr227.py::test_coverage_text_never_quotes_an_estimate_below_the_local_rows"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-02",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "源库声明的外键随抽样带入，按原始表名匹配，两端的列都存在才写；读取失败时继续抽样并写明；不会指向另一个库的同名表或只差大小写的表；源库不区分大小写的引用在本地同样对得上。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_source_foreign_keys_are_carried_into_the_sample",
+        "tests/unit/test_sample_coverage_dr227.py::test_unreadable_foreign_keys_are_reported_and_do_not_stop_the_sample",
+        "tests/unit/test_sample_coverage_dr227.py::test_merged_sources_never_point_a_foreign_key_at_another_databases_table",
+        "tests/unit/test_sample_coverage_dr227.py::test_foreign_keys_follow_the_original_table_names",
+        "tests/unit/test_sample_coverage_dr227.py::test_references_compare_like_the_source_collation"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-03",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "关系裁决以取全记录为准：截断表上的关系不标为已验证，取全的表不降级；父表没有取全时，本地找不到的引用行不算孤儿，没有对应行或父键没有唯一约束的外键仍须审核；每条外键单独核对，交叉复核和部署后的证据重放使用同一条规则。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_adjudication_follows_the_recorded_coverage",
+        "tests/unit/test_sample_coverage_dr227.py::test_rows_missing_from_a_partial_parent_are_not_counted_as_orphans",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_without_any_match_or_unique_parent_still_needs_review",
+        "tests/unit/test_sample_coverage_dr227.py::test_orphans_against_a_complete_parent_still_refute_the_declaration",
+        "tests/unit/test_sample_coverage_dr227.py::test_cross_check_accepts_a_declaration_whose_parent_is_partial",
+        "tests/unit/test_sample_coverage_dr227.py::test_each_foreign_key_is_judged_on_its_own",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_key_that_was_checked_on_its_own_is_not_a_failed_query",
+        "tests/unit/test_sample_coverage_dr227.py::test_the_deployed_replay_uses_the_same_rule_for_partial_parents"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-04",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "用到没有取全的表时，同步、流式、精确和规则类回答都在正文开头写明基于部分数据及行数，追踪读过的每张表都计入，即时指标写进计算规则说明；取全的表不加说明；核对失败时照常作答并写明没有核对。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_answers_on_a_partial_table_say_so_first",
+        "tests/unit/test_sample_coverage_dr227.py::test_answers_on_complete_tables_are_unchanged",
+        "tests/unit/test_sample_coverage_dr227.py::test_streamed_answer_shows_the_scope_before_the_text",
+        "tests/unit/test_sample_coverage_dr227.py::test_rule_based_answers_are_labelled_even_without_a_parsable_query",
+        "tests/unit/test_sample_coverage_dr227.py::test_queries_mixing_uploaded_tables_are_still_checked",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_failed_coverage_check_is_visible",
+        "tests/unit/test_sample_coverage_dr227.py::test_the_model_is_not_told_that_partial_data_is_complete",
+        "tests/unit/test_sample_coverage_dr227.py::test_quick_metrics_state_their_scope",
+        "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope",
+        "tests/unit/test_sample_coverage_dr227.py::test_trace_answers_are_labelled_for_every_table_they_read",
+        "tests/unit/test_sample_coverage_dr227.py::test_quick_metrics_still_answer_when_coverage_cannot_be_read"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-05",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "抽样完成时给出没有取全的表数和未能读取外键声明的数据源；有这类情况时对话框保持打开，由使用者看完再切换到新数据源。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_sampling_endpoint_reports_and_registers_incomplete_tables",
+        "tests/unit/test_build_ui.py::test_build_ui_behavior"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-06",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "组合外键只写出其中几列时不直接放行，各列写全时放行；声明的单列外键引用了有重复值的列时按多对多处理，明细放行，会放大的合计拦下。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_a_composite_key_joined_on_one_column_is_refused",
+        "tests/unit/test_sample_coverage_dr227.py::test_runtime_join_reads_composite_and_repeated_keys_correctly",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_to_a_repeated_column_joins_as_many_to_many",
+        "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope"
+      ]
     }
   ],
   "planned_requirements": []

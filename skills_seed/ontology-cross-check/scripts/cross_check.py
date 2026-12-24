@@ -396,13 +396,41 @@ def hub_keys(db):
     return {k: n for k, n in cnt.items() if n >= need}
 
 
+def _parent_incomplete(db, table):
+    """只读抽样时记录的取全状态(_dm_tables.coverage):父表没有取全时,本地找不到的引用行不能算孤儿(DR-227)。
+    没有这项记录的库按取全处理。"""
+    try:
+        row = db.con.execute("SELECT coverage FROM _dm_tables WHERE lower(table_name) = lower(?)", (table,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0] and row[0] != "complete")
+
+
+def _unmatched(db, ct, fk_id, cols, pt, parent_cols):
+    """这一条外键在本地对不上的引用行数;父键没有主键或唯一约束、无从判断时返回 None。
+    整表检查会因为同表另一条外键的父键没有约束而报错,这时单独核对这一条(DR-227)。"""
+    try:
+        return sum(row[3] == fk_id for row in db.con.execute(f'PRAGMA foreign_key_check({q(ct)})'))
+    except sqlite3.Error:
+        pass
+    wanted = {c.lower() for c in parent_cols}
+    unique = [[row[1] for row in db.con.execute(f'PRAGMA table_info({q(pt)})') if row[5]]]
+    unique += [[row[2] for row in db.con.execute(f'PRAGMA index_info({q(index[1])})')]
+               for index in db.con.execute(f'PRAGMA index_list({q(pt)})').fetchall() if index[2] and not index[4]]
+    if not any(key and None not in key and {c.lower() for c in key} <= wanted for key in unique):
+        return None
+    on = ' AND '.join(f'p.{q(p)} = c.{q(c)}' for c, p in zip(cols, parent_cols))
+    present = ' AND '.join(f'c.{q(c)} IS NOT NULL' for c in cols)
+    return db.con.execute(f'SELECT COUNT(*) FROM {q(ct)} c LEFT JOIN {q(pt)} p ON {on} '
+                          f'WHERE {present} AND p.{q(parent_cols[0])} IS NULL').fetchone()[0]
+
+
 def declared_channel(db, ct, ck, pt, pk):
     """Recheck real DDL and referencing rows; never trust a model's declared flag."""
     try:
         groups = {}
         for row in db.con.execute(f'PRAGMA foreign_key_list({q(ct)})'):
             groups.setdefault(row[0], []).append(row)
-        violations = {row[3] for row in db.con.execute(f'PRAGMA foreign_key_check({q(ct)})')}
         for fk_id, rows in groups.items():
             rows.sort(key=lambda row: row[1])
             parent_keys = [row[4] for row in rows]
@@ -410,12 +438,17 @@ def declared_channel(db, ct, ck, pt, pk):
                 parent_keys = [row[1] for row in sorted(db.con.execute(f'PRAGMA table_info({q(pt)})'),
                                                       key=lambda row: row[5]) if row[5]]
             if (rows[0][2].casefold() == pt.casefold() and ','.join(row[3] for row in rows).casefold() == ck.casefold()
-                    and ','.join(c or '' for c in parent_keys).casefold() == pk.casefold() and fk_id not in violations):
-                cond = ' AND '.join(f'{q(row[3])} IS NOT NULL' for row in rows)
+                    and ','.join(c or '' for c in parent_keys).casefold() == pk.casefold()):
+                cols = [row[3] for row in rows]
+                unmatched = _unmatched(db, ct, fk_id, cols, pt, parent_keys)
+                if unmatched is None or (unmatched and not _parent_incomplete(db, pt)):
+                    continue
+                cond = ' AND '.join(f'{q(c)} IS NOT NULL' for c in cols)
                 count = db.one(f'SELECT COUNT(*) FROM {q(ct)} WHERE {cond}')
-                if count and count[0]:
-                    n = count[0]
-                    return {'state': 'support', 'referencing_rows': n, 'orphan_count': 0}
+                n = (count[0] if count else 0) - unmatched
+                if n > 0:
+                    return {'state': 'support', 'referencing_rows': n, 'orphan_count': 0,
+                            **({'parent_incomplete': True} if unmatched else {})}
     except sqlite3.Error:
         pass
     return {'state': 'none'}

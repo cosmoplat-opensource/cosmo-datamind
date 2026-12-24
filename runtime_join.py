@@ -3,7 +3,7 @@
 """连接键运行时核验(DR-217)。
 
 问数时 SQL 里的连接键不在本体强关系上,不直接拒绝,而是在当前数据源上只读核验:
-库里声明的外键直接通过;否则要求取值类型一致、一侧唯一(父键)、子侧取值大多落在父侧、
+库里声明的外键(组合外键须各列写全,父键不能有重复)直接通过;否则要求取值类型一致、一侧唯一(父键)、子侧取值大多落在父侧、
 且有足够多的取值能对上。两侧都是从小整数起的稠密编号时,包含关系几乎必然成立
 (两张表各自的自增 id),此时还要求子键名与父表名或父键名有词元关联。
 通过的连接只放行本次查询,并登记为待评审的候选关系,不写成已核实关系。
@@ -18,6 +18,7 @@ import threading
 import time
 
 import join_lineage
+from data_catalog import key_enforced
 
 MIN_CONTAINMENT = 0.9          # 子侧不同取值落在父侧的比例下限(孤儿率 ≤ 10%)
 MIN_MATCHED = 2                # 至少这么多个不同取值能对上,单个取值重合不算证据
@@ -78,15 +79,45 @@ def name_related(child_col, parent_table, parent_col):
     return any(t in pt or (pc and t in pc) for t in ctoks) or any(t in ck for t in ptoks)
 
 
-def _declared(con, ta, ca, tb, cb):
-    """库里声明了这对列的外键:返回 (子表, 子列, 父表, 父列),否则 None。"""
-    for child, ccol, parent, pcol in ((ta, ca, tb, cb), (tb, cb, ta, ca)):
+def _declared_key(con, ta, cols_a, tb, cols_b, repeated=False):
+    """库里声明了恰好由这几对列组成的外键:返回 (子表, (子列…), 父表, (父列…)),否则 None。
+    组合外键只写出其中几列不算:少写的列会让每一行连上多行(DR-227)。父键有重复时也不算,交给数据核验;repeated=True 时只找父键有重复的。"""
+    for child, ccols, parent, pcols in ((ta, cols_a, tb, cols_b), (tb, cols_b, ta, cols_a)):
+        wanted = {(c.lower(), p.lower()) for c, p in zip(ccols, pcols)}
+        groups: dict = {}
         for r in con.execute(f"PRAGMA foreign_key_list({_q(child)})").fetchall():
-            ref_table, from_col, to_col = str(r[2]), str(r[3]), r[4]
-            if ref_table.lower() == parent.lower() and from_col.lower() == ccol.lower() and (
-                    to_col is None or str(to_col).lower() == pcol.lower()):
-                return child, ccol, parent, pcol
+            if str(r[2]).lower() == parent.lower():
+                groups.setdefault(r[0], []).append(r)
+        for rows in groups.values():
+            rows.sort(key=lambda r: r[1])
+            froms, tos = [str(r[3]) for r in rows], [r[4] for r in rows]
+            if None in tos:                              # 没写父列时引用的是父表主键
+                tos = [r[1] for r in sorted(con.execute(f"PRAGMA table_info({_q(parent)})"), key=lambda r: r[5]) if r[5]]
+            if len(tos) == len(froms) and {(c.lower(), p.lower()) for c, p in zip(froms, tos)} == wanted \
+                    and _repeated(con, parent, tos) == repeated:
+                return child, tuple(froms), parent, tuple(tos)
     return None
+
+
+def declared_repeated(db, ta, ca, tb, cb):
+    """库里声明了这对列的单列外键,但父键在当前数据里有重复。组合外键只写其中一列不算。"""
+    return bool(_cached(db, ("declared", ta.lower(), ca.lower(), tb.lower(), cb.lower()),
+                        lambda con: {"ok": _declared_key(con, ta, (ca,), tb, (cb,), repeated=True) is not None}).get("ok"))
+
+
+def _repeated(con, table, cols):
+    """这组列在当前数据里有重复。有主键或唯一约束时不用扫描。"""
+    if key_enforced(con, table, cols):
+        return False
+    filled = " AND ".join(f"{_q(c)} IS NOT NULL" for c in cols)
+    return con.execute(f"SELECT 1 FROM {_q(table)} WHERE {filled} GROUP BY {', '.join(_q(c) for c in cols)} "
+                       "HAVING COUNT(*) > 1 LIMIT 1").fetchone() is not None
+
+
+def _declared(con, ta, ca, tb, cb):
+    """库里声明了这对列的单列外键:返回 (子表, 子列, 父表, 父列),否则 None。"""
+    fk = _declared_key(con, ta, (ca,), tb, (cb,))
+    return (fk[0], fk[1][0], fk[2], fk[3][0]) if fk else None
 
 
 def _kind(con, table, col):
@@ -173,6 +204,9 @@ def _tuple_unique(con, table, cols):
 
 
 def _check_composite(con, ta, cols_a, tb, cols_b):
+    fk = _declared_key(con, ta, cols_a, tb, cols_b)
+    if fk:
+        return {"ok": True, "how": "declared_fk", "child": fk[:2], "parent": fk[2:]}
     for ca, cb in zip(cols_a, cols_b):
         ka, kb = _kind(con, ta, ca), _kind(con, tb, cb)
         if ka is None or ka != kb:
@@ -322,6 +356,11 @@ def augment(pairs, relkeys, parents, db, known_tables, companions=None, columns=
             continue
         res = check_pair(db, ta, ca, tb, cb)
         if not res.get("ok"):
+            if declared_repeated(db, ta, ca, tb, cb):
+                # 声明过的关联有依据,只是父键不唯一:放行连接,不登记父子方向,重复计数检查按多对多处理(DR-227)
+                relkeys.update({(ta, ca, tb, cb), (tb, cb, ta, ca)})
+                added.append({"child": f"{ta}.{ca}", "parent": f"{tb}.{cb}", "how": "declared_repeated"})
+                continue
             hub = ta != tb and _shared_parent(ta, ca, tb, cb, relkeys, parents, db, known_tables, columns, companions)
             if hub:
                 relkeys.update({(ta, ca, tb, cb), (tb, cb, ta, ca)})
@@ -357,7 +396,7 @@ def augment(pairs, relkeys, parents, db, known_tables, companions=None, columns=
                 companions.setdefault((ct, cc, pt, pc), set()).add(group)
                 companions.setdefault((pt, pc, ct, cc), set()).add(tuple((y, x) for x, y in group))
         added.append({"child": f"{ct}.({', '.join(c for c, _p in group)})", "parent": f"{pt}.({', '.join(p for _c, p in group)})",
-                      "how": res["how"], "containment": res["containment"]})
+                      "how": res["how"], **({"containment": res["containment"]} if "containment" in res else {})})
     if added:
         rec = RECORDED.get()
         if rec is not None:
@@ -373,6 +412,9 @@ def describe(entries):
             continue
         if e["how"] == "shared_domain":
             parts.append(f"{e['child']} 与 {e['parent']}(列名相关、取值域一致,多对多)")
+            continue
+        if e["how"] == "declared_repeated":
+            parts.append(f"{e['child']} 与 {e['parent']}(库里声明的外键,被引用的列有重复值,按多对多处理)")
             continue
         how = "库里声明的外键" if e["how"] == "declared_fk" else f"取值包含 {e.get('containment', 0):.0%}、父键唯一"
         parts.append(f"{e['child']} → {e['parent']}({how})")

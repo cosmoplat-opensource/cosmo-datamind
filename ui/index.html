@@ -568,10 +568,10 @@ a{color:var(--acc)}
   <div id="bc_sample_modal" class="dq-modal" style="display:none">
    <div class="dq-modal-box" style="max-width:460px">
     <h3 style="margin-top:0">外部库只读抽样</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建数据源。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建和问数的数据源。问数用到没有取全的表时，答案会注明「基于部分数据」。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
     <div class="bs-list" style="max-height:200px;overflow:auto;margin-bottom:8px"></div>
     <input class="bs-name" placeholder="抽样库名称(可选)" style="width:100%;margin-bottom:8px">
-    <div class="row"><button class="bs-go" onclick="bcSampleGo()">开始抽样</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
+    <div class="row" style="flex-wrap:wrap"><button class="bs-go" onclick="bcSampleGo()">开始抽样</button><button class="bs-use" style="display:none" onclick="bcSampleUse()">使用该数据源</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
    </div>
   </div>
   <div id="bc_conn_modal" class="dq-modal" style="display:none">
