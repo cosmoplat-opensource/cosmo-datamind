@@ -5,7 +5,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
-const ctx = vm.createContext({esc: s => String(s ?? ''), window: {}});
+require(path.join(root, 'ui/modules/i18n.js'));
+globalThis.I18N.set('zh');
+const ctx = vm.createContext({esc: s => String(s ?? ''), window: {}, tx: globalThis.tx});
 vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/qa-anchor.js'), 'utf8'), ctx);
 const anchor = n => ({ontology: {names: ['验证本体']}, objects: [{table: 'fact_order', cn: '销售订单'}, {table: 'dim_customer', cn: '客户'}],
   relations: [], explanation: {phase: 'complete', used_tables: ['fact_order', 'dim_customer'], usage_complete: true,

@@ -200,4 +200,5 @@ def test_a_metric_with_spaces_in_its_name_is_answered_without_a_model(make_sqlit
         server._QA_DB.reset(token)
     assert bool(plan["analyses"]) is answered
     if answered:
-        assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == "月度Completed orders"
+        title = "月度Completed orders" if question.startswith("按月") else "Completed orders by month"      # 标题跟随提问语言
+        assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == title

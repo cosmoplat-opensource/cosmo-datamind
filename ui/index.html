@@ -644,7 +644,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=1"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=2"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>
@@ -663,14 +663,14 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/review.js?v=6"></script>
 <script src="/assets/modules/build-prep.js?v=5"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
-<script src="/assets/modules/qa-ontology.js?v=8"></script>
+<script src="/assets/modules/qa-ontology.js?v=9"></script>
 <script src="/assets/modules/qa-result.js?v=1"></script>
 <script src="/assets/modules/qa-history.js?v=6"></script>
-<script src="/assets/modules/qa-anchor.js?v=10"></script>
+<script src="/assets/modules/qa-anchor.js?v=11"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
-<script src="/assets/modules/governance.js?v=3"></script>
+<script src="/assets/modules/governance.js?v=4"></script>
 <script src="/assets/modules/qa-evaluation.js?v=4"></script>
 <script src="/assets/modules/graph-render.js?v=9"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
@@ -678,7 +678,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/agent-studio.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=4"></script>
 <script src="/assets/modules/action-log.js?v=1"></script>
-<script src="/assets/modules/metrics.js?v=4"></script>
+<script src="/assets/modules/metrics.js?v=5"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
 let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){CLICKED=b;CLICKED_AT=Date.now();}},true);
@@ -1443,7 +1443,7 @@ async function instantQ(){const n=$('#iq_sel').value;if(!n)return;
  const el=$('#iq_chart');el.style.display='block';
  appMetricChart(el,d);}
 let DQ_CONV=null, DQ_UID=0, DQ_ATTS=[];
-const EG_Q=['按月统计销售收入','按订单月份统计销售毛利率','按月统计生产产量'];
+const egHTML=()=>`<div class="egs">${[1,2,3].map(i=>`<span class="eg" data-i18n="qa.eg.${i}" onclick="dqAskEg(this.textContent)">${esc(tx('qa.eg.'+i))}</span>`).join('')}</div>`;
 async function dqUpload(input){const fs=[...(input.files||[])];if(!fs.length)return;
  const fd=new FormData();fs.forEach(f=>fd.append('files',f));input.value='';
  toast&&toast('上传中…');
@@ -1521,7 +1521,7 @@ function dqSkillPick(id){DQ_SKILL=id;$('#dq_skill_lbl').textContent=tx('qa.skill
 function dqHero(){
  if(typeof dqHeroScoped==='function')return dqHeroScoped();
  return `<div class="dq-hero"><h1>${tx('qa.hero.title')}</h1><p>${tx('qa.hero.broken')}</p>`
-  +`<div class="egs">${EG_Q.map(q=>`<span class="eg" onclick="dqAskEg(${esc(JSON.stringify(q))})">${esc(q)}</span>`).join('')}</div></div>`;
+  +egHTML()+`</div>`;
 }
 function dqAskEg(q){$('#chat_q').value=q;ask();}
 function dqToggleSide(){const s=$('#dq_side');if(s)s.classList.toggle('collapsed');}
@@ -1551,7 +1551,7 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;disposeCharts($('#dq_stream'));$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
- return String(name).replace(/_pct$/,"（%）").replace(/_万元?$/,"（万元）").replace(/_元$/,"（元）");
+ return String(name).replace(/_pct$/,"（%）").replace(/_万元?$/,"（万元）").replace(/_元$/,"（元）").replace(/_(CNY|USD|EUR|GBP|JPY)$/," ($1)");
 }
 function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.rows||[];
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
@@ -1560,15 +1560,15 @@ function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.
   rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(r)};const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
- else if(ys.some(y=>/_pct$/.test(y))&&ys.some(y=>/_元$|_万元?$/.test(y))){
+ else if(ys.some(y=>/_pct$/.test(y))&&ys.some(y=>/_元$|_万元?$|_(CNY|USD|EUR|GBP|JPY)$/.test(y))){
   const cs=chartSeries(r.data,ch);
-  const moneyUnit=ys.some(y=>/_万元?$/.test(y))?'万元':'元';
+  const code=(ys.map(y=>/_(CNY|USD|EUR|GBP|JPY)$/.exec(y)).find(Boolean)||[])[1],moneyUnit=code||(ys.some(y=>/_万元?$/.test(y))?'万元':'元');
   const axis={type:"value",...AX,nameTextStyle:{color:"#475569",fontSize:13}};
   const compact=cs.cats.length<=5;
   mk(el,{baseOption:{animation:false,grid:{top:70,left:14,right:16,bottom:12,containLabel:true},
    legend:{type:'scroll',textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis",confine:true},
    xAxis:{type:"category",data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
-   yAxis:[{...axis,name:'金额（'+moneyUnit+'）',nameTextStyle:{...axis.nameTextStyle,align:'left'}},
+   yAxis:[{...axis,name:code?'Amount ('+code+')':'金额（'+moneyUnit+'）',nameTextStyle:{...axis.nameTextStyle,align:'left'}},
           {...axis,name:dqColumn(ys.find(y=>/_pct$/.test(y))),nameTextStyle:{...axis.nameTextStyle,align:'right'},splitLine:{show:false}}],
    series:cs.series.map(z=>{const rate=/_pct$/.test(z.name);
     return {...z,name:dqColumn(z.name),type:rate?"line":"bar",yAxisIndex:rate?1:0,
@@ -1610,8 +1610,8 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
  if(coverage){
   const label=coverage.basis==='plan'&&coverage.state==='answered'?tx('qa.state.executed'):(stateLabel[coverage.state]||tx('qa.state.pending'));
   const parts=[`<b>${esc(label)}</b>`];
-  if(coverage.requested?.length)parts.push(tx(coverage.basis==='plan'?'qa.cov.plan':'qa.cov.requested')+esc(coverage.requested.join('、')));
-  if(coverage.computed?.length)parts.push(tx('qa.cov.computed')+esc(coverage.computed.join('、')));
+  if(coverage.requested?.length)parts.push(tx(coverage.basis==='plan'?'qa.cov.plan':'qa.cov.requested')+esc(coverage.requested.join(tx('qa.bar.sep'))));
+  if(coverage.computed?.length)parts.push(tx('qa.cov.computed')+esc(coverage.computed.join(tx('qa.bar.sep'))));
   if(coverage.reason&&!d.narrative?.includes(coverage.reason))parts.push(esc(coverage.reason));
   html=`<div class="step">${parts.join(' · ')}</div>`;
  }
@@ -1634,18 +1634,18 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
  if((d.metric_cards||[]).length)   // A3 计算规则卡：命中指标的计算规则与出处，随答案可见
   html+=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">`+d.metric_cards.map(m=>
    `<div style="border:1px solid #E5E9F2;border-left:3px solid #4A5FF3;border-radius:6px;padding:8px 12px;font-size:12px;background:#FAFBFF;max-width:min(340px,100%);min-width:0;overflow-wrap:anywhere">
-    <b>${esc(m.name)}</b> <span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(LAYER_CN[m.layer]||m.layer)}</span>${m.status?mstTag(m.status):''}
-    ${m.caliber?`<div style="margin-top:3px">计算规则:<code style="font-size:12px">${esc(m.caliber)}</code></div>`:''}
-    ${m.desc?`<div class="muted" style="margin-top:3px">说明:${esc(m.desc)}</div>`:''}
-    ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">该计算规则尚未核验，数值仅供参考</div>`:''}
-    <div class="muted" style="margin-top:3px">来源　${m.table?`<code>${esc(m.table)}.${esc(m.col||'-')}</code>`:'派生/复合(见指标中心血缘)'}${m.unit?` · 单位 ${esc(m.unit)}`:''}
-     <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">血缘↗</a></div></div>`).join('')+`</div>`;
+    <b>${esc(m.name)}</b> <span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(dqLayer(LAYER_CN[m.layer]||m.layer))}</span>${m.status?mstTag(m.status,dqMetricStatus(m.status)):''}
+    ${m.caliber?`<div style="margin-top:3px">${tx('qa.anc.rule')}<code style="font-size:12px">${esc(m.caliber)}</code></div>`:''}
+    ${m.desc?`<div class="muted" style="margin-top:3px">${tx('qa.anc.desc')}${esc(m.desc)}</div>`:''}
+    ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">${tx('qa.anc.rule_unverified')}</div>`:''}
+    <div class="muted" style="margin-top:3px">${tx('qa.anc.source')}${m.table?`<code>${esc(m.table)}.${esc(m.col||'-')}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
+     <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">${tx('qa.anc.lineage')}</a></div></div>`).join('')+`</div>`;
  (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}
    <div class="dq-overview"><div class="ov-hd">${tx('qa.card.overview')}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.rows')}</span>${esc(dqRowSummary(data))}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
-    <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join('、')||'-'}</div></div>
+    <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
    ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details></div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
@@ -1662,8 +1662,8 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
    .forEach(m=>tset.add(m.split(/\s+/).pop().toLowerCase()));});
   const rel=(AC_TYPES||[]).filter(t=>t.enabled!==false&&t.object_table&&tset.has(t.object_table.toLowerCase()));
   const el=card.querySelector('#dqact_'+uid);
-  if(el&&rel.length)el.innerHTML='<span class="muted" style="font-size:12px">相关动作(基于命中业务表):</span> '
-   +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?'·须审批':''}</button>`).join(' ');
+  if(el&&rel.length)el.innerHTML='<span class="muted" style="font-size:12px">'+tx('qa.anc.actions')+'</span> '
+   +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?tx('qa.anc.approval'):''}</button>`).join(' ');
  }catch(_){}})();}
 function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,'洞察'):toast('这条回答没有可复制的结论。',false);}
 async function dqSaveSkill(a,q){const card=a.closest('.dq-card');const d=card&&card._d;if(!d||!(d.results||[]).length){toast&&toast('没有可保存的结果');return;}

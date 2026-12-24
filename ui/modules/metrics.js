@@ -2,7 +2,7 @@
 // 指标状态(DR-054):certified 业务已确认 > verified 已核验 > candidate 待核验；旧形状指标只有启发式计算规则
 const MST={certified:['ok','业务已确认'],verified:['ok','已核验'],candidate:['warn','待核验'],deprecated:['evt','已停用'],heuristic:['warn','旧规则(启发式)']};
 function mStatus(x){return x.status||(x.measure&&x.measure.agg?'candidate':'heuristic');}
-function mstTag(st){const t=MST[st]||['evt',st||'-'];return `<span class="tag ${t[0]}">${esc(t[1])}</span>`;}
+function mstTag(st,label){const t=MST[st]||['evt',st||'-'];return `<span class="tag ${t[0]}">${esc(label||t[1])}</span>`;}
 function mCaliber(x){if(!(x.measure&&x.measure.agg))return '';
  if(x.measure.agg==='ratio')return (x.unit==='%'?'100 × ':'')+'SUM('+x.measure.col+') / SUM('+x.measure.denominator+') · '+x.measure.basis;
  if(x.measure.agg==='period_end')return '按 '+(x.measure.keys||[]).join('、')+' 汇总月末唯一快照，缺失或重复时返回空值';

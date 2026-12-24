@@ -37,19 +37,19 @@ def check(command, expected):
     return problems
 
 
-def check_sample(command):
-    """DR-223 不设地址时用附带的示例服务回答:能就绪、能取到指标数据,每次都注明是示例数据。"""
-    calls = [("check_readiness", {}), ("query_metric", {"name": "销售额"}), ("check_sql", {"sql": "SELECT * FROM no_such_table"})]
+def check_sample(command, metric="销售额", notice="示例数据", rejected="不通过", **extra):
+    """DR-223 不设地址时用附带的示例服务回答:能就绪、能取到指标数据,每次都注明是示例数据。DR-226 英文模式用英文示例。"""
+    calls = [("check_readiness", {}), ("query_metric", {"name": metric}), ("check_sql", {"sql": "SELECT * FROM no_such_table"})]
     lines = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}})
              for i, (n, a) in enumerate(calls)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("DATAMIND_", "PYTHON"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DATAMIND_", "PYTHON"))} | extra
     before = set(Path(tempfile.gettempdir()).glob("datamind-sample-*"))
     done = subprocess.run([command], input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8",
                           timeout=120, cwd=tempfile.gettempdir(), env=env)
     texts = {r["id"]: r["result"]["content"][0]["text"] for r in map(json.loads, done.stdout.splitlines())}
-    expected = ("ready=true", '"销售额"', "不通过")
+    expected = ("ready=true", f'"{metric}"', rejected)
     problems = [f"示例数据 {calls[i][0]}: {texts.get(i, '没有回答')[:400]}" for i, want in enumerate(expected)
-                if "示例数据" not in texts.get(i, "") or want not in texts[i]]
+                if notice not in texts.get(i, "") or want not in texts[i]]
     left = set(Path(tempfile.gettempdir()).glob("datamind-sample-*")) - before
     problems += [f"退出后仍留有临时目录 {p.name}: {[f.name for f in p.rglob('*')][:20]}" for p in left]
     return problems + ([done.stderr[-3000:]] if problems else [])
@@ -62,6 +62,7 @@ def main():
     problems = check(str(bin_dir / "cosmo-datamind-mcp"), [t["name"] for t in mcp_action_server.TOOLS])
     problems += check(str(bin_dir / "cosmo-datamind-build-mcp"), [t["name"] for t in mcp_build_server.TOOLS])
     problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"))
+    problems += check_sample(str(bin_dir / "cosmo-datamind-mcp"), "Sales amount", "[Sample data]", "Failed", DATAMIND_MCP_LANG="en")
     for p in problems:
         print(p, file=sys.stderr)
     print("MCP 包冒烟检查:" + ("通过" if not problems else f"{len(problems)} 项不符"))

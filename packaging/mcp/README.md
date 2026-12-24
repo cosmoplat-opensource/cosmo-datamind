@@ -29,7 +29,7 @@ From version 1.2.0:
 claude mcp add datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datamind-mcp
 ```
 
-Then ask your agent: "Is DataMind ready? Query 销售额 (sales) for me." The package runs the real DataMind service in-process on a 108-table synthetic manufacturing database. No Docker and no model key are needed.
+Then ask your agent: "Is DataMind ready? Query the sales amount for me." The package runs the real DataMind service in-process on a 108-table synthetic manufacturing database. No Docker and no model key are needed.
 
 Every sample answer is labelled as sample data. Sample mode is used only when no connection is configured and nothing answers on `http://localhost:8092`. If you set `DATAMIND_URL` and it cannot be reached, you get the error, never sample data. Everything is written to a temporary directory and removed when the server exits.
 
@@ -65,7 +65,7 @@ Other clients (Cursor, Claude Desktop, VS Code and so on):
 }
 ```
 
-`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are.
+`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). The bundled sample data is in English too. Business names in your own data, SQL and error text from the server are left as they are.
 
 `DATAMIND_URL` defaults to `http://localhost:8092`. For the build tools, run `uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp`. `pipx run cosmo-datamind-mcp` or `pip install cosmo-datamind-mcp` also work.
 

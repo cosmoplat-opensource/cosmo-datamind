@@ -26,6 +26,7 @@ import sqlite3
 from cq_check import relation_is_strong
 from ir_shape import bound_relations, rel_role, table_bindings
 import ontology_decision
+import question_text
 import rule_engine
 
 # ------------------------------------------------------------------ 基础
@@ -644,22 +645,26 @@ def lookup_card(question, results, ir, used, metric_cards, anchored, caveats_use
     cons = {c.get("id"): c for c in (ir or {}).get("constraints") or [] if isinstance(c, dict)}
     basis += [_constraint_basis(cons[i]) for i in used.get("constraints") or [] if i in cons and cons[i].get("on") in in_sql][:6]
     basis += [{"kind": "caveat", "text": c["statement"]} for c in caveats_used[:4]]
-    flags = []
+    flags, english = [], question_text.is_english(question)
     for m in metric_cards or []:
         basis.append({"kind": "metric", "name": m.get("name"), "text": m.get("caliber") or m.get("desc"), "status": m.get("status")})
         if m.get("status") not in ("certified", "verified", "confirmed"):
-            flags.append(f"指标「{m.get('name')}」的计算规则尚未核验,数值仅供参考")
+            flags.append(f"The definition of {m.get('name')} is not verified yet. Use the figures for reference only." if english
+                         else f"指标「{m.get('name')}」的计算规则尚未核验,数值仅供参考")
     lit = ((ir or {}).get("lighting") or {}).get("objects") or {}
     for t in sorted(in_sql):
         e = lit.get(t) or {}
         if e.get("status") == "partial":
             flags.append(f"对象 {t} 的数据只部分接入:{e.get('source', '')}")
     related = [r for r in rules_on_tables(rules, ir) if r.get("on") in in_sql]
-    nxt = [{"kind": "question", "label": f"哪些{r.get('cn')}?", "q": f"有哪些{re.sub(r'[((].*?[))]', '', r.get('cn') or '')}?"}
+    # 规则追问按中文句式识别(_JUDGE),英文问题不给出点了也不能回答的追问
+    nxt = [] if english else [{"kind": "question", "label": f"哪些{r.get('cn')}?", "q": f"有哪些{re.sub(r'[((].*?[))]', '', r.get('cn') or '')}?"}
            for r in related[:2]]
     nxt += _next_for_rules(related, actions)
-    concl = (narrative or "").strip().split("\n")[0][:160] or (f"共 {len(results[0]['data']['rows'])} 行" if results else "")
-    return _card("lookup", concl, basis, next_=nxt, flags=flags)
+    concl = (narrative or "").strip().split("\n")[0][:160] or (
+        (f"Rows: {len(results[0]['data']['rows'])}" if english else f"共 {len(results[0]['data']['rows'])} 行") if results else "")
+    card = _card("lookup", concl, basis, next_=nxt, flags=flags)
+    return {**card, "type_cn": "Lookup"} if english else card
 
 
 # ------------------------------------------------------------------ 各类求解

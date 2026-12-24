@@ -46,6 +46,7 @@ pip install -r requirements.txt
 | 变量 | 作用 | 缺省行为 |
 |---|---|---|
 | `DATAMIND_DB` | 只读 SQLite 数据源 | 默认使用 `examples/demo_metrics.db`。显式指定的库不可读时，后台脚本拒绝启动，前台服务的数据库检查接口报告错误 |
+| `DATAMIND_SAMPLE_LANG` | 内置示例数据的语言，`zh` 或 `en` | 默认 `zh`。只在使用随附示例库时生效 |
 | `DATAMIND_WORKDIR` | 保存本体、上传库、引擎配置和审计记录 | 默认使用 `workdir`。正式部署建议设置独立的可写目录 |
 | `DATAMIND_OUTPUTS_DIR` | 成果库目录 | 默认使用 `../outputs` |
 | `DATAMIND_ROBOTICS_ENABLED` | 机器人构建与应用功能开关 | 默认开启；设为 `0` 或 `false` 可关闭，修改后重启服务 |
@@ -106,6 +107,7 @@ docker run --rm -p 127.0.0.1:8092:8092 cosmo-datamind
 ```
 
 - 需要在重建容器后保留本体、上传的表和审计记录时，用仓库根目录的 `docker-compose.yml`：`docker compose up -d`，工作目录保存在卷 `datamind-workdir` 中，升级用 `docker compose pull && docker compose up -d`。
+- 需要英文示例数据时加 `-e DATAMIND_SAMPLE_LANG=en`（1.2.1 起）。英文示例与中文示例行数和数值相同，存放在工作目录的 `sample_en/`，两种语言的修改互不影响。换用自己的库时不生效。
 - 换用自己的 SQLite 库时，挂载文件并设置 `DATAMIND_DB`，例如 `-v /path/to/data.db:/data/data.db:ro -e DATAMIND_DB=/data/data.db`。
 - 配置模型端点、外部数据库等，用 `-e` 或 `--env-file` 传入与 `.env.example` 相同的变量。不要把 `.env` 复制进镜像。
 - 容器内监听所有网卡，访问范围由 `-p` 的映射地址决定。服务只接受 `localhost` 与 `127.0.0.1` 作为 Host；用其他域名访问时，设置 `DATAMIND_TRUSTED_HOSTS` 或 `DATAMIND_PUBLIC_ORIGIN`，并按下文“生产部署”配置身份认证和 TLS。

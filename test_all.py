@@ -250,6 +250,7 @@ import re as _re, os as _os
 _ui=open(_os.path.join(_os.path.dirname(__file__),"ui","index.html"),encoding="utf-8").read()
 _graph_render=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","graph-render.js"),encoding="utf-8").read()
 _qa_anchor=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","qa-anchor.js"),encoding="utf-8").read()
+_i18n=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","i18n.js"),encoding="utf-8").read()
 _qa_anchor_css=open(_os.path.join(_os.path.dirname(__file__),"ui","styles","qa-anchor.css"),encoding="utf-8").read()
 _m=_re.search(r'id="sq_q"[^>]*>(.*?)</textarea>', _ui, _re.S)
 _defq=_m.group(1).strip() if _m else ""
@@ -980,7 +981,7 @@ r=po("/api/action/type/delete",json={"id":_tid,"operator":"回归/01"})
 chk("W12 自建删除", r.status_code==200)
 r=g("/")
 chk("W13 UI 含类型管理弹窗+日志导出", 'id="act_modal"' in r.text and "acLogCsv" in r.text)
-chk("W14 UI 问数→动作联动代码", "相关动作(基于命中业务表)" in r.text)
+chk("W14 UI 问数→动作联动代码", "tx('qa.anc.actions')" in r.text and "相关动作(基于命中业务表)" in g("/assets/modules/i18n.js").text)
 
 print("=== X. 技能管理(DR-021)===")
 r=g("/api/build/skill/ontology-semi-auto")
@@ -1306,9 +1307,11 @@ chk("AN12 结果卡、实时消息和会话记录均保留本体分析范围",
     "function dqAnchorHTML" in _qa_anchor and "dqAnchorHTML(d.anchor)" in _ui
     and "dqAnchorHTML(ev.anchor)" in _qa_stream and "anchor:done.anchor" in _stream_code)
 chk("AN13 超出上限时显式说明截断(不静默少画)",
-    "图中显示 ${keep.length} / ${all.length} 个节点" in _qa_anchor and "${drawn.length} / ${rels.length} 条关系" in _qa_anchor)
-chk("AN14 UI 先解释本体约束再提供技术证据", "查询使用的数据表" in _qa_anchor
-    and "候选表的选择依据" in _qa_anchor and "查看关系图（技术证据）" in _qa_anchor)
+    "tx('qa.anc.graph_note',{a:keep.length,b:all.length,c:drawn.length,d:rels.length})" in _qa_anchor
+    and "图中显示 {a} / {b} 个节点、{c} / {d} 条关系" in _i18n)
+chk("AN14 UI 先解释本体约束再提供技术证据", "查询使用的数据表" in _i18n
+    and "候选表的选择依据" in _i18n and "查看关系图（技术证据）" in _i18n
+    and _qa_anchor.index("qa.anc.tables_used") < _qa_anchor.index("qa.anc.show_graph"))
 
 # ═══════════ AO. 选中图谱作锚定本体(DR-033)═══════════
 print("=== AO. 选中图谱作锚定本体(DR-033)===")
@@ -1383,7 +1386,7 @@ chk("AO18 旧构建产物的键可从 note 回填并标来源",
     _srvmod._rel_keys({"note": "order_id→fact_delivery.order_id 重叠90%·父键唯一"})[:3]
     == ("order_id", "order_id", "note"))
 chk("AO19 区分键名不匹配与从备注读取的连接键",
-    "键名不匹配，未采用" in _qa_anchor and "连接键取自备注" in _qa_anchor and "dropped_key" in _qa_anchor)
+    "键名不匹配，未采用" in _i18n and "连接键取自备注" in _i18n and "dropped_key" in _qa_anchor)
 chk("AO20 问数流推送『锚定本体』步骤", "anchor_ontology" in open("server.py", encoding="utf-8").read())
 # 短缩写污染:词典把「销售订单」扩展出 so,子串匹配会命中 reason_code / sensor_id
 _t5 = {}; _srvmod.build_context("各客户的销售订单金额排名", trace=_t5, graph_keys=["built_9c3fd1"])
@@ -1698,7 +1701,7 @@ chk("AO33 回退提示显示在锚定条头部(默认可见,不藏在折叠区)"
 # 探针只截锚定段会漏掉它(ReferenceError),故一并带上。
 _est=_ui[_ui.index("const EST="):_ui.index("const GEST=EST;")]
 _review=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","review.js"),encoding="utf-8").read()
-_fn=_review+"\n"+_est+"\n"+_qa_anchor
+_fn=_i18n+"\nI18N.set('zh');\n"+_review+"\n"+_est+"\n"+_qa_anchor
 _big={"objects":[{"key":f"o{i}","cn":f"对象{i}","table":f"t{i}","reason":"数据源限定","ncol":3}
                  for i in range(60)],
       "relations":[{"s":f"t{40+i}","t":f"t{50+i}","verb":"关联","status":"verified",

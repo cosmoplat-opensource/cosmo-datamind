@@ -13,7 +13,7 @@ Both servers call a running DataMind workbench over HTTP, so start the workbench
 
 **Try it before deploying**: from 1.2.0, when no address is configured and no workbench is running locally, `datamind` answers from a bundled 108-table synthetic manufacturing database. Docker and a model key are not needed. Every answer is labelled as sample data, and anything written goes to a temporary directory that is removed on exit. If `DATAMIND_URL` is set but cannot be reached, you get the error, never sample data. `datamind-build` needs a running workbench.
 
-**English output**: `DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are. The setting applies to `datamind`; the build server still answers in Chinese.
+**English output**: `DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). The bundled sample data is in English too. Business names in your own data, SQL and error text from the server are left as they are. The setting applies to `datamind`; the build server still answers in Chinese.
 
 Check the install:
 
