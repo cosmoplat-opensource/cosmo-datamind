@@ -78,7 +78,7 @@ def collect(con, table, cols_of, primary_keys, record_error=None):
                 except Exception as exc:
                     report("declared_fk_data", table, ck, exc)
             unsettled = unsettled or not valid_keys or bool(referencing and count is None)
-        # DR-225 父表在抽样库里没有取全:本地找不到的引用行不能算孤儿,约束由源库保证。
+        # DR-227 父表在抽样库里没有取全:本地找不到的引用行不能算孤儿,约束由源库保证。
         # 仍要求至少有一行在本地对得上,并且父键有主键或唯一约束(缺行的父表证明不了键唯一);否则留待人工核对。
         # 整表检查会因为同表另一条外键的父键没有约束而报错,所以逐条看自己的父键,不受另一条影响。
         matched, partial = None, bool(valid_keys and referencing and (count or not schema_validated)

@@ -1802,7 +1802,7 @@ _PARTIAL_CACHE: dict = {}
 
 
 def _partial_tables(queries, path=None):
-    """这些查询读到、但在本地没有取全的表(DR-225)→ [{"table", "state", "local_rows", "source_rows"}]。
+    """这些查询读到、但在本地没有取全的表(DR-227)→ [{"table", "state", "local_rows", "source_rows"}]。
 
     queries:SQL 原文;没有 SQL 的结果(规则汇总、逐行求值)给出它的文字内容,按表名匹配。
     不是抽样库时返回空列表;核对不了时抛出异常,由调用方说明,不当作已经取全。"""
@@ -1860,7 +1860,7 @@ def _answer_coverage(results, card=None, tables=()):
 
 
 def _qa_mark_coverage(resp):
-    """所有问数答案的共同出口:用到没有取全的表时,在正文、摘要和步骤里写明,不让局部结果看起来像全量(DR-225)。"""
+    """所有问数答案的共同出口:用到没有取全的表时,在正文、摘要和步骤里写明,不让局部结果看起来像全量(DR-227)。"""
     card = resp.get("evidence_card") if isinstance(resp.get("evidence_card"), dict) else None
     partial = _answer_coverage(resp.get("results") or [], card, resp.pop("read_tables", None) or ())
     label = _coverage_label(partial)
@@ -4833,7 +4833,7 @@ def narrative_llm(question, results, steps, emit=None):
             break
     else:
         return None
-    # DR-225 「查询返回的行完整」不等于「查到的数据完整」:所查的表没有取全时,不能让模型把局部数值说成全量
+    # DR-227 「查询返回的行完整」不等于「查到的数据完整」:所查的表没有取全时,不能让模型把局部数值说成全量
     whole = _answer_coverage(results) == []
     completeness = ("不要说数据不完整、只有部分样本或无法汇总。" if whole else
                     "所查的数据表在本地只取到了一部分，数值只反映已取到的数据。不要写成全部、总计或全量，不要据此推断整体规模、趋势或占比，"
@@ -5352,10 +5352,10 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
         if problem:
             return jsonify({"error": problem, "code": "governance_blocked"}), 409
         partial = _checked_partial_tables([sql], db)
-        if partial is None:                           # 核对不了不影响取数,但要写明(DR-225)
+        if partial is None:                           # 核对不了不影响取数,但要写明(DR-227)
             observability.count("qa.coverage_check_failed")
             note += "；未能核对所查的表是否取全，可能不代表全量"
-        elif partial:                                 # DR-225 界面和 MCP 工具都展示计算规则说明,范围写在这里
+        elif partial:                                 # DR-227 界面和 MCP 工具都展示计算规则说明,范围写在这里
             note += "；基于部分数据：" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial) + "，不代表全量"
         return jsonify({**({"data_coverage": partial} if partial else {}),
                         "version":metric.get("model_version"), "metric_id":metric.get("id"),
@@ -11309,7 +11309,7 @@ _CODE_VALUE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_\-]{5,40}$")
 
 def _mark_sample_limited(ir, db):
     """只读抽样时有的表没有取全:涉及这类表的关系,重叠率与孤儿比例可能是抽样造成的,写进证据并在说明里注明(DR-073)。
-    是否取全以抽样时的记录为准,不看源库的估计行数(DR-225)。返回标注条数。"""
+    是否取全以抽样时的记录为准,不看源库的估计行数(DR-227)。返回标注条数。"""
     try:
         con = ro_connect(db)
     except (sqlite3.Error, OSError):

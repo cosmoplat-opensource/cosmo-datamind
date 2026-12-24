@@ -10,6 +10,11 @@ import re
 import subprocess
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
+
 import pytest
 import yaml
 
@@ -119,7 +124,6 @@ def test_every_environment_variable_mentioned_is_read_by_the_code():
 
 
 def test_mcp_commands_mentioned_are_the_packaged_entry_points():
-    import tomllib
     meta = tomllib.loads(_text(ROOT / "packaging/mcp/pyproject.toml"))["project"]
     known = set(meta["scripts"]) | {meta["name"]}
     found = {c for p in AGENT_TEXTS for c in re.findall(r"\bcosmo-datamind-[a-z-]*mcp\b", _text(p))}

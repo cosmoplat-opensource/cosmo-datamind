@@ -114,7 +114,7 @@ def declared_fk_ids(con, child, ck, parent, pk):
 
 
 def parent_is_partial(con, parent):
-    """Read-only samples record whether each table was copied in full (DR-225); other databases have no such record."""
+    """Read-only samples record whether each table was copied in full (DR-227); other databases have no such record."""
     try:
         row = con.execute("SELECT coverage FROM _dm_tables WHERE lower(table_name) = lower(?)", (parent,)).fetchone()
     except sqlite3.OperationalError:
