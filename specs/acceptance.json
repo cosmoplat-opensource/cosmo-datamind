@@ -6218,10 +6218,11 @@
       "id": "SAMPLE-COV-06",
       "decision": "DR-227",
       "status": "delivered",
-      "criterion": "组合外键只写出其中几列、或声明外键的父键有重复时，运行时核验不直接放行，合计不会被放大；各列写全时放行。",
+      "criterion": "组合外键只写出其中几列时不直接放行，各列写全时放行；声明的单列外键引用了有重复值的列时按多对多处理，明细放行，会放大的合计拦下。",
       "tests": [
         "tests/unit/test_sample_coverage_dr227.py::test_a_composite_key_joined_on_one_column_is_refused",
         "tests/unit/test_sample_coverage_dr227.py::test_runtime_join_reads_composite_and_repeated_keys_correctly",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_to_a_repeated_column_joins_as_many_to_many",
         "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope"
       ]
     }

@@ -407,6 +407,32 @@ def test_runtime_join_reads_composite_and_repeated_keys_correctly(tmp_path):
     assert not repeated["ok"] and "唯一" in repeated["reason"]
 
 
+
+def test_a_declared_key_to_a_repeated_column_joins_as_many_to_many(make_sqlite):
+    """声明的单列外键引用了有重复值的列:连接有依据,明细和按唯一键分组的统计放行,会放大的合计拦下。"""
+    db = make_sqlite({"zone": ("code INTEGER PRIMARY KEY, region TEXT", [(1, "N"), (2, "N"), (3, "S")]),
+                      "visit": ("id INTEGER PRIMARY KEY, region TEXT REFERENCES zone(region), fee INTEGER",
+                                [(1, "N", 10), (2, "N", 10), (3, "S", 10)])}, "zones.db")
+    keys: set = set()
+    parents: dict = {}
+    added = runtime_join.augment([("visit", "region", "zone", "region")], keys, parents, db, {"visit", "zone"})
+    assert ("visit", "region", "zone", "region") in keys and not parents
+    assert "多对多" in runtime_join.describe(added)
+    ir = {"objects": [{"id": t, "name": t, "table": t} for t in ("zone", "visit")], "relations": []}
+    token = server._QA_DB.set(db)
+    try:
+        def ok(select, tail=""):
+            sql = f"SELECT {select} FROM visit v JOIN zone z ON v.region = z.region {tail}"
+            return server._validate_sql_ontology(sql, ir, strict=True)[0]
+        assert ok("v.id, z.code")
+        assert ok("z.code, COUNT(*), SUM(v.fee)", "GROUP BY z.code")          # 每组只有一个区,费用不会重复
+        assert not ok("SUM(v.fee)") and not ok("COUNT(*)")                    # 北区两个区号,费用会算两遍
+        assert not ok("z.region, SUM(v.fee)", "GROUP BY z.region")            # 分组列不唯一
+        assert not ok("v.id, SUM(v.fee)", "GROUP BY v.id")                    # 按自己的键分组,仍被对方重复
+    finally:
+        server._QA_DB.reset(token)
+
+
 def _partial(results, card=None):
     token = server._QA_DB.set(results.pop("db"))
     try:

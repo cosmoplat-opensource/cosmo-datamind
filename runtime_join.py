@@ -79,9 +79,9 @@ def name_related(child_col, parent_table, parent_col):
     return any(t in pt or (pc and t in pc) for t in ctoks) or any(t in ck for t in ptoks)
 
 
-def _declared_key(con, ta, cols_a, tb, cols_b):
+def _declared_key(con, ta, cols_a, tb, cols_b, repeated=False):
     """库里声明了恰好由这几对列组成的外键:返回 (子表, (子列…), 父表, (父列…)),否则 None。
-    组合外键只写出其中几列不算:少写的列会让每一行连上多行(DR-227)。父键有重复时也不算,交给数据核验。"""
+    组合外键只写出其中几列不算:少写的列会让每一行连上多行(DR-227)。父键有重复时也不算,交给数据核验;repeated=True 时只找父键有重复的。"""
     for child, ccols, parent, pcols in ((ta, cols_a, tb, cols_b), (tb, cols_b, ta, cols_a)):
         wanted = {(c.lower(), p.lower()) for c, p in zip(ccols, pcols)}
         groups: dict = {}
@@ -94,9 +94,15 @@ def _declared_key(con, ta, cols_a, tb, cols_b):
             if None in tos:                              # 没写父列时引用的是父表主键
                 tos = [r[1] for r in sorted(con.execute(f"PRAGMA table_info({_q(parent)})"), key=lambda r: r[5]) if r[5]]
             if len(tos) == len(froms) and {(c.lower(), p.lower()) for c, p in zip(froms, tos)} == wanted \
-                    and not _repeated(con, parent, tos):
+                    and _repeated(con, parent, tos) == repeated:
                 return child, tuple(froms), parent, tuple(tos)
     return None
+
+
+def declared_repeated(db, ta, ca, tb, cb):
+    """库里声明了这对列的单列外键,但父键在当前数据里有重复。组合外键只写其中一列不算。"""
+    return bool(_cached(db, ("declared", ta.lower(), ca.lower(), tb.lower(), cb.lower()),
+                        lambda con: {"ok": _declared_key(con, ta, (ca,), tb, (cb,), repeated=True) is not None}).get("ok"))
 
 
 def _repeated(con, table, cols):
@@ -350,6 +356,11 @@ def augment(pairs, relkeys, parents, db, known_tables, companions=None, columns=
             continue
         res = check_pair(db, ta, ca, tb, cb)
         if not res.get("ok"):
+            if declared_repeated(db, ta, ca, tb, cb):
+                # 声明过的关联有依据,只是父键不唯一:放行连接,不登记父子方向,重复计数检查按多对多处理(DR-227)
+                relkeys.update({(ta, ca, tb, cb), (tb, cb, ta, ca)})
+                added.append({"child": f"{ta}.{ca}", "parent": f"{tb}.{cb}", "how": "declared_repeated"})
+                continue
             hub = ta != tb and _shared_parent(ta, ca, tb, cb, relkeys, parents, db, known_tables, columns, companions)
             if hub:
                 relkeys.update({(ta, ca, tb, cb), (tb, cb, ta, ca)})
@@ -401,6 +412,9 @@ def describe(entries):
             continue
         if e["how"] == "shared_domain":
             parts.append(f"{e['child']} 与 {e['parent']}(列名相关、取值域一致,多对多)")
+            continue
+        if e["how"] == "declared_repeated":
+            parts.append(f"{e['child']} 与 {e['parent']}(库里声明的外键,被引用的列有重复值,按多对多处理)")
             continue
         how = "库里声明的外键" if e["how"] == "declared_fk" else f"取值包含 {e.get('containment', 0):.0%}、父键唯一"
         parts.append(f"{e['child']} → {e['parent']}({how})")

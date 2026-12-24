@@ -3220,6 +3220,9 @@ def _validate_sql_ontology(sql, ir, strict=False):
     #    DR-131 按查询块判断:子查询、CTE 各看各的连接;EXISTS / IN 子查询里的等式不产生重复行。
     #    聚合的内容同时用到两张表的列时(子表数量 × 父表单价、按父表状态做条件求和),行粒度仍是子表,不拦。
     owners_of: dict = {}                         # 查询块 → {只属于其中一张表的列: 那张表}
+    grouped = {core["id"]: set(core["group"]) for core in parsed["cores"]} if parsed else {}
+    def one_row_per_group(blk, al, table):       # 按这张表的唯一键分组:每组只含它的一行,不会让对方的行在组内重复
+        return any(a2 == al and c2 in _unique_columns(table) for a2, c2 in grouped.get(blk) or ())
     calls = ([(fn, re.sub(r"'(?:[^']|'')*'", "''", args), core) for fn, args, core in parsed["aggs"]] if parsed
              else [(fn, args, blocks[pos]) for fn, args, pos in _aggregate_calls(s_tab)])
     for fn, args, blk in calls:
@@ -3232,9 +3235,9 @@ def _validate_sql_ontology(sql, ir, strict=False):
                 if other:
                     multiplied[al] = (t, other, p, False)
         for a, ta, b, tb, _key, p in many_to_many.get(blk) or []:
-            if _key[1] not in _unique_columns(tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
+            if _key[1] not in _unique_columns(tb) and not one_row_per_group(blk, b, tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
                 multiplied.setdefault(a, (ta, tb, p, True))
-            if _key[0] not in _unique_columns(ta):
+            if _key[0] not in _unique_columns(ta) and not one_row_per_group(blk, a, ta):
                 multiplied.setdefault(b, (tb, ta, p, True))
         if not (jp or multiplied) or re.match(r"distinct\b", args, re.I):
             continue
