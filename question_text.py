@@ -30,7 +30,7 @@ def is_english(text):
 
 def squeeze(text):
     """去掉空白,只保留两个英文字符之间的空格:去掉后「sales by salesperson」就分不清词界了。"""
-    return re.sub(r"(?<![A-Za-z0-9])\s+|\s+(?![A-Za-z0-9])", "", re.sub(r"\s+", " ", str(text or "")).strip())
+    return re.sub(r"(?<![A-Za-z0-9]) | (?![A-Za-z0-9])", "", " ".join(str(text or "").split()))
 
 
 def term(word):
@@ -58,7 +58,7 @@ def canonical(question):
     指标名里也可能有 by、and、highest 这类词,所以分组和排名的说法由调用方在匹配完指标之后再识别。"""
     if not is_english(question):
         return question
-    q = re.sub(r"\s+", " ", question).strip(" .?!")
+    q = " ".join(question.split()).strip(" .?!")
     q = re.sub(rf"\b({_MONTH})\.?,? (\d{{4}})\b", lambda m: f"{m[2]}-{_month_number(m[1]):02d}", q, flags=re.I)
     q = re.sub(rf"\bbetween ({_TIME}) and ({_TIME})", r"\1至\2", q, flags=re.I)
     q = re.sub(rf"\b(?:in|for|during|from|year) (?={_TIME})", "", q, flags=re.I)
