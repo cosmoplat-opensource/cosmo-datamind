@@ -1,12 +1,14 @@
 """Resolve registered SQLite sources and ontology provenance without web state."""
 from pathlib import Path
 
+import sample_locale
+
 
 def resolve(source, default_db, upload_db, connections):
     if not isinstance(source, str) or not source or len(source) > 80:
         raise ValueError('数据源标识无效')
     if source == 'demo':
-        path, name = default_db, '示例主库'
+        path, name = default_db, sample_locale.name('示例主库')
     elif source == 'uploads':
         path, name = upload_db, '上传数据库'
     else:

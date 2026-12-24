@@ -50,7 +50,7 @@ def _num_spans(text):
     return out
 _UNITS = {"万": 1e4, "亿": 1e8}
 _DOWN = re.compile(r"下降|减少|降低|下滑|下跌|回落|缩减|亏损|提前|不足|缺口|负|跌|降|少|低|早|欠|缺")
-_CLAUSE = re.compile(r"[，。；;\n！？!?]|,(?!\d)")
+_CLAUSE = re.compile(r"[，。；;\n！？!?]|,(?!\d)|(?<=[A-Za-z0-9%])\.(?=\s+[A-Z0-9]|\s*$)")
 MAX_LABELS = 400             # 参与「所属行」判断的行名个数上限
 
 
@@ -402,10 +402,13 @@ def check_narrative(narrative, results, question="", extra=()):
     return {"checked": len(nums), "unverified": [i["token"] for i in issues][:8], "issues": issues[:8], "matched": matched[:20]}
 
 
-def flag_text(check):
+def flag_text(check, english=False):
     """给使用者看的提示;没有问题返回空串。"""
     check = check or {}
     issues = check.get("issues") or [{"detail": f"{t} 在结果里没有匹配的数值"} for t in check.get("unverified") or []]
     if not issues:
         return ""
+    if english:
+        tokens = ", ".join(str(i.get("token") or "") for i in issues) if check.get("issues") else ", ".join(map(str, check["unverified"]))
+        return f"Number check: {tokens} in the text could not be matched to the right value in the results. Rely on the table."
     return "数值匹配:文字说明里的 " + ";".join(i["detail"] for i in issues) + "。可能是推算或笔误,请以表格为准"

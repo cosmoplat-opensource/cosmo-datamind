@@ -125,7 +125,7 @@ def test_margin_wordings_ask_which_basis_and_range_first():
     assert "全部订单或已交付订单" in asked["unavailable"]
 
 
-@pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年销售额"])
+@pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年华东区销售额"])
 def test_offline_templates_still_refuse_filters_they_cannot_apply(question):
     result = server.fallback_plan(question, server.load_ir("demo"))
     assert not result["analyses"] and "未覆盖" in result["unavailable"]

@@ -15,7 +15,7 @@
 
 </div>
 
-![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo.gif)
+![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo-en.gif)
 
 COSMO DataMind is an open-source workbench for modelling industrial data as an ontology and asking questions about it. You map business objects such as orders, products and production lines to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
 
@@ -47,38 +47,38 @@ It comes as a web app, a Docker image, and an MCP server for agents such as Clau
 - Agents can propose and read, but not approve: verified relationships, certified metrics and approved actions come only from replayable data evidence or a person in the UI
 - The UI switches between Chinese and English; optional modelling skills cover manufacturing, energy and carbon, and robotics
 
-The top bar, menu, overview and question pages are translated so far; other pages and most docs are still in Chinese. Help with English is welcome.
+The top bar, menu, overview, question page, agent studio and action center are in English. The run log on the question page, the other pages and most docs are still in Chinese. Help with English is welcome.
 
 ![In the agent studio: choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base and see cited passages](docs/img/agent-studio-demo.gif)
 
 ## Examples
 
-The screenshots show the Chinese UI.
+These screenshots use the English UI and the English sample database. The agent studio recording above uses the Chinese sample.
 
 <div align="center">
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <strong>Ontology of a six-table sample</strong><br />
-      <p>Six object types and six relationships. Grey solid lines were verified against the data; orange dashed lines are candidates waiting for review.</p>
-      <img src="docs/img/01-ontology-graph.png" alt="Ontology graph of the six-table sample, with verified relationships as grey solid lines and candidates as orange dashed lines" width="400" />
+      <strong>Overview</strong><br />
+      <p>What is in the sample: 108 tables, 114 metrics and an ontology of 108 objects and 60 relationships, with two registered metrics charted by month.</p>
+      <img src="docs/img/en-overview.png" alt="Overview page with counts of tables, rows, metrics, objects and relationships, and monthly charts of sales, gross profit and production volume" width="400" />
     </td>
     <td width="50%" valign="top">
-      <strong>"Gross margin by order month"</strong><br />
-      <p>Answered without a model: the question matches a registered metric, and the SQL is one click away. March 2026 is 34.10%, April 14.97%.</p>
-      <img src="docs/img/03-qa-result.png" alt="Line chart of monthly gross margin, with a data summary and a button to view the SQL" width="400" />
+      <strong>"Gross profit by month in 2025"</strong><br />
+      <p>Answered without a model: the question matches a registered metric. The SQL, the row count and the metric definition come with the chart.</p>
+      <img src="docs/img/en-qa-result.png" alt="Bar chart of monthly gross profit in 2025 with the metric source and a data summary" width="400" />
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>Which tables the answer used</strong><br />
-      <p>From the question to the ontology scope, the candidate tables and the final SQL: why each table was chosen, which candidates were left out, and how tables were joined.</p>
-      <img src="docs/img/04-anchor-chain.png" alt="Answer evidence in four steps: question, ontology scope, candidate tables and final SQL, with table selection reasons and joins" width="400" />
+      <p>From the question to the ontology scope, the candidate tables and the final SQL: which tables were read, why each was considered, and how they were joined.</p>
+      <img src="docs/img/en-qa-tables.png" alt="Data sources of an answer in four steps: question, ontology scope, candidates and result SQL" width="400" />
     </td>
     <td width="50%" valign="top">
-      <strong>Impact before a change</strong><br />
-      <p>Enter the columns you plan to change and see the published metrics and data products that depend on them. Nothing in the schema is modified.</p>
-      <img src="docs/img/governance-batch-impact.png" alt="Batch change impact: downstream metrics and data products for two columns" width="400" />
+      <strong>Actions with approval</strong><br />
+      <p>Typed actions on business objects. Low-risk ones are recorded at once; high-risk ones wait for a person to approve them.</p>
+      <img src="docs/img/en-action-center.png" alt="Action center with seven action types, their risk level and target object" width="400" />
     </td>
   </tr>
 </table>
@@ -93,10 +93,12 @@ The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the
 No clone needed:
 
 ```bash
-docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+docker run --rm -p 127.0.0.1:8092:8092 -e DATAMIND_SAMPLE_LANG=en ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
 To keep what you build when the container is recreated, use the repository's [docker-compose.yml](docker-compose.yml): `docker compose up -d`.
+
+`DATAMIND_SAMPLE_LANG=en` loads the English version of the sample database, with the same rows and figures (from 1.2.1; earlier versions ignore it and show the Chinese sample). It does not affect your own database.
 
 Open http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page. To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
 
@@ -110,7 +112,7 @@ cd cosmo-datamind
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python server.py
+DATAMIND_SAMPLE_LANG=en python server.py
 ```
 
 Use `./start.sh` to run it in the background, `./status.sh` to check it and `./stop.sh` to stop it.
@@ -140,7 +142,7 @@ claude mcp add --scope user datamind -e DATAMIND_MCP_LANG=en -- uvx cosmo-datami
 claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
 ```
 
-`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). Business names, SQL and error text from the server are left as they are. Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
+`DATAMIND_MCP_LANG=en` switches tool descriptions and messages to English (from 1.2.1; earlier versions ignore it and answer in Chinese). The bundled sample data is in English too. Business names in your own data, SQL and error text from the server are left as they are. Set `DATAMIND_URL` if the workbench is not on `http://localhost:8092`. The tools:
 
 - `datamind`: `check_readiness` reports whether the service, data source, ontology and metrics are ready, `search_concept` finds business concepts, `describe_metric` and `query_metric` read and compute registered metrics, `check_sql` checks SQL before it runs, `search_docs` searches uploaded documents and ontology concepts, and `list_actions`, `invoke_action` and `get_action_status` submit and track actions; high-risk actions wait for human approval
 - `datamind-build`: `list_build_sources` and `list_build_skills` show data sources and build skills, `start_build`, `wait_build` and `get_build` start and follow ontology builds, `get_quality` and `review_queue` show quality and items to review, and `list_built_graphs` lists built graphs

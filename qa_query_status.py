@@ -153,7 +153,7 @@ def _no_value(rows, sql=""):
             and bool(_AGGREGATE.search(sql or "")) and not re.search(r"\bgroup\s+by\b", sql or "", re.I))
 
 
-def annotate(results, steps, connect, ir=None, explain_empty=True):
+def annotate(results, steps, connect, ir=None, explain_empty=True, english=False):
     """给每个结果标上状态(及空结果的核对、实际取数日期),汇总失败的查询。
     explain_empty=False 时不对空结果加说明:按规则判定、汇总异常的答案里,0 条命中本身就是结论。
     返回 {"status": {data, empty, failed}, "failed": [...], "flags": [...], "kv": [(名称, 值)]}。"""
@@ -176,7 +176,8 @@ def annotate(results, steps, connect, ir=None, explain_empty=True):
             if when:
                 r["data_as_of"] = when
                 for w in when:
-                    item = ("实际取数截至", f"{w['table']}.{w['column']} 最新 {w['latest']}")
+                    column = f"{w['table']}.{w['column']}"
+                    item = ("Data up to", f"{w['latest']} ({column})") if english else ("实际取数截至", f"{column} 最新 {w['latest']}")
                     if item not in kv:
                         kv.append(item)
             continue

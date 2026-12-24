@@ -90,7 +90,7 @@ function dqHeroScoped() {
       + (usable == null ? tx('qa.hero.pending_tables') : tx('qa.hero.tables', {n: esc(String(usable))}))   // 数量可能来自浏览器里保存的会话,同样转义
       + `${tx('qa.hero.keep')}</div>`
     : '';
-  const examples = names.length ? '' : `<div class="egs">${EG_Q.map(q => `<span class="eg" onclick="dqAskEg(${esc(JSON.stringify(q))})">${esc(q)}</span>`).join('')}</div>`;
+  const examples = names.length ? '' : egHTML();
   return `<div class="dq-hero"><h1>${title}</h1>`
     + `<p>${tx('qa.hero.lead')}</p>`
     + status + examples + `</div>`;

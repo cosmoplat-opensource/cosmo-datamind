@@ -6098,6 +6098,51 @@
         "tests/unit/test_mcp_english.py::test_english_preserves_records_and_errors",
         "tests/unit/test_action_outcome.py::test_mcp_and_ui_use_the_same_english_labels"
       ]
+    },
+    {
+      "id": "SAMPLE-EN-01",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "英文示例与中文示例的行数、每列不同取值数和指标合计相同，库、图谱、动作与规则文件中没有中文。",
+      "tests": [
+        "tests/unit/test_sample_locale.py::test_every_row_is_kept_and_nothing_stays_chinese",
+        "tests/unit/test_sample_locale.py::test_graphs_actions_and_rules_are_fully_translated"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-02",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "只有使用随附示例库且选择英文时才启用；重启保留使用者的修改，来源变化后重建数据库，失败不留下半成品。",
+      "tests": [
+        "tests/unit/test_sample_locale.py::test_only_the_bundled_database_is_replaced",
+        "tests/unit/test_sample_locale.py::test_restart_keeps_edits_and_rebuilds_a_stale_database",
+        "tests/unit/test_sample_locale.py::test_a_failed_build_leaves_no_partial_file"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-03",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "未配置模型时可用英文按对象、月份、年份和排名查询登记指标，数值与中文提问一致；带有未识别条件时用英文说明无法回答。",
+      "tests": [
+        "tests/unit/test_question_text.py::test_english_questions_use_the_registered_metrics",
+        "tests/unit/test_question_text.py::test_the_figures_match_the_chinese_question",
+        "tests/unit/test_question_text.py::test_conditions_the_templates_cannot_apply_are_refused_in_english"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-04",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "英文提问的摘要、口径确认和依据卡为英文，正确的数字不会被提示为不一致；中文提问的文字不变。",
+      "tests": [
+        "tests/unit/test_question_text.py::test_the_summary_follows_the_language_of_the_question",
+        "tests/unit/test_question_text.py::test_clarification_is_asked_and_answered_in_english",
+        "tests/unit/test_question_text.py::test_numbers_are_matched_within_one_english_sentence",
+        "tests/unit/test_question_text.py::test_evidence_card_and_rule_text_in_english",
+        "tests/unit/test_metric_lang.py::test_metric_routes_answer_in_the_requested_language"
+      ]
     }
   ],
   "planned_requirements": []
