@@ -1,4 +1,6 @@
 """DR-224:存成文本的数值、空结果的逐列说明与再次核对、查询准备失败的原因。"""
+import sqlite3
+
 import pytest
 
 import qa_submit_checks as C
@@ -28,7 +30,7 @@ def test_dates_codes_and_words_are_not_numbers(values):
     assert T.describe(values) is None and T.column_hint(None) == ""
 
 
-CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"]]
+CODES = [["1", "2", "2a", "3"], ["1995JA", "1995FA", "1996SP"], ["42 Foobar Lane", "7 Snafu Drive"], ["9 June", "10"], ["1st", "2nd"], ["6.01", "6.041", "18.03", "1.27J"]]
 
 
 @pytest.mark.parametrize("values", CODES)
@@ -137,7 +139,7 @@ def test_names_outside_the_query_are_not_revealed(error):
     assert server._qa_prepare_reason("SELECT 1", error).startswith("无法在所选表范围内准备查询")
 
 
-def _ask(monkeypatch, first, rewrites):
+def _ask(monkeypatch, first, rewrites, q="工单有多少"):
     monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **k: {"analyses": [{"title": "答", "sql": first}]})
     seen, left = [], list(rewrites)
 
@@ -145,7 +147,7 @@ def _ask(monkeypatch, first, rewrites):
         seen.append(data.get("hints") or [])
         return left.pop(0) if left else None
     monkeypatch.setattr(server, "_verify_answer", verify)
-    reply = server.app.test_client().post("/api/chat", json={"q": "工单有多少", "nocache": 1, "answer_style": "exact"}).get_json()
+    reply = server.app.test_client().post("/api/chat", json={"q": q, "nocache": 1, "answer_style": "exact"}).get_json()
     return reply, seen
 
 
@@ -181,6 +183,56 @@ def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
     assert "没有查到「已完成工单」,以下结果按「已完成」查询" in reply["narrative"]
     reply, _ = _ask(monkeypatch, COUNT.format("done"), [COUNT.format("已完成")])
     assert "没有查到" not in reply["narrative"]
+
+
+def test_a_fragment_of_other_names_is_not_an_answer(monkeypatch):
+    """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-226)。"""
+    reply, _ = _ask(monkeypatch, COUNT.format("未完成工单"), ["SELECT COUNT(*) AS n FROM fact_production_order WHERE status LIKE '%完成%' HAVING n > 0"])
+    assert "没有查到「未完成工单」" in reply["narrative"] and "已完成" in reply["narrative"]
+    assert "以下结果按" not in reply["narrative"]
+    assert "未完成工单" in reply["results"][0]["sql"]
+
+
+@pytest.mark.parametrize("before, after, names", [
+    ("n LIKE '%天弘恒祥%'", "n LIKE '%恒祥%'", ["南方恒祥债券", "易方达恒祥"]),
+    ("n = '上海机场'", "n LIKE '%上海%'", []),                       # 库里就有「上海」这个取值
+    ("n = '上海机场'", "n = '上海'", []),
+    ("n LIKE '%张立中%'", "n LIKE '%张立中%' OR n LIKE '%张立%'", ["张立新"]),
+    ("n LIKE '%Acme East%'", "n LIKE '%ACME%'", ["Acme West"]),
+])
+def test_a_shorter_name_must_be_a_stored_value(before, after, names):
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE t (n TEXT)")
+    con.executemany("INSERT INTO t VALUES (?)", [(v,) for v in ("南方恒祥债券", "易方达恒祥", "上海", "上海浦东", "张立新", "Acme West")])
+    a, b = ("SELECT * FROM t WHERE " + x for x in (before, after))
+    found = C.other_names(C.shortened_texts(a, b), b, lambda s: [dict(r) for r in con.execute(s)])
+    assert [x[2] for x in found] == ([names] if names else [])
+    assert C.other_names(C.shortened_texts(a, b), b, lambda s: None) == []
+
+
+@pytest.mark.parametrize("before, after, changed", [
+    ("p = 80000", "p = 78000", True),
+    ("p = '80000'", "p IN (78000, 79000)", True),
+    ("p = 80000", "p = '80000'", False),
+    ("p = 80000", "p = '8万'", False),
+    ("p = 80000", "p LIKE '80,000%'", False),
+    ("p = 80000 AND s = 1", "p = 80000 AND s = 3", False),            # 问题里没有 1:编码选错了,可以改
+    ("p = 80000", "q = 78000", False),
+    ("p = 80000", "((", False),
+])
+def test_a_number_given_in_the_question_is_not_replaced(before, after, changed):
+    a, b = ("SELECT * FROM t WHERE " + x for x in (before, after))
+    assert bool(C.changed_numbers("人口 80,000 的国家", a, b)) is changed
+
+
+def test_an_empty_result_is_kept_when_the_number_was_replaced(monkeypatch):
+    cols = server._table_cols("fact_production_order")
+    col = next(c for c in cols if isinstance(server.q(f"SELECT {c} AS v FROM fact_production_order WHERE {c} IS NOT NULL LIMIT 1")["rows"][0]["v"], int))
+    sql = f"SELECT COUNT(*) AS n FROM fact_production_order WHERE {col} = {{}} HAVING n > 0"
+    qty = server.q(f"SELECT {col} AS v FROM fact_production_order WHERE {col} <> 987654 LIMIT 1")["rows"][0]["v"]
+    reply, _ = _ask(monkeypatch, sql.format(987654), [sql.format(qty)], q="数量 987654 的工单有多少")
+    assert "987654" in reply["results"][0]["sql"] and not reply["results"][0]["data"]["rows"]
 
 
 @pytest.mark.parametrize("question, answered", [

@@ -27,7 +27,8 @@ def _read(text):
 
 def describe(values):
     """列的取值 → {"marks": 要去掉的符号, "units": 数字后面出现的各种单位, "mixed": 单位是否不一致, "uneven": 位数是否不同,
-    "measured": 有没有证据说明它是计量值(符号、千分位或小数;「1995JA」「2a」「42 某街」这类编号、等级、地址没有),
+    "measured": 有没有证据说明它是计量值(符号、千分位或小数;「1995JA」「2a」「42 某街」这类编号、等级、地址没有。
+    单位不一致时还要求多数取值带单位:「6.01」「6.041」「1.27J」这样只有少数带后缀的是编号),
     "example": 取值};不是文本数值列时返回 None。符号和单位都取自这一列的实际取值,不预设清单。"""
     texts = [v for v in values if isinstance(v, str) and v.strip()]
     hits = [(v.strip(), *r) for v in texts if (r := _read(v))]
@@ -41,7 +42,7 @@ def describe(values):
     marked = [v for v, m, n, unit in hits if m or "," in n or (mixed and unit)]
     return {"marks": sorted(marks), "units": sorted(suffixes - {""}), "mixed": mixed,
             "uneven": len({len(n.replace(",", "").split(".")[0]) for _v, _m, n, _u in hits}) > 1,
-            "measured": bool(marks) or any("." in n for _v, _m, n, _u in hits),
+            "measured": bool(marks) or (any("." in n for _v, _m, n, _u in hits) and (not mixed or sum(bool(u) for *_x, u in hits) * 2 >= len(hits))),
             "example": (marked or [hits[0][0]])[0][:24]}
 
 

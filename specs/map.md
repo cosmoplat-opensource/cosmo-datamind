@@ -70,6 +70,8 @@
 - [DR-219 · 构建时给列补候选业务含义，查询修正线索与事实一致，一对一关联不算扇出](decisions/DR-219-column-meaning.md)（proposed）
 - [DR-220 · 问数选表按整词匹配并按预算补齐，缺数据时如实说明，只在需要时让模型改写查询](decisions/DR-220-qa-table-recall.md)（proposed）
 - [DR-221 · 联表按列来源与行唯一性推导，作答前后双向核对数据依据，同词根的表列结构相近才归并](decisions/DR-221-qa-evidence-inference.md)（proposed）
+- [DR-227 · 组织一次提问的上下文时，逐列读取共用一个只读连接](decisions/DR-227-shared-column-reads.md)（proposed）
+- [DR-226 · 查不到数据时，不改成别的名称或别的数来作答](decisions/DR-226-fragment-of-other-names.md)（proposed，修订 DR-224 第 2、5 条）
 - [DR-224 · 识别存成文本的数值，空结果逐列说明并重新核对，查询准备失败时转述原因](decisions/DR-224-qa-text-numbers-and-empty-results.md)（proposed）
 - [DR-227 · 抽样库记录每张表是否取全，裁决以记录为准，用到没取全的表时答案先说明范围](decisions/DR-227-sample-coverage.md)（accepted；delivered）
 - [DR-223 · 没有部署时，MCP 包用附带的示例数据回答](decisions/DR-223-mcp-sample-data.md)（proposed）

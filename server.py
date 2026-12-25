@@ -25,6 +25,7 @@ import ontology_release
 import skill_registry
 import ontology_grounding
 import content_quality
+import contextvars
 from contextlib import closing, contextmanager
 import bp_governance
 import cq_check
@@ -1453,17 +1454,52 @@ def _table_cols(table):
     cached_columns = _COLS_CACHE.get(cache_key)
     if cached_columns is not None: return cached_columns
     try:
-        con = ro_connect(db_path)
-        try:
+        with _column_con(db_path) as con:
             cols = [r[1] for r in con.execute('PRAGMA table_info("%s")' % t)]
-        finally:
-            con.close()
     except Exception:
         # 只缓存成功结果:库临时不可用时若把空列表缓存下来,库恢复后仍会一直返回空
         return []
-    if len(_COLS_CACHE) > 1024: _COLS_CACHE.clear()
+    if len(_COLS_CACHE) > _COLUMN_CACHE_MAX: _COLS_CACHE.clear()
     _COLS_CACHE[cache_key] = cols
     return cols
+
+
+_COLUMN_CONS: contextvars.ContextVar = contextvars.ContextVar("column_cons", default=None)
+
+
+@contextmanager
+def _shared_column_reads():
+    """这段时间内,逐列读取取值、空值率等共用同一个只读连接(DR-227)。
+
+    SQLite 每次新连接都要重新解析全部表结构;几千张表的库上,逐列打开连接会让一次提问花上几分钟。"""
+    if _COLUMN_CONS.get() is not None:
+        yield
+        return
+    opened: dict = {}
+    token = _COLUMN_CONS.set((threading.get_ident(), opened))
+    try:
+        yield
+    finally:
+        _COLUMN_CONS.reset(token)
+        for con in opened.values():
+            con.close()
+
+
+@contextmanager
+def _column_con(db_path):
+    """读一列用的只读连接:在 _shared_column_reads 内复用,否则用完即关。库文件变了就重新打开;连接只在打开它的线程里用。"""
+    owner, opened = _COLUMN_CONS.get() or (None, {})
+    if owner != threading.get_ident():
+        with closing(ro_connect(db_path)) as con:
+            yield con
+        return
+    key = (str(db_path), _stat_sig(db_path, str(db_path) + "-wal"))
+    if key not in opened:
+        opened[key] = ro_connect(db_path)
+    try:
+        yield opened[key]
+    finally:
+        opened[key].set_progress_handler(None, 0)
 
 
 _UNIQUE_CACHE: dict = {}
@@ -1478,7 +1514,7 @@ def _unique_columns(table):
     key = (db_path, t, _stat_sig(db_path, str(db_path) + "-wal"))
     if key not in _UNIQUE_CACHE:
         try:
-            with closing(ro_connect(db_path)) as con:
+            with _column_con(db_path) as con:
                 pk = [r[1].lower() for r in con.execute(f'PRAGMA table_info("{t}")') if r[5]]
                 out = set(pk) if len(pk) == 1 else set()
                 for r in con.execute(f'PRAGMA index_list("{t}")').fetchall():
@@ -1523,11 +1559,8 @@ def _col_values(table, col, cap=10):
     if key in _VALUES_CACHE:
         return _VALUES_CACHE[key]
     try:
-        con = ro_connect(db_path)
-        try:
+        with _column_con(db_path) as con:
             vals = [r[0] for r in con.execute(f'SELECT DISTINCT "{col}" FROM "{t}" WHERE "{col}" IS NOT NULL LIMIT {cap + 1}')]
-        finally:
-            con.close()
     except Exception:
         return None
     ok = 0 < len(vals) <= cap and all(isinstance(v, (str, int)) and not isinstance(v, bool) and len(str(v)) <= 24 for v in vals)
@@ -1549,7 +1582,7 @@ def _text_number(table, col):
     if key not in _TEXT_NUMBER_CACHE:
         if len(_TEXT_NUMBER_CACHE) > _COLUMN_CACHE_MAX: _TEXT_NUMBER_CACHE.clear()
         try:
-            with closing(ro_connect(db_path)) as con:
+            with _column_con(db_path) as con:
                 deadline = time.monotonic() + 1
                 con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
                 # 先取一段再去重:整列去重在大表上太慢
@@ -1576,13 +1609,10 @@ def _null_ratio(table, col, sample=20000):
         if len(_NULL_CACHE) > _COLUMN_CACHE_MAX:
             _NULL_CACHE.clear()
         try:
-            con = ro_connect(db_path)
-            con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
-            deadline = time.monotonic() + 1
-            try:
+            with _column_con(db_path) as con:
+                deadline = time.monotonic() + 1
+                con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
                 _NULL_CACHE[key] = data_catalog.null_profile(con, t, col, sample)["ratio"]
-            finally:
-                con.close()
         except (OSError, sqlite3.Error, ValueError):
             _NULL_CACHE[key] = None
     return _NULL_CACHE[key]
@@ -1611,14 +1641,11 @@ def _ext_dict(table):
         out = {}
         try:
             import data_catalog
-            con = ro_connect(db_path)
-            try:
+            with _column_con(db_path) as con:
                 doc_key = ("docs", db_path, _stat_sig(db_path, str(db_path) + "-wal"))
                 if doc_key not in _EXT_DICT_CACHE:
                     _EXT_DICT_CACHE[doc_key] = data_catalog.doc_dictionary(con)
                 out = {c: {"desc": d} for c, d in (_EXT_DICT_CACHE[doc_key].get(t) or {}).items()}
-            finally:
-                con.close()
         except (OSError, sqlite3.Error):
             pass
         p = _ext_dict_path(db_path)
@@ -1629,7 +1656,7 @@ def _ext_dict(table):
                     out.update({c: {**out.get(c, {}), **v} for c, v in supplied.items() if isinstance(v, dict)})
             except (OSError, ValueError, AttributeError):
                 pass
-        if len(_EXT_DICT_CACHE) > 256:
+        if len(_EXT_DICT_CACHE) > _COLUMN_CACHE_MAX:
             _EXT_DICT_CACHE.clear()
         _EXT_DICT_CACHE[key] = out
     return _EXT_DICT_CACHE[key]
@@ -1644,13 +1671,10 @@ def _dict_cn(table):
         if len(_DICT_CN_CACHE) > _COLUMN_CACHE_MAX: _DICT_CN_CACHE.clear()
         out = {}
         try:
-            con = ro_connect(db_path)
-            try:
+            with _column_con(db_path) as con:
                 if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dim_column_metadata'").fetchone():
                     out = {c.lower(): cn for c, cn in con.execute(
                         "SELECT column_name, column_name_cn FROM dim_column_metadata WHERE lower(table_name)=?", (t,)) if cn}
-            finally:
-                con.close()
         except Exception:
             pass
         _DICT_CN_CACHE[key] = out
@@ -2040,11 +2064,8 @@ def _col_sample(table, col):
     if key not in _SAMPLE_CACHE:
         if len(_SAMPLE_CACHE) > _COLUMN_CACHE_MAX: _SAMPLE_CACHE.clear()
         try:
-            con = ro_connect(db_path)
-            try:
+            with _column_con(db_path) as con:
                 r = con.execute(f'SELECT MIN("{col}") FROM "{t}" WHERE "{col}" IS NOT NULL AND "{col}" <> \'\'').fetchone()
-            finally:
-                con.close()
             _SAMPLE_CACHE[key] = str(r[0])[:32] if r and r[0] is not None else ""
         except Exception:
             _SAMPLE_CACHE[key] = ""
@@ -2227,7 +2248,6 @@ def _stat_sig(*paths):
 _INV_CACHE: dict = {}
 # DR-065 问数执行库:选中的本体都来自同一个已登记的 SQLite 数据源(抽样库、上传的业务库)时,
 # 本次问数在该库上执行;否则仍是主库。按请求设置,请求结束即复位。
-import contextvars
 _QA_DB = contextvars.ContextVar("qa_db", default=None)
 # 作答形式:"" 为分析报告(可带拆分与趋势);"exact" 为精确作答,只回答问题本身,便于与标准答案逐行比对
 _ANSWER_STYLE = contextvars.ContextVar("answer_style", default="")
@@ -2604,6 +2624,7 @@ def _qa_literal_tables(question, objects):
         question, re.I)}
 
 
+@_shared_column_reads()
 def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     """按所选本体和问题匹配数据表、字段及指标。指定表名时仅使用指定范围。
     trace 记录候选表的入选依据、术语匹配和可选连接关系。
@@ -4034,8 +4055,8 @@ def _text_columns(ir):
     return out
 
 
-def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
-    """查询没有结果时逐个核对过滤条件(DR-214)。探查同样只读、限定范围、经过执行闸;失败的探查不下结论。"""
+def _probe_rows(clean=None, scope=None, gate=None):
+    """→ 执行一条探查语句的函数:只读、限定范围、经过执行闸;不允许或失败时返回 None。"""
     def rows(probe):
         if not sql_is_readonly(probe) or (scope is not None and not scope(probe)[0]):
             return None
@@ -4045,8 +4066,13 @@ def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
                 return q(probe, limit=20, attach_uploads=True, clean=clean)["rows"]
         except Exception:                                        # noqa: BLE001
             return None
+    return rows
+
+
+def _filter_probe(sql, clean=None, scope=None, gate=None, ir=None):
+    """查询没有结果时逐个核对过滤条件(DR-214)。失败的探查不下结论。"""
     try:
-        return qa_submit_checks.probe_empty_filters(sql, rows, columns=_text_columns(ir))
+        return qa_submit_checks.probe_empty_filters(sql, _probe_rows(clean, scope, gate), columns=_text_columns(ir))
     except Exception:                                            # noqa: BLE001
         _LOG.debug("过滤条件核对失败", exc_info=True)
         return []
@@ -4065,6 +4091,14 @@ def _shortened_caveat(pairs):
     if not pairs:
         return ""
     return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + ",可能包含其他对象,请核对。"
+
+
+def _other_names_caveat(found):
+    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-226)。"""
+    if not found:
+        return ""
+    return "\n\n" + "\n".join(f"没有查到「{old}」。库里名称含「{new}」的有:" + "、".join(names) + "。如果要找的是其中之一,请用完整名称再问。"
+                              for old, new, names in found)
 
 
 def _execution_reason(exc):
@@ -7988,6 +8022,7 @@ def _chat_impl():
         return jsonify(gate.failure(exc)), 409
     results = []
     widened: list = []
+    others: list = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
             sql = review.prepare(a.get("sql", ""), results, steps, ctx, a.get("title") or "")
@@ -8010,6 +8045,7 @@ def _chat_impl():
         # DR-224 改写后重新核对:出现了新的发现就再改一次,发现没有变化说明改不动,到此为止
         reported: set = set()
         shortened: list = []
+        asked = sql
         for attempt in range(_MAX_REPAIRS + 1):
             nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
             hints = qa_submit_checks.unmet(review.requirements, sql) + text_numbers.problems(sql, _text_number)
@@ -8038,7 +8074,16 @@ def _chat_impl():
                 with gate.execution(revised):
                     rewritten = q(revised, attach_uploads=True, clean=clean_rules)
                 if nothing:
-                    shortened += qa_submit_checks.shortened_texts(sql, revised)
+                    if rewritten["rows"] and qa_submit_checks.changed_numbers(q_eff, asked, revised):       # 保留空结果,不改用户给的数
+                        steps.append({"step": "self_check", "ok": False, "info": "改写换掉了条件里的数,不采用"})
+                        break
+                    pairs = qa_submit_checks.shortened_texts(asked, revised)
+                    other = qa_submit_checks.other_names(pairs, revised, _probe_rows(clean_rules, review.scope, gate)) if rewritten["rows"] else []
+                    if other:                              # 保留原来的空结果,不用别的对象作答
+                        others += [x for x in other if x not in others]
+                        steps.append({"step": "self_check", "ok": False, "info": "改写后查到的是别的名称,不采用"})
+                        break
+                    shortened += pairs
                 data, sql, err = rewritten, revised, ""
                 steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
             except QAContractError as exc:
@@ -8060,6 +8105,7 @@ def _chat_impl():
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
         text += _shortened_caveat(widened)
+        text += _other_names_caveat(others)
         text += _assumption_caveat(plan)
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
