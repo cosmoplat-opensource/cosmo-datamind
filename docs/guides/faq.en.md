@@ -8,7 +8,7 @@
 No. Without a model you can build ontologies, browse graphs, run read-only SQL, and get answers to questions that match a built-in template or a registered metric; the gross margin question on the sample database is answered that way. To generate SQL for other questions, add an OpenAI-compatible endpoint under 引擎设置 (engine settings).
 
 **What is the quickest way to try it?**
-With Docker: `docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`, then open http://127.0.0.1:8092/?lang=en. The image includes a synthetic manufacturing database with 108 tables. To keep what you build when the container is recreated, use the repository's `docker-compose.yml`: `docker compose up -d`.
+With Docker: `docker run --rm --pull always -p 127.0.0.1:8092:8092 -e DATAMIND_SAMPLE_LANG=en ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`, then open http://127.0.0.1:8092/?lang=en. The image includes a synthetic manufacturing database with 108 tables. Without Docker, you can try it from an AI agent: add the MCP server `uvx cosmo-datamind-mcp`, and if no workbench is running it answers from the same sample data; see [Connect DataMind to your MCP client](mcp-clients.en.md). To keep what you build when the container is recreated, use the repository's `docker-compose.yml`: `docker compose up -d`.
 
 **Does it run on Windows?**
 Running from source has not been tested on Windows. Use Docker Desktop to run the image.

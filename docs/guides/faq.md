@@ -8,7 +8,7 @@
 不必。不配置模型时可以构建本体、浏览图谱、执行只读 SQL，命中内置模板或已登记指标的问题照样能答，示例库上的毛利率查询就是这样答出来的。要按其他问题生成 SQL 时，再在“引擎设置”里配置 OpenAI 兼容端点，见[模型配置与问数教程](../TUTORIAL-llm-build-qa.md)。
 
 **最快怎么试？**
-装了 Docker 的话：`docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`，然后打开 http://127.0.0.1:8092 。镜像自带 108 张表的合成制造数据库。想让构建结果在重建容器后还在，用仓库里的 `docker-compose.yml`：`docker compose up -d`。
+装了 Docker 的话：`docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`，然后打开 http://127.0.0.1:8092 。镜像自带 108 张表的合成制造数据库。没有 Docker 也可以在智能体里试：接入 MCP 服务 `uvx cosmo-datamind-mcp`，没有运行工作台时它用同一套示例数据回答，见[在各个 MCP 客户端里接入 DataMind](mcp-clients.md)。想让构建结果在重建容器后还在，用仓库里的 `docker-compose.yml`：`docker compose up -d`。
 
 **Windows 能用吗？**
 没有在 Windows 上验证过源码运行，建议用 Docker Desktop 运行镜像。

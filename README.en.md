@@ -94,7 +94,7 @@ The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the
 No clone needed:
 
 ```bash
-docker run --rm -p 127.0.0.1:8092:8092 -e DATAMIND_SAMPLE_LANG=en ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+docker run --rm --pull always -p 127.0.0.1:8092:8092 -e DATAMIND_SAMPLE_LANG=en ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
 To keep what you build when the container is recreated, use the repository's [docker-compose.yml](docker-compose.yml): `docker compose up -d`.
@@ -120,7 +120,7 @@ Use `./start.sh` to run it in the background, `./status.sh` to check it and `./s
 
 ### In your AI agent (MCP)
 
-MCP (Model Context Protocol) is how AI agents call outside tools. Start the workbench with either method above, then add this to your client's MCP configuration:
+MCP (Model Context Protocol) is how AI agents call outside tools. Add this to your client's MCP configuration. You can try it without starting the workbench: if none is running, `datamind` answers from the bundled sample data and says so in every answer. To use your own data, start the workbench with either method above first.
 
 ```json
 {
@@ -172,7 +172,7 @@ Without a model, you can build ontologies, browse graphs, run read-only SQL, and
 
 | Option | Notes |
 |---|---|
-| Docker | The `docker run` above; tags `latest`, `1.1` and each version, for amd64 and arm64 |
+| Docker | The `docker run` above; tags `latest`, major.minor (such as `1.2`) and each version, for amd64 and arm64 |
 | Docker Compose | `docker compose up -d`; the work directory lives in a volume, and `docker compose pull && docker compose up -d` upgrades |
 | Source | The steps above; `./start.sh` runs it in the background |
 | Open to other users | There is no built-in login. Put it behind a reverse proxy with authentication and TLS; see [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md) |
