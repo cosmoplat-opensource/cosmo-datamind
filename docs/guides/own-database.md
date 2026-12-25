@@ -9,7 +9,7 @@
 ## 1. 用你的库启动
 
 ```bash
-docker run -d --name datamind -p 127.0.0.1:8092:8092 \
+docker run -d --pull always --name datamind -p 127.0.0.1:8092:8092 \
   -v /path/to/shop.db:/data/data.db:ro \
   -v datamind-workdir:/app/workdir \
   -e DATAMIND_DB=/data/data.db \

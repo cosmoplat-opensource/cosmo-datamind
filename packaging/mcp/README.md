@@ -40,7 +40,7 @@ To use your own data, follow the two steps below.
 No model key is needed. The image ships a 108-table synthetic manufacturing database.
 
 ```bash
-docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
 ## 2. Add the server to your MCP client
