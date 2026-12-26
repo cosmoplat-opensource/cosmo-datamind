@@ -77,7 +77,7 @@ def test_fallback_answers_customer_ranking_instead_of_monthly_sales():
     plan = server.fallback_plan("各客户的销售订单金额排名", server.load_ir("demo"))
     assert len(plan["analyses"]) == 1
     analysis = plan["analyses"][0]
-    assert analysis["title"] == "客户销售额排名"
+    assert analysis["title"] == "客户销售额排名（默认范围：全部订单）"
     assert 'LEFT JOIN "dim_customer"' in analysis["sql"]
     assert 'GROUP BY 1, "__k0" ORDER BY 2 DESC' in analysis["sql"] and analysis["sql"].endswith("LIMIT 50")
 
