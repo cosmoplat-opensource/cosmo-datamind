@@ -252,3 +252,27 @@ def test_metric_definitions_are_registered_or_rejected_by_name(make_sqlite, tmp_
         with pytest.raises(SystemExit) as error:
             runpy.run_path(quick_build.__file__, run_name="__main__")
         assert error.value.code == 2 and "指标定义文件" in capsys.readouterr().err
+
+
+def test_command_line_records_where_a_registered_database_came_from(make_sqlite, tmp_path, monkeypatch):
+    """外部库的抽样在连接清单里登记过;命令行建的图谱写明来源,问数才会到抽样库里取数。"""
+    import runpy
+    import sys
+
+    db, out = make_sqlite({"orders": ("id INTEGER PRIMARY KEY", [(1,)])}), tmp_path / "built_x.json"
+    registry = tmp_path / "build_connections.json"
+
+    def source(*extra):
+        monkeypatch.setattr(sys, "argv", ["quick_build.py", db, str(out), "t", *extra])
+        runpy.run_path(quick_build.__file__, run_name="__main__")
+        return (json.loads(out.read_text(encoding="utf-8")).get("build_manifest") or {}).get("source")
+
+    assert source() is None                                                # 没有清单
+    registry.write_text(json.dumps({"bad": 1}), encoding="utf-8")
+    assert source() is None
+    registry.write_text(json.dumps(["bad", {"id": "pg", "kind": "postgres", "dsn": "h/db"},
+                                    {"id": "other", "kind": "sqlite", "path": str(tmp_path / "other.db")}]), encoding="utf-8")
+    assert source() is None                                                # 登记的是别的库
+    registry.write_text(json.dumps([{"id": "smp", "kind": "sqlite", "path": db, "name": "抽样"}]), encoding="utf-8")
+    assert source() == {"id": "smp", "name": "抽样"}
+    assert source("", "", json.dumps({"id": "given"})) == {"id": "given", "name": "given"}     # 显式给出的优先
