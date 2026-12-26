@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 
 import metric_contract
+import question_text
 from question_text import is_english, mentions, squeeze, term
 
 _GLUE = re.compile(r"[，,、;；。.!！?？\s]|按|只看|看|和|与|及|口径|范围|选择|选|用|的|\b(?:and|use|the|please|by|for|with|only)\b", re.I)
@@ -134,6 +135,18 @@ def followup(prior, reply, ir):
         merged = term(word).sub(lambda _m, o=option: o, merged, count=1) if kind == "family" else (
             merged + (", " if is_english(prior) else "，") + option)
     return merged
+
+
+def scope_texts(contracts, english=False):
+    """本次采用的统计范围怎么写:(问题写明的范围, 标题末尾的默认范围说明, 计算规则里的写法)。
+
+    问题没写明、按登记的默认项计算时,标题与计算规则都注明是默认范围,让没参与登记的人也看得出来。"""
+    text = question_text.joined(dict.fromkeys(c["scope"] for c in contracts if c.get("scope")), english)
+    if not text or any(c.get("scope_said") for c in contracts):
+        return text, "", text
+    if english:
+        return "", f" (default scope: {text})", f"{text} (default)"
+    return "", f"（默认范围：{text}）", f"{text}（默认范围）"
 
 
 def scoped(question, pairs, ir=None):

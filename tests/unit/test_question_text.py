@@ -34,18 +34,18 @@ def ask(english, monkeypatch):
 
 
 @pytest.mark.parametrize("question,title,rows", [
-    ("What were sales by product line in 2025?", "Sales amount by Product line · 2025", 4),
-    ("Show me sales and gross profit by product line", "Sales amount and Gross profit by Product line", 4),
-    ("Top 5 customers by sales in 2025", "Sales amount by Customer · 2025 · ranked", 5),
+    ("What were sales by product line in 2025?", "Sales amount by Product line · 2025 (default scope: All orders)", 4),
+    ("Show me sales and gross profit by product line", "Sales amount and Gross profit by Product line (default scope: All orders)", 4),
+    ("Top 5 customers by sales in 2025", "Sales amount by Customer · 2025 · ranked (default scope: All orders)", 5),
     ("Which product line has the highest gross profit?", "Gross profit by Product line · ranked", 4),
-    ("highest sales by customer in 2026", "Sales amount by Customer · 2026 · ranked", None),
+    ("highest sales by customer in 2026", "Sales amount by Customer · 2026 · ranked (default scope: All orders)", None),
     ("Rank customers by sales volume", "Sales volume by Customer · ranked", 25),
     ("Top 3 salespeople by gross profit", "Gross profit by Employee · ranked", 3),
-    ("sales by customer and product line", "Sales amount by Customer and Product line", None),
+    ("sales by customer and product line", "Sales amount by Customer and Product line (default scope: All orders)", None),
     ("Gross profit by month from January 2026 to March 2026", "Gross profit by month", 3),
-    ("Monthly sales in 2025", "Sales amount by month", 12),
-    ("sales trend between 2025 and 2026", "Sales amount by month", 18),
-    ("What were sales in 2025?", "Sales amount · 2025", 1),
+    ("Monthly sales in 2025", "Sales amount by month (default scope: All orders)", 12),
+    ("sales trend between 2025 and 2026", "Sales amount by month (default scope: All orders)", 18),
+    ("What were sales in 2025?", "Sales amount · 2025 (default scope: All orders)", 1),
     ("Sales by month, delivered orders", "Sales amount by month (Delivered orders)", 18),
     ("Actual gross margin by product line in 2025, delivered orders", "Actual gross margin by Product line · 2025 · Delivered orders", 4),
     ("How many records are in the customer table?", "Records in Customer", 1),
@@ -61,7 +61,7 @@ def test_the_figures_match_the_chinese_question(ask):
     _plan, results = ask("What were sales in 2025?")
     zh = server.fallback_plan("2025年销售额", server.load_ir("demo"))["analyses"][0]
     with closing(sqlite3.connect(sample_locale.SAMPLE_DB)) as con:
-        assert zh["title"] == "2025年销售额" and con.execute(zh["sql"]).fetchone()[0] == results[0][0]["Sales amount_CNY"]
+        assert zh["title"] == "2025年销售额（默认范围：全部订单）" and con.execute(zh["sql"]).fetchone()[0] == results[0][0]["Sales amount_CNY"]
 
 
 @pytest.mark.parametrize("question", [

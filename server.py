@@ -4362,18 +4362,18 @@ def fallback_plan(question, ir=None, focus_tables=None):
         measures = {o["name"]: metric_contract.labelled(o["name"], c["measure"]["parts"][o["name"]].get("unit"))
                     for o in named if composite and o["name"] in c["measure"]["parts"]}
         measures[c["name"]] = column
-        scope = c.get("scope") if c.get("scope_said") else ""
+        scope, default_note, used_scope = metric_choice.scope_texts([c], english)
         if whole:
             title = " · ".join(x for x in (c["name"], _span_name(span, english), scope) if x) if english else (
                 _span_name(span, english) + scope + c["name"])
         else:
             title = f"{c['name']} by month" + (f" ({scope})" if scope else "") if english else scope + "月度" + c["name"]
-        p.append({"title": title,
+        p.append({"title": title + default_note,
                   "sql": metric_contract.compile_sql(c, grain=None if whole else "month", between=span or None, inputs=composite, units=True,
                                                      period=question_text.period_name(english)),
                   "chart": {} if whole else {"type": "line" if c["measure"]["agg"] in ("ratio", "formula") else "bar",
                                              "x": question_text.period_name(english), "y": [column]},
-                  "measures": measures, "contracts": [c.get("id") or c["name"]], "scope": c.get("scope") or ""})
+                  "measures": measures, "contracts": [c.get("id") or c["name"]], "scope": used_scope})
     return {"analyses": p, "note": note, "unavailable": ""}
 
 
@@ -4580,13 +4580,13 @@ def _grouped_plan(question, ir, focused):
                              for o in named if o["name"] in parts})
             measures[m["name"]] = metric_contract.labelled(m["name"], m.get("unit"))
         label = question_text.joined((d["as"] for d in dims), english)
-        scope = c.get("scope") if c.get("scope_said") else ""
+        scope, default_note, used_scope = metric_choice.scope_texts(members, english)
         names = question_text.joined((m["name"] for m in members), english)
         if english:
             title = f"{names} by {label}" + "".join(f" · {x}" for x in (period, scope, "ranked" if ranked else "") if x)
         else:
             title = (f"{period}{scope} · " if period or scope else "") + f"{label}{names}" + ("排名" if ranked else "")
-        plans.append({"title": title,
+        plans.append({"title": title + default_note,
                       "sql": metric_contract.compile_sql(c, dimensions=dims, inputs=composite, units=True,
                                                          rank="desc" if ranked else None, limit=limit,
                                                          between=span or None, also=members[1:]),
@@ -4594,7 +4594,7 @@ def _grouped_plan(question, ir, focused):
                                 "y": [measures[m["name"]] for m in members]},
                       "measures": measures, "rows_are": label,
                       "contracts": [m.get("id") or m["name"] for m in members],
-                      "scope": question_text.joined((x for x in (period, c.get("scope")) if x), english)})
+                      "scope": question_text.joined((x for x in (period, used_scope) if x), english)})
     reason = "；".join(dict.fromkeys(blocked))
     return {"analyses": plans, "unavailable": reason or ("" if plans else "所问指标均未通过数据质量规则。")}
 
