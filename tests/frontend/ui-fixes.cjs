@@ -150,6 +150,41 @@ const cases = {
     f.ctx.qeRender({repeats: 2, incomplete: true, items: [item([ok, lost])], summary: {arms: {}}});
     assert.match(f.$('#qe_kpis').innerHTML, /未计分/);
   },
+  evaluation_pairs_list_the_questions_that_changed() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    const ok = {sql: 'SELECT 1', exec: true, correct: true};
+    const items = ['Q1', 'Q2', 'Q3', '<4>'].map(id => ({id, q: '题目', arms: {A: ok, B: ok, C: ok}}));
+    const pair = {n: 4, diff: 0, lo: -0.5, hi: 0.5, fixed: ['Q1', 'Q2'], broke: ['Q3', '<4>']};
+    f.ctx.qeRender({items, summary: {healthy: true, arms: {}, pairs: {'C-A': pair, 'B-A': {...pair, fixed: [], broke: []}}}});
+    const body = f.$('#qe_body').innerHTML;
+    assert.match(body, /C 对 A　\+0\.0 个百分点 \[-50\.0, \+50\.0\]（4 题） · 变好 2 题（Q1、Q2） · 变坏 2 题（Q3、&lt;4&gt;）/);
+    assert.match(body, /B 对 A.*变好 0 题 · 变坏 0 题</);
+    assert.match(body, /过半数/); assert.match(body, /<small class="muted">Q1<\/small> 题目/);
+    assert.doesNotMatch(body + f.$('#qe_kpis').innerHTML, /不可引用/);
+  },
+  evaluation_results_unfit_to_quote_say_so_next_to_the_numbers() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    const ok = {sql: 'SELECT 1', exec: true, correct: true};
+    const items = ['Q1', 'Q2'].map(id => ({id, q: '题目', arms: {A: ok, B: ok, C: ok}}));
+    const note = '本次结果不可引用：C 组有 15.0% 的运行未生成 SQL';
+    f.ctx.qeRender({items, summary: {healthy: false, note, not_run_share: {A: 0, B: 0, C: 0.15}, arms: {}}});
+    assert.equal(f.$('#qe_kpis').innerHTML.match(/本次结果不可引用/g).length, 3); assert.match(f.$('#qe_kpis').innerHTML, /2\/2/);
+    assert.match(f.$('#qe_body').innerHTML, /<p role="status"><b>本次结果不可引用：C 组有 15\.0%/);
+    assert.doesNotMatch(f.$('#qe_body').innerHTML, /个百分点/);
+    f.ctx.qeRender({items, incomplete: true, health: {healthy: false, note}});
+    assert.match(f.$('#qe_body').innerHTML, /本轮评测未完成.*C 组有 15\.0%/); assert.match(f.$('#qe_kpis').innerHTML, /未计分/);
+  },
+  evaluation_records_saved_before_the_health_check_still_open() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    f.ctx.qeRender(JSON.parse(read('workdir/eval_results.json')));                 // 随仓的历史记录，没有 summary
+    assert.equal((f.$('#qe_body').innerHTML.match(/<tr>/g) || []).length, 9);
+    const ok = {sql: 'SELECT 1', exec: true, correct: true};
+    const items = [1, 2].map(id => ({id, q: '题目', arms: {A: ok, B: ok, C: ok}}));
+    f.ctx.qeRender({items, summary: {arms: {}, pairs: {'C-A': {n: 2, diff: 0.5, lo: 0, hi: 1}}}});
+    const body = f.$('#qe_body').innerHTML;
+    assert.match(body, /C 对 A　\+50\.0 个百分点 \[\+0\.0, \+100\.0\]（2 题）/);
+    assert.doesNotMatch(body + f.$('#qe_kpis').innerHTML, /变好|变坏|不可引用/);
+  },
 
   // ── 问数结果:缺数据兜底、步骤三态、复制、图表释放、完成后的滚动 ──
   results_without_data_are_stored_and_summarised_as_empty() {

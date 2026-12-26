@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""问数评测的统一比对规则、重复与配对区间、候选上限(DR-134)。
+"""问数评测的统一比对规则、重复与配对区间、候选上限(DR-134),逐题变化、健康检查与输入台账(DR-229)。
 
 对比实验里,两边用了不同的结果比对规则(集合 / 多重集),多带一列也判错,
 「领先 5–8 点」大半来自评分规则而不是方法本身。评测改为:各组用同一套比对规则,
 同时报告严格一致与列容忍两种口径;可重复多次,组间差给出按题配对的区间;
 另外统计参考答案所需的表和列是否进入了给模型的上下文(候选上限)。"""
+import json
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 import qa_eval_stats as E
@@ -158,3 +162,195 @@ def test_column_matching_preserves_joint_values_and_multiplicity_of_columns():
         "ceiling": None,
         "accuracy_given_ceiling": None,
     }
+
+
+# ── 逐题变化、健康检查与输入台账(DR-229)─────────────────────────────────────
+
+def _summarized(**arms):
+    """arms: {组: {题号: [每次运行是否正确,None 为未运行]}} → 经评测汇总函数处理后的记录。"""
+    import server
+    ids = list(next(iter(arms.values())))
+
+    def runs(marks):
+        return [{"state": "not_run", "correct": None} if ok is None else {"correct": ok} for ok in marks]
+    out = {"items": [{"id": i, "arms": {k: {"runs": runs(v[i])} for k, v in arms.items()}} for i in ids],
+           "arms": {k: {} for k in arms}}
+    server._eval_summarize(out, list(arms))
+    return out
+
+
+def test_changed_questions_are_listed_even_when_the_average_difference_is_zero():
+    right, wrong = [True] * 5, [False] * 5
+    a = {"Q1": wrong, "Q2": wrong, "Q3": right, "Q4": right, "Q5": right, "Q6": right, "Q7": wrong, "Q8": right}
+    c = {**a, "Q1": right, "Q2": right, "Q3": wrong, "Q4": wrong}
+    pair = _summarized(A=a, B=a, C=c)["summary"]["pairs"]
+    assert pair["C-A"]["diff"] == 0.0 and pair["C-A"]["n"] == 8
+    assert pair["C-A"]["fixed"] == ["Q1", "Q2"] and pair["C-A"]["broke"] == ["Q3", "Q4"]
+    assert pair["B-A"]["fixed"] == pair["B-A"]["broke"] == []                 # 同样的结果比两次:没有变化
+
+
+def test_a_question_counts_as_right_only_when_more_than_half_of_its_runs_are():
+    a = {"half": 0.5, "most": 0.6, "all": 1.0, 4: 0.0, "missing": 0.0}
+    b = {"half": 0.0, "most": 0.5, "all": 0.6, 4: 2 / 3, "missing": 1.0}
+    ids = ["most", "all", 4, "half"]
+    assert E.question_changes(a, b, ids) == {"fixed": ["most"], "broke": [4]}
+    assert E.question_changes(b, a, ids) == {"fixed": [4], "broke": ["most"]}
+
+
+def test_runs_missing_from_one_arm_make_the_summary_unfit_to_quote():
+    """8 题 × 3 组 × 5 次 = 120 次,未运行 6 次:占总数 5%,但都在 C 组,占该组 15%。"""
+    full = {f"Q{i}": [True] * 5 for i in range(1, 9)}
+    c = {**full, "Q7": [None] * 3 + [True] * 2, "Q8": [None] * 3 + [True] * 2}
+    out = _summarized(A=full, B=full, C=c)
+    s = out["summary"]
+    assert s["healthy"] is False and "pairs" not in s
+    assert s["not_run_share"] == {"A": 0.0, "B": 0.0, "C": 0.15}
+    assert "本次结果不可引用" in s["note"] and "C 组有 15.0%" in s["note"] and "A 组" not in s["note"]
+    assert s["arms"]["C"]["accuracy"] == 1.0 and out["arms"]["C"]["not_run"] == 6      # 其余数字照常给出
+
+
+@pytest.mark.parametrize("missing,healthy", [(0, True), (2, True), (3, False), (40, False)])
+def test_the_limit_is_five_percent_of_an_arm(missing, healthy):
+    marks = [None] * missing + [True] * (40 - missing)
+    arm = {f"Q{i}": marks[i * 5:i * 5 + 5] for i in range(8)}
+    s = _summarized(A={q: [True] * 5 for q in arm}, C=arm)["summary"]
+    assert s["not_run_share"]["C"] == missing / 40                            # 40 次里 2 次正好 5%,仍可引用
+    assert (s["healthy"], "pairs" in s, "note" in s) == (healthy, healthy, not healthy)
+
+
+def test_an_arm_without_any_run_is_not_healthy():
+    rows = [{"arms": {"A": {"runs": [{"correct": True}]}, "B": {}}}, {}]
+    assert E.run_health(rows, ["A"]) == {"healthy": True, "not_run_share": {"A": 0.0}}
+    health = E.run_health(rows, ["A", "B"])
+    assert health["healthy"] is False and health["not_run_share"]["B"] == 1.0
+
+
+def test_an_arm_that_looks_better_because_hard_questions_did_not_run_is_not_compared():
+    easy = {f"easy{i}": [True] * 5 for i in range(5)}
+    a = {**easy, **{f"hard{i}": [False] * 5 for i in range(3)}}
+    c = {**a, "hard0": [None] * 5, "hard1": [None] * 5}
+    s = _summarized(A=a, C=c)["summary"]
+    assert s["arms"]["A"]["accuracy"] == 5 / 8 and s["arms"]["C"]["accuracy"] == pytest.approx(5 / 6)
+    assert s["healthy"] is False and "pairs" not in s
+
+
+def test_a_question_one_arm_did_not_run_is_neither_fixed_nor_broke():
+    full = {f"Q{i}": [True] for i in range(20)}
+    pairs = _summarized(A={**full, "Q3": [None]}, B=full, C={**full, "Q5": [False]})["summary"]["pairs"]
+    assert pairs["C-A"]["n"] == 19 and pairs["C-B"]["n"] == 20
+    assert pairs["C-A"]["fixed"] == [] and pairs["C-A"]["broke"] == ["Q5"]
+    assert pairs["B-A"]["fixed"] == pairs["B-A"]["broke"] == []
+
+
+QUESTION_SET = ('{"items": [{"id": "Q1", "q": "订单总数是多少", "gold_sql": "SELECT 1 AS n", "gold": 1}, '
+                '{"id": "Q2", "q": "客户总数是多少", "gold_sql": "SELECT 1 AS n", "gold": 1}]}')
+QUESTION_SET_SHA256 = "449813b53f0d8136b553ec79aab1dfbf1bc975a33522d477cbb9ee56224495fd"      # 由 shasum -a 256 算出
+
+
+@pytest.fixture
+def evaluated(monkeypatch, tmp_path):
+    """用临时题集跑一轮评测。engines: {引擎名: (模型标识, 应答函数)},不调用真实模型。"""
+    import server
+    (tmp_path / "set.json").write_text(QUESTION_SET, encoding="utf-8")
+    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "set.json"))
+    monkeypatch.setattr(server, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
+    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
+    monkeypatch.setattr(server, "_validate_sql_ontology", lambda *a: (True, ""))
+    monkeypatch.setattr(server, "_measure_problem", lambda *a: "")
+    monkeypatch.setattr(server, "_task_model", lambda task: None)
+    for name, text in (("_ctx_naive", "上下文甲"), ("_ctx_graph", "上下文乙"), ("build_context", "上下文丙")):
+        monkeypatch.setattr(server, name, lambda *a, text=text: text)
+    monkeypatch.setenv("DATAMIND_LLM_KEY", "not-a-real-key")
+
+    def run(engines, **kw):
+        rts = {name: SimpleNamespace(name=name, model=model, run_turn=turn) for name, (model, turn) in engines.items()}
+        monkeypatch.setitem(sys.modules, "agent_runtime", SimpleNamespace(available=lambda: list(rts), get_runtime=rts.get))
+        monkeypatch.setattr(server, "_drv_order", lambda: list(rts))
+        server._run_eval(**kw)
+        return tmp_path / "eval.json", tmp_path / "eval.json.incomplete"
+    return run
+
+
+def _answer(sid, prompt, **kw):
+    return True, '{"sql": "SELECT 1 AS n"}'
+
+
+def test_every_run_keeps_a_ledger_of_its_inputs_without_secrets_questions_or_sql(evaluated):
+    import server
+    saved, partial = evaluated({"openai": ("model-default", _answer)}, repeats=2)
+    ledger = json.loads(saved.read_text(encoding="utf-8"))["ledger"]
+    assert set(ledger) == {"started_at", "finished_at", "models", "graph", "question_set_sha256", "repeats"}
+    assert ledger["models"] == dict.fromkeys("ABC", "model-default") and ledger["repeats"] == 2
+    assert ledger["question_set_sha256"] == QUESTION_SET_SHA256
+    assert ledger["graph"] == {"key": server._active_graph_key(),
+                               "model_version": server.metric_contract.model_version(server._active_ir())}
+    assert ledger["started_at"] <= ledger["finished_at"] and not partial.exists()
+    text = json.dumps(ledger, ensure_ascii=False)
+    assert not [x for x in ("not-a-real-key", "总数", "SELECT", "上下文") if x in text]
+    saved, _ = evaluated({"openai": ("model-default", _answer)}, model="model-asked")
+    assert json.loads(saved.read_text(encoding="utf-8"))["ledger"]["models"] == dict.fromkeys("ABC", "model-asked")
+
+
+def test_the_ledger_names_every_model_that_answered_an_arm(evaluated):
+    """首选引擎在 C 组的一道题上失败、改由另一个引擎作答:只有这一组混用了两个模型。"""
+    def first(sid, prompt, **kw):
+        if "上下文丙" in prompt and "订单" in prompt:
+            raise TimeoutError
+        return _answer(sid, prompt)
+    saved, _ = evaluated({"openai": ("model-one", first), "other": ("model-two", _answer)})
+    assert json.loads(saved.read_text(encoding="utf-8"))["ledger"]["models"] == {
+        "A": "model-one", "B": "model-one", "C": "model-one、model-two"}
+
+
+def test_an_unfinished_run_also_keeps_its_ledger_and_the_share_of_each_arm(evaluated):
+    import server
+    checkpoints = []
+
+    def turn(sid, prompt, **kw):
+        partial = server.Path(server._eval_result_file() + ".incomplete")
+        if partial.exists():
+            checkpoints.append(json.loads(partial.read_text(encoding="utf-8"))["ledger"]["finished_at"])
+        return (False, "") if "上下文丙" in prompt else _answer(sid, prompt)
+    saved, partial = evaluated({"openai": ("model-default", turn)})
+    report = json.loads(partial.read_text(encoding="utf-8"))
+    assert not saved.exists() and "summary" not in report
+    assert report["health"]["healthy"] is False and report["health"]["not_run_share"] == {"A": 0.0, "B": 0.0, "C": 1.0}
+    assert checkpoints and set(checkpoints) == {None} and report["ledger"]["finished_at"]
+    assert report["ledger"]["models"]["C"] == "(引擎缺省)"                      # 没有一次作答:记所选的设置
+
+
+def test_the_job_message_says_when_a_finished_run_must_not_be_quoted(evaluated, monkeypatch):
+    import server
+    monkeypatch.setattr(server, "EVAL_NOT_RUN_TOLERANCE", 0.5)                  # 总数闸放行,只看按组的检查
+    saved, _ = evaluated({"openai": ("m", lambda sid, prompt, **kw:
+                                     (False, "") if "上下文丙" in prompt else _answer(sid, prompt))})
+    assert json.loads(saved.read_text(encoding="utf-8"))["summary"]["healthy"] is False
+    assert "本次结果不可引用" in server.EVAL_JOB["progress"]
+
+
+def test_ledger_values_are_empty_when_there_is_no_question_file_or_graph(evaluated, monkeypatch, tmp_path):
+    import server
+    monkeypatch.setattr(server, "_active_graph_key", lambda path=None: "")
+    saved, _ = evaluated({"openai": ("m", _answer)})
+    assert json.loads(saved.read_text(encoding="utf-8"))["ledger"]["graph"] == {"key": None, "model_version": None}
+    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "missing.json"))
+    assert server._eval_set_sha256() is None
+    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "set.json"))
+    assert server._eval_set_sha256() == QUESTION_SET_SHA256
+    monkeypatch.setattr(server, "_active_source", lambda: {"id": "other"})       # 外部数据源的题目按表生成,没有题集文件
+    monkeypatch.setattr(server.database_scope, "same_path", lambda a, b: False)
+    assert server._eval_set_sha256() is None
+
+
+@pytest.mark.parametrize("name,own,asked,expected", [
+    ("openai", "own", "asked", "asked"),
+    ("openai", "own", None, "own"),
+    ("openai", "own", "claude-x", "own"),                 # 指定的模型不适用于该引擎:实际用的是引擎自己的
+    ("hermes", None, None, "from-env"),
+    ("openclaw", None, None, "(引擎缺省)"),
+])
+def test_the_recorded_model_is_the_one_the_engine_used(monkeypatch, name, own, asked, expected):
+    import server
+    monkeypatch.setenv("HERMES_MODEL", "from-env")
+    monkeypatch.delenv("OPENCLAW_MODEL", raising=False)
+    assert server._eval_model_id(SimpleNamespace(name=name, model=own), asked) == expected

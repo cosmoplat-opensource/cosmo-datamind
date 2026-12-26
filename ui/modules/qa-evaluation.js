@@ -152,6 +152,9 @@ function qeRender(d){
  const pp=v=>(v>=0?'+':'')+(v*100).toFixed(1);
  const groups={A:'表结构',B:'图谱增强',C:'本体约束'};
  const repeats=d.repeats||1;
+ // 只有服务端明确标为不可引用时才提示;旧记录没有这个字段,照旧显示。
+ const unfit=d.summary?.healthy===false;
+ const note=(d.incomplete?d.health?.note:unfit?d.summary.note:'')||'';
  kpis.innerHTML=Object.entries(groups).map(([k,title])=>{
   const a=d.arms?.[k]||{},s=d.summary?.arms?.[k]||{};
   const all=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
@@ -165,19 +168,23 @@ function qeRender(d){
   // 先对每题的各次运行求平均，再按题求平均。不要用四舍五入后的题数计算比例。
   const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true)).length/list.length,0);
   const score=!scoredN?'—':repeats===1?`${match}/${scoredN}`:pct(match/scoredN);
-  return `<div class="kpi"><div class="n" style="color:#1d5286">${score}</div>
+  return `<div class="kpi"><div class="n" style="color:${unfit?'#a44305':'#1d5286'}">${score}</div>
    <div class="l">${k} 组 · ${title} · ${scoped?'答案与取数范围均相符':'符合题设'}<br>
    符合题设 ${pct(s.accuracy)} · 结果集一致 ${pct(s.strict)}<br>
    参考表列覆盖率 ${pct(s.ceiling)} · 覆盖时答对 ${pct(s.accuracy_given_ceiling)}<br>
-   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}</div></div>`;
+   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}${unfit?'<br><b>本次结果不可引用</b>':''}</div></div>`;
  }).join('');
- const pairs=n<2||d.incomplete?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<span style="margin-right:14px">${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）</span>`).join('');
+ const named=ids=>ids.length+' 题'+(ids.length?'（'+ids.map(esc).join('、')+'）':'');
+ const changes=v=>v.fixed&&v.broke?` · 变好 ${named(v.fixed)} · 变坏 ${named(v.broke)}`:'';
+ const compared=Object.values(d.summary?.pairs||{}).some(v=>v.fixed&&v.broke);
+ const pairs=n<2||d.incomplete?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<div>${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）${changes(v)}</div>`).join('');
  const method=d.model==='offline'?'固定 SQL 测试（未调用模型）':d.model||'未记录';
  body.innerHTML=`<div class="muted" style="font-size:13px;margin-bottom:6px">题集　${d.dataset_type==='source_count_smoke'?'当前库简单计数检查':'业务参考题集'} · 运行方式　${esc(method)} · 每题 ${esc(repeats)} 次 · ${esc(d.ts||'')}</div>`
   +(d.incomplete?'<p role="status">本轮评测未完成，仅列出逐题记录，不计入成绩。</p>':'')
-  +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>　${pairs}</div>`:'')
+  +(note?`<p role="status"><b>${esc(note)}</b></p>`:'')
+  +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>${pairs}${compared?'<div class="muted">变好、变坏按题判断：重复运行中过半数符合题设，才算这道题答对。</div>':''}</div>`:'')
   +'<div class="muted" style="font-size:13px;margin-bottom:8px">答案按题设的数值容差或文本规则判断。取数范围按参考查询的结构核对，等价写法也可能提示差异。</div>'
   +'<table style="table-layout:fixed"><tr><th>题目</th><th>参考答案</th><th>A 表结构</th><th>B 图谱增强</th><th>C 本体约束</th></tr>'
-  +d.items.map(it=>`<tr><td>${esc(it.q)}</td><td><code>${esc(String(it.gold??'—'))}</code></td>`+
+  +d.items.map(it=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}</td><td><code>${esc(String(it.gold??'—'))}</code></td>`+
    Object.keys(groups).map(k=>qeCell(it.arms?.[k]||{})).join('')+'</tr>').join('')+'</table>';
 }
