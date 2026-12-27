@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import re
 
+import sql_stats
+
 __all__ = ["ParseError", "analyze"]
 
 
@@ -36,7 +38,7 @@ _SET_OPS = {"union", "intersect", "except"}
 _CLAUSES = ("from", "where", "group", "having", "window", "order", "limit")
 _JOIN_WORDS = {"join", "left", "right", "full", "inner", "outer", "cross", "natural"}
 _NOT_ALIAS = _JOIN_WORDS | set(_CLAUSES) | _SET_OPS | {"on", "using", "indexed", "not", "as", "select", "with", "values"}
-_AGGREGATES = {"sum", "avg", "count", "total"}
+_AGGREGATES = {"sum", "avg", "count", "total", *(n.lower() for n in sql_stats.NAMES)}
 _QUERY_START = {"select", "with", "values"}
 
 

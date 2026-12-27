@@ -182,6 +182,11 @@ def _check(con, ta, ca, tb, cb):
     if hit < min(MIN_MATCHED, n) or n < 1:
         return {"ok": False, "reason": f"{child}.{ccol} 只有 {hit} 个取值能在 {parent}.{pcol} 中找到"}
     if rate < MIN_CONTAINMENT:
+        # DR-231 两侧各自唯一、名称相关,又有足够多的取值能对上:是同一套编码各自收录了一部分,一对一,不会重复计数
+        if (ua and ub and rate >= SAME_NAME_OVERLAP and hit >= MIN_DOMAIN and (name_related(ccol, parent, pcol) or name_related(pcol, child, ccol))
+                and not _dense_small_ints(con, parent, pcol) and not _dense_small_ints(con, child, ccol)):
+            return {"ok": True, "how": "one_to_one", "child": (child, ccol), "parent": (parent, pcol),
+                    "containment": round(rate, 3), "matched": hit}
         return {"ok": False, "reason": f"{child}.{ccol} 的取值只有 {rate:.0%} 能在 {parent}.{pcol} 中找到"}
     if ka == "number" and _dense_small_ints(con, parent, pcol) and not name_related(ccol, parent, pcol):
         return {"ok": False, "reason": (f"{parent}.{pcol} 是从小整数起的连续编号,{child}.{ccol} 的取值落在其中"
@@ -329,7 +334,7 @@ def _same_domain(con, ta, ca, tb, cb):
 
 
 def _points_to(res, hub):
-    return bool(res.get("ok")) and tuple(x.lower() for x in res["parent"]) == hub
+    return bool(res.get("ok")) and res["how"] != "one_to_one" and tuple(x.lower() for x in res["parent"]) == hub
 
 
 def sql_pairs(parsed):
@@ -416,9 +421,26 @@ def describe(entries):
         if e["how"] == "declared_repeated":
             parts.append(f"{e['child']} 与 {e['parent']}(库里声明的外键,被引用的列有重复值,按多对多处理)")
             continue
+        if e["how"] == "one_to_one":
+            parts.append(f"{e['child']} 与 {e['parent']}(两侧各自唯一,{e['containment']:.0%} 的取值能对上,其余不会出现在结果里)")
+            continue
         how = "库里声明的外键" if e["how"] == "declared_fk" else f"取值包含 {e.get('containment', 0):.0%}、父键唯一"
         parts.append(f"{e['child']} → {e['parent']}({how})")
     return "运行时核验的连接 · " + ";".join(parts) + "。该连接未经评审,已登记为候选关系"
+
+
+def partial_note(entries, sqls, english=False):
+    """答案里写明只有一部分取值能对上的连接。只写最终查询里两张表都用到的。"""
+    parts = []
+    for e in entries:
+        tables = [e[k].rsplit(".", 1)[0] for k in ("child", "parent")]
+        if any(all(re.search(r"(?<![A-Za-z0-9_])" + re.escape(t) + r"(?![A-Za-z0-9_])", s or "", re.I) for t in tables) for s in sqls):
+            parts.append(f"{e['containment']:.0%} of the distinct values in {e['child']} match {e['parent']}" if english
+                         else f"{e['child']} 的不同取值有 {e['containment']:.0%} 能在 {e['parent']} 中对上")
+    if not parts:
+        return ""
+    return ("[Join coverage] " + "; ".join(parts) + ". Rows without a match may be missing from the result." if english
+            else "【关联范围】" + "；".join(parts) + "。对不上的记录可能不在结果里。")
 
 
 def log_candidates(entries, graphs, workdir):

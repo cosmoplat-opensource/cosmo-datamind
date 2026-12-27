@@ -54,6 +54,8 @@ import output_columns
 import join_lineage
 import runtime_join  # DR-217:连接键运行时核验
 from data_catalog import qi
+import sql_stats
+import srv_context
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
@@ -61,6 +63,7 @@ import text_numbers  # DR-224:存成文本的数值
 import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结果逐个核对过滤条件、最接近的名称
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
+import fanout_proof
 import llm_json      # DR-058:LLM 回复 JSON 抽取与提议形状校验的集中定义
 
 class _QAHost:
@@ -1906,6 +1909,15 @@ def _qa_mark_coverage(resp):
     return resp
 
 
+def _qa_mark_method(resp, english=False):
+    """答案用到标准差、方差,或只有一部分取值能对上的连接时,在正文末尾写明口径和覆盖范围(DR-231)。"""
+    sqls = [str(r.get("sql")) for r in resp.get("results") or [] if isinstance(r, dict) and r.get("sql")]
+    joins = [e for s in resp.get("steps") or [] if isinstance(s, dict) for e in s.get("partial") or []]
+    notes = [n for n in (sql_stats.note(sqls, _source_dialect(_qa_db()), english), runtime_join.partial_note(joins, sqls, english)) if n]
+    if notes:
+        resp["narrative"] = "\n\n".join([str(resp.get("narrative") or "").rstrip(), *notes]).lstrip()
+
+
 def _coverage_step(partial):
     """用到没有取全的表不是执行失败,界面按提示展示;核对不了才算失败。"""
     return {"step": "data_coverage", "ok": partial is not None,
@@ -1960,6 +1972,7 @@ def _qa_attach_record(resp, question, keys):
         resp["answer_record"] = rec
     except Exception:            # noqa: BLE001 —— 记录是附加信息,不能让答案失败
         pass
+    _qa_mark_method(resp, question_text.is_english(question))
     return _qa_mark_coverage(resp)           # 在数值核对之后:说明里的行数不是查询结果,不参与核对
 
 
@@ -3048,6 +3061,18 @@ _COMMA_TABLE = re.compile(r"\s*,\s*(up\.)?(%s)(?:\s+(?:as\s+)?(%s))?" % (_SQL_ID
 _ON_BEFORE = re.compile(r"\bon\s*\(?\s*$", re.I)
 
 
+def _no_repeats(sql, alias=None):
+    """在当前数据上核对被汇总的行是否重复。连接的权限与执行查询时相同;核对不了按可能重复处理。"""
+    if not sql_is_readonly(sql):
+        return False
+    try:
+        with closing(ro_connect(_qa_db())) as con:
+            con.set_authorizer(_query_authorizer())
+            return fanout_proof.no_repeats(con, sql, alias)
+    except (sqlite3.Error, OSError):
+        return False
+
+
 def _validate_sql_ontology(sql, ir, strict=False):
     """A2 本体约束拦截:SQL 执行前对照本体校验,不符合本体约束的查询直接拦下。
     ① 表白名单:FROM/JOIN 的表必须在本体/数据目录/上传库(up.)/CTE 内 —— 拦臆造表名;
@@ -3246,6 +3271,12 @@ def _validate_sql_ontology(sql, ir, strict=False):
     #    同一张父表下同时关联两张子表(或两张子表按共同的键直接关联),子表的行互相放大。
     #    DR-131 按查询块判断:子查询、CTE 各看各的连接;EXISTS / IN 子查询里的等式不产生重复行。
     #    聚合的内容同时用到两张表的列时(子表数量 × 父表单价、按父表状态做条件求和),行粒度仍是子表,不拦。
+    proof: dict = {}
+
+    def no_repeats(name=None):                   # DR-231 要拦之前在当前数据上数一遍;同一个别名只数一次
+        if name not in proof:
+            proof[name] = _no_repeats(sql, name)
+        return proof[name]
     owners_of: dict = {}                         # 查询块 → {只属于其中一张表的列: 那张表}
     grouped = {core["id"]: set(core["group"]) for core in parsed["cores"]} if parsed else {}
     def one_row_per_group(blk, al, table):       # 按这张表的唯一键分组:每组只含它的一行,不会让对方的行在组内重复
@@ -3271,6 +3302,8 @@ def _validate_sql_ontology(sql, ir, strict=False):
         if args == "*":
             if fn == "count" and len(multiplied) > 1:
                 t, other, p, m2m = sorted(multiplied.values())[0]
+                if no_repeats():
+                    continue
                 return False, (f"扇出风险:COUNT(*) 数的是 {t} 与 {other} 两张表的行两两组合的个数,"
                                f"不是任何一张表的行数(已拦截);要数哪张表就写 COUNT(DISTINCT 那张表的主键)")
             continue
@@ -3292,13 +3325,13 @@ def _validate_sql_ontology(sql, ir, strict=False):
         qual, col = quals[0]
         shown = args if len(args) <= 60 else args[:57] + "..."
         for parent, aliases in jp.items():
-            if qual in aliases:
+            if qual in aliases and not no_repeats(qual):
                 # COUNT(DISTINCT 列) 只能替代计数;SUM/AVG 改成它就成了「不同取值有几个」,意思全变了
                 alt = f",或改用 COUNT(DISTINCT {qual}.{col})" if fn.lower() == "count" else ""
                 return False, (f"扇出风险:{fn.upper()}({shown}) 聚合的是 1:N JOIN 父侧表 {parent} 的列 {col},"
                                f"结果会按子表行数放大(已拦截);请先在子表按 {parent} 的键聚合再 JOIN" + alt)
         hit = multiplied.get(qual)
-        if hit:
+        if hit and not no_repeats(qual):
             t, other, p, m2m = hit
             how = (f"{t} 与 {other} 按共同的键直接关联是多对多" if m2m
                    else f"{t} 与 {other} 都关联到 {p} 的同一行,{t} 的每一行会按 {other} 的行数重复")
@@ -3314,7 +3347,7 @@ def _validate_sql_ontology(sql, ir, strict=False):
                                                                                             companions, _table_cols)),
                                               redundant=lambda pair: runtime_join.enabled() and bool(
                                                   runtime_join.check_pair(_qa_db(), *pair).get("ok")),
-                                              columns=_table_cols)
+                                              columns=_table_cols, no_repeats=no_repeats)
         if problem:
             return False, problem
     return True, ""
@@ -3379,7 +3412,7 @@ def _derived_table_aliases(sql):
 def _aggregate_calls(sql):
     """语句里的 SUM / AVG / COUNT 调用 → [(函数名, 括号里的内容, 在语句里的位置)],括号按配对取。"""
     out = []
-    for m in re.finditer(r"\b(sum|avg|count)\s*\(", sql, re.I):
+    for m in re.finditer(r"\b(sum|avg|count|%s)\s*\(" % "|".join(sql_stats.NAMES), sql, re.I):
         depth, i = 1, m.end()
         while i < len(sql) and depth:
             depth += {"(": 1, ")": -1}.get(sql[i], 0)
@@ -3900,7 +3933,7 @@ def agent_sql_plan(question, context, steps, probe_runner=None):
     _variant = _PLAN_VARIANT.get()
     if _variant == "decompose":
         prompt += "\n先在 note 中逐项写出:需要的表与列、筛选条件(含库中的实际取值)、聚合方式与返回的列,再写 SQL。"
-    prompt += _UNAVAILABLE_RULE
+    prompt += sql_stats.guidance(question, _source_dialect(_qa_db())) + _UNAVAILABLE_RULE
     if probe_runner is None:
         return _plan_once(prompt, steps)
     prompt += _PROBE_RULE
@@ -7897,7 +7930,8 @@ class _PlanReview:
         steps.append({"step": "ontology_gate", "ok": True, "info": "查询通过本体校验"})
         checked_joins = runtime_join.recorded()
         if checked_joins:
-            steps.append({"step": "runtime_join", "ok": True, "info": runtime_join.describe(checked_joins)})
+            partial = [e for e in checked_joins if e["how"] == "one_to_one"]
+            steps.append({"step": "runtime_join", "ok": True, "info": runtime_join.describe(checked_joins), **({"partial": partial} if partial else {})})
             runtime_join.log_candidates(checked_joins, [self.graph], str(WORK))
         if self.requirements:
             gaps = qa_submit_checks.unmet(self.requirements, sql)
@@ -9710,6 +9744,18 @@ def _load_conns():
     v = _load_json(_BUILD_CONN_F)
     return v if isinstance(v, list) else []
 
+def _source_dialect(path):
+    """这个库文件里的数据来自哪种数据库:登记数据源时写明,或由只读抽样记下;不清楚时为空。"""
+    sig = _stat_sig(_BUILD_CONN_F)
+    if _DIALECTS.get("sig") != sig:
+        _DIALECTS.update(sig=sig, by={os.path.realpath(c["path"]): c["dialect"] for c in _load_conns() if c.get("path") and c.get("dialect")})
+    return _DIALECTS["by"].get(os.path.realpath(path), "") if path else ""
+
+
+_DIALECTS: dict = {}
+srv_context.SOURCE_DIALECT = _source_dialect
+
+
 def _conns_for_write():
     # 登记、删除、更新连接等读后写回的路径使用:清单读不出时报错中止,不拿空列表覆盖
     return _for_write(_BUILD_CONN_F, "数据源连接清单", list, _load_conns)
@@ -9871,6 +9917,10 @@ def build_connect():
         path = os.path.realpath(path)
         if not _sqlite_tables(path): return jsonify({"error": "该文件无可读表(非 SQLite?)"}), 400
         conn["path"], conn["resolved"] = path, True
+        dialect = str(body.get("dialect") or "").strip().lower()      # 文件从别的数据库导出时写明来源,同名函数按它的口径计算
+        if dialect and dialect not in sql_stats.DIALECTS:
+            return jsonify({"error": "不认识的来源数据库，可选 " + "、".join(sorted(sql_stats.DIALECTS))}), 400
+        if dialect: conn["dialect"] = dialect
     elif kind == "api":                          # C8 API 型数据源:REST 端点 → 取数物化进上传库(up.api_*)
         url = (body.get("url") or "").strip()
         if not re.match(r"^https?://", url): return jsonify({"error": "API 地址须以 http(s):// 开头"}), 400
@@ -9898,6 +9948,9 @@ def build_connect():
         conns = _conns_for_write()
         dup = next((c for c in conns if _same_source(c)), None)
         if dup:
+            if conn.get("dialect") and conn["dialect"] != dup.get("dialect"):
+                dup["dialect"] = conn["dialect"]
+                _atomic_json(_BUILD_CONN_F, conns)
             return jsonify({"ok": True, "conn": _mask_conn(dup), "deduped": True})
         # 已满时拒绝新登记,不悄悄挤掉最早的连接:已登记成功的数据源不能在下一次登记后消失
         if len(conns) >= MAX_CONNS:
@@ -9993,6 +10046,8 @@ def build_connect_sample():
                 cl.insert(0, cur)
             cur.update(name=name, sampled_from=ids, sampled_at=time.strftime("%Y-%m-%d %H:%M"),
                        sample_stats={k: total[k] for k in ("tables", "rows", "incomplete")})
+            kinds = {_ext_kind(c) for c in conns}
+            cur.update(dialect=kinds.pop() if len(kinds) == 1 else "")      # 来自几种数据库时口径不一,不指定
             _atomic_json(_BUILD_CONN_F, cl)
         return cur
 
