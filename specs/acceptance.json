@@ -6133,6 +6133,108 @@
       ]
     },
     {
+      "id": "GATE-DATA-01",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "重复计数检查要拦下查询时，被点名的表在当前数据上没有因连接而重复，就放行。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_a_total_whose_rows_do_not_repeat_in_the_data_passes",
+        "tests/unit/test_evidence_based_gate_dr231.py::test_the_proof_covers_derived_tables_and_gives_up_in_time"
+      ]
+    },
+    {
+      "id": "GATE-DATA-02",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "被汇总的行确实重复时仍然拦下，标准差、方差与合计、平均、计数同样检查。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_a_total_whose_rows_really_repeat_is_still_blocked"
+      ]
+    },
+    {
+      "id": "GATE-DATA-03",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "超时、写法不支持或没有数据时，不当作没有重复。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_what_cannot_be_counted_is_not_taken_as_proof",
+        "tests/unit/test_evidence_based_gate_dr231.py::test_the_proof_covers_derived_tables_and_gives_up_in_time"
+      ]
+    },
+    {
+      "id": "GATE-DATA-04",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "只核对被点名的表，别的查询块对另一张表的取数不影响它。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_only_the_input_named_by_the_check_is_counted"
+      ]
+    },
+    {
+      "id": "JOIN-PART-01",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "两侧键各自唯一、名称相关且足够多取值能对上时可以关联，答案写明能对上的比例。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_codes_unique_on_both_sides_may_join_when_enough_of_them_match"
+      ]
+    },
+    {
+      "id": "JOIN-PART-02",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "对得上的取值太少或名称无关时不作为连接键，也不用来推断共同的父表。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_a_small_or_unrelated_overlap_is_not_a_join_key"
+      ]
+    },
+    {
+      "id": "STATS-01",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "不带后缀的标准差、方差函数按数据来源的口径计算，来源不明时按样本口径；带 _POP、_SAMP 的口径固定。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_plain_names_follow_the_source_database",
+        "tests/unit/test_evidence_based_gate_dr231.py::test_moving_windows_match_a_direct_calculation"
+      ]
+    },
+    {
+      "id": "STATS-02",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "只有问题问到标准差、方差时才在规划提示里说明这些函数。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_guidance_is_added_only_when_the_question_asks_for_spread"
+      ]
+    },
+    {
+      "id": "STATS-03",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "答案写明标准差、方差实际用的口径。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_the_answer_says_which_formula_was_used"
+      ]
+    },
+    {
+      "id": "STATS-04",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "去掉多余输出列时不改变方差的口径。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_trimming_columns_does_not_change_the_formula"
+      ]
+    },
+    {
+      "id": "STATS-05",
+      "decision": "DR-231",
+      "status": "implemented",
+      "criterion": "登记数据源时可以写明来源数据库，不认识的名称被拒绝。",
+      "tests": [
+        "tests/unit/test_evidence_based_gate_dr231.py::test_the_source_database_is_recorded_with_the_connection"
+      ]
+    },
+    {
       "id": "EMPTY-RECHECK-01",
       "decision": "DR-224",
       "status": "implemented",

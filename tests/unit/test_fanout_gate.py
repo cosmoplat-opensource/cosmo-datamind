@@ -107,7 +107,7 @@ def test_an_expression_over_a_parent_column_is_also_blocked():
 
 
 def test_an_unqualified_column_is_attributed_when_only_one_table_has_it(make_sqlite, monkeypatch):
-    db = make_sqlite({"fact_sales_order": ("order_no TEXT, cust_id TEXT, amount REAL", [("S1", "C1", 10.0)]),
+    db = make_sqlite({"fact_sales_order": ("order_no TEXT, cust_id TEXT, amount REAL", [("S1", "C1", 10.0), ("S2", "C1", 20.0)]),
                       "dim_customer": ("cust_id TEXT PRIMARY KEY, credit_limit REAL", [("C1", 500.0)])})
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     ok, why = _v("SELECT SUM(credit_limit) FROM fact_sales_order o JOIN dim_customer c ON o.cust_id = c.cust_id")

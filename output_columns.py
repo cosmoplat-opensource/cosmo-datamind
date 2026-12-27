@@ -8,6 +8,8 @@ from __future__ import annotations
 import sqlglot
 from sqlglot import exp
 
+import sql_stats
+
 
 def outputs(sql: str) -> list:
     """最外层输出的列 → [(名称, 表达式文本)];有 SELECT *、重名列、集合运算或解析失败时返回空列表。"""
@@ -62,7 +64,8 @@ def keep(sql: str, cols: list, wanted) -> str:
                 for part in later if part is not None for c in part.find_all(exp.Column))
     numbered = any(isinstance(x, exp.Literal) for k in ("order", "group") if tree.args.get(k) is not None
                    for e in tree.args[k].expressions for x in [e.this if isinstance(e, exp.Ordered) else e])
-    if tree.args.get("distinct") or named or numbered:      # 删列会改变去重范围或让排序、分组失去依据:在外面再取一次
+    # 样本方差经解析再写出会变成不带后缀的 VARIANCE,口径可能随之改变,同样保留原文
+    if tree.args.get("distinct") or named or numbered or sql_stats.used(sql) & {"VAR_SAMP", "VARIANCE_SAMP"}:      # 删列会改变去重范围或让排序、分组失去依据:在外面再取一次
         names = ", ".join(exp.to_identifier(cols[i - 1][0], quoted=True).sql(dialect="sqlite") for i in left)
         return f"SELECT {names} FROM ({sql.strip().rstrip(';')})"
     tree.set("expressions", [tree.expressions[i - 1] for i in left])

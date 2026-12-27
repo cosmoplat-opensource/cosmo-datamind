@@ -8,6 +8,7 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import traverse_scope, Scope
 
+import fanout_proof
 import metric_contract
 from governance_model import GovernanceInputError
 
@@ -352,18 +353,18 @@ def _measure_columns(expr):
 
 def _totals(node):
     """Whether this query block computes a total that repeated rows would change."""
-    return any(agg.find_ancestor(exp.Select) is node and not isinstance(agg.this, exp.Distinct)
-               for agg in node.find_all(exp.Sum, exp.Avg, exp.Count))
+    return any(agg.find_ancestor(exp.Select) is node and not fanout_proof.distinct(agg)
+               for agg in fanout_proof.aggregates(node))
 
 
-def _fanout_problem(node, parents):
-    for agg in node.find_all(exp.Sum, exp.Avg, exp.Count):
-        if agg.find_ancestor(exp.Select) is not node or isinstance(agg.this, exp.Distinct):
+def _fanout_problem(node, parents, no_repeats=None):
+    for agg in fanout_proof.aggregates(node):
+        if agg.find_ancestor(exp.Select) is not node or fanout_proof.distinct(agg):
             continue
-        columns = list(_measure_columns(agg.this))
+        columns = list(_measure_columns(agg.this if isinstance(agg.this, exp.Expression) else agg.expressions[0]))
         for c in columns:
             parent = parents.get(c.table.lower())
-            if not parent:
+            if not parent or (no_repeats is not None and no_repeats(c.table.lower())):
                 continue
             # An order quantity times a customer rate is an order-level value.
             product = c.find_ancestor(exp.Mul)
@@ -402,13 +403,14 @@ def relation_keys(child, parent, evidence):
 
 
 def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unverifiable=None, verify=None,
-                 single=None, columns=None, redundant=None):
+                 single=None, columns=None, redundant=None, no_repeats=None):
     """Each physical JOIN must bind to earlier inputs via an evidenced key, including USING.
     ``unverifiable(table)`` marks inputs that can never carry relation evidence (uploaded tables in
     compatibility mode): a join touching one still needs an explicit key, but not an evidenced one.
     ``single(table, column)`` tells whether a column is declared unique: such a join is one-to-one
     and does not repeat the other row. ``columns(table)`` lists a table's columns, to expand ``*``.
     ``redundant(pair)`` tells whether this column alone already identifies the row of a composite key.
+    ``no_repeats(alias)`` counts on the data whether that input's totalled rows really repeat (DR-231).
 
     DR-221: keys are traced to their base columns through any nesting of subqueries, CTEs and unions, and
     whether a join repeats rows is derived from what each input is unique on (see join_lineage)."""
@@ -532,7 +534,7 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"
                 seen.add(right)
                 stuck = 0
-            problem = _fanout_problem(node, repeated)
+            problem = _fanout_problem(node, repeated, no_repeats)
             if problem:
                 return problem
     except (SqlglotError, ValueError, RecursionError, KeyError, IndexError):
@@ -611,6 +613,8 @@ def _calibers(tree, line):
         exp.Min: "取最小值",
         exp.Avg: "求平均值",
         exp.Count: "计数",
+        exp.Stddev: "求标准差",
+        exp.Variance: "求方差",
     }
     result = {}
     conditions = " · ".join(line["conditions_sql"])
