@@ -38,6 +38,173 @@ function fixture(files, extra = {}) {
 }
 
 const cases = {
+  async agent_studio_duplicate_creates_independent_unsaved_draft() {
+    const orig = {
+      id: 'agent_orig01', name: '销售助手', description: '跟进线索', graph: 'g2',
+      tools: ['search_concept', 'check_sql'],
+      knowledge: {docs: ['policy.md'], ontology: false},
+      guardrails: {actions: 'off', sql_check: false, certified_only: true},
+      instructions: '先给结论', created: '2026-01-01 00:00:00', updated: '2026-01-02 00:00:00',
+    };
+    const opts = {
+      graphs: [{id: 'g1', name: 'G1'}, {id: 'g2', name: 'G2'}],
+      docs: ['policy.md', 'extra.md'],
+      tools: [
+        {name: 'search_concept', cn: '检索概念', kind: 'read', default: true},
+        {name: 'check_sql', cn: '检查 SQL', kind: 'read', default: true},
+        {name: 'invoke_action', cn: '发起动作', kind: 'write', default: false},
+      ],
+    };
+    const requests = [];
+    const plain = v => JSON.parse(JSON.stringify(v));
+    let saveReply = null;
+    let resolveOrigHarness = null;
+    const savedCopy = {
+      id: 'agent_copy02', name: '销售助手（副本）', description: '实时修改说明', graph: 'g2',
+      tools: ['search_concept', 'check_sql'], knowledge: {docs: ['policy.md'], ontology: false},
+      guardrails: {actions: 'off', sql_check: false, certified_only: true}, instructions: '实时修改要求',
+    };
+    const f = fixture(['ui/modules/agent-studio.js'], {
+      jsAttr: s => JSON.stringify(String(s)),
+      location: {href: ''},
+      document: {
+        querySelector: s => (s === 'input[name=as_act]:checked' ? {value: f.run('AS_STATE.cur.guardrails.actions')} : f.$(s)),
+        querySelectorAll: s => {
+          const cur = f.run('AS_STATE.cur');
+          if (s === 'input[name=as_tool]:checked') return cur.tools.map(v => ({value: v}));
+          if (s === 'input[name=as_doc]:checked') return cur.knowledge.docs.map(v => ({value: v}));
+          return [];
+        },
+      },
+    });
+    const syncDom = () => {
+      const cur = f.run('AS_STATE.cur');
+      f.$('#as_name').value = cur.name;
+      f.$('#as_desc').value = cur.description;
+      f.$('#as_graph').value = cur.graph;
+      f.$('#as_kont').checked = cur.knowledge.ontology;
+      f.$('#as_sql').checked = cur.guardrails.sql_check;
+      f.$('#as_instr').value = cur.instructions;
+    };
+    const assertDupButton = (html, exportLabel, dupLabel) => {
+      const dupMatch = html.match(/<button\b[^>]*onclick="asDuplicate\(\)"[^>]*>([^<]+)<\/button>/);
+      const expPos = html.indexOf(`>${exportLabel}</button>`);
+      assert.ok(dupMatch && expPos >= 0, 'Duplicate and Export buttons should be rendered');
+      assert.ok(dupMatch[0].includes('type="button"') && dupMatch[0].includes('class="ghost"'));
+      assert.equal(dupMatch[1], dupLabel);
+      assert.ok(dupMatch.index > expPos, 'Duplicate should sit beside Export package');
+    };
+    f.state.replies['/api/studio/agents/agent_orig01/harness'] = () => new Promise(r => { resolveOrigHarness = r; });
+    f.state.replies['/api/studio/agents/agent_copy02/harness'] = {claude_command: 'claude mcp add copy', mcp_min_version: '1.0.0', prompt: 'P2', mcp_config: {}};
+    f.state.replies['/api/studio/agents'] = (url, reqOpts) => {
+      requests.push({url, method: (reqOpts && reqOpts.method) || 'GET', body: reqOpts && reqOpts.body ? JSON.parse(reqOpts.body) : null});
+      if (reqOpts && reqOpts.method === 'POST') return saveReply || {ok: true, agent: savedCopy};
+      return {agents: saveReply && saveReply.ok ? [savedCopy, orig] : [orig], options: opts};
+    };
+
+    // 1. Saved agent shows Duplicate beside Export in zh and en while harness request is still pending
+    await f.ctx.asInit();
+    assert.ok(resolveOrigHarness, 'original harness request should be in flight');
+    assertDupButton(f.$('#as_form').innerHTML, '导出包', '复制');
+    f.$('#as_hits').innerHTML = '<div>stale hit</div>';
+    f.$('#as_run_out').innerHTML = '<div>stale run</div>';
+    f.ctx.I18N.set('en');
+    syncDom();
+    f.ctx.asRefreshLang();
+    assertDupButton(f.$('#as_form').innerHTML, 'Export package', 'Duplicate');
+
+    // 2. Live DOM edits are captured into the unsaved duplicate draft; no POST is sent
+    syncDom();
+    f.$('#as_desc').value = '实时修改说明';
+    f.$('#as_instr').value = '实时修改要求';
+    const beforeCount = requests.length;
+    f.ctx.asDuplicate();
+    assert.equal(requests.length, beforeCount);
+
+    // 3. Stale harness response resolving after Duplicate must not restore Claude Code commands or mutate AS_STATE.harness
+    resolveOrigHarness({claude_command: 'claude mcp add orig', mcp_min_version: '1.0.0', prompt: 'P', mcp_config: {}});
+    await flush();
+    assert.equal(f.run('AS_STATE.harness'), null);
+    assert.ok(!f.$('#as_harness').innerHTML.includes('claude mcp add orig'));
+    assert.equal(f.$('#as_try').style.display, 'none');
+    assert.equal(f.$('#as_hits').innerHTML, '');
+    assert.equal(f.$('#as_run_out').innerHTML, '');
+    assert.ok(!f.$('#as_form').innerHTML.includes('asDuplicate()'));
+    assert.ok(!f.$('#as_form').innerHTML.includes('asExport()'));
+    assert.ok(!f.$('#as_form').innerHTML.includes('asDelete()'));
+
+    // 4. Draft preserves editable config (including false booleans and live edits) and excludes server metadata
+    const draft = f.run('AS_STATE.cur');
+    assert.equal(draft.id, '');
+    assert.equal(draft.name, '销售助手（副本）');
+    assert.equal(draft.description, '实时修改说明');
+    assert.equal(draft.instructions, '实时修改要求');
+    assert.equal(draft.graph, 'g2');
+    assert.deepEqual(plain(draft.tools), ['search_concept', 'check_sql']);
+    assert.deepEqual(plain(draft.knowledge), {docs: ['policy.md'], ontology: false});
+    assert.deepEqual(plain(draft.guardrails), {actions: 'off', sql_check: false});
+    assert.equal('created' in draft, false);
+    assert.equal('updated' in draft, false);
+    assert.equal('certified_only' in draft.guardrails, false);
+
+    // 5. Mutating draft does not mutate original agent
+    draft.tools.push('invoke_action');
+    draft.knowledge.docs.push('extra.md');
+    draft.guardrails.actions = 'propose';
+    const stored = f.run('AS_STATE.agents[0]');
+    assert.equal(stored.description, '跟进线索');
+    assert.equal(stored.instructions, '先给结论');
+    assert.deepEqual(plain(stored.tools), ['search_concept', 'check_sql']);
+    assert.deepEqual(plain(stored.knowledge.docs), ['policy.md']);
+    assert.equal(stored.guardrails.actions, 'off');
+
+    // 6. Save (failed attempt + retry) omits id every time and posts all preserved fields
+    draft.tools = ['search_concept', 'check_sql'];
+    draft.knowledge.docs = ['policy.md'];
+    draft.guardrails.actions = 'off';
+    syncDom();
+    saveReply = {error: 'busy'};
+    await f.ctx.asSave();
+    assert.equal(f.run('AS_STATE.cur.id'), '');
+    assert.equal(f.run('AS_STATE.cur.name'), '销售助手（副本）');
+    saveReply = {ok: true, agent: savedCopy};
+    await f.ctx.asSave();
+    await flush();
+    const posts = requests.filter(r => r.method === 'POST');
+    assert.equal(posts.length, 2);
+    for (const p of posts) {
+      assert.equal(p.url, '/api/studio/agents');
+      assert.equal('id' in p.body, false);
+      assert.equal(p.body.name, '销售助手（副本）');
+      assert.equal(p.body.description, '实时修改说明');
+      assert.equal(p.body.instructions, '实时修改要求');
+      assert.equal(p.body.graph, 'g2');
+      assert.deepEqual(p.body.tools, ['search_concept', 'check_sql']);
+      assert.deepEqual(p.body.knowledge, {docs: ['policy.md'], ontology: false});
+      assert.deepEqual(p.body.guardrails, {actions: 'off', sql_check: false});
+    }
+    assert.equal(f.run('AS_STATE.cur.id'), 'agent_copy02');
+    assert.ok(f.$('#as_form').innerHTML.includes('asDuplicate()'));
+    assert.ok(f.$('#as_harness').innerHTML.includes('claude mcp add copy'));
+    assert.equal(f.$('#as_try').style.display, '');
+
+    // 7. Long and Unicode name truncation stays within 60 code points without splitting surrogate pairs
+    assert.equal(f.ctx.asCopyName('销售助手'), '销售助手（副本）');
+    assert.equal(f.ctx.asCopyName('a'.repeat(56)), 'a'.repeat(56) + '（副本）');
+    assert.equal(f.ctx.asCopyName('a'.repeat(60)), 'a'.repeat(56) + '（副本）');
+    const emojiCopy = f.ctx.asCopyName('🤖'.repeat(60));
+    assert.equal(emojiCopy, '🤖'.repeat(56) + '（副本）');
+    assert.equal(Array.from(emojiCopy).length, 60);
+    assert.doesNotMatch(emojiCopy, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+
+    // 8. Export and New Agent remain intact
+    f.ctx.asExport();
+    assert.equal(f.ctx.location.href, '/api/studio/agents/agent_copy02/export');
+    f.ctx.asNew();
+    assert.equal(f.run('AS_STATE.cur.id'), '');
+    assert.equal(f.run('AS_STATE.cur.name'), '');
+    assert.equal(f.$('#as_try').style.display, 'none');
+  },
   async action_log_csv_escapes_formula_prefixes() {
     let blob;
     const f = fixture(['ui/modules/action-log.js'], {
