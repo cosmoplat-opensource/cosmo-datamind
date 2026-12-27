@@ -52,7 +52,7 @@ def metric_contract_view():
     if metric_contract.is_contract(m):
         try: out["compiled_sql"] = metric_contract.compile_sql(m)
         except ValueError as e: out["compile_error"] = str(e)
-        out["caliber"] = metric_contract.describe(m)
+        out["caliber"] = metric_contract.describe_en(m) if request.args.get("lang") == "en" else metric_contract.describe(m)
         out["allowed_dimensions"] = metric_contract.allowed_dimensions(m, ir)
     return jsonify(out)
 

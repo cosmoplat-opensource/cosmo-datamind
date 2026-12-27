@@ -114,6 +114,22 @@ def test_direct_plan_asks_and_the_reply_is_answered_from_contracts(shop, monkeyp
     assert "未登记时间列" in server.fallback_plan("2025年各产品线的销售额", untimed)["unavailable"]
 
 
+def test_a_default_range_is_disclosed_and_a_stated_one_is_not(shop):
+    ir = _ir()
+    [grouped] = server.fallback_plan("2025年各产品线的销售额", ir)["analyses"]
+    assert grouped["title"] == "2025年 · 产品线销售额（默认范围：全部订单）" and grouped["scope"] == "2025年、全部订单（默认范围）"
+    [monthly] = server.fallback_plan("按月统计销售额", ir)["analyses"]
+    assert monthly["title"] == "月度销售额（默认范围：全部订单）" and monthly["scope"] == "全部订单（默认范围）"
+    card = server._compiled_cards(ir, [{"sql": "q", **{k: monthly[k] for k in ("contracts", "scope")}}])[0]
+    assert card["caliber"].endswith("。统计范围：全部订单（默认范围）。")
+    [said] = server.fallback_plan("按月统计全部订单的销售额", ir)["analyses"]
+    assert said["title"] == "全部订单月度销售额" and said["scope"] == "全部订单"
+    [plain] = server.fallback_plan("按月统计毛利", ir)["analyses"]         # 没有登记范围的指标,标题照旧
+    assert plain["title"] == "月度毛利" and plain["scope"] == ""
+    assert choice.scope_texts([{"scope": "All orders"}], english=True) == (
+        "", " (default scope: All orders)", "All orders (default)")
+
+
 def test_rule_cards_come_from_the_compiled_contracts():
     ir = _ir()
     results = [{"sql": "q", "contracts": ["s", "a", "missing"], "scope": "已交付订单"}, {"sql": "q2", "unverified": True,

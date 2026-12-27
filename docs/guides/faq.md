@@ -8,7 +8,7 @@
 不必。不配置模型时可以构建本体、浏览图谱、执行只读 SQL，命中内置模板或已登记指标的问题照样能答，示例库上的毛利率查询就是这样答出来的。要按其他问题生成 SQL 时，再在“引擎设置”里配置 OpenAI 兼容端点，见[模型配置与问数教程](../TUTORIAL-llm-build-qa.md)。
 
 **最快怎么试？**
-装了 Docker 的话：`docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`，然后打开 http://127.0.0.1:8092 。镜像自带 108 张表的合成制造数据库。想让构建结果在重建容器后还在，用仓库里的 `docker-compose.yml`：`docker compose up -d`。
+装了 Docker 的话：`docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`，然后打开 http://127.0.0.1:8092 。镜像自带 108 张表的合成制造数据库。没有 Docker 也可以在智能体里试：接入 MCP 服务 `uvx cosmo-datamind-mcp`，没有运行工作台时它用同一套示例数据回答，见[在各个 MCP 客户端里接入 DataMind](mcp-clients.md)。想让构建结果在重建容器后还在，用仓库里的 `docker-compose.yml`：`docker compose up -d`。
 
 **Windows 能用吗？**
 没有在 Windows 上验证过源码运行，建议用 Docker Desktop 运行镜像。
@@ -17,6 +17,9 @@
 
 **能接哪些数据库？**
 SQLite（默认，示例库就是 SQLite）、MySQL 和 Doris、PostgreSQL；装好 JDK 和 Hive JDBC 驱动后也能连 Hive 和 Spark Thrift Server，见[安装部署](../../INSTALL.md)。CSV、TSV 和 Excel 文件可以在界面上传，解析成表后使用。
+
+**外部库的问数结果是全量数据吗？**
+不一定。MySQL、Doris 和 PostgreSQL 要先只读抽样到本地，构建和问数都在这份本地数据上进行：不超过 5 万行的表全部取回，更大的表只取最新 2 万行。用到没有取全的表时，答案开头会注明「基于部分数据」以及本地和源库的大致行数，这时的合计、计数和排名不代表全量。表之间的关系也在这份本地数据上验证：涉及没有取全的表时，除源库声明了外键的以外，关系只作为候选，需要人工在源库核对后确认。旧版本生成的抽样库请重新抽样，并重新构建本体。
 
 **会改我的数据吗？**
 不会。数据源以只读方式打开，问数执行的是只读 SQL。本体、上传的表、审计记录等写在工作目录（默认 `workdir/`）里。

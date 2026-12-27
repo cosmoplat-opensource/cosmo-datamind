@@ -26,6 +26,7 @@ import sqlite3
 from cq_check import relation_is_strong
 from ir_shape import bound_relations, rel_role, table_bindings
 import ontology_decision
+import question_text
 import rule_engine
 
 # ------------------------------------------------------------------ 基础
@@ -644,22 +645,26 @@ def lookup_card(question, results, ir, used, metric_cards, anchored, caveats_use
     cons = {c.get("id"): c for c in (ir or {}).get("constraints") or [] if isinstance(c, dict)}
     basis += [_constraint_basis(cons[i]) for i in used.get("constraints") or [] if i in cons and cons[i].get("on") in in_sql][:6]
     basis += [{"kind": "caveat", "text": c["statement"]} for c in caveats_used[:4]]
-    flags = []
+    flags, english = [], question_text.is_english(question)
     for m in metric_cards or []:
         basis.append({"kind": "metric", "name": m.get("name"), "text": m.get("caliber") or m.get("desc"), "status": m.get("status")})
         if m.get("status") not in ("certified", "verified", "confirmed"):
-            flags.append(f"指标「{m.get('name')}」的计算规则尚未核验,数值仅供参考")
+            flags.append(f"The definition of {m.get('name')} is not verified yet. Use the figures for reference only." if english
+                         else f"指标「{m.get('name')}」的计算规则尚未核验,数值仅供参考")
     lit = ((ir or {}).get("lighting") or {}).get("objects") or {}
     for t in sorted(in_sql):
         e = lit.get(t) or {}
         if e.get("status") == "partial":
             flags.append(f"对象 {t} 的数据只部分接入:{e.get('source', '')}")
     related = [r for r in rules_on_tables(rules, ir) if r.get("on") in in_sql]
-    nxt = [{"kind": "question", "label": f"哪些{r.get('cn')}?", "q": f"有哪些{re.sub(r'[((].*?[))]', '', r.get('cn') or '')}?"}
+    # 规则追问按中文句式识别(_JUDGE),英文问题不给出点了也不能回答的追问
+    nxt = [] if english else [{"kind": "question", "label": f"哪些{r.get('cn')}?", "q": f"有哪些{re.sub(r'[((].*?[))]', '', r.get('cn') or '')}?"}
            for r in related[:2]]
     nxt += _next_for_rules(related, actions)
-    concl = (narrative or "").strip().split("\n")[0][:160] or (f"共 {len(results[0]['data']['rows'])} 行" if results else "")
-    return _card("lookup", concl, basis, next_=nxt, flags=flags)
+    concl = (narrative or "").strip().split("\n")[0][:160] or (
+        (f"Rows: {len(results[0]['data']['rows'])}" if english else f"共 {len(results[0]['data']['rows'])} 行") if results else "")
+    card = _card("lookup", concl, basis, next_=nxt, flags=flags)
+    return {**card, "type_cn": "Lookup"} if english else card
 
 
 # ------------------------------------------------------------------ 各类求解
@@ -835,6 +840,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
     if not head:
         return None
     basis, kv, results, lines = [], [(label, rid)], [], []
+    read = [root["table"]]                          # 实际读过的表:有的读取不在结果的 SQL 里,标注数据范围时要用(DR-227)
     kv += [(k, head[0].get(k)) for k in root.get("show") or [] if k in head[0]]
     rows_of = {root["table"]: head}                 # 每张表已取到的行,供后续各跳按声明的父表取键
     prev = root["table"]
@@ -866,6 +872,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
         if validate and not validate(sql)[0]:
             return None
         rows = _rows(connect, sql, tuple(vals), 2001)
+        read.append(t)
         if len(rows) > 2000:
             lines.append(f"{t} 的匹配记录超过 2,000 行，以下统计和追踪仅涵盖前 2,000 行。")
             rows = rows[:2000]
@@ -877,6 +884,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
                 continue
             ref: dict = {}
             source_rows = _rows(connect, f'SELECT * FROM "{lk["table"]}"', limit=20001)
+            read.append(lk["table"])
             if len(source_rows) > 20000:
                 lines.append(f"{lk['table']} 超过 20,000 行，未核对全部连接值，未补充该表的字段。")
                 continue
@@ -960,6 +968,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
     st = mc.get("status") or {}
     if _ident(st.get("table")) and _ident(st.get("key")) and _has_table(connect, st["table"]):
         srow = _rows(connect, f'SELECT * FROM "{st["table"]}" WHERE "{st["key"]}" = ?', (rid,), 1)
+        read.append(st["table"])
         if srow:
             fired = rule_engine.evaluate(rules or [], st["table"], srow[0])["fired"]
             kv += [(cn, srow[0][col]) for col, cn in (st.get("show") or {}).items() if col in srow[0]]
@@ -967,7 +976,7 @@ def run_trace(route, ir, rules, connect, today, validate=None, scope=None):
                 lines.append("。".join(f"{f['cn']}（{f['decision']}）" for f in fired) + "。")
             basis += [{"kind": "rule", "id": f["rule"], "cn": f["cn"], "text": f["decision"], "trace": f["trace"]} for f in fired]
     text = f"{label} {rid}。" + "".join(lines)
-    return {"results": results, "narrative": text, "evidence_card": _card("trace", text, basis, kv=kv)}
+    return {"results": results, "narrative": text, "evidence_card": _card("trace", text, basis, kv=kv), "read_tables": read}
 
 
 def mc_hop_key(mc, table):

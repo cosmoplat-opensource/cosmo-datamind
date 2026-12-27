@@ -186,7 +186,7 @@ def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
 
 
 def test_a_fragment_of_other_names_is_not_an_answer(monkeypatch):
-    """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-226)。"""
+    """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-229)。"""
     reply, _ = _ask(monkeypatch, COUNT.format("未完成工单"), ["SELECT COUNT(*) AS n FROM fact_production_order WHERE status LIKE '%完成%' HAVING n > 0"])
     assert "没有查到「未完成工单」" in reply["narrative"] and "已完成" in reply["narrative"]
     assert "以下结果按" not in reply["narrative"]
@@ -252,4 +252,5 @@ def test_a_metric_with_spaces_in_its_name_is_answered_without_a_model(make_sqlit
         server._QA_DB.reset(token)
     assert bool(plan["analyses"]) is answered
     if answered:
-        assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == "月度Completed orders"
+        title = "月度Completed orders" if question.startswith("按月") else "Completed orders by month"      # 标题跟随提问语言
+        assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == title

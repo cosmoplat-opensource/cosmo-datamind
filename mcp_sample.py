@@ -42,22 +42,26 @@ def wanted(base):
     return not reachable(base)
 
 
-def _start():
+def _start(english=False):
     """把示例库和图谱复制到临时目录,再加载服务;安装目录可能只读,也可能与其他环境共用文件,不能直接写。"""
     work = tempfile.mkdtemp(prefix="datamind-sample-")
     atexit.register(shutil.rmtree, work, ignore_errors=True)
     shutil.copytree(os.path.join(BUNDLE, "workdir"), os.path.join(work, "workdir"))
     db = os.path.join(work, "demo_metrics.db")
     shutil.copyfile(os.path.join(BUNDLE, "examples", "demo_metrics.db"), db)
-    os.environ["DATAMIND_WORKDIR"], os.environ["DATAMIND_DB"] = os.path.join(work, "workdir"), db
+    workdir = os.path.join(work, "workdir")
     if BUNDLE not in sys.path:
         sys.path.insert(0, BUNDLE)
+    os.environ["DATAMIND_SAMPLE_LANG"] = "en" if english else "zh"
+    if english:
+        db, workdir = importlib.import_module("sample_locale").prepare(db, workdir)
+    os.environ["DATAMIND_WORKDIR"], os.environ["DATAMIND_DB"] = workdir, db
     app = importlib.import_module("server").app
-    _confirm_metrics(app.test_client())
+    _confirm_metrics(app.test_client(), english=english)
     return app
 
 
-def _confirm_metrics(client, graph="demo"):
+def _confirm_metrics(client, graph="demo", english=False):
     """示例指标没有经过业务确认,query_metric 会拒绝取数。在临时副本里走正式的确认接口,确认人如实写成示例数据;
     只确认当前示例库确实能取到数的指标,随包的图谱不改动。"""
     for entries in (client.get("/api/metrics", query_string={"graph": graph}).get_json() or {}).values():
@@ -66,8 +70,10 @@ def _confirm_metrics(client, graph="demo"):
                 continue
             got = client.get("/api/metric/quick", query_string={"graph": graph, "name": m["id"]}).get_json(silent=True) or {}
             if (got.get("data") or {}).get("rows"):
-                client.post("/api/metric/status", json={"graph": graph, "metric": m["id"], "status": "certified", "reviewer": "示例数据",
-                                                        "reason": "随包示例,仅供试用;正式部署须由业务确认"})
+                client.post("/api/metric/status", json={"graph": graph, "metric": m["id"], "status": "certified",
+                                                        "reviewer": "Sample data" if english else "示例数据",
+                                                        "reason": "Bundled sample for trial use; a real deployment needs business approval"
+                                                        if english else "随包示例,仅供试用;正式部署须由业务确认"})
 
 
 def _reply(response):
@@ -96,7 +102,7 @@ class Sample:
                     _log("没有连接到 DataMind,改用随包附带的示例数据")
                     try:
                         with contextlib.redirect_stdout(sys.stderr):      # 标准输出只能传协议消息
-                            self._app = _start()
+                            self._app = _start(os.environ.get("DATAMIND_MCP_LANG") == "en")
                     except Exception as e:
                         at = traceback.extract_tb(e.__traceback__)[-1]
                         _log(f"示例数据加载失败 {e!r} · {os.path.basename(at.filename)}:{at.lineno}")

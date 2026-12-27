@@ -9,6 +9,7 @@ from ui_source_limits import INDEX_HTML_MAX_LINES
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+I18N = (ROOT / "ui" / "modules" / "i18n.js").read_text(encoding="utf-8")
 MODULE = (ROOT / "ui" / "modules" / "qa-anchor.js").read_text(encoding="utf-8")
 STYLE = (ROOT / "ui" / "styles" / "qa-anchor.css").read_text(encoding="utf-8")
 
@@ -55,7 +56,7 @@ def test_ui_module_load_order_and_plain_language_information_architecture():
     assert re.search(r'<script src="/assets/modules/qa-anchor\.js\?v=\d+"></script>', entry)
     for text in ("查询使用的数据表", "候选表的选择依据", "按匹配方式分组",
                  "查询未使用 JOIN 子句", "查看关系图（技术证据）"):
-        assert text in MODULE
+        assert text in I18N
     assert "function dqAnchorWithResults" in MODULE
     assert "d.anchor=dqAnchorWithResults(d.anchor,d.results)" in UI
     assert ".qa-proof-flow" in STYLE and ".qa-proof-grid" in STYLE

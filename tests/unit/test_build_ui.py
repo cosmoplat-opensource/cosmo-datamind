@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
     "duplicate_preview_ids", "history_clears_old_base", "failed_context_blocks_build",
     "stream_guards", "failure_preserves_new_draft",
     "built_load_failure", "sources_load_failure", "skills_load_failure", "failed_delete_preserves_base",
+    "sampling_reports_incomplete_tables",
     "engine_empty_registry", "engine_config_update", "engine_shows_effective_driver_and_unused_key_reason",
     "upload_failure_is_not_success",
     "dropped_stream_is_followed_from_the_server_job", "reload_resumes_a_running_build",

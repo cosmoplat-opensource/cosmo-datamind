@@ -102,7 +102,7 @@ nodes:
   - id: declared_fk_evidence
     type: deterministic_check
     code: "declared_fk.py:collect / apply"
-    desc: 两个构建分支共用声明外键分组、完整约束与非空引用核验；各角色键独立保留证据，含孤儿或零引用不升级
+    desc: 两个构建分支共用声明外键分组、完整约束与非空引用核验；各角色键独立保留证据，含孤儿或零引用不升级；父表在抽样库中没有取全时，本地找不到的引用行不算孤儿，但父键须有主键或唯一约束、且至少有一行引用对得上，才升级为 verified
 
   - id: adjudication_core
     type: deterministic_check

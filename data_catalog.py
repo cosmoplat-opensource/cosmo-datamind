@@ -19,6 +19,19 @@ def qi(name):
     return '"' + str(name).replace('"', '""') + '"'
 
 
+def key_enforced(con, table, columns):
+    """这组列在库里有主键或唯一索引保证不重复(含有唯一键即可)。只认声明,不看数据:表里缺行时也成立。"""
+    wanted = {str(c).casefold() for c in columns}
+    pk = {r[1].casefold() for r in con.execute(f"PRAGMA table_info({qi(table)})") if r[5]}
+    if pk and pk <= wanted:
+        return True
+    for index in con.execute(f"PRAGMA index_list({qi(table)})").fetchall():
+        names = [r[2] for r in con.execute(f"PRAGMA index_info({qi(index[1])})")]
+        if index[2] and not index[4] and names and None not in names and {n.casefold() for n in names} <= wanted:
+            return True
+    return False
+
+
 def schema(con):
     return {t: [(r[1], r[2]) for r in con.execute(f"PRAGMA table_info({qi(t)})")]
             for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")}

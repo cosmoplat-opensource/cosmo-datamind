@@ -80,20 +80,23 @@ def test_reachable_requires_a_datamind_health_reply(monkeypatch, body, ok):
 def test_start_works_on_a_copy_and_leaves_the_installed_files_alone(bundle, monkeypatch, tmp_path):
     monkeypatch.setenv("DATAMIND_WORKDIR", "/my/own/workdir")
     monkeypatch.setenv("DATAMIND_DB", "/my/own.db")
+    monkeypatch.setenv("DATAMIND_SAMPLE_LANG", "")
     monkeypatch.setattr(sys, "path", list(sys.path))
     cleanups, confirmed = [], []
     monkeypatch.setattr(mcp_sample.atexit, "register", lambda fn, *a, **kw: cleanups.append((fn, a, kw)))
     monkeypatch.setattr(mcp_sample.tempfile, "mkdtemp", lambda prefix: str(tmp_path / "w") if not (tmp_path / "w").mkdir() else "")
     app = _app({})
-    monkeypatch.setattr(mcp_sample.importlib, "import_module", lambda name: SimpleNamespace(app=app) if name == "server" else None)
-    monkeypatch.setattr(mcp_sample, "_confirm_metrics", confirmed.append)
+    monkeypatch.setattr(mcp_sample.importlib, "import_module", lambda name: {
+        "server": SimpleNamespace(app=app), "sample_locale": SimpleNamespace(prepare=lambda db, workdir: (db + ".en", workdir + "/en"))}[name])
+    monkeypatch.setattr(mcp_sample, "_confirm_metrics", lambda client, english: confirmed.append(english))
     assert mcp_sample._start() is app
     assert os.environ["DATAMIND_WORKDIR"] == str(tmp_path / "w" / "workdir")
     assert open(os.environ["DATAMIND_DB"], "rb").read() == b"db"
-    assert sys.path[0] == str(bundle) and len(confirmed) == 1
+    assert sys.path[0] == str(bundle) and confirmed == [False] and os.environ["DATAMIND_SAMPLE_LANG"] == "zh"
     mcp_sample._start.__globals__["tempfile"].mkdtemp = lambda prefix: str(tmp_path / "w2") if not (tmp_path / "w2").mkdir() else ""
-    mcp_sample._start()
-    assert sys.path.count(str(bundle)) == 1
+    mcp_sample._start(True)                         # DR-226 英文客户端使用英文示例
+    assert os.environ["DATAMIND_DB"] == str(tmp_path / "w2" / "demo_metrics.db.en") and os.environ["DATAMIND_WORKDIR"].endswith("/workdir/en")
+    assert sys.path.count(str(bundle)) == 1 and confirmed == [False, True] and os.environ["DATAMIND_SAMPLE_LANG"] == "en"
     fn, args, kwargs = cleanups[0]
     fn(*args, **kwargs)
     assert not (tmp_path / "w").exists() and (bundle / "workdir" / "demo_ir.json").exists()
@@ -131,7 +134,7 @@ def test_the_choice_is_made_once_per_session(monkeypatch, capsys):
     asked = []
     monkeypatch.setattr(mcp_sample, "wanted", lambda base: asked.append(base) or True)
     app = _app({"/ok": (200, {"v": 1}), "/boom": RuntimeError("/secret/path")})
-    monkeypatch.setattr(mcp_sample, "_start", lambda: print("library noise") or app)
+    monkeypatch.setattr(mcp_sample, "_start", lambda english: print("library noise") or app)
     s = mcp_sample.Sample()
     assert s.active("http://x") and s.active("http://x") and asked == ["http://x"]
     out, err = capsys.readouterr()
@@ -143,7 +146,7 @@ def test_the_choice_is_made_once_per_session(monkeypatch, capsys):
 def test_a_failed_start_falls_back_to_the_normal_connection_error(monkeypatch, capsys):
     monkeypatch.setattr(mcp_sample, "wanted", lambda base: True)
 
-    def broken():
+    def broken(english):
         raise ImportError("flask")
     monkeypatch.setattr(mcp_sample, "_start", broken)
     s = mcp_sample.Sample()

@@ -10,6 +10,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+import sample_locale
 from runtime_settings import configured_path
 
 
@@ -30,6 +31,8 @@ def confine(base, *parts):
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = configured_path("DATAMIND_DB")
 WORK = configured_path("DATAMIND_WORKDIR")
+if sample_locale.wanted(DB):          # DATAMIND_SAMPLE_LANG=en:改用英文示例,原来的示例和工作目录不动
+    DB, WORK = sample_locale.prepare(DB, WORK)
 UPLOAD_DB = os.path.join(WORK, "uploads.db")
 os.makedirs(WORK, exist_ok=True)
 

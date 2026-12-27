@@ -107,8 +107,8 @@ def test_unverified_or_mismatched_unit_is_stated_next_to_the_number(plant, monke
 # ── 离线模板与规则匹配 ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("question,title", [
-    ("按月份统计销售额", "月度销售额"), ("各月份的销售额", "月度销售额"), ("月度营业收入", "月度销售额"),
-    ("每个月的销售额是多少", "月度销售额"), ("按月统计销售收入", "月度销售额"),
+    ("按月份统计销售额", "月度销售额（默认范围：全部订单）"), ("各月份的销售额", "月度销售额（默认范围：全部订单）"), ("月度营业收入", "月度销售额（默认范围：全部订单）"),
+    ("每个月的销售额是多少", "月度销售额（默认范围：全部订单）"), ("按月统计销售收入", "月度销售额（默认范围：全部订单）"),
     ("已交付订单的实际毛利率", "已交付订单月度实际毛利率"),
     ("每月销量", "月度销量"), ("每月生产量", "月度产量"),
 ])
@@ -125,7 +125,7 @@ def test_margin_wordings_ask_which_basis_and_range_first():
     assert "全部订单或已交付订单" in asked["unavailable"]
 
 
-@pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年销售额"])
+@pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年华东区销售额"])
 def test_offline_templates_still_refuse_filters_they_cannot_apply(question):
     result = server.fallback_plan(question, server.load_ir("demo"))
     assert not result["analyses"] and "未覆盖" in result["unavailable"]

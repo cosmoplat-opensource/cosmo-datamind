@@ -435,6 +435,11 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
             derived = {k: not isinstance(v, exp.Table) for k, v in sources.items()}
             aliases = {k: k if derived[k] else _table(v) for k, v in sources.items()}
 
+            group = node.args.get("group")
+            grouped = {}                         # alias → its plain GROUP BY columns
+            for c in group.expressions if group else ():
+                if isinstance(c, exp.Column) and c.table:
+                    grouped.setdefault(c.table.lower(), set()).add(c.name.lower())
             seen = {src[0].alias_or_name.lower()}
             repeated = {}
             # A comma list may name the tables in any order: what matters is that every input ends up connected.
@@ -509,8 +514,9 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     valid = True
                     # verify() may have just registered a key as unique, so look again.
                     left_one, right_one = one_per(a, {k[1] for k, _ in mine}), one_per(right, {k[2] for k, _ in mine})
-                    for alias, other_one, cols in ((a, right_one, 0), (right, left_one, 1)):
-                        if not other_one:
+                    for alias, other, other_one, cols in ((a, right, right_one, 0), (right, a, left_one, 1)):
+                        # Grouping by the other input's unique key leaves one of its rows per group, so nothing repeats.
+                        if not other_one and not (grouped.get(other) and one_per(other, grouped[other])):
                             tables = sorted({t for _k, sides in mine for t, _c in sides[cols]})
                             repeated[alias] = aliases[alias] if not derived[alias] else "、".join(tables) or alias
                 if not valid and keys and unverifiable and (

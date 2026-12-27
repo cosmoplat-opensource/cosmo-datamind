@@ -114,6 +114,7 @@ def main():
     ap.add_argument("--suite", choices=("unit", "integration", "ui", "all", "serve"), default="all")
     ap.add_argument("--workers", type=int, choices=range(1, 5), default=min(4, os.cpu_count() or 1),
                     help="Bounded unit workers; use 1 for the serial comparison")
+    ap.add_argument("--sample", choices=("zh", "en"), default="zh", help="Language of the bundled sample data (serve only)")
     ap.add_argument("--report-dir", type=Path, default=ROOT / ".check-results")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--unit-shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
@@ -177,6 +178,8 @@ def main():
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             env.update(DATAMIND_PORT=str(port), DATAMIND_URL=f"http://127.0.0.1:{port}")
+            if args.suite == "serve":
+                env["DATAMIND_SAMPLE_LANG"] = args.sample
             # Raw fragments live only for this run. Never combine a previous server's data.
             measure = args.suite == "integration"
             prefix = [py]

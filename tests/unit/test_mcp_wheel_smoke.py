@@ -28,8 +28,10 @@ def package(tmp_path, monkeypatch):
                 elif request["method"] == "tools/list":
                     result = {"tools": tools if good else tools[1:]}
                 else:
-                    assert not any(k.startswith("DATAMIND_") for k in kw["env"])
-                    result = {"content": [{"text": '示例数据 ready=true "销售额" 不通过' if good else "服务不可达"}]}
+                    chosen = {k: v for k, v in kw["env"].items() if k.startswith("DATAMIND_")}
+                    assert chosen in ({}, {"DATAMIND_MCP_LANG": "en"})            # DR-226 中英文各验证一次
+                    text = '[Sample data] ready=true "Sales amount" Failed' if chosen else '示例数据 ready=true "销售额" 不通过'
+                    result = {"content": [{"text": text if good else "服务不可达"}]}
                     if not good:
                         (tmp_path / "datamind-sample-left").mkdir(exist_ok=True)
                 replies.append(json.dumps({"id": request["id"], "result": result}))
@@ -49,7 +51,7 @@ def test_every_kind_of_problem_is_reported(package, capsys):
     assert smoke.main() == 1
     err = capsys.readouterr().err
     assert err.count("与源码") == 2 and err.count("没有 instructions") == 2
-    assert err.count("服务不可达") == 3 and "datamind-sample-left" in err and "示例数据加载失败" in err
+    assert err.count("服务不可达") == 6 and "datamind-sample-left" in err and "示例数据加载失败" in err
 
 
 def test_the_repository_root_is_importable():

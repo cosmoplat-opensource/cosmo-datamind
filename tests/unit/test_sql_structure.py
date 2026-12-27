@@ -11,7 +11,7 @@ def _tables(sql):
 
 def test_tables_and_aliases_of_a_plain_join():
     out = S.analyze("SELECT c.region, SUM(o.amount) FROM fact_sales_order o JOIN dim_customer AS c ON o.cust_id = c.cust_id GROUP BY 1")
-    assert out["cores"] == [{"id": 0, "tables": [("o", "fact_sales_order"), ("c", "dim_customer")]}]
+    assert out["cores"] == [{"id": 0, "tables": [("o", "fact_sales_order"), ("c", "dim_customer")], "group": []}]
     assert out["pairs"] == [{"a": "o", "ca": "cust_id", "b": "c", "cb": "cust_id", "on": True,
                              "ta": "fact_sales_order", "tb": "dim_customer", "core": 0, "joined": True}]
     assert out["aggs"] == [("sum", "o.amount", 0)]
@@ -136,3 +136,8 @@ def test_cte_projection_uses_declaration_scope_with_recursion_and_shadowing():
              SELECT * FROM (WITH b AS (SELECT id FROM ignored) SELECT id FROM a)
              UNION ALL SELECT id FROM main.b"""
     assert S.analyze(sql, referenced_only=True)["tables"] == ["source", "b"]
+
+
+def test_group_columns_keep_only_plain_qualified_columns():
+    sql = "SELECT a.x FROM a JOIN b ON a.k = b.k GROUP BY a.x, \"b\".y, z, 1, LOWER(a.w) HAVING COUNT(*) > 1"
+    assert S.analyze(sql)["cores"][0]["group"] == [("a", "x"), ("b", "y")]

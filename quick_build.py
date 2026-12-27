@@ -343,6 +343,23 @@ def _declared_links(table, primary_keys):
     return declared_fk.collect(con, table, cols_of, primary_keys, _record_query_error)
 
 
+def registered_source(db, workdir):
+    """这个库文件在工作目录的连接清单里登记过(如外部库的只读抽样)时,返回它的 {id, name},否则返回 None。
+
+    图谱要写明来自哪个数据源,问数才会到那个库里取数;命令行没有给出时从清单里认,不按主库处理。"""
+    try:
+        with open(os.path.join(workdir, "build_connections.json"), encoding="utf-8") as fp:
+            conns = json.load(fp)
+    except (OSError, ValueError):
+        return None
+    target = os.path.realpath(db)
+    for conn in conns if isinstance(conns, list) else []:
+        if (isinstance(conn, dict) and conn.get("kind") == "sqlite" and isinstance(conn.get("path"), str)
+                and isinstance(conn.get("id"), str) and os.path.realpath(conn["path"]) == target):
+            return {"id": conn["id"], "name": conn.get("name")}
+    return None
+
+
 if __name__ == "__main__":
     _metrics = None
     if "--metrics" in sys.argv:
@@ -362,6 +379,8 @@ if __name__ == "__main__":
         if _tables is not None and not (isinstance(_tables, list) and all(isinstance(t, str) for t in _tables)):
             raise ValueError("本轮表清单须为表名字符串组成的 JSON 列表")
         _source = json.loads(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else None
+        if _source is None:
+            _source = registered_source(sys.argv[1], os.path.dirname(os.path.abspath(sys.argv[2])))
         build(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None, _tables, _source,
               _metrics)
     except ValueError as e:            # 路径检查不过:给一行清楚的原因,不抛裸栈

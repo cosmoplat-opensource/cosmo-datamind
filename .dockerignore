@@ -35,6 +35,7 @@ workdir/uploads_*
 workdir/chat_uploads
 workdir/samples
 workdir/custom_skills
+workdir/sample_en
 workdir/obs
 workdir/edits_*.json
 workdir/viz_boards.json

@@ -460,7 +460,7 @@ def call_tool(name, args, http=None):
         metric_name = str(args.get("name") or "").strip()
         if not metric_name: return _text("参数 name 必填", "name is required"), True
         g, n = quote(str(args.get("graph") or "demo")), quote(metric_name)
-        d, err = req("GET", f"/api/metric/contract?graph={g}&name={n}")
+        d, err = req("GET", f"/api/metric/contract?graph={g}&name={n}" + _text("", "&lang=en"))
         if err: return err, True
         m = d.get("metric") or {}
         st = m.get("status") or "candidate"
@@ -480,7 +480,7 @@ def call_tool(name, args, http=None):
         if st != "certified":
             return _text("拒绝取数:指标「{}」状态为 {},只有 certified 指标可对外取数;请先在 DataMind 由业务确认计算规则。",
                 "Refused to query metric \"{}\" with status {}. Only certified metrics can be reported. Ask the business owner to confirm the calculation in DataMind.").format(m.get('name'), st), True
-        d2, err = req("GET", f"/api/metric/quick?graph={g}&name={n}")
+        d2, err = req("GET", f"/api/metric/quick?graph={g}&name={n}" + _text("", "&lang=en"))
         if err: return err, True
         data = d2.get("data") if isinstance(d2.get("data"), dict) else {}
         rows = data.get("rows") or []

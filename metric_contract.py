@@ -656,9 +656,12 @@ def _rounded(expr, decimals):
     return f"ROUND({expr}, {decimals})" if isinstance(decimals, int) and not isinstance(decimals, bool) else expr
 
 
+UNIT_SUFFIXES = {"%": "_pct", "万元": "_万元", "元": "_元", **{c: "_" + c for c in ("CNY", "USD", "EUR", "GBP", "JPY")}}
+
+
 def labelled(name, unit):
-    """结果列名带单位后缀(毛利率_pct、销售额_元),页面与摘要据此标注单位。"""
-    return str(name) + {"%": "_pct", "元": "_元", "万元": "_万元"}.get(unit or "", "")
+    """结果列名带单位后缀(毛利率_pct、销售额_元、Sales_CNY),页面与摘要据此标注单位。"""
+    return str(name) + UNIT_SUFFIXES.get(unit or "", "")
 
 
 def _value_sql(c, inputs=False, units=False):
@@ -705,7 +708,7 @@ def _period_grain(values):
 
 
 def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
-                rank=None, limit=None, also=()):
+                rank=None, limit=None, also=(), period="期间"):
     """由契约确定性生成 SQLite SQL。
 
     - 无 grain、无 dimensions:标量总量(用于与参照比对);
@@ -717,6 +720,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
       取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;
     - rank="desc"/"asc":按指标值排序(多个指标时按第一个);limit:只取前若干行(1-1000);
     - also:同表、同过滤条件、同时间列的其他指标,作为附加列放进同一条查询;
+    - period:时间分桶列的列名;
     - 不按时间分桶时,between 按期间写法(年、季度、月或日)只取这段期间。
     """
     c = normalize(contract)
@@ -743,7 +747,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
         tcol = _ident((c.get("time") or {}).get("col"))
         if not tcol:
             raise ValueError("指标未声明时间列,不能按时间分桶")
-        select.append(f"{_time_bucket(tcol, grain)} AS {_alias('期间')}")
+        select.append(f"{_time_bucket(tcol, grain)} AS {_alias(period)}")
         group.append("1")
     joins, carried, keys = [], [], []
     for d in (dimensions or []):
@@ -855,6 +859,17 @@ _ALGEBRA = {
 }
 
 
+_ALGEBRA_EN = {
+    "sum": "can be added up", "count": "can be added up",
+    "min": "take the minimum when rolling up, never add", "max": "take the maximum when rolling up, never add",
+    "ratio": "add up numerator and denominator, then divide",
+    "formula": "add up each input, then apply the formula",
+    "period_end": "add up month-end snapshots; across months use the last one",
+    "avg": "recalculate from total and count, never average averages",
+    "count_distinct": "recount from detail rows at every level",
+}
+
+
 def algebra(contract):
     """这个指标换粒度时能怎么汇总(DR-130),由聚合方式推出,不需要另填字段。
     additive 可加;rollup 可上卷不可加;reconstructible 拆成合计与计数后重算;opaque 只能回到明细重算。"""
@@ -862,6 +877,24 @@ def algebra(contract):
     agg = measure.get("agg") if isinstance(measure, dict) else None
     kind, text = _ALGEBRA.get(agg.lower() if isinstance(agg, str) else "", ("", ""))
     return {"kind": kind, "text": ("汇总:" + text) if text else ""}
+
+
+def describe_en(contract):
+    """英文界面上的一行计算规则。比率只写分子和分母,数值完整性判断见结果附带的 SQL。"""
+    m, t = contract.get("measure") or {}, contract.get("time") or {}
+    agg, col = str(m.get("agg") or "").lower(), m.get("col") or "*"
+    if agg == "ratio":
+        scale = "100 × " if contract.get("unit") == "%" else ""
+        text = f"{scale}SUM({col}) / SUM({m.get('denominator')})"
+    elif agg == "formula":
+        text = f"{contract.get('formula')} (" + ", ".join(f"{n} = {_part_sql(p)}" for n, p in (m.get("parts") or {}).items()) + ")"
+    else:
+        text = f"COUNT(DISTINCT {col})" if agg == "count_distinct" else f"{agg.upper()}({col})"
+    if contract.get("filters"):
+        text += " WHERE " + " AND ".join(_filter_sql(f) for f in contract["filters"])
+    if t.get("col"):
+        text += f" by {t['col']}"
+    return text + (f"; {_ALGEBRA_EN[agg]}" if agg in _ALGEBRA_EN else "")
 
 
 def describe(contract):

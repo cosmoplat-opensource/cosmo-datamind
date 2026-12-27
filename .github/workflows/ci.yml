@@ -89,6 +89,34 @@ jobs:
           mcp-smoke/Scripts/pip install (Get-Item mcp-dist/*.whl).FullName
           python scripts/mcp_wheel_smoke.py mcp-smoke/Scripts
 
+  postgres:
+    # DR-228 只读抽样的目录查询和只读事务只有真库能验证:最老的受支持版本和当前版本各跑一遍
+    name: PostgreSQL 只读抽样（${{ matrix.version }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["13", "17"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.version }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - env:
+          DATAMIND_TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: python -m pytest -q -p no:cacheprovider tests/unit/test_ext_sample_postgres.py
+
   unit_tests:
     name: 单元与前端行为（分组 ${{ matrix.shard }}）
     strategy:
@@ -182,19 +210,20 @@ jobs:
   required_unit_gate:
     name: 单元 + 前端行为 + 覆盖率 + lint + 类型
     runs-on: ubuntu-24.04
-    needs: [static, unit, mcp_py310, mcp_windows]
+    needs: [static, unit, mcp_py310, mcp_windows, postgres]
     if: ${{ always() }}
     timeout-minutes: 5
     steps:
-      - name: 静态检查、覆盖率汇总与 MCP 最低版本检查均须成功
+      - name: 静态检查、覆盖率汇总、MCP 包与 PostgreSQL 检查均须成功
         env:
           STATIC: ${{ needs.static.result }}
           UNIT: ${{ needs.unit.result }}
           MCP_PY310: ${{ needs.mcp_py310.result }}
           MCP_WINDOWS: ${{ needs.mcp_windows.result }}
+          POSTGRES: ${{ needs.postgres.result }}
         run: |
-          echo "静态检查：$STATIC；覆盖率汇总：$UNIT；MCP 最低版本：$MCP_PY310；Windows 示例：$MCP_WINDOWS"
-          test "$STATIC" = success && test "$UNIT" = success && test "$MCP_PY310" = success && test "$MCP_WINDOWS" = success
+          echo "静态检查：$STATIC；覆盖率汇总：$UNIT；MCP 最低版本：$MCP_PY310；Windows 示例：$MCP_WINDOWS；PostgreSQL：$POSTGRES"
+          test "$STATIC" = success && test "$UNIT" = success && test "$MCP_PY310" = success && test "$MCP_WINDOWS" = success && test "$POSTGRES" = success
 
   integration:
     name: 隔离 HTTP 与十轮变序回归

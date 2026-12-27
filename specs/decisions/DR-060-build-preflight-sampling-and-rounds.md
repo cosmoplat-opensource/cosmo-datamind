@@ -27,7 +27,7 @@
 
 ### 1. 外部库只读抽样(`ext_sample.py`,`POST /api/build/connect/sample`)
 
-对已登记的 MySQL/Doris 外部库做只读抽样,导入本地 SQLite,登记为可构建的数据源。
+对已登记的 MySQL/Doris 外部库(PostgreSQL 见 DR-228)做只读抽样,导入本地 SQLite,登记为可构建的数据源。
 
 - **只读三层保证**:语句白名单(只放行 SELECT/SHOW)、会话级只读事务、单条查询超时。
   账号本身可能有写权限,不依赖账号权限保证只读。

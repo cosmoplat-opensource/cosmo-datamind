@@ -17,7 +17,7 @@ metadata:
 ## 步骤
 
 1. **启动 DataMind**（默认端口 8092），二选一：
-   - **Docker**：`docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`。镜像自带 108 张表的合成制造数据库。
+   - **Docker**：`docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest`。镜像自带 108 张表的合成制造数据库。
    - **源码**：按 INSTALL.md 安装依赖后运行 `./start.sh`；查看状态用 `./status.sh`，停止用 `./stop.sh`。
    
    启动前先问用户端口是否已被占用，不要停掉别人的服务。

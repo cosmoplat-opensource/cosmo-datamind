@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRS = ("application_contracts", "ath_adapter", "domain_runs", "domains", "ontology", "ontology_assets", "skills_seed", "workdir")
 SKIP = {"test_all.py", "test_ui.py", "test_ui_ops.py", "wsgi.py", "gunicorn.conf.py"}
 
-EXTRA = {"examples/demo_metrics.db", "specs/models/valid_rows_rules.json"}
+EXTRA = {"examples/demo_metrics.db", "examples/sample_en.json", "specs/models/valid_rows_rules.json"}
 
 
 def files():

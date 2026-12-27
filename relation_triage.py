@@ -92,6 +92,7 @@ def classify(rel, objs_by_name, o2t, catalogs=None):
     if ev.get("source") == "declared_fk":
         # 库里声明的约束是结构事实,没有重叠率不等于没有依据:留在图谱里待审,写明风险(DR-218)
         return "review", ("库里声明了外键,但子表没有引用数据,尚未被数据证实" if ev.get("risk") == "unwitnessed" else
+                          "库里声明了外键,但父表本地没有取全,现有数据不足以证实,请在源库核对" if ev.get("risk") == "parent_incomplete" else
                           "库里声明了外键,但父键重复或存在孤儿引用,请核对数据"), 0.4
     if not ck or ov is None or ov < 0:
         if "无数据" in note or "无从取证" in note:

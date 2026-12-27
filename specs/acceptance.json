@@ -6052,7 +6052,7 @@
     },
     {
       "id": "OTHER-NAME-01",
-      "decision": "DR-226",
+      "decision": "DR-229",
       "status": "implemented",
       "criterion": "空结果改写把名称改短后，短名称是该列完整取值时采用并注明；只是其他名称里的一段时不采用，保留空结果并列出库里的名称。",
       "tests": [
@@ -6062,7 +6062,7 @@
     },
     {
       "id": "CODE-SUFFIX-01",
-      "decision": "DR-226",
+      "decision": "DR-229",
       "status": "implemented",
       "criterion": "只有少数取值带后缀的编号列不当作计量值，不写进列说明；多数取值带单位的列照常提示。",
       "tests": [
@@ -6072,7 +6072,7 @@
     },
     {
       "id": "ASKED-NUMBER-01",
-      "decision": "DR-226",
+      "decision": "DR-229",
       "status": "implemented",
       "criterion": "查不到数据时，改写把问题里写明的数换成另一个数的不采用，保留空结果；只换写法或换算单位、修正模型选的编码时照常采用。",
       "tests": [
@@ -6082,14 +6082,14 @@
     },
     {
       "id": "SHARED-READ-01",
-      "decision": "DR-227",
+      "decision": "DR-230",
       "status": "implemented",
       "criterion": "组织一次提问的上下文时，逐列读取共用一个只读连接并在结束时关闭；其他线程各自打开，读取时限不带到下一次读取，读到的内容不变。",
       "tests": [
-        "tests/unit/test_shared_column_reads_dr227.py::test_one_connection_serves_all_columns_and_is_closed",
-        "tests/unit/test_shared_column_reads_dr227.py::test_other_threads_open_their_own_connection",
-        "tests/unit/test_shared_column_reads_dr227.py::test_a_time_limit_does_not_leak_to_the_next_read",
-        "tests/unit/test_shared_column_reads_dr227.py::test_building_the_context_does_not_reconnect_per_column"
+        "tests/unit/test_shared_column_reads_dr230.py::test_one_connection_serves_all_columns_and_is_closed",
+        "tests/unit/test_shared_column_reads_dr230.py::test_other_threads_open_their_own_connection",
+        "tests/unit/test_shared_column_reads_dr230.py::test_a_time_limit_does_not_leak_to_the_next_read",
+        "tests/unit/test_shared_column_reads_dr230.py::test_building_the_context_does_not_reconnect_per_column"
       ]
     },
     {
@@ -6139,6 +6139,176 @@
         "tests/unit/test_mcp_english.py::test_tool_schemas_and_fallback",
         "tests/unit/test_mcp_english.py::test_english_preserves_records_and_errors",
         "tests/unit/test_action_outcome.py::test_mcp_and_ui_use_the_same_english_labels"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-01",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "英文示例与中文示例的行数、每列不同取值数和指标合计相同，库、图谱、动作与规则文件中没有中文。",
+      "tests": [
+        "tests/unit/test_sample_locale.py::test_every_row_is_kept_and_nothing_stays_chinese",
+        "tests/unit/test_sample_locale.py::test_graphs_actions_and_rules_are_fully_translated"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-02",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "只有使用随附示例库且选择英文时才启用；重启保留使用者的修改，来源变化后重建数据库，失败不留下半成品。",
+      "tests": [
+        "tests/unit/test_sample_locale.py::test_only_the_bundled_database_is_replaced",
+        "tests/unit/test_sample_locale.py::test_restart_keeps_edits_and_rebuilds_a_stale_database",
+        "tests/unit/test_sample_locale.py::test_a_failed_build_leaves_no_partial_file"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-03",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "未配置模型时可用英文按对象、月份、年份和排名查询登记指标，数值与中文提问一致；带有未识别条件时用英文说明无法回答。",
+      "tests": [
+        "tests/unit/test_question_text.py::test_english_questions_use_the_registered_metrics",
+        "tests/unit/test_question_text.py::test_the_figures_match_the_chinese_question",
+        "tests/unit/test_question_text.py::test_conditions_the_templates_cannot_apply_are_refused_in_english"
+      ]
+    },
+    {
+      "id": "SAMPLE-EN-04",
+      "decision": "DR-226",
+      "status": "implemented",
+      "criterion": "英文提问的摘要、口径确认和依据卡为英文，正确的数字不会被提示为不一致；中文提问的文字不变。",
+      "tests": [
+        "tests/unit/test_question_text.py::test_the_summary_follows_the_language_of_the_question",
+        "tests/unit/test_question_text.py::test_clarification_is_asked_and_answered_in_english",
+        "tests/unit/test_question_text.py::test_numbers_are_matched_within_one_english_sentence",
+        "tests/unit/test_question_text.py::test_evidence_card_and_rule_text_in_english",
+        "tests/unit/test_metric_lang.py::test_metric_routes_answer_in_the_requested_language"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-01",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "抽样库按实际取数记录每张表是否取全，估计行数偏大或偏小都不影响判断；没有记录的旧抽样库按保守规则推断。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_coverage_comes_from_the_rows_fetched_not_from_the_estimate",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_table_without_exportable_columns_is_not_reported_as_complete",
+        "tests/unit/test_sample_coverage_dr227.py::test_samples_made_before_coverage_was_recorded_are_judged_conservatively",
+        "tests/unit/test_sample_coverage_dr227.py::test_coverage_text_never_quotes_an_estimate_below_the_local_rows"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-02",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "源库声明的外键随抽样带入，按原始表名匹配，两端的列都存在才写；读取失败时继续抽样并写明；不会指向另一个库的同名表或只差大小写的表；源库不区分大小写的引用在本地同样对得上。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_source_foreign_keys_are_carried_into_the_sample",
+        "tests/unit/test_sample_coverage_dr227.py::test_unreadable_foreign_keys_are_reported_and_do_not_stop_the_sample",
+        "tests/unit/test_sample_coverage_dr227.py::test_merged_sources_never_point_a_foreign_key_at_another_databases_table",
+        "tests/unit/test_sample_coverage_dr227.py::test_foreign_keys_follow_the_original_table_names",
+        "tests/unit/test_sample_coverage_dr227.py::test_references_compare_like_the_source_collation"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-03",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "关系裁决以取全记录为准：截断表上的关系不标为已验证，取全的表不降级；父表没有取全时，本地找不到的引用行不算孤儿，没有对应行或父键没有唯一约束的外键仍须审核；每条外键单独核对，交叉复核和部署后的证据重放使用同一条规则。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_adjudication_follows_the_recorded_coverage",
+        "tests/unit/test_sample_coverage_dr227.py::test_rows_missing_from_a_partial_parent_are_not_counted_as_orphans",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_without_any_match_or_unique_parent_still_needs_review",
+        "tests/unit/test_sample_coverage_dr227.py::test_orphans_against_a_complete_parent_still_refute_the_declaration",
+        "tests/unit/test_sample_coverage_dr227.py::test_cross_check_accepts_a_declaration_whose_parent_is_partial",
+        "tests/unit/test_sample_coverage_dr227.py::test_each_foreign_key_is_judged_on_its_own",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_key_that_was_checked_on_its_own_is_not_a_failed_query",
+        "tests/unit/test_sample_coverage_dr227.py::test_the_deployed_replay_uses_the_same_rule_for_partial_parents"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-04",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "用到没有取全的表时，同步、流式、精确和规则类回答都在正文开头写明基于部分数据及行数，追踪读过的每张表都计入，即时指标写进计算规则说明；取全的表不加说明；核对失败时照常作答并写明没有核对。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_answers_on_a_partial_table_say_so_first",
+        "tests/unit/test_sample_coverage_dr227.py::test_answers_on_complete_tables_are_unchanged",
+        "tests/unit/test_sample_coverage_dr227.py::test_streamed_answer_shows_the_scope_before_the_text",
+        "tests/unit/test_sample_coverage_dr227.py::test_rule_based_answers_are_labelled_even_without_a_parsable_query",
+        "tests/unit/test_sample_coverage_dr227.py::test_queries_mixing_uploaded_tables_are_still_checked",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_failed_coverage_check_is_visible",
+        "tests/unit/test_sample_coverage_dr227.py::test_the_model_is_not_told_that_partial_data_is_complete",
+        "tests/unit/test_sample_coverage_dr227.py::test_quick_metrics_state_their_scope",
+        "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope",
+        "tests/unit/test_sample_coverage_dr227.py::test_trace_answers_are_labelled_for_every_table_they_read",
+        "tests/unit/test_sample_coverage_dr227.py::test_quick_metrics_still_answer_when_coverage_cannot_be_read"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-05",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "抽样完成时给出没有取全的表数和未能读取外键声明的数据源；有这类情况时对话框保持打开，由使用者看完再切换到新数据源。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_sampling_endpoint_reports_and_registers_incomplete_tables",
+        "tests/unit/test_build_ui.py::test_build_ui_behavior"
+      ]
+    },
+    {
+      "id": "SAMPLE-COV-06",
+      "decision": "DR-227",
+      "status": "delivered",
+      "criterion": "组合外键只写出其中几列时不直接放行，各列写全时放行；声明的单列外键引用了有重复值的列时按多对多处理，明细放行，会放大的合计拦下。",
+      "tests": [
+        "tests/unit/test_sample_coverage_dr227.py::test_a_composite_key_joined_on_one_column_is_refused",
+        "tests/unit/test_sample_coverage_dr227.py::test_runtime_join_reads_composite_and_repeated_keys_correctly",
+        "tests/unit/test_sample_coverage_dr227.py::test_a_declared_key_to_a_repeated_column_joins_as_many_to_many",
+        "tests/scenarios/test_scenarios.py::test_sampled_source_states_its_scope"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-01",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "登记的 PostgreSQL 源库可以只读抽样并登记为数据源，浏览、抽样和构建前检查都能走通；缺驱动或没有可读的表时说明原因，不登记空数据源。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_a_registered_postgres_source_can_be_browsed_sampled_and_checked",
+        "tests/unit/test_ext_sample_postgres.py::test_endpoint_accepts_postgres",
+        "tests/unit/test_ext_sample_postgres.py::test_endpoint_explains_missing_driver_and_missing_privileges"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-02",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "每条查询在有超时的只读事务中执行，写语句被本地白名单和服务端双重拒绝；一条查询失败不影响后面的查询。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_the_server_refuses_writes_and_a_failed_query_does_not_block_the_next",
+        "tests/unit/test_ext_sample_postgres.py::test_every_query_runs_in_its_own_bounded_transaction"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-03",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "各 schema 中有权限的表连同注释、主键、外键导出，同名表不混淆，分区表只导出一次；未核对的外键不采用，只差大小写的列不会挂错外键。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_catalog_rows_types_and_scope",
+        "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns",
+        "tests/unit/test_ext_sample_postgres.py::test_names_differing_only_in_case_do_not_share_a_foreign_key"
+      ]
+    },
+    {
+      "id": "PG-SAMPLE-04",
+      "decision": "DR-228",
+      "status": "delivered",
+      "criterion": "取值按类型保存；受行级安全策略约束的表不记为取全，主键读不全时不丢行。",
+      "tests": [
+        "tests/unit/test_ext_sample_postgres.py::test_catalog_rows_types_and_scope",
+        "tests/unit/test_ext_sample_postgres.py::test_types",
+        "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns"
       ]
     }
   ],

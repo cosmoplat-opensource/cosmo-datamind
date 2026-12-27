@@ -10,6 +10,9 @@ services:
       - datamind-workdir:/app/workdir
       # 换用自己的 SQLite 库：取消下一行注释，并在 environment 里设置 DATAMIND_DB=/data/data.db
       # - /path/to/data.db:/data/data.db:ro
+    # 使用英文示例数据：取消下面两行注释
+    # environment:
+    #   DATAMIND_SAMPLE_LANG: en
     # 模型端点、外部数据库等配置，变量与 .env.example 相同。不要把 .env 提交到仓库。
     # env_file: .env
     restart: unless-stopped

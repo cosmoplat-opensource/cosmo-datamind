@@ -7,7 +7,7 @@ function fixture(){
  const c={console,Headers,URL,Response,document:{getElementById:id=>$('#'+id)},$,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
   location:{href:'http://localhost/#catalog',assign(url){this.assigned=url;}},toast:(m)=>messages.push(m),
   esc:x=>String(x??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),
-  fetch:async()=>{throw Error('unexpected network');},J:async()=>({}),DQ_CONV:null,dqRenderHist:()=>{},DQ_DS:{graphs:[],tables:[]},BC:{},EG_Q:[],DQ_SKILL:'',
+  fetch:async()=>{throw Error('unexpected network');},J:async()=>({}),DQ_CONV:null,dqRenderHist:()=>{},DQ_DS:{graphs:[],tables:[]},BC:{},egHTML:()=>"",DQ_SKILL:'',
   mk:()=>{},AX:{},echarts:{getInstanceByDom:()=>null},COLZ:['blue'],cell:String};
  c.window=c;const ctx=vm.createContext(c);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/i18n.js'),'utf8'),ctx);   // 界面文字词典(DR-207),缺省中文

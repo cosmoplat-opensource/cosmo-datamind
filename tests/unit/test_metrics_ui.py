@@ -9,6 +9,7 @@ import re
 
 UI_DIR = pathlib.Path(__file__).resolve().parents[2] / "ui"
 UI = (UI_DIR / "index.html").read_text(encoding="utf-8")
+I18N = (UI_DIR / "modules" / "i18n.js").read_text(encoding="utf-8")
 METRICS = (UI_DIR / "modules" / "metrics.js").read_text(encoding="utf-8")
 
 
@@ -56,9 +57,9 @@ def test_legacy_metric_cannot_be_certified_in_ui():
 
 
 def test_metric_cards_expose_status_and_warn_on_unverified():
-    assert "m.status?mstTag(m.status)" in UI
-    assert "该计算规则尚未核验，数值仅供参考" in UI
-    assert "计算规则:<code" in UI
+    assert "m.status?mstTag(m.status," in UI
+    assert "tx('qa.anc.rule_unverified')" in UI and "'该计算规则尚未核验，数值仅供参考'" in I18N
+    assert "tx('qa.anc.rule')}<code" in UI and "'qa.anc.rule': '计算规则:'" in I18N
 
 
 def test_lineage_shows_evidence_and_dimension_reachability():

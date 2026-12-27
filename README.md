@@ -26,6 +26,7 @@ COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。�
 **建模**
 
 - 浏览数据目录，按库结构和字段取值推断对象之间的关系，每条关系附验证依据；候选关系、名称和定义由人复核
+- 可接 SQLite、MySQL、Doris、PostgreSQL，以及 CSV 和 Excel 文件；外部库在只读会话中抽样到本地，不写源库
 - 可引入业务文档和行业标准辅助建模；导出 RDF、JSON-LD，用 SPARQL 查询图谱
 
 **问数**
@@ -89,7 +90,7 @@ COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。�
 不用克隆仓库，一条命令：
 
 ```bash
-docker run --rm -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
+docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
 想让构建结果在重建容器后还在，用仓库里的 [docker-compose.yml](docker-compose.yml)：`docker compose up -d`。
@@ -113,7 +114,7 @@ python server.py
 
 ### 在智能体里用（MCP）
 
-MCP（Model Context Protocol）是智能体调用外部工具的协议。先按上面任一方式启动工作台，再把下面的配置加到客户端的 MCP 配置里：
+MCP（Model Context Protocol）是智能体调用外部工具的协议。把下面的配置加到客户端的 MCP 配置里，不启动工作台也能先试：本机没有运行工作台时，`datamind` 用随包附带的示例数据回答，并在每次回答里注明。要用自己的数据，先按上面任一方式启动工作台。
 
 ```json
 {
@@ -164,7 +165,7 @@ Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里
 
 | 方式 | 说明 |
 |---|---|
-| Docker | 上面的 `docker run`；镜像标签有 `latest`、`1.1` 和具体版本号，支持 amd64 与 arm64 |
+| Docker | 上面的 `docker run`；镜像标签有 `latest`、主次版本号（如 `1.2`）和具体版本号，支持 amd64 与 arm64 |
 | Docker Compose | `docker compose up -d`，工作目录存在卷里，升级用 `docker compose pull && docker compose up -d` |
 | 源码 | 上面的步骤；`./start.sh` 后台运行 |
 | 对其他用户开放 | 工作台没有内置登录，需放在配置了身份认证和 TLS 的反向代理后面，见[部署指南](INSTALL.md)和[安全说明](SECURITY.md) |

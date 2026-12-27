@@ -6,7 +6,7 @@ function acLogCsvCell(value){
  // 与 governance_reports.py 的 _csv_value 一致，保留原始前导空白。
  if(typeof value==='string'&&/^[\ufeff \t\r\n\u3000]*[=+\-@＝＋－＠]/.test(value))value="'"+value;
  return '"'+String(value==null?'':value).replace(/"/g,'""')+'"';}
-function acLogCsv(){const items=acLogRows();if(!items.length){toast('当前筛选无记录',false);return;}
+function acLogCsv(){const items=acLogRows();if(!items.length){toast(tx('action.empty_export'),false);return;}
  const csv='﻿'+['时间,动作,状态,写回业务系统,操作人,参数,审批人,审批意见,审批时间,效果']
   .concat(items.map(x=>[x.ts,x.action_cn,x.status,(x.outcome&&x.outcome.writeback)||'',x.operator,Object.entries(x.params||{}).map(([k,v])=>k+':'+v).join(';'),
    x.approver||'',x.approve_comment||'',x.approve_ts||'',(x.effects||[]).join(';')].map(acLogCsvCell).join(','))).join('\n');

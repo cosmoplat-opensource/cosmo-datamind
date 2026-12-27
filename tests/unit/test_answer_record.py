@@ -122,7 +122,7 @@ def test_identifiers_dates_and_versions_are_not_treated_as_numbers():
 def _chat(monkeypatch, narrative):
     monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **k: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: None)
-    monkeypatch.setattr(server, "_rule_summary", lambda results: narrative(results))
+    monkeypatch.setattr(server, "_rule_summary", lambda results, question="": narrative(results))
     server._QA_CACHE.clear()
     return server.app.test_client().post("/api/chat", json={"q": "各月收入趋势", "nocache": True}).get_json()
 

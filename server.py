@@ -34,6 +34,8 @@ import data_governance
 import query_evidence
 import metric_choice
 import qa_measure
+import question_text
+import sample_locale
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
@@ -411,8 +413,8 @@ def _strip_paths(text):
 # ── IR 加载(本体图谱源:示例数据本体 / 应用本体 / 构建产物)──
 IR_SOURCES = {
     # 只认 workdir 里的权威副本。/tmp 人人可写,从那里读图谱等于让本机任何用户替换本体内容
-    "demo": {"name": "示例企业数据本体(数据驱动)", "paths": [os.path.join(WORK, "demo_ir.json")]},
-    "app":  {"name": "示例应用本体(概念+流程)", "paths": [os.path.join(WORK, "app_ontology_ir.json")]},
+    "demo": {"name": sample_locale.name("示例企业数据本体(数据驱动)"), "paths": [os.path.join(WORK, "demo_ir.json")]},
+    "app":  {"name": sample_locale.name("示例应用本体(概念+流程)"), "paths": [os.path.join(WORK, "app_ontology_ir.json")]},
     "cq":   {"name": "生产制造本体(上游引擎构建)", "paths": [os.path.join(PLATFORM, "web", "ontology-data.js")]},
 }
 def _load_json(paths):
@@ -1467,7 +1469,7 @@ _COLUMN_CONS: contextvars.ContextVar = contextvars.ContextVar("column_cons", def
 
 @contextmanager
 def _shared_column_reads():
-    """这段时间内,逐列读取取值、空值率等共用同一个只读连接(DR-227)。
+    """这段时间内,逐列读取取值、空值率等共用同一个只读连接(DR-230)。
 
     SQLite 每次新连接都要重新解析全部表结构;几千张表的库上,逐列打开连接会让一次提问花上几分钟。"""
     if _COLUMN_CONS.get() is not None:
@@ -1820,6 +1822,91 @@ def _qa_lookup_card(question, results, ir, prep, metric_cards, narrative):
         return None
 
 
+_PARTIAL_CACHE: dict = {}
+
+
+def _partial_tables(queries, path=None):
+    """这些查询读到、但在本地没有取全的表(DR-227)→ [{"table", "state", "local_rows", "source_rows"}]。
+
+    queries:SQL 原文;没有 SQL 的结果(规则汇总、逐行求值)给出它的文字内容,按表名匹配。
+    不是抽样库时返回空列表;核对不了时抛出异常,由调用方说明,不当作已经取全。"""
+    path = path or _qa_db()
+    sig, hit = _stat_sig(path), _PARTIAL_CACHE.get(path)
+    if not hit or hit[0] != sig:
+        with closing(ro_connect(path)) as con:
+            hit = _PARTIAL_CACHE[path] = (sig, ext_sample.incomplete_tables(con))
+    partial = hit[1]
+    if not partial:
+        return []
+
+    def connect():
+        con = ro_connect(path)
+        try:
+            _attach_uploads(con)                 # 查询可能同时读上传表,不挂上就解析不了
+        except (sqlite3.Error, OSError):
+            pass                                 # 挂不上时解析失败,转为下面的按表名匹配,不会漏标
+        return con
+    import qa_query_status
+    read = set()
+    for text in queries:
+        # 数据库解析不了的(不是 SQL,或缺少挂载)按文字匹配:宁可多标一张表,不漏标
+        tables = qa_query_status.tables_read(text, connect)
+        read |= {t.casefold() for t in tables} if tables else {
+            t.casefold() for t in partial if re.search(r"(?<![A-Za-z0-9_])" + re.escape(t) + r"(?![A-Za-z0-9_])", text, re.I)}
+    return [{"table": t, **item} for t, item in partial.items() if t.casefold() in read]
+
+
+def _coverage_label(partial):
+    """没有取全的表写进答案的说明。partial 为 None 表示没能核对。"""
+    if partial is None:
+        return "【数据范围未核对】未能核对所查的表是否取全，以下数值可能不代表全量。\n\n"
+    if not partial:
+        return ""
+    named = "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial[:5]) + (f"；另有 {len(partial) - 5} 张表" if len(partial) > 5 else "")
+    return f"【基于部分数据】本次用到的表在本地没有取全：{named}。以下数值只反映已取到的数据，不代表全量。\n\n"
+
+
+def _checked_partial_tables(queries, path=None):
+    """同 _partial_tables,核对不了时返回 None,由调用方写明没有核对。"""
+    try:
+        return _partial_tables(queries, path)
+    except (sqlite3.Error, OSError):
+        return None
+
+
+def _answer_coverage(results, card=None, tables=()):
+    """答案用到的、没有取全的表;核对不了时返回 None。tables 是不在结果 SQL 里、但作答时读过的表。"""
+    queries = [str(r.get("sql") or json.dumps((r.get("data") or {}).get("rows") or [], ensure_ascii=False, default=str))
+               for r in results if isinstance(r, dict)]
+    queries += [str(b.get("text") or "") for b in (card or {}).get("basis") or [] if isinstance(b, dict) and b.get("kind") == "sql"]
+    queries += [str(t) for t in tables]
+    return _checked_partial_tables(queries) if queries else []
+
+
+def _qa_mark_coverage(resp):
+    """所有问数答案的共同出口:用到没有取全的表时,在正文、摘要和步骤里写明,不让局部结果看起来像全量(DR-227)。"""
+    card = resp.get("evidence_card") if isinstance(resp.get("evidence_card"), dict) else None
+    partial = _answer_coverage(resp.get("results") or [], card, resp.pop("read_tables", None) or ())
+    label = _coverage_label(partial)
+    if not label:
+        return resp
+    observability.count("qa.coverage_check_failed" if partial is None else "qa.partial_data")
+    resp["narrative"] = label + str(resp.get("narrative") or "")
+    resp["summary"] = (label.strip() + str(resp.get("summary") or ""))[:1200]      # 追问沿用摘要,范围说明随之带上
+    if partial:
+        resp["data_coverage"] = partial
+    if not any(s.get("step") == "data_coverage" for s in resp.get("steps") or []):  # 流式作答在生成说明之前已经推送过
+        resp.setdefault("steps", []).append(_coverage_step(partial))
+    return resp
+
+
+def _coverage_step(partial):
+    """用到没有取全的表不是执行失败,界面按提示展示;核对不了才算失败。"""
+    return {"step": "data_coverage", "ok": partial is not None,
+            "info": "未能核对所查的表是否取全" if partial is None else
+            "数据提示 · 基于部分数据:" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial[:5])}
+
+
 def _qa_attach_record(resp, question, keys):
     """DR-122 给答案配上结果记录:每个结果一个编号,依据卡引用同一个编号;文字说明里的数字到结果里找出处,
     找不到的在依据卡上提示。出错不影响答案。"""
@@ -1848,7 +1935,8 @@ def _qa_attach_record(resp, question, keys):
             import qa_query_status
             qst = qa_query_status.annotate(results, resp.get("steps"), lambda: ro_connect(_qa_db()),
                                            load_ir_edited(keys[0]) if keys else None,
-                                           explain_empty=not card or card.get("type") in (None, "", "lookup"))
+                                           explain_empty=not card or card.get("type") in (None, "", "lookup"),
+                                           english=question_text.is_english(question))
             rec["query_status"] = {"status": qst["status"], "failed": qst["failed"]}
             if card is not None:
                 card.setdefault("flags", []).extend(qst["flags"])
@@ -1858,7 +1946,7 @@ def _qa_attach_record(resp, question, keys):
             pass
         check = answer_record.check_narrative(resp.get("narrative") or "", results, question, extra)
         rec["narrative_check"] = check
-        flag = answer_record.flag_text(check)
+        flag = answer_record.flag_text(check, question_text.is_english(question))
         if flag and card is not None:
             card.setdefault("flags", []).append(flag)
         if flag:
@@ -1866,7 +1954,7 @@ def _qa_attach_record(resp, question, keys):
         resp["answer_record"] = rec
     except Exception:            # noqa: BLE001 —— 记录是附加信息,不能让答案失败
         pass
-    return resp
+    return _qa_mark_coverage(resp)           # 在数值核对之后:说明里的行数不是查询结果,不参与核对
 
 
 _QA_ROUTE_CN = {"lookup": "查数(NL2SQL)", "judge": "判定(规则求值)", "whatif": "推演(调用动作)", "explain": "解释(约束与规则)",
@@ -3153,6 +3241,9 @@ def _validate_sql_ontology(sql, ir, strict=False):
     #    DR-131 按查询块判断:子查询、CTE 各看各的连接;EXISTS / IN 子查询里的等式不产生重复行。
     #    聚合的内容同时用到两张表的列时(子表数量 × 父表单价、按父表状态做条件求和),行粒度仍是子表,不拦。
     owners_of: dict = {}                         # 查询块 → {只属于其中一张表的列: 那张表}
+    grouped = {core["id"]: set(core["group"]) for core in parsed["cores"]} if parsed else {}
+    def one_row_per_group(blk, al, table):       # 按这张表的唯一键分组:每组只含它的一行,不会让对方的行在组内重复
+        return any(a2 == al and c2 in _unique_columns(table) for a2, c2 in grouped.get(blk) or ())
     calls = ([(fn, re.sub(r"'(?:[^']|'')*'", "''", args), core) for fn, args, core in parsed["aggs"]] if parsed
              else [(fn, args, blocks[pos]) for fn, args, pos in _aggregate_calls(s_tab)])
     for fn, args, blk in calls:
@@ -3165,9 +3256,9 @@ def _validate_sql_ontology(sql, ir, strict=False):
                 if other:
                     multiplied[al] = (t, other, p, False)
         for a, ta, b, tb, _key, p in many_to_many.get(blk) or []:
-            if _key[1] not in _unique_columns(tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
+            if _key[1] not in _unique_columns(tb) and not one_row_per_group(blk, b, tb):         # 对方的键唯一时,这一侧不会重复(DR-219)
                 multiplied.setdefault(a, (ta, tb, p, True))
-            if _key[0] not in _unique_columns(ta):
+            if _key[0] not in _unique_columns(ta) and not one_row_per_group(blk, a, ta):
                 multiplied.setdefault(b, (tb, ta, p, True))
         if not (jp or multiplied) or re.match(r"distinct\b", args, re.I):
             continue
@@ -3519,7 +3610,7 @@ def _label_columns(data, sql, ir):
 _AGG_ALIAS = re.compile(r"(?:\bROUND\s*\(\s*)?\b(?:SUM|AVG|MIN|MAX)\s*\(\s*(?:DISTINCT\s+)?(?:(\w+)\.)?(\w+)\s*\)"
                         r"(?:\s*,\s*\d+\s*\))?\s+(?:AS\s+)?(\w+)\s*(?=,|\bFROM\b)", re.I)
 _UNIT_IN_NAME = re.compile(r"[（(]\s*([^()（）\s\d][^()（）\s]{0,3})\s*[)）]\s*$")
-_UNIT_IN_DEF = re.compile(r"[,，、;；]\s*(元|万元|亿元|吨|千克|公斤|件|台|套|个|%|小时|分钟|天)\s*$")
+_UNIT_IN_DEF = re.compile(r"[,，、;；]\s*(元|万元|亿元|吨|千克|公斤|件|台|套|个|%|小时|分钟|天|CNY|t|h|days)\s*$")
 
 
 def _attr_unit(attr):
@@ -3655,7 +3746,7 @@ def _compiled_from(analysis, sql):
     return {"contracts": list(analysis["contracts"]), "scope": analysis.get("scope") or ""}
 
 
-def _compiled_cards(ir, results):
+def _compiled_cards(ir, results, question=""):
     """结果由登记指标直接编译时,计算规则卡就取这些指标本身,写明本次采用的统计范围;否则返回 None。"""
     used = [(cid, r.get("scope") or "") for r in results if not r.get("unverified") for cid in r.get("contracts") or []]
     if not used:
@@ -3671,14 +3762,16 @@ def _compiled_cards(ir, results):
                       "col": c["measure"].get("col") or c["measure"].get("denominator") or "",
                       "unit": c.get("unit") or "", "status": m.get("status") or "candidate",
                       "agg": c["measure"]["agg"], "filters": c.get("filters") or [], "time": c.get("time") or {},
-                      "caliber": metric_contract.describe(m).rstrip("。") + (f"。统计范围：{scope}。" if scope else "")})
+                      "caliber": metric_contract.describe_en(c) + (f". Scope: {scope}." if scope else ".")
+                      if question_text.is_english(question) else
+                      metric_contract.describe(m).rstrip("。") + (f"。统计范围：{scope}。" if scope else "")})
     return cards
 
 
 def _answer_metric_cards(question, ir, results, anchor, graph):
     """Keep planning matches separate from the rules displayed on the final result."""
     anchor["candidate_metrics"] = anchor.get("metrics", [])
-    cards = _compiled_cards(ir, results)
+    cards = _compiled_cards(ir, results, question)
     if cards is None:
         used = {t.lower() for t in (anchor.get("explanation") or {}).get("used_tables", [])}
         cards = []
@@ -4001,7 +4094,7 @@ def _shortened_caveat(pairs):
 
 
 def _other_names_caveat(found):
-    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-226)。"""
+    """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-229)。"""
     if not found:
         return ""
     return "\n\n" + "\n".join(f"没有查到「{old}」。库里名称含「{new}」的有:" + "、".join(names) + "。如果要找的是其中之一,请用完整名称再问。"
@@ -4125,10 +4218,10 @@ def _direct_plan(question,ir,focus_tables=None):
         return {"analyses": [], "unavailable": metric_choice.prompt(pending, question),
                 "choices": [o for item in pending for o in item["options"]]}
     # 问题能完全由登记的指标与本体关系编译(按关联对象分组或排名)时直接作答,不交给引擎重写口径(DR-203/204)
-    grouped = _grouped_plan(re.sub(r"\s+", "", question or "").strip("。？！?!"), ir,
+    grouped = _grouped_plan(_plan_text(question), ir,
                             {t.lower() for t in (focus_tables or [])})
     if grouped and grouped.get("analyses"):
-        return {**grouped, "note": "按登记指标与本体关系编译"}
+        return {**grouped, "note": _say(question, "按登记指标与本体关系编译", "Compiled from registered metrics and ontology relationships")}
     matched = query_evidence.contracts(question,ir or {})
     if matched:
         problem = query_evidence.metric_problem(matched) or _standard_problem(ir, matched)
@@ -4244,19 +4337,22 @@ def fallback_plan(question, ir=None, focus_tables=None):
             simple_count = re.fullmatch(
                 r"(?:的)?(?:(?:一共|总共|共有|共|有)?(?:多少|几)(?:条|行)?(?:记录|数据)|"
                 r"(?:记录|数据|行)(?:总数|数|数量)(?:是|有)?(?:多少|几)?(?:条|行)?)(?:吗)?|"
-                r"how many (?:rows|records)(?: (?:are (?:there )?)?in)?\s*|"
+                r"how many (?:rows|records)(?: (?:are (?:there )?)?in)?(?: the)?\s*(?:table)?|"
                 r"(?:row|record) count(?: (?:of|for))?\s*", remaining, re.I)
             # 表名来自本体对象绑定的物理表,不来自问句;按 SQL 标准引用(双引号加倍),中文等非 ASCII 表名同样可计数
             schema, _, bare = table.rpartition(".") if table.lower().startswith("up.") else ("", "", table)
             if simple_count and bare and "\x00" not in bare:
                 quoted = ".".join('"' + part.replace('"', '""') + '"' for part in ([schema] if schema else []) + [bare])
-                return {"analyses": [{"title": (obj.get("cn") or obj.get("name") or table) + "记录数",
-                                      "sql": f'SELECT COUNT(*) AS "记录数" FROM {quoted}', "chart": {}}],
+                counted = _say(question, "记录数", "Records")
+                shown = obj.get("cn") or obj.get("name") or table
+                return {"analyses": [{"title": _say(question, shown + counted, f"{counted} in {shown}"),
+                                      "sql": f'SELECT COUNT(*) AS "{counted}" FROM {quoted}', "chart": {}}],
                         "note": note}
     if count_question:
         return {"analyses": [], "note": note,
-                "unavailable": "当前内置查询未覆盖该计数条件，或无法唯一确定目标表；请明确表和统计条件后重试。"}
-    compact = re.sub(r"\s+", "", question).strip("。？！?!")
+                "unavailable": _say(question, "当前内置查询未覆盖该计数条件，或无法唯一确定目标表；请明确表和统计条件后重试。",
+                                    "The built-in queries do not cover this count, or the table is not clear. Please name one table and try again.")}
+    compact, english = _plan_text(question), question_text.is_english(question)
     # 按维度分组或排名(「各客户的销售额排名」):维度经已验证的多对一关系取自关联对象(DR-203)
     grouped = _grouped_plan(compact, ir, focused)
     if grouped is not None:
@@ -4270,19 +4366,26 @@ def fallback_plan(question, ir=None, focus_tables=None):
     if bad:
         return {"analyses": [], "note": note, "unavailable": _bad_scope_text(bad)}
     for word in scope_words:
-        remaining = remaining.replace(word, "")
-    span, remaining = _period_span(remaining)
+        remaining = question_text.term(word).sub("", remaining)
+    span, remaining = _period_span(remaining, years=True)
+    # 只写年份、没提逐月或趋势时给年度合计;提到了就按其中的十二个月展开
+    whole = bool(span) and len(span[0]) == 4 and not re.search(rf"趋势|走势|变化|月|{question_text.MONTHLY_EN}|\btrends?\b", remaining, re.I)
+    if span and len(span[0]) == 4 and not whole:
+        span = (span[0] + "-01", span[1] + "-12")
     # 「按订单月份」:月份前面可以带指标来源对象或其日期列的名称(取自本体与通用表/列词典)
     owners = sorted({w for c in named for w in _time_owners(c, ir)}, key=len, reverse=True)
     owner = ("(?:" + "|".join(map(re.escape, owners)) + ")?的?") if owners else ""
     # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
     # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
-    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}|{_MONTHLY_EN}", "", remaining, flags=re.I)
+    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}|{question_text.MONTHLY_EN}", "", remaining, flags=re.I)
+    remaining = re.sub(rf"{question_text.FILLER_EN}|\s", "", remaining, flags=re.I)
     if span is False:
-        return {"analyses": [], "note": note, "unavailable": "所问期间的起点晚于终点，请核对年月。"}
+        return {"analyses": [], "note": note, "unavailable": _say(question, *_SPAN_REVERSED)}
     if remaining or not named:
         return {"analyses": [], "note": note,
-                "unavailable": "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。"}
+                "unavailable": _say(question, "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。",
+                                    "The built-in queries do not cover this metric, period or grouping. "
+                                    "You can ask for a registered metric by month or by a related object.")}
     # 同时问到组合指标和它的输入(「收入和毛利率」):输入随组合指标一并列出,不另起一条查询
     folded = {n for c in named if c["measure"]["agg"] == "formula" for n in c["measure"]["parts"]}
     for c in named:
@@ -4293,11 +4396,18 @@ def fallback_plan(question, ir=None, focus_tables=None):
         measures = {o["name"]: metric_contract.labelled(o["name"], c["measure"]["parts"][o["name"]].get("unit"))
                     for o in named if composite and o["name"] in c["measure"]["parts"]}
         measures[c["name"]] = column
-        p.append({"title": (c.get("scope") if c.get("scope_said") else "") + "月度" + c["name"],
-                  "sql": metric_contract.compile_sql(c, grain="month", between=span or None, inputs=composite, units=True),
-                  "chart": {"type": "line" if c["measure"]["agg"] in ("ratio", "formula") else "bar",
-                            "x": "期间", "y": [column]},
-                  "measures": measures, "contracts": [c.get("id") or c["name"]], "scope": c.get("scope") or ""})
+        scope, default_note, used_scope = metric_choice.scope_texts([c], english)
+        if whole:
+            title = " · ".join(x for x in (c["name"], _span_name(span, english), scope) if x) if english else (
+                _span_name(span, english) + scope + c["name"])
+        else:
+            title = f"{c['name']} by month" + (f" ({scope})" if scope else "") if english else scope + "月度" + c["name"]
+        p.append({"title": title + default_note,
+                  "sql": metric_contract.compile_sql(c, grain=None if whole else "month", between=span or None, inputs=composite, units=True,
+                                                     period=question_text.period_name(english)),
+                  "chart": {} if whole else {"type": "line" if c["measure"]["agg"] in ("ratio", "formula") else "bar",
+                                             "x": question_text.period_name(english), "y": [column]},
+                  "measures": measures, "contracts": [c.get("id") or c["name"]], "scope": used_scope})
     return {"analyses": p, "note": note, "unavailable": ""}
 
 
@@ -4328,8 +4438,8 @@ def _metric_terms(question, contracts):
                     if isinstance(w, str) and len(w) >= 2), key=lambda t: -len(t[0]))
     rest, hits, at = question, [], {}
     for word, i in terms:
-        # 问句在匹配前已去掉空白,名称也要这样比,否则带空格的名称(「Net sales」)永远对不上
-        found = re.search(r"\s*".join(map(re.escape, re.sub(r"\s+", "", word))), rest, flags=re.I)
+        # 名称里的空白不参与比较;英文按整词匹配,「sales」不能从「salesperson」里拆出来
+        found = question_text.term(word).search(rest)
         if found:
             at.setdefault(i, found.start())
             rest = re.sub(found.re, "\0", rest)
@@ -4341,7 +4451,7 @@ def _metric_terms(question, contracts):
 def _named_contracts(question, ir):
     """问题点到的登记指标(不论当前库能否计算)。"""
     contracts = [c for _raw, c in metric_contract.registered(ir or {})]
-    hits, _ = _metric_terms(re.sub(r"\s+", "", question or ""), contracts)
+    hits, _ = _metric_terms(_plan_text(question), contracts)
     return [contracts[i] for i in hits]
 
 
@@ -4361,8 +4471,27 @@ def _time_owners(c, ir):
 
 _FILLER = (r"请问|请|帮我|查询|查看|查一下|看一下|看看|看|统计|汇总|合计|展示|列出|分析|计算|对比|比较|"
            r"如何|怎么样|是多少|有多少|多少|情况|数据|分别|一下|的|与|和|及|[，、,]")
-_MONTHLY_EN = r"(?:by|per|each|every)month|monthly|showme|howmany|what(?:is|are|were)(?:the)?|\?"      # 问句已去掉空白
-_RANK_ASKED = re.compile(r"排名|排行榜|排行|名次|(?:前|top)(\d{1,4})(?:名|位|个)?|最(?:高|多|大)的?", re.I)
+_RANK_ASKED = re.compile(r"排名|排行榜|排行|名次|(?:前|top)\s*(\d{1,4})(?:名|位|个)?|最(?:高|多|大)的?|" + question_text.RANK_EN, re.I)
+_SPAN_REVERSED = ("所问期间的起点晚于终点，请核对年月。", "The period starts after it ends. Please check the dates.")
+
+
+def _span_name(span, english):
+    """标题和范围说明里的年月:「2025年」「2026-01至2026-03」「2026-01 to 2026-03」。"""
+    if not span:
+        return ""
+    if span[0] != span[1]:
+        return f"{span[0]}{' to ' if english else '至'}{span[1]}"
+    return span[0] + ("年" if len(span[0]) == 4 and not english else "")
+
+
+def _say(question, zh, en):
+    """固定用语跟随问题的语言。指标名、对象名和数值保持登记的写法。"""
+    return en if question_text.is_english(question) else zh
+
+
+def _plan_text(question):
+    """内置模板匹配用的问句:英文先改写成统一语序,再去掉多余空白。"""
+    return question_text.squeeze(question_text.canonical(question or "")).strip("。？！?!")
 
 
 def _dimension_label(obj, table):
@@ -4387,6 +4516,7 @@ def _grouped_plan(question, ir, focused):
     if not named:
         return None
     objects = {(o.get("id") or o.get("name") or f"o{i}"): o for i, o in enumerate((ir or {}).get("objects") or [])}
+    english = question_text.is_english(question.replace("年", "").replace("至", ""))
     ranked = _RANK_ASKED.search(rest)
     candidates = []
     for c in named:
@@ -4401,14 +4531,16 @@ def _grouped_plan(question, ir, focused):
     picks: dict = {}
     # 第一轮只认带「按/各/每/分」或排名语境的对象;已有分组维度时,用「和/与/及/、」并列的对象也算。
     # 被选中的文字换成占位符,较短的名称不能再从中匹配。
-    for cue_words in (r"(?:按|各|每个?|分)个?", r"[和与及、]"):
-        if cue_words.startswith("[") and not picks:
+    for cue_words in (question_text.GROUP_CUE, question_text.ALSO_CUE):
+        also = cue_words is question_text.ALSO_CUE
+        if also and not picks:
             break
         for name, key, entry, obj in candidates:
             if key in picks:
                 continue
-            cue = re.search(rf"{cue_words}{re.escape(name)}(?:的|别)?", rest) or (
-                ranked and not cue_words.startswith("[") and re.search(rf"{re.escape(name)}(?:的)?", rest))
+            named_as = question_text.term(name).pattern
+            cue = re.search(rf"{cue_words}{named_as}(?:的|别)?", rest, re.I) or (
+                ranked and not also and re.search(rf"{named_as}(?:的)?", rest, re.I))
             if cue:
                 picks[key] = (entry, obj, cue.start())
                 rest = rest[:cue.start()] + "\0" * (cue.end() - cue.start()) + rest[cue.end():]
@@ -4422,14 +4554,19 @@ def _grouped_plan(question, ir, focused):
     if bad:
         return {"analyses": [], "unavailable": _bad_scope_text(bad)}
     for word in scope_words:
-        rest = rest.replace(word, "")
+        rest = question_text.term(word).sub("", rest)
     span, rest = _period_span(rest, years=True)
     if span is False:
-        return {"analyses": [], "unavailable": "所问期间的起点晚于终点，请核对年月。"}
+        return {"analyses": [], "unavailable": _SPAN_REVERSED[english]}
     limit = int(ranked.group(1)) if ranked and ranked.group(1) else 50 if ranked else None
-    rest = re.sub(_FILLER, "", _RANK_ASKED.sub("", rest))
+    rest = re.sub(rf"{_FILLER}|{question_text.FILLER_EN}|\s", "", _RANK_ASKED.sub("", rest), flags=re.I)
+    if ranked:                                        # 「top 5 customers by sales」:by 后面是已经识别的指标
+        rest = re.sub("by", "", rest, count=1, flags=re.I)
     if rest or (limit is not None and not 1 <= limit <= 1000):
-        return {"analyses": [], "unavailable": "当前内置查询未覆盖所问的筛选条件：按关联对象汇总或排名时，只能限定年份、年月和登记的统计范围。"}
+        return {"analyses": [], "unavailable": (
+            "The built-in queries do not cover this filter. When you group or rank by a related object, you can only limit the year, "
+            "the month and the registered scope." if english else
+            "当前内置查询未覆盖所问的筛选条件：按关联对象汇总或排名时，只能限定年份、年月和登记的统计范围。")}
     untimed = [c["name"] for c in named if span and not (c.get("time") or {}).get("col")]
     if untimed:
         return {"analyses": [], "unavailable": f"「{'、'.join(untimed)}」未登记时间列，无法限定期间。"}
@@ -4441,8 +4578,7 @@ def _grouped_plan(question, ir, focused):
             continue
         key = (c["table"].lower(), json.dumps(c.get("filters") or [], sort_keys=True), (c.get("time") or {}).get("col"))
         groups.setdefault(key, []).append(c)
-    period = "" if not span else (span[0] if span[0] == span[1] else f"{span[0]}至{span[1]}")
-    period = re.sub(r"^(\d{4})$", r"\1年", period)
+    period = _span_name(span, english)
     plans, blocked = [], []
     for members in groups.values():
         c = members[0]
@@ -4477,10 +4613,14 @@ def _grouped_plan(question, ir, focused):
             measures.update({o["name"]: metric_contract.labelled(o["name"], parts[o["name"]].get("unit"))
                              for o in named if o["name"] in parts})
             measures[m["name"]] = metric_contract.labelled(m["name"], m.get("unit"))
-        label = "、".join(d["as"] for d in dims)
-        prefix = period + (c.get("scope") if c.get("scope_said") else "")
-        names = "、".join(m["name"] for m in members)
-        plans.append({"title": (f"{prefix} · " if prefix else "") + f"{label}{names}" + ("排名" if ranked else ""),
+        label = question_text.joined((d["as"] for d in dims), english)
+        scope, default_note, used_scope = metric_choice.scope_texts(members, english)
+        names = question_text.joined((m["name"] for m in members), english)
+        if english:
+            title = f"{names} by {label}" + "".join(f" · {x}" for x in (period, scope, "ranked" if ranked else "") if x)
+        else:
+            title = (f"{period}{scope} · " if period or scope else "") + f"{label}{names}" + ("排名" if ranked else "")
+        plans.append({"title": title + default_note,
                       "sql": metric_contract.compile_sql(c, dimensions=dims, inputs=composite, units=True,
                                                          rank="desc" if ranked else None, limit=limit,
                                                          between=span or None, also=members[1:]),
@@ -4488,7 +4628,7 @@ def _grouped_plan(question, ir, focused):
                                 "y": [measures[m["name"]] for m in members]},
                       "measures": measures, "rows_are": label,
                       "contracts": [m.get("id") or m["name"] for m in members],
-                      "scope": "、".join(x for x in (period, c.get("scope")) if x)})
+                      "scope": question_text.joined((x for x in (period, used_scope) if x), english)})
     reason = "；".join(dict.fromkeys(blocked))
     return {"analyses": plans, "unavailable": reason or ("" if plans else "所问指标均未通过数据质量规则。")}
 
@@ -4519,9 +4659,15 @@ def _monthly_contracts(question, ir, focused=(), timed=True):
             gaps.append(f"「{contracts[i]['name']}」无法计算：" + "、".join(missing[:3]))
     return ([] if gaps else [contracts[i] for i in hits]), rest, gaps
 
-def _result_limits(data):
+def _result_limits(data, english=False):
     """区分查询返回上限与单元格长度限制。均不能据此推算完整结果。"""
     notes = []
+    if english:
+        if data.get("truncated"):
+            notes.append(f"only the first {len(data['rows'])} rows are returned, so the list is incomplete")
+        if data.get("truncated_cells"):
+            notes.append(f"the content of {data['truncated_cells']} cells is shortened")
+        return "; ".join(notes)
     if data.get("truncated"):
         notes.append(f"仅返回前 {len(data['rows'])} 行，结果未全部列出")
     if data.get("truncated_cells"):
@@ -4565,7 +4711,7 @@ def _ranked_result(result):
     return bool((sql and _outer_order_desc(sql)) or _RANK_WORDS.search(str(result.get("title") or "")))
 
 
-_UNIT_SUFFIXES = (("_pct", "%"), ("_万元", "万元"), ("_元", "元"))
+_UNIT_SUFFIXES = tuple((suffix, unit) for unit, suffix in metric_contract.UNIT_SUFFIXES.items())
 
 
 def _unit_suffix(name):
@@ -4576,7 +4722,7 @@ def _unit_suffix(name):
 _LISTED_ROWS = 6        # 规则摘要逐行写出的行数上限,更多的行只在结果表里看
 
 
-def _metric_row_sentence(row):
+def _metric_row_sentence(row, english=False):
     """首列是维度取值、其余列都带单位后缀且是数值时写成一句；不是这种形状返回 None。"""
     names = list(row)
     if len(names) < 2 or not row[names[0]] or not all(
@@ -4585,46 +4731,54 @@ def _metric_row_sentence(row):
     said = []
     for n in names[1:]:
         suffix, unit = _unit_suffix(n)
-        said.append(f"{n[:-len(suffix)]}为 " + (f"{row[n]:.2f}%" if unit == "%" else f"{row[n]:,.2f} {unit}"))
-    return f"{row[names[0]]} 的" + "，".join(said) + "。"
+        said.append(f"{n[:-len(suffix)]}{' ' if english else '为 '}" + (f"{row[n]:.2f}%" if unit == "%" else f"{row[n]:,.2f} {unit}"))
+    return f"{row[names[0]]}: " + ", ".join(said) + ". " if english else f"{row[names[0]]} 的" + "，".join(said) + "。"
 
 
-def _rule_summary(results):
-    """按查询返回的行数和列名生成摘要，不推断趋势或成因。排序只认查询语句里写明的降序。"""
-    summaries = []
+def _rule_summary(results, question=""):
+    """按查询返回的行数和列名生成摘要，不推断趋势或成因。排序只认查询语句里写明的降序。固定用语跟随问题的语言。"""
+    summaries, english = [], question_text.is_english(question)
     for result in results:
-        rows = result["data"]["rows"]
-        limits = _result_limits(result["data"])
+        rows, title = result["data"]["rows"], result["title"]
+        limits = _result_limits(result["data"], english)
         if limits:
-            summaries.append(f"{result['title']}，{limits}。")
+            summaries.append(f"{title}: {limits}." if english else f"{title}，{limits}。")
             continue
         if not rows:
             continue
         # 降序排名报第一行;原先一律报最后一行,排名类问题给出的反而是最后一名
         ranked = _ranked_result(result)
         row = rows[0] if ranked else rows[-1]
+        if english:
+            which = "First row, in the descending order of the query" if ranked else "Last row"
+        else:
+            which = "按查询的降序排列，第一行" if ranked else "最后一行"
         # 维度 + 若干带单位后缀的指标列(契约编译的结果):每行写成一句,如「2026-05 的销售额为 … 元，毛利率为 14.71%」。
         # 行数不多时逐行写出:按产品线等维度分组时每一行都是答案,只写一行会让人以为只有这一组
-        said = _metric_row_sentence(row)
+        said = _metric_row_sentence(row, english)
         if said:
-            listed = [_metric_row_sentence(r) for r in rows] if 1 < len(rows) <= _LISTED_ROWS else None
+            listed = [_metric_row_sentence(r, english) for r in rows] if 1 < len(rows) <= _LISTED_ROWS else None
             if listed and all(listed):
-                summaries.append(f"共 {len(rows)} 行：" + "".join(listed))
+                summaries.append((f"{len(rows)} rows. " if english else f"共 {len(rows)} 行：") + "".join(listed).rstrip())
             elif len(rows) > 1:
-                summaries.append(f"共 {len(rows)} 行，{'按查询的降序排列，第一行' if ranked else '最后一行'}：{said}")
+                summaries.append(f"{len(rows)} rows. {which}: {said.rstrip()}" if english else f"共 {len(rows)} 行，{which}：{said}")
             else:
-                summaries.append(said)
+                summaries.append(said.rstrip())
             continue
         values = []
         for name, value in row.items():
             suffix, unit = _unit_suffix(name) or ("", "")
             label = name[:-len(suffix)] if suffix else name
             unit = unit if unit == "%" or not unit else " " + unit
-            shown = "无结果" if value is None else f"{value}{unit}"
+            shown = ("no result" if english else "无结果") if value is None else f"{value}{unit}"
             values.append(f"{label} {shown}")
-        count = f"共 {len(rows)} 行。{'按查询的降序排列，第一行' if ranked else '最后一行'}的取值为 " if len(rows) > 1 else ""
-        summaries.append(f"{result['title']}，{count}" + "，".join(values) + "。")
-    return "\n".join(summaries) or "查询未返回数据。"
+        if english:
+            count = f"{len(rows)} rows. {which}: " if len(rows) > 1 else ""
+            summaries.append(f"{title}: {count}" + ", ".join(values) + ".")
+        else:
+            count = f"共 {len(rows)} 行。{which}的取值为 " if len(rows) > 1 else ""
+            summaries.append(f"{title}，{count}" + "，".join(values) + "。")
+    return "\n".join(summaries) or ("The query returned no data." if english else "查询未返回数据。")
 
 # _ERR_REPLY / _looks_like_error 已收敛到 srv_engine(引擎回复语义,跨簇共用;见文件头 import)
 
@@ -4716,12 +4870,17 @@ def narrative_llm(question, results, steps, emit=None):
             break
     else:
         return None
+    # DR-227 「查询返回的行完整」不等于「查到的数据完整」:所查的表没有取全时,不能让模型把局部数值说成全量
+    whole = _answer_coverage(results) == []
+    completeness = ("不要说数据不完整、只有部分样本或无法汇总。" if whole else
+                    "所查的数据表在本地只取到了一部分，数值只反映已取到的数据。不要写成全部、总计或全量，不要据此推断整体规模、趋势或占比，"
+                    "也不要自行估算全量。数据范围由系统另行注明，不必重复。")
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
               "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
               "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
-              "每项查询结果都是完整的，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
+              + ("每项查询结果都是完整的" if whole else "每项查询返回的行都已列全") + "，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
               "否则样本只摘录了其中几行，各数值列在全部行上的合计、最大、最小、首行和末行已算好列在「全部行的统计」里，"
-              "需要时直接引用，不要从摘录的几行推算总量、排名或趋势。不要说数据不完整、只有部分样本或无法汇总。"
+              "需要时直接引用，不要从摘录的几行推算总量、排名或趋势。" + completeness +
               "按时间字段识别期间。缺少直接依据时不推断原因。")
     for drv in _drv_order():
         if drv not in available(): continue
@@ -4842,7 +5001,10 @@ def _overview_charts(ir, db, limit=2, per_chart=3):
                 rows.setdefault(str(period), {"m": str(period)})[c["name"]] = (
                     round(value, 2) if isinstance(value, float) else value)
         if series:
-            charts.append({"title": "、".join(series) + "月度趋势" + (f"（{unit}）" if unit else ""),
+            english = all(question_text.is_english(n) for n in series)          # 标题语言跟随登记的指标名
+            title = question_text.joined(series, english)
+            charts.append({"title": f"{title} by month" + (f" ({unit})" if unit else "") if english else
+                           title + "月度趋势" + (f"（{unit}）" if unit else ""),
                            "unit": unit, "series": series, "rows": [rows[k] for k in sorted(rows)]})
         if len(charts) >= limit:
             break
@@ -5177,11 +5339,13 @@ def metric_quick():
         try:
             # 图谱里的粒度可能写成一个字符串("day"),先规范成列表再取;直接取 [0] 得到的是首字母
             _grain = metric_contract.normalize(hit)["time"]["grain"]
-            sql = metric_contract.compile_sql(hit, grain=_grain[0] if _grain else None)
+            english = request.args.get("lang") == "en"
+            sql = metric_contract.compile_sql(hit, grain=_grain[0] if _grain else None, period=question_text.period_name(english))
         except ValueError:
             return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。", "code": "contract_not_compilable"}), 400
         measure = hit["measure"]
-        return _execute_metric(metric_db, hit, sql, measure["agg"], "契约计算规则(确定性编译)",
+        return _execute_metric(metric_db, hit, sql, measure["agg"],
+                               "registered metric definition" if english else "契约计算规则(确定性编译)",
                                hit.get("status") or "candidate", measure.get("col") or "*")
     tbl, vcol = _safe_ident(hit["table"]), _safe_ident(hit.get("value_col"))
     if not tbl: return jsonify({"error": "指标绑定的表名非法", "code": "metric_unbound"}), 400
@@ -5224,7 +5388,14 @@ def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=No
         problem = _governance(db).blocking(sql=sql)
         if problem:
             return jsonify({"error": problem, "code": "governance_blocked"}), 409
-        return jsonify({"version":metric.get("model_version"), "metric_id":metric.get("id"),
+        partial = _checked_partial_tables([sql], db)
+        if partial is None:                           # 核对不了不影响取数,但要写明(DR-227)
+            observability.count("qa.coverage_check_failed")
+            note += "；未能核对所查的表是否取全，可能不代表全量"
+        elif partial:                                 # DR-227 界面和 MCP 工具都展示计算规则说明,范围写在这里
+            note += "；基于部分数据：" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial) + "，不代表全量"
+        return jsonify({**({"data_coverage": partial} if partial else {}),
+                        "version":metric.get("model_version"), "metric_id":metric.get("id"),
                         "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
                         "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
                         "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
@@ -7929,8 +8100,8 @@ def _chat_impl():
                             **_compiled_from(a, sql)})
     if results:
         text = (qa_measure.unit_summary(results, review.output_unit, review.output_source) if review.output_unit is not None
-                else _rule_summary(results) if exact
-                else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results))
+                else _rule_summary(results, question) if exact
+                else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results, question))
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
         text += _shortened_caveat(widened)
@@ -8158,6 +8329,11 @@ def chat_stream():
                 yield push("exec_sql", False, review.execution_failure(f"[{idx}] {title}"))
         if results:
             yield push("review", True, f"已取得 {len(results)} 项查询结果，共 {len(analyses)} 项分析")
+            _partial = _answer_coverage(results)
+            if (_label := _coverage_label(_partial)):            # 先说明范围,再出正文
+                _cs = _coverage_step(_partial)
+                yield push(_cs["step"], _cs["ok"], _cs["info"])
+                yield {"type": "narrative_delta", "text": _label}
             yield {"type": "status", "text": "正在整理查询结果…"}
             def summarize(emit):
                 if review.output_unit is not None:
@@ -8168,7 +8344,7 @@ def chat_stream():
                 if event[0] == "log":
                     yield {"type": "narrative_delta", "text": event[1]}
                 else:
-                    text = event[1] or _rule_summary(results)
+                    text = event[1] or _rule_summary(results, question)
             _cv = (_dimension_caveat(review.dimensions) + _requirement_caveat(review.requirements, [r["sql"] for r in results])
                    + _assumption_caveat(plan))
             if _cv:
@@ -9567,7 +9743,7 @@ def _sqlite_tables(path):
 @app.get("/api/build/sources")
 def build_sources():
     """构建数据源清单:内置库 + 已连接库 + 已上传多源资产"""
-    srcs = [{"id": "demo", "name": "示例主库", "kind": "sqlite", "builtin": True,
+    srcs = [{"id": "demo", "name": sample_locale.name("示例主库"), "kind": "sqlite", "builtin": True,
              "tables": len(_sqlite_tables(DB)), "desc": "配置的只读 SQLite 数据源", "ready": os.path.exists(DB)}]
     utabs = _sqlite_tables(UPLOAD_DB) if os.path.exists(UPLOAD_DB) else []
     srcs.append({"id": "uploads", "name": "上传数据库", "kind": "sqlite", "builtin": True,
@@ -9757,7 +9933,7 @@ def build_prep_check():
 
 @app.post("/api/build/connect/sample")
 def build_connect_sample():
-    """外部 MySQL/Doris 只读抽样到本地 SQLite,登记为可构建的数据源。SSE 流式报告进度。
+    """外部 MySQL/Doris/PostgreSQL 只读抽样到本地 SQLite,登记为可构建的数据源。SSE 流式报告进度。
 
     多个外部库可合并进同一个抽样库(表名加「库名__」前缀),跨库关系因此也能被数据验证。
     只读由 ext_sample 三层保证;凭据取自加密的连接凭据存储,不回显、不落进抽样库。"""
@@ -9770,8 +9946,8 @@ def build_connect_sample():
         c = _find_conn(cid)
         if not c or c.get("kind") in ("sqlite", "api"):
             return jsonify({"error": f"「{cid}」不是外部库连接"}), 400
-        if _ext_kind(c) not in ("mysql", "doris"):
-            return jsonify({"error": f"「{c.get('name')}」类型为 {_ext_kind(c)},只读抽样目前支持 MySQL/Doris"}), 400
+        if _ext_kind(c) not in ("mysql", "doris", "postgres"):
+            return jsonify({"error": f"「{c.get('name')}」类型为 {_ext_kind(c)},只读抽样目前支持 MySQL/Doris/PostgreSQL"}), 400
         conns.append(c)
     name = _safe_argv(body.get("name") or (conns[0]["name"] + (" 等" if len(conns) > 1 else "")) + " · 只读抽样",
                       cap=60, default="只读抽样")
@@ -9797,7 +9973,7 @@ def build_connect_sample():
                 cur = {"id": "conn_" + uuid.uuid4().hex[:6], "kind": "sqlite", "builtin": False, "path": out}
                 cl.insert(0, cur)
             cur.update(name=name, sampled_from=ids, sampled_at=time.strftime("%Y-%m-%d %H:%M"),
-                       sample_stats={k: total[k] for k in ("tables", "rows")})
+                       sample_stats={k: total[k] for k in ("tables", "rows", "incomplete")})
             _atomic_json(_BUILD_CONN_F, cl)
         return cur
 
@@ -9805,21 +9981,15 @@ def build_connect_sample():
         # 抽样与登记都在工作线程里完成:客户端中途断开不影响结果;任何出口都释放占用标记并向队列报告
         dst = None
         try:
-            try:
-                pymysql = __import__("pymysql")
-            except ImportError:
-                qq.put(("error", "未安装 MySQL 驱动:pip install pymysql 后重启服务")); return
-            total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": []}
+            total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": [], "foreign_keys_unread": []}
             dst = ext_sample.open_target(out)
             for c in conns:
-                u = _parse_dsn(c.get("dsn")); sec = _conn_secret(c.get("id"))
-                prefix = (re.sub(r"[^A-Za-z0-9_]", "_", u["db"] or c["name"]) + "__") if len(conns) > 1 else ""
+                db_name = _parse_dsn(c.get("dsn"))["db"]
+                prefix = (re.sub(r"[^A-Za-z0-9_]", "_", db_name or c["name"]) + "__") if len(conns) > 1 else ""
                 qq.put(("status", f"连接「{c['name']}」(只读会话)…"))
-                con = pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if _ext_kind(c) == "doris" else 3306)),
-                                      user=sec.get("user") or u["user"], password=sec.get("password") or u["password"],
-                                      database=u["db"] or None, charset="utf8mb4", connect_timeout=8, read_timeout=120)
+                con = _ext_connect(c, connect_timeout=8, read_timeout=120)
                 try:
-                    ro = ext_sample.open_readonly(con)
+                    ro = ext_sample.open_readonly(con, kind=_ext_kind(c))
                     st = ext_sample.sample_into(ro, dst, prefix=prefix,
                                                 progress=lambda i, n, t, nm=c["name"]: qq.put(("progress", nm, i, n, t)))
                 finally:
@@ -9827,6 +9997,12 @@ def build_connect_sample():
                 for k in ("tables", "rows"): total[k] += st[k]
                 total["failed"] += st["failed"]; total["sampled"] += st["sampled"]
                 total["truncated"] += st.get("truncated", [])
+                if st["foreign_keys_error"]:
+                    total["foreign_keys_unread"].append(c["name"])
+                    observability.count("ext_sample.foreign_keys_unread", error=st["foreign_keys_error"])
+            if not total["tables"] and not total["failed"]:
+                raise RuntimeError("没有可读取的表,请检查连接的库名,以及账号是否有查询权限")
+            total["incomplete"] = len(ext_sample.incomplete_tables(dst))
             ext_sample.finish_target(dst, out)
             dst = None
             qq.put(("done", total, register(total)))
@@ -9870,7 +10046,8 @@ def build_connect_sample():
                                                          "未登记为新数据源;请先移除不再使用的连接后重试"}); return
                 yield _sse_event({"type": "done", "conn": _mask_conn(cur), "tables": total["tables"], "rows": total["rows"],
                            "sampled_tables": len(total["sampled"]), "truncated": total["truncated"][:20],
-                           "failed": total["failed"][:20]})
+                           "failed": total["failed"][:20], "incomplete_tables": total["incomplete"],
+                           "foreign_keys_unread": total["foreign_keys_unread"]})
                 return
     return Response(stream_with_context(gen()), mimetype="text/event-stream")
 
@@ -10244,7 +10421,7 @@ def _skill_compare(query, arms):
         if extracted and extracted.get("objects"):
             key = "built_" + uuid.uuid4().hex[:6]
             ir = _adjudicate_ir(_active_db(), f"技能对比-{label}组", extracted, ev)
-            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or "示例主库"}}
+            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or sample_locale.name("示例主库")}}
             _atomic_json(os.path.join(WORK, key + ".json"), ir)
             arm.update(ok=True, key=key, stats=_build_stats(ir))
         else:
@@ -11176,42 +11353,29 @@ _CODE_VALUE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_\-]{5,40}$")
 
 
 def _mark_sample_limited(ir, db):
-    """只读抽样时大表只取最新部分行(_dm_tables 的估计行数大于抽样行数):涉及这类表的关系,重叠率与孤儿比例
-    可能是抽样造成的,写进证据并在说明里注明(DR-073)。返回标注条数。"""
+    """只读抽样时有的表没有取全:涉及这类表的关系,重叠率与孤儿比例可能是抽样造成的,写进证据并在说明里注明(DR-073)。
+    是否取全以抽样时的记录为准,不看源库的估计行数(DR-227)。返回标注条数。"""
     try:
         con = ro_connect(db)
     except (sqlite3.Error, OSError):
         return 0
     try:
-        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_dm_tables'").fetchone():
-            return 0
-        est = {t: n for t, n in con.execute("SELECT table_name, rows_est FROM _dm_tables") if isinstance(n, (int, float))}
-        trunc = {}
-        for t, n in est.items():
-            st = _safe_ident(t)
-            if not st or n <= 0:
-                continue
-            try:
-                have = con.execute(f'SELECT COUNT(*) FROM "{st}"').fetchone()[0]
-            except sqlite3.Error:
-                continue
-            if have and n > have * 1.05:
-                trunc[t] = (have, int(n))
+        partial = ext_sample.incomplete_tables(con)
     finally:
         con.close()
-    if not trunc:
+    if not partial:
         return 0
     o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
     n = 0
     for r in _rels(ir)[0]:
         ct, pt = o2t.get(r.get("source_concept")), o2t.get(r.get("target_concept"))
-        sides = {k: f"抽样 {trunc[t][0]} / 约 {trunc[t][1]} 行" for k, t in (("child", ct), ("parent", pt)) if t in trunc}
+        sides = {k: ext_sample.coverage_text(partial[t]) for k, t in (("child", ct), ("parent", pt)) if t in partial}
         if not sides:
             continue
         ev = r.setdefault("evidence", {})
         ev["sample_limited"] = sides
         if "parent" in sides and (ev.get("orphans") or ev.get("orphan_tolerant") or r.get("status") != "verified"):
-            r["note"] = str(r.get("note") or "") + f"(父表为抽样截断:{sides['parent']},孤儿比例可能偏高,全量数据上可能成立)"
+            r["note"] = str(r.get("note") or "") + f"(父表为抽样截断,{sides['parent']};孤儿比例可能偏高,全量数据上可能成立)"
         # DR-100 抽样库上算出的重叠率与父键唯一性不是完整证据。数据库声明的外键是模式层面的事实,不受抽样影响;
         # 其余关系如实标为证据不完整,已判 verified 的转为候选,等全量数据核对。
         if ev.get("source") != "declared_fk" and ev.get("declared") is not True:
@@ -13197,7 +13361,7 @@ def build_inquire():
             yield push("codebook_links", True, f"同一子键指向多个父表 · {_ndp} 条改为候选(保留名称最吻合的父表)")
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
-            yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端是只取了最新部分行的大表,证据标为不完整;其中在抽样上成立的转为候选,等全量数据核对")
+            yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端在本地没有取全,证据标为不完整;其中在抽样上成立的转为候选,须由人在源库核对后确认")
         _niso = build_quality.isolate_contradictions(ir)
         if _niso:
             yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
@@ -13707,36 +13871,39 @@ def _ext_query(conn, sql, limit=500):
     return out
 
 
+def _ext_connect(conn, connect_timeout, read_timeout):
+    """按连接类型建立驱动连接。驱动未装给明确报错;只读由调用方在取数前设置。"""
+    kind, u, sec = _ext_kind(conn), _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
+    user, pwd = sec.get("user") or u["user"] or "root", sec.get("password") or u["password"] or ""
+    if kind in ("mysql", "doris"):
+        from importlib import import_module
+        try: pymysql = import_module("pymysql")
+        except ImportError: raise RuntimeError("未安装 MySQL 驱动:pip install pymysql 后重启服务") from None
+        return pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if kind == "doris" else 3306)),
+                               user=user, password=pwd, database=u["db"] or None,
+                               connect_timeout=connect_timeout, read_timeout=read_timeout, charset="utf8mb4")
+    if kind == "postgres":
+        try: import psycopg2
+        except ImportError: raise RuntimeError("未安装 PostgreSQL 驱动:pip install psycopg2-binary 后重启服务") from None
+        return psycopg2.connect(host=u["host"], port=int(u["port"] or 5432), user=user,
+                                password=pwd, dbname=u["db"] or "postgres", connect_timeout=connect_timeout)
+    raise RuntimeError(f"不支持的连接类型: {kind}")
+
+
 def _ext_query_raw(conn, sql, limit=500):
     """外部库真查询:只读放行 SELECT/WITH;驱动未装/不可达给明确报错(不静默)。→ {columns, rows}"""
     if not sql_is_readonly(sql): raise ValueError("仅允许只读 SELECT/WITH 查询")
     if not _single_statement(sql): raise ValueError("仅允许单条查询语句(检测到堆叠 SQL)")
     kind = _ext_kind(conn)
-    u = _parse_dsn(conn.get("dsn"))
-    sec = _conn_secret(conn.get("id"))
-    user = sec.get("user") or u["user"] or "root"
-    pwd = sec.get("password") or u["password"] or ""
-    if kind in ("mysql", "doris"):
-        from importlib import import_module
-        try: pymysql = import_module("pymysql")
-        except ImportError: raise RuntimeError("未安装 MySQL 驱动:pip install pymysql 后重启服务") from None
-        con = pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if kind == "doris" else 3306)),
-                              user=user, password=pwd, database=u["db"] or None,
-                              connect_timeout=6, read_timeout=20, charset="utf8mb4")
-    elif kind == "postgres":
-        try: import psycopg2
-        except ImportError: raise RuntimeError("未安装 PostgreSQL 驱动:pip install psycopg2-binary 后重启服务") from None
-        con = psycopg2.connect(host=u["host"], port=int(u["port"] or 5432), user=user,
-                               password=pwd, dbname=u["db"] or "postgres", connect_timeout=6)
-    elif kind == "hive":                           # HiveServer2(Hive 或 Spark Thrift Server)经 JDBC 桥接(DR-163)
+    if kind == "hive":                             # HiveServer2(Hive 或 Spark Thrift Server)经 JDBC 桥接(DR-163)
         import hive_bridge
-        out = hive_bridge.query(conn.get("dsn") or "", sec.get("user") or u["user"] or "", pwd, sql, limit=limit)
+        u, sec = _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
+        out = hive_bridge.query(conn.get("dsn") or "", sec.get("user") or u["user"] or "",
+                                sec.get("password") or u["password"] or "", sql, limit=limit)
         cols = out["columns"]
         rows = [{c: _json_safe_int(r[i]) for i, c in enumerate(cols)} for r in out["rows"]]
         return {"columns": cols, "rows": rows, "truncated": out["truncated"], "engine": out["engine"]}
-    else:
-        raise RuntimeError(f"不支持的连接类型: {kind}")
-
+    con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
     try:
         if kind == "postgres":
             con.set_session(readonly=True)
@@ -13758,7 +13925,7 @@ def _ext_tables(conn):
                              " WHERE c.table_schema=t.table_schema AND c.table_name=t.table_name) AS cols_ "
                              "FROM information_schema.tables t WHERE t.table_schema=DATABASE() ORDER BY 1", limit=500)
     elif kind == "postgres":
-        d = _ext_query(conn, "SELECT relname AS name, n_live_tup AS rows_, "
+        d = _ext_query(conn, "SELECT CASE WHEN schemaname=current_schema() THEN relname ELSE schemaname||'.'||relname END AS name, n_live_tup AS rows_, "
                              "(SELECT COUNT(*) FROM information_schema.columns c WHERE c.table_schema=s.schemaname AND c.table_name=s.relname) AS cols_ "
                              "FROM pg_stat_user_tables s ORDER BY 1", limit=500)
     elif kind == "hive":                           # 只读 JDBC 元数据,不提交查询作业;行数未知时为 None
@@ -13781,7 +13948,7 @@ def _find_conn(src):
 
 def _resolve_src(src):
     """数据源 id → (sqlite 路径, 名称);外部库/离线返回 (None, 名称)"""
-    if src == "demo": return DB, "示例主库"
+    if src == "demo": return DB, sample_locale.name("示例主库")
     if src == "uploads": return UPLOAD_DB, "上传数据库"
     for c in _load_conns():
         if c.get("id") == src:
@@ -13827,13 +13994,15 @@ def conn_preview():
         conn = _find_conn(src)
         if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连预览
             # 外部库的表名进标识符位,只能白名单;长度也限住,避免超长串灌进外部库
-            if not re.match(r"^[A-Za-z0-9_]{1,64}$", table): return jsonify({"error": "非法表名"}), 400
+            # PostgreSQL 不在当前 schema 的表,清单里写作「schema.表名」
+            scoped = r"(?:[A-Za-z0-9_]{1,64}\.)?" if _ext_kind(conn) == "postgres" else ""
+            if not re.match(rf"^{scoped}[A-Za-z0-9_]{{1,64}}$", table): return jsonify({"error": "非法表名"}), 400
             try:
                 # 按方言加标识符引号(MySQL/Doris 用反引号——默认配置下双引号是字符串字面量,
                 # 一律用 " 会让预览直接语法错)。表名已过 ^[A-Za-z0-9_]{1,64}$,引号内不可能出现
                 # 引号字符,故这里是纯粹的边界加固,不引入新的转义问题。
                 qt = "`" if _ext_kind(conn) in ("mysql", "doris", "hive") else '"'
-                return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table}{qt} LIMIT 100", limit=100)})
+                return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table.replace('.', qt + '.' + qt)}{qt} LIMIT 100", limit=100)})
             except Exception as e:
                 return jsonify({"error": _own_error_text(e, "外部库预览失败，请检查连接和表名")})
         return jsonify({"error": f"「{nm}」不可预览(外部库离线)"})

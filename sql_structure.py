@@ -182,7 +182,7 @@ class _Parser:
             return
         if first != "select":
             raise ParseError("不是 SELECT 语句")
-        core = {"id": len(self.cores), "parent": parent, "items": [], "eqs": [], "usings": [], "aggs": []}
+        core = {"id": len(self.cores), "parent": parent, "items": [], "eqs": [], "usings": [], "aggs": [], "group": []}
         self.cores.append(core)
         cuts = {}
         for i in self.top_level(lo + 1, hi):
@@ -190,12 +190,21 @@ class _Parser:
             if word in _CLAUSES and word not in cuts and all(c not in cuts for c in _CLAUSES[_CLAUSES.index(word) + 1:]):
                 cuts[word] = i
         order = sorted(cuts.values()) + [hi]
+        if "group" in cuts:
+            core["group"] = self.group_columns(cuts["group"] + 1, order[order.index(cuts["group"]) + 1])
         self.expression(lo + 1, order[0], core, ctes, on=False)
         if "from" in cuts:
             end = order[order.index(cuts["from"]) + 1]
             self.from_clause(cuts["from"] + 1, end, core, ctes)
             if end < hi:
                 self.expression(end, hi, core, ctes, on=False)
+
+    def group_columns(self, lo, hi):
+        """GROUP BY 里直接写成「别名.列」的分组项;表达式、序号和没写别名的列不算。"""
+        lo += self.kw(lo) == "by"
+        ends = [i for i in self.top_level(lo, hi) if self.op(i) == ","] + [hi]
+        return [(self.t[a][1].lower(), self.t[a + 2][1].lower()) for a, b in zip([lo] + [e + 1 for e in ends], ends)
+                if b - a == 3 and self.is_id(a, hi) and self.op(a + 1) == "." and self.is_id(a + 2, hi)]
 
     def from_clause(self, lo, hi, core, ctes):
         if lo >= hi:
@@ -321,7 +330,7 @@ def _resolve(cores, core, alias):
 
 
 def analyze(sql, *, referenced_only=False):
-    """解析一条 SELECT 语句 → {"tables": [真实表], "join_count": 显式 JOIN 数, "cores": [{id, tables: [(别名, 表)]}],
+    """解析一条 SELECT 语句 → {"tables": [真实表], "join_count": 显式 JOIN 数, "cores": [{id, tables: [(别名, 表)], group: [(别名, 分组列)]}],
     "pairs": [{a, ca, b, cb, ta, tb, core, on, joined}], "usings": [{core, alias, table, cols, earlier: [(别名, 表)]}],
     "aggs": [(函数, 括号里的内容, 查询块)]}。pairs 只含两侧都解析到真实表的等式;joined 表示两个别名都在本块的 FROM 里。"""
     p = _Parser(sql, referenced_only)
@@ -332,7 +341,7 @@ def analyze(sql, *, referenced_only=False):
     for core in p.cores:
         real = [(it["alias"], it["table"]) for it in core["items"] if it["kind"] == "table"]
         out["tables"] += [t for _a, t in real]
-        out["cores"].append({"id": core["id"], "tables": real})
+        out["cores"].append({"id": core["id"], "tables": real, "group": core["group"]})
         for eq in core["eqs"]:
             ia, own_a = _resolve(p.cores, core, eq["a"])
             ib, own_b = _resolve(p.cores, core, eq["b"])

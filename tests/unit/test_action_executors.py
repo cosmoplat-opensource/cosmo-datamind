@@ -3,6 +3,7 @@
 没有配置时与此前一样只记录。执行器地址不能由请求方指定,也不能指向本机以外。"""
 import io
 import json
+import re
 import urllib.error
 from pathlib import Path
 
@@ -257,7 +258,10 @@ def test_executor_calls_do_not_follow_redirects_or_use_environment_proxies(monke
 def test_the_action_centre_offers_to_resolve_an_unknown_outcome():
     ui = (Path(__file__).resolve().parents[2] / "ui/index.html").read_text(encoding="utf-8")
     assert "x.status==='unknown'" in ui and "acResolve(" in ui and "'/api/action/resolve'" in ui
-    assert "核对依据(必填)" in ui and "系统不会重新发起" in ui
+    # 文案在词典里(DR-207),页面按词条引用
+    words = (Path(__file__).resolve().parents[2] / "ui/modules/i18n.js").read_text(encoding="utf-8")
+    assert "tx('action.evidence')" in ui and "'action.evidence': '核对依据(必填)'" in words
+    assert "tx('action.resolve_help')" in ui and re.search(r"'action\.resolve_help': '[^']*系统不会重新发起", words)
 
 
 # ── 没有结构化回执的 5xx 是结果未知(DR-129) ────────────────────────
