@@ -263,6 +263,36 @@ def test_a_number_given_in_the_question_is_not_replaced(before, after, changed):
     assert bool(C.changed_numbers("人口 80,000 的国家", a, b)) is changed
 
 
+@pytest.mark.parametrize("question, before, after, changed", [
+    ("年营业额刚好是200万的公司", "p = '200万'", "p = '2000万'", True),
+    ("年营业额刚好是200万的公司", "p = '200万'", "p = 2000000", False),                  # 换算单位
+    ("年营业额刚好是200万的公司", "p = '200万'", "p = '200.0万'", False),
+    ("12年成立的公司", "p = '12年'", "p = '2012年'", False),
+    ("重量 5kg 的货物", "p = '5kg'", "p = '15kg' OR p = '5kg'", False),
+    ("最大的公司", "p = '200万'", "p = '2000万'", False),                                # 问题里没有这个数
+])
+def test_a_quantity_with_a_unit_is_not_replaced(question, before, after, changed):
+    a, b = ("SELECT * FROM t WHERE " + x for x in (before, after))
+    assert bool(C.changed_numbers(question, a, b)) is changed
+
+
+@pytest.mark.parametrize("question, where, partial", [
+    ("摄入量为5的国家", "p LIKE '%5千克%'", True),                 # 只命中 0.05千克、15千克
+    ("摄入量为8的国家", "p LIKE '%8千克%'", False),                # 命中 8千克
+    ("2023年的订单", "p LIKE '2023%'", False),
+    ("编号 498 的课程", "p LIKE '%498'", False),
+    ("摄入量最大的国家", "p LIKE '%5千克%'", False),
+])
+def test_a_number_inside_a_longer_number_is_not_a_match(question, where, partial):
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE t (p TEXT)")
+    con.executemany("INSERT INTO t VALUES (?)", [(v,) for v in ("0.05千克", "15千克", "8千克", "18千克", "20230501", "EECS498")])
+    sql = "SELECT * FROM t WHERE " + where
+    assert bool(C.partial_numbers(question, sql, lambda s: [dict(r) for r in con.execute(s)])) is partial
+    assert C.partial_numbers(question, sql, lambda s: None) == []
+
+
 def test_an_empty_result_is_kept_when_the_number_was_replaced(monkeypatch):
     cols = server._table_cols("fact_production_order")
     col = next(c for c in cols if isinstance(server.q(f"SELECT {c} AS v FROM fact_production_order WHERE {c} IS NOT NULL LIMIT 1")["rows"][0]["v"], int))

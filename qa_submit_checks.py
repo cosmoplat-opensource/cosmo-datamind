@@ -291,7 +291,8 @@ def other_names(pairs: list, sql: str, run: Runner) -> list:
 def changed_numbers(question: str, before: str, after: str) -> list:
     """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-229)。
 
-    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或两者只差十的整数次幂(80000 → '8万'、20 → 0.2)。问题里没有的数是模型选的编码,可以改。"""
+    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或两者只差十的整数次幂(80000 → '8万'、20 → 0.2)。问题里没有的数是模型选的编码,可以改。
+    单位没变、只有数变了(200万 → 2000万)不是换写法;两位年份补成四位(12年 → 2012年)是。"""
     def numbers(sql):
         out: dict = {}
         for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
@@ -302,6 +303,10 @@ def changed_numbers(question: str, before: str, after: str) -> list:
         return value.replace(".", "").strip("0")
     def found(text):
         return {digits(n) for n in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
+
+    def amount(text):
+        m = re.fullmatch(r"%?(\d+(?:\.\d+)?)([^\d%]+)%?", text.replace(",", ""))
+        return (m[1], m[2]) if m else None
     old, new, said = numbers(before), numbers(after), found(question)
     changed = []
     for column, values in old.items():
@@ -309,7 +314,32 @@ def changed_numbers(question: str, before: str, after: str) -> list:
         for value in values:
             if now and re.fullmatch(r"\d+(?:\.\d+)?", value) and digits(value) in said - now:
                 changed.append((column, value, new[column][0]))
+            elif (asked := amount(value)) and digits(asked[0]) in said:
+                same_unit = [n for x in new.get(column, []) if (a := amount(x)) and a[1] == asked[1] for n in (a[0],)]
+                if same_unit and all(float(n) != float(asked[0]) and not (len(n) == 4 and len(asked[0]) == 2 and n.endswith(asked[0])) for n in same_unit):
+                    changed.append((column, value, same_unit[0] + asked[1]))
     return changed
+
+
+def partial_numbers(question: str, sql: str, run: Runner) -> list:
+    """用 LIKE 找问题里的数,命中的却都是更长的数里的一段 → [(列, 问题里的数, 命中的取值)]。
+
+    找 5 时 '%5千克%' 会命中「0.05千克」和「15千克」,它们都不是 5(DR-229)。四位以上的数允许作前缀,如 2023 → 20230501。"""
+    tree = _parse(sql)
+    said = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", question.replace(",", ""))]
+    hits: dict = {}
+    for table, column, pred in _filters(tree) if tree is not None else []:
+        pattern = str(pred.expression.this) if isinstance(pred, (exp.Like, exp.ILike)) else ""
+        for number in re.findall(r"\d+(?:\.\d+)?", pattern):
+            if float(number) not in said:
+                continue
+            c_sql = _ident(column)
+            rows = run(f"SELECT DISTINCT {c_sql} AS v FROM {_table_sql(table)} WHERE {c_sql} LIKE {exp.Literal.string(pattern).sql(dialect='sqlite')} LIMIT 50")
+            for v in (str(r["v"]) for r in rows or []):
+                tokens = re.findall(r"\d+(?:\.\d+)?", v.replace(",", ""))
+                whole = any(float(t) == float(number) or (len(number) >= 4 and t.startswith(number)) for t in tokens)
+                hits.setdefault((column.lower(), number), []).append((whole, v))
+    return [(column, number, found[0][1]) for (column, number), found in hits.items() if not any(whole for whole, _v in found)]
 
 
 def _starts_a_word(part: str, whole: str) -> bool:
