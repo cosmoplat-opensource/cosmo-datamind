@@ -8,9 +8,11 @@ import re
 import sqlite3
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import sample_locale
+import sql_stats
 from runtime_settings import configured_path
 
 
@@ -37,6 +39,9 @@ UPLOAD_DB = os.path.join(WORK, "uploads.db")
 os.makedirs(WORK, exist_ok=True)
 
 
+SOURCE_DIALECT: Callable[[str], str] | None = None      # 由服务登记:库文件路径 → 数据来自哪种数据库,决定 STDDEV、VARIANCE 的口径(DR-231)
+
+
 def ro_connect(path):
     """Open the exact filename read-only, without a writable fallback.
 
@@ -47,7 +52,8 @@ def ro_connect(path):
         # 路径只进日志:这条异常的文字会被多个接口原样返回给页面,不能带出服务器上的目录结构
         logging.getLogger(__name__).warning("数据库文件不存在: %s", path)
         raise FileNotFoundError("数据库文件不存在")
-    return sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
+    con = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)
+    return sql_stats.install(con, SOURCE_DIALECT(path) if SOURCE_DIALECT else None)
 
 
 # 只放行纯查询:允许 select / with,但 with 之后若出现 DML/DDL 关键字则拒绝
