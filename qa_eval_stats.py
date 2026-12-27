@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""问数评测的比对规则与统计(DR-134)。只用标准库,不连数据库。
+"""问数评测的比对规则与统计(DR-134、DR-232)。只用标准库,不连数据库。
 
 - compare        参考结果与模型结果的比对,同时给出两种口径:
                  strict  按 BIRD 的规则,两边的行作为集合相等(列序有意义,重复行不计);
@@ -8,6 +8,8 @@
                  数值统一保留 6 位小数后比较,整数与小数不区分。
 - paired_ci      两组按题配对的差值及其 95% 区间(按题有放回重抽样,固定种子,结果可复现)。
 - question_means 重复运行时,先在每道题内求平均,再做配对比较。
+- question_changes  两组之间逐题的变化:哪些题变好,哪些题变坏。
+- run_health     各组未运行的比例;任一组超过 NOT_RUN_LIMIT 时,本次结果不可引用。
 - in_context / reference_columns
                  候选上限:参考答案用到的表和列是否出现在给模型的上下文里。只列出表名、没有给列的不算。
 - arm_summary    一组的正确率、候选上限,以及上限内的正确率(上下文里有所需的表和列时,模型选对的比例)。
@@ -18,7 +20,10 @@ import itertools
 import random
 import re
 
-__all__ = ["compare", "paired_ci", "question_means", "in_context", "reference_columns", "arm_summary"]
+__all__ = ["compare", "paired_ci", "question_means", "question_changes", "run_health", "in_context",
+           "reference_columns", "arm_summary", "NOT_RUN_LIMIT"]
+
+NOT_RUN_LIMIT = 0.05        # 一组里未运行的次数占比超过此值时,剩下的题不能代表整份题集
 
 _SEED = 20261116
 _BOOT = 2000
@@ -86,6 +91,28 @@ def paired_ci(a, b, level=0.95):
 def question_means(runs_by_question):
     """{题号: [每次运行是否正确]} → {题号: 平均正确率}"""
     return {q: (sum(1 for x in runs if x) / len(runs) if runs else 0.0) for q, runs in runs_by_question.items()}
+
+
+def question_changes(a, b, ids):
+    """a、b 为两组的 {题号: 平均正确率},ids 为两组都运行过的题。→ {"fixed": [题号], "broke": [题号]},按 ids 的顺序。
+    重复运行中过半数答对才算这道题答对,恰好一半不算。fixed 为 a 答对而 b 没有答对的题,broke 相反。"""
+    return {"fixed": [q for q in ids if a[q] > 0.5 >= b[q]],
+            "broke": [q for q in ids if b[q] > 0.5 >= a[q]]}
+
+
+def run_health(rows, arms):
+    """逐组统计未运行(state 为 not_run)的次数占比。→ {"healthy", "not_run_share": {组: 比例}},不可引用时另有 "note"。
+    按组而不是按总数判断:未运行的次数集中在一组时,占总数的比例不高,这一组剩下的题却已偏向容易的。"""
+    shares = {}
+    for arm in arms:
+        runs = [r for row in rows for r in ((row.get("arms") or {}).get(arm) or {}).get("runs") or []]
+        shares[arm] = sum(1 for r in runs if r.get("state") == "not_run") / len(runs) if runs else 1.0      # 一次记录都没有,等同于全部未运行
+    over = [arm for arm in arms if shares[arm] > NOT_RUN_LIMIT]
+    out: dict = {"healthy": not over, "not_run_share": shares}
+    if over:
+        out["note"] = ("本次结果不可引用：" + "、".join(f"{arm} 组有 {shares[arm]:.1%}" for arm in over)
+                       + f" 的运行未生成 SQL，超过 {NOT_RUN_LIMIT:.0%} 的上限，不给出组间比较。")
+    return out
 
 
 def _word(name, text):

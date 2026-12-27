@@ -420,3 +420,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 [DR-226 内置示例数据提供英文版本](decisions/DR-226-english-sample.md) ／ [SAMPLE-EN-01～04 验收映射](acceptance.json)。
 
 [DR-228 PostgreSQL 源库的只读抽样](decisions/DR-228-postgres-sampling.md) ／ [PG-SAMPLE-01～04 验收映射](acceptance.json)。
+
+## 问数评测的逐题变化、健康检查与输入台账
+
+[DR-232 评测结论可以引用的条件与依据](decisions/DR-232-evaluation-changes-health-ledger.md)（proposed；implemented） ／ [QA-EVAL-03～05 验收映射](acceptance.json)。

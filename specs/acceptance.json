@@ -1502,6 +1502,45 @@
       ]
     },
     {
+      "id": "QA-EVAL-03",
+      "decision": "DR-232",
+      "status": "implemented",
+      "criterion": "每一对组给出变好和变坏的题号，平均差为 0 时也能看出哪些题变了；过半数运行答对才算答对，一组未运行的题两边都不列；页面在差值旁列出题号",
+      "tests": [
+        "tests/unit/test_qa_eval_stats.py::test_changed_questions_are_listed_even_when_the_average_difference_is_zero",
+        "tests/unit/test_qa_eval_stats.py::test_a_question_counts_as_right_only_when_more_than_half_of_its_runs_are",
+        "tests/unit/test_qa_eval_stats.py::test_a_question_one_arm_did_not_run_is_neither_fixed_nor_broke",
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
+    },
+    {
+      "id": "QA-EVAL-04",
+      "decision": "DR-232",
+      "status": "implemented",
+      "criterion": "任一组未运行超过该组总次数的 5% 时，结果标为不可引用，给出各组未运行比例，不给出组间比较，其余数字照常返回；页面写明不可引用；以前保存的结果照旧打开",
+      "tests": [
+        "tests/unit/test_qa_eval_stats.py::test_runs_missing_from_one_arm_make_the_summary_unfit_to_quote",
+        "tests/unit/test_qa_eval_stats.py::test_the_limit_is_five_percent_of_an_arm",
+        "tests/unit/test_qa_eval_stats.py::test_an_arm_without_any_run_is_not_healthy",
+        "tests/unit/test_qa_eval_stats.py::test_an_arm_that_looks_better_because_hard_questions_did_not_run_is_not_compared",
+        "tests/unit/test_qa_eval_stats.py::test_the_job_message_says_when_a_finished_run_must_not_be_quoted",
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
+    },
+    {
+      "id": "QA-EVAL-05",
+      "decision": "DR-232",
+      "status": "implemented",
+      "criterion": "每次评测记录开始与结束时间、各组实际作答的模型标识、图谱键与版本、题集文件的 SHA-256 和重复次数，不含密钥、问题原文或 SQL；未完成的评测也有台账",
+      "tests": [
+        "tests/unit/test_qa_eval_stats.py::test_every_run_keeps_a_ledger_of_its_inputs_without_secrets_questions_or_sql",
+        "tests/unit/test_qa_eval_stats.py::test_the_ledger_names_every_model_that_answered_an_arm",
+        "tests/unit/test_qa_eval_stats.py::test_an_unfinished_run_also_keeps_its_ledger_and_the_share_of_each_arm",
+        "tests/unit/test_qa_eval_stats.py::test_ledger_values_are_empty_when_there_is_no_question_file_or_graph",
+        "tests/unit/test_qa_eval_stats.py::test_the_recorded_model_is_the_one_the_engine_used"
+      ]
+    },
+    {
       "id": "ARITH-WITNESS-01",
       "criterion": "算术见证:逐行成立的「一列 = 两列的和差积商」记为证据,多数行为 0 的不算,同一等式只记一次;与见证一致的派生公式标为已核验;问数上下文列出所选表的算术关系",
       "tests": [

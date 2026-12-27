@@ -8626,10 +8626,11 @@ def diagnose_stream():
 _EVAL_SET_F = os.path.join(HERE, "benchmark", "qa_set.json")
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
 EVAL_SCORING_VERSION = 2          # 2:未运行的题不进分母、容许少量未运行仍出分;结果文件据此区分不可直接比较的旧成绩
-EVAL_NOT_RUN_TOLERANCE = 0.05     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
+EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
 _EVAL_START_LOCK = threading.Lock()
+_EVAL_ANSWERED: set = set()       # 当前一组里实际作答过的模型标识(DR-232);同一时间只有一轮评测
 
 
 def _eval_drivers(model=None):
@@ -8672,6 +8673,16 @@ def _eval_items():
     return items
 
 
+def _eval_set_sha256():
+    """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
+    if _active_source() and not database_scope.same_path(_active_db(), DB):
+        return None
+    try:
+        return hashlib.sha256(Path(_EVAL_SET_F).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def _ctx_naive():
     """评测基线仅包含物理表名和字段名。"""
     try:
@@ -8690,6 +8701,15 @@ def _ctx_graph(question):
     if jh: lines.append("表间关系(JOIN 用这些键):\n" + "\n".join(jh))
     return "\n".join(lines)
 
+def _eval_model_id(rt, asked):
+    """一次作答所用的模型标识(DR-232):指定的模型适用于该引擎时取指定值,否则取引擎自身的设置。"""
+    name = getattr(rt, "name", "")
+    if asked and _model_fits(name, asked):
+        return asked
+    env = {"claude-code": "CLAUDE_MODEL", "hermes": "HERMES_MODEL", "openclaw": "OPENCLAW_MODEL"}.get(name, "")
+    return str(getattr(rt, "model", "") or os.environ.get(env, "") or "(引擎缺省)")[:80]
+
+
 def _eval_sql_gen(question, ctx, model=None):
     """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql or None, err)"""
     try:
@@ -8705,10 +8725,13 @@ def _eval_sql_gen(question, ctx, model=None):
         sid = f"ev_{uuid.uuid4().hex[:6]}"
         try:
             rt = get_runtime(drv)
+            asked = model or _task_model("plan")
             if model:
                 # 旧版运行时的 run_turn 不认 model 参数:退回不带模型的调用,而不是把整题记成失败
                 try: ok, reply = rt.run_turn(sid, prompt, timeout=75, model=model)
-                except TypeError: ok, reply = rt.run_turn(sid, prompt, timeout=75)
+                except TypeError:
+                    asked = None
+                    ok, reply = rt.run_turn(sid, prompt, timeout=75)
             else:
                 ok, reply = _llm_turn(rt, sid, prompt, 75, task="plan")
         except Exception as exc:
@@ -8719,6 +8742,7 @@ def _eval_sql_gen(question, ctx, model=None):
             result = llm_json.extract(reply)
             sql = result.get("sql") if isinstance(result, dict) else None
             if isinstance(sql, str) and sql.strip():
+                _EVAL_ANSWERED.add(_eval_model_id(rt, asked))
                 return sql.strip(), ""
     return None, reason
 
@@ -8822,6 +8846,12 @@ def _run_eval(model=None, limit=None, repeats=1):
            "dataset_type": "business_reference" if database_scope.same_path(_active_db(), DB) else "source_count_smoke",
            **_source_record_fields(),
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
+    # 输入台账(DR-232):只记标识和摘要,不记密钥、问题原文或 SQL
+    answered: dict = {k: set() for k, *_r in arms}
+    ledger = out["ledger"] = {
+        "started_at": out["ts"], "finished_at": None, "models": {k: out["model"] for k in answered},
+        "graph": {"key": _active_graph_key() or None, "model_version": metric_contract.model_version(ir) if ir else None},
+        "question_set_sha256": _eval_set_sha256(), "repeats": repeats}
     refs: dict = {}
     missing = 0
     path = _eval_result_file()
@@ -8835,6 +8865,7 @@ def _run_eval(model=None, limit=None, repeats=1):
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
             arm = {"ceiling": _eval_covered(it, ctx), "runs": []}
+            _EVAL_ANSWERED.clear()
             for rep in range(repeats):
                 EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
                 sql, err = _eval_sql_gen(it["q"], ctx, model=model)
@@ -8873,6 +8904,8 @@ def _run_eval(model=None, limit=None, repeats=1):
                 rec["reference"] = rec["scope_match"] is not None
                 arm["runs"].append(rec)
                 EVAL_JOB["done"] += 1
+            answered[key] |= _EVAL_ANSWERED
+            ledger["models"][key] = "、".join(sorted(answered[key])) or out["model"]     # 多于一个:中途换过引擎
             first = arm["runs"][0]
             row["arms"][key] = {**first, **arm}            # 首次运行的字段保留在原位置,界面与旧结果照旧可读
         out["items"].append(row)
@@ -8882,9 +8915,11 @@ def _run_eval(model=None, limit=None, repeats=1):
     total_runs = len(items) * len(arms) * repeats
     allowed = int(total_runs * EVAL_NOT_RUN_TOLERANCE)
     out.update(n=len(items), unexecuted=missing, not_run_allowed=allowed)
+    ledger["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     if missing > allowed or not items:
         # 未生成查询不等同于答案错误。缺得太多时组间得分不可比:保留逐题诊断,不覆盖上次完整结果。
         out["incomplete"] = True
+        out["health"] = qa_eval_stats.run_health(out["items"], list(answered))
         _atomic_json(path + ".incomplete", out)
         EVAL_JOB.update(running=False, incomplete=True,
                         progress=f"评测未完成，{missing} 次未生成 SQL（最多允许 {allowed} 次）。上次完整结果已保留。")
@@ -8893,15 +8928,17 @@ def _run_eval(model=None, limit=None, repeats=1):
     _eval_summarize(out, [k for k, *_r in arms])
     _atomic_json(path, out)
     Path(path + ".incomplete").unlink(missing_ok=True)      # 进度文件已被完整结果取代
-    EVAL_JOB.update(running=False, progress="完成" if not missing else f"完成（{missing} 次未生成 SQL，已标为未运行，不计入得分）")
+    EVAL_JOB.update(running=False, progress=("完成" if not missing else f"完成（{missing} 次未生成 SQL，已标为未运行，不计入得分）")
+                    + ("" if out["summary"]["healthy"] else "。本次结果不可引用"))
 
 
 def _eval_summarize(out, keys):
     """按题先对重复取平均,再汇总各组;组间差按题配对给出区间。旧的计数字段按平均正确率取整,便于沿用。
-    未运行(没拿到 SQL)的那几次不是答错:从各项分母里去掉,并按组报出次数。"""
+    未运行(没拿到 SQL)的那几次不是答错:从各项分母里去掉,并按组报出次数。
+    任一组未运行过多时照常给出各组数字,标为不可引用,不给出组间比较(DR-232)。"""
     ran = lambda arm: [r for r in (arm or {}).get("runs") or [] if r.get("state") != "not_run"]      # noqa: E731
     rows = [{**row, "arms": {k: {**arm, "runs": ran(arm)} for k, arm in row["arms"].items()}} for row in out["items"]]
-    summary: dict = {"arms": {}, "pairs": {}}
+    summary: dict = {**qa_eval_stats.run_health(out["items"], keys), "arms": {}}
     per_q: dict = {}
     for k in keys:
         s = qa_eval_stats.arm_summary(rows, k)
@@ -8920,11 +8957,14 @@ def _eval_summarize(out, keys):
                  gate_block=round(mean("gate_block")), strict=round(mean("strict")),
                  scope_match=round(mean("scope_match")), coverage=round(mean("coverage")),
                  references=round(mean("reference")), accepted=round(mean("accepted")))
-    for x, y in (("C", "A"), ("C", "B"), ("B", "A")):
-        if x in per_q and y in per_q:
-            # 配对只取两组都实际运行过的题,一组未运行的题没有可比的差值
-            ids = [row["id"] for row in rows if all((row["arms"].get(k) or {}).get("runs") for k in (x, y))]
-            summary["pairs"][f"{x}-{y}"] = qa_eval_stats.paired_ci([per_q[x][i] for i in ids], [per_q[y][i] for i in ids])
+    if summary["healthy"]:
+        summary["pairs"] = {}
+        for x, y in (("C", "A"), ("C", "B"), ("B", "A")):
+            if x in per_q and y in per_q:
+                # 配对只取两组都实际运行过的题,一组未运行的题没有可比的差值
+                ids = [row["id"] for row in rows if all((row["arms"].get(k) or {}).get("runs") for k in (x, y))]
+                summary["pairs"][f"{x}-{y}"] = {**qa_eval_stats.paired_ci([per_q[x][i] for i in ids], [per_q[y][i] for i in ids]),
+                                                **qa_eval_stats.question_changes(per_q[x], per_q[y], ids)}
     out["summary"] = summary
 
 

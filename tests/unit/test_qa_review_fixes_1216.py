@@ -366,7 +366,8 @@ def test_run_is_checkpointed_after_every_question_and_one_gap_is_tolerated(evalu
     arm = report["summary"]["arms"]["A"]
     assert arm["n"] == 3 and arm["accuracy"] == 1.0 and report["arms"]["A"]["not_run"] == 1
     assert report["arms"]["B"]["not_run"] == 0 and report["summary"]["arms"]["B"]["n"] == 4
-    assert report["summary"]["pairs"]["C-A"]["n"] == 3 and report["summary"]["pairs"]["C-B"]["n"] == 4
+    # A 组 4 次里缺 1 次，占 25%：数字照常给出，不给出组间比较(DR-232)
+    assert report["summary"]["healthy"] is False and "pairs" not in report["summary"]
     assert "未运行" in server.EVAL_JOB["progress"]
 
 
