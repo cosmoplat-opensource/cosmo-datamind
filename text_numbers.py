@@ -25,10 +25,11 @@ def _read(text):
     return {c for c in m["head"] if c not in "+- "}, m["num"], m["unit"].strip()
 
 
-def describe(values):
+def describe(values, complete=False):
     """列的取值 → {"marks": 要去掉的符号, "units": 数字后面出现的各种单位, "mixed": 单位是否不一致, "uneven": 位数是否不同,
-    "measured": 有没有证据说明它是计量值(符号、千分位或小数;「1995JA」「2a」「42 某街」这类编号、等级、地址没有),
-    "example": 取值};不是文本数值列时返回 None。符号和单位都取自这一列的实际取值,不预设清单。"""
+    "measured": 有没有证据说明它是计量值(符号、千分位或小数;「1995JA」「2a」「42 某街」这类编号、等级、地址没有。
+    单位不一致时还要求多数取值带单位:「6.01」「6.041」「1.27J」这样只有少数带后缀的是编号),
+    "whole": complete(调用方已读到这一列的全部取值)且都是整数, "example": 取值};不是文本数值列时返回 None。符号和单位都取自这一列的实际取值,不预设清单。"""
     texts = [v for v in values if isinstance(v, str) and v.strip()]
     hits = [(v.strip(), *r) for v in texts if (r := _read(v))]
     if len(texts) < 2 or len(hits) < _SHARE * len(texts):
@@ -41,7 +42,8 @@ def describe(values):
     marked = [v for v, m, n, unit in hits if m or "," in n or (mixed and unit)]
     return {"marks": sorted(marks), "units": sorted(suffixes - {""}), "mixed": mixed,
             "uneven": len({len(n.replace(",", "").split(".")[0]) for _v, _m, n, _u in hits}) > 1,
-            "measured": bool(marks) or any("." in n for _v, _m, n, _u in hits),
+            "measured": bool(marks) or (any("." in n for _v, _m, n, _u in hits) and (not mixed or sum(bool(u) for *_x, u in hits) * 2 >= len(hits))),
+            "whole": bool(complete) and len(hits) == len(texts) and all("." not in n for _v, _m, n, _u in hits),
             "example": (marked or [hits[0][0]])[0][:24]}
 
 
@@ -50,14 +52,14 @@ def _lossy(found):
     return bool(found["marks"] or found["mixed"])
 
 
-def advice(found):
-    """怎样换算成数。"""
+def advice(found, integer=False):
+    """怎样换算成数。integer:取值确知都是整数,换算后只用来比较先后。"""
     steps = []
     if found["marks"]:
         steps.append("用 REPLACE 去掉 " + "、".join(f"'{m}'" for m in found["marks"]))
     if found["mixed"]:
         steps.append("各行单位不一致(" + "、".join(f"'{u}'" for u in found["units"]) + ");是计量单位时按含义换算到同一量级,是等级或编号时不要换算")
-    return ",".join([*steps, "再 CAST 成 REAL"]) if steps else "先 CAST 成 REAL"
+    return ",".join([*steps, "再 CAST 成 REAL"]) if steps else f"先 CAST 成 {'INTEGER' if integer else 'REAL'}"
 
 
 def column_hint(found):
@@ -107,6 +109,7 @@ def problems(sql, profile):
     except Exception:                                            # noqa: BLE001
         return []
     ctes = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    divides = tree.find(exp.Div) is not None                     # 整数相除会舍去小数,有除法的查询一律转成 REAL
     out, seen = [], set()
     for select in tree.find_all(exp.Select):
         sources = [s for s in [select.args.get("from_"), *(select.args.get("joins") or [])] if s is not None]
@@ -126,5 +129,6 @@ def problems(sql, profile):
             if (lossy and (found["measured"] or use[0] != "order")) or (not lossy and use[0] != "arith" and found["uneven"]):
                 seen.add((table.lower(), col.name.lower()))
                 wrong = "数据库会把它当成 0 或只取开头的数字" if lossy else "数据库会按文字顺序而不是数值大小处理"
-                out.append(f"{table}.{col.name} 的数值存成了文本(如 '{found['example']}'),查询直接用它{use[1]},{wrong};请{advice(found)}。")
+                out.append(f"{table}.{col.name} 的数值存成了文本(如 '{found['example']}'),查询直接用它{use[1]},{wrong};"
+                           f"请{advice(found, integer=use[0] == 'order' and found['whole'] and not divides)}。")
     return out

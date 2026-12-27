@@ -231,12 +231,153 @@ def shortened_texts(before: str, after: str) -> list:
     return [(o, n) for n in new if n and n not in old for o in old if n.casefold() in o.casefold() and n.casefold() != o.casefold()]
 
 
+def replaced_texts(question: str, before: str, after: str) -> list:
+    """改写时把问题里写明的文本换成了另一个取值 → [(原文, 换成的取值)]。
+
+    「计算机」换成 computer 是翻译,「罗超的简历」换成 'Robbin CV' 是猜测;从数据里分不出来,一律告诉提问者(DR-229)。
+    只差大小写、空格和标点,一方包含另一方,或日期换了写法(数字相同)的不算;改短的由 shortened_texts 处理。"""
+    def texts(sql):
+        out: dict = {}
+        for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
+            if text := _wanted_text(pred):
+                out.setdefault(column.lower(), {})[text] = None
+        return out
+
+    def plain(text):
+        return re.sub(r"[\W_]+", "", text).casefold()
+
+    def number(text):
+        return "".join(str(int(n)) for n in re.findall(r"\d+", text))
+    old, new, said = texts(before), texts(after), plain(question)
+    kept = {plain(n) for values in new.values() for n in values}
+    out = []
+    for column, values in old.items():
+        now = [n for n in new.get(column, {}) if n not in values]
+        for value in values:
+            text = plain(value)
+            if not now or not text or text not in said or any(text in k or k in text for k in kept if k):
+                continue
+            if number(value) and all(number(n) == number(value) for n in now):
+                continue
+            out.append((value, "、".join(now)))
+    return out
+
+
+def other_names(pairs: list, sql: str, run: Runner) -> list:
+    """改短后的名称在库里是不是一个完整的取值;只是别的名称里的一段时,查到的是别的对象 → [(原文, 改短后的, [库里的名称])]。
+
+    「上海机场」改成库里就有的「上海」可以采用;「天弘恒祥」改成「恒祥」命中的是另一只基金,不能当作答案(DR-229)。"""
+    tree = _parse(sql)
+    out: list = []
+    if tree is None:
+        return out
+    for old, new in pairs:
+        found: list = []
+        for table, column, pred in _filters(tree):
+            if _wanted_text(pred) != new:
+                continue
+            c_sql, lit = _ident(column), exp.Literal.string(new).sql(dialect="sqlite")
+            rows = run(f"SELECT {c_sql} AS v, lower(CAST({c_sql} AS TEXT)) = lower({lit}) AS whole FROM {_table_sql(table)} "
+                       f"WHERE instr(lower(CAST({c_sql} AS TEXT)), lower({lit})) > 0 GROUP BY {c_sql} ORDER BY whole DESC, v LIMIT 6")
+            if rows is None or any(x["whole"] for x in rows):     # 查不了就不下结论,仍按原来的方式说明
+                found = []
+                break
+            found += [str(x["v"]) for x in rows if str(x["v"]) not in found]
+        if found:
+            out.append((old, new, found[:6]))
+    return out
+
+
+_SCALES = {"十": 10, "百": 100, "千": 1e3, "万": 1e4, "百万": 1e6, "千万": 1e7, "亿": 1e8, "万亿": 1e12,
+           "k": 1e3, "m": 1e6, "b": 1e9, "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+
+def _rescaled(question: str, value: str, texts: list) -> bool:
+    """value 变成 texts 里的数,是不是有依据的换算(两者有效数字相同,只差十的整数次幂)。
+
+    换算后数值相等(80000 → '8万'),或问题里这个数后面带着单位(20% → 0.2、5km → 5000)才算;
+    问的是光秃秃的 5,库里的「0.05千克」不是它。中文没有空格,紧跟的汉字只认数量级。"""
+    for text in texts:
+        for number, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([^\W\d_]*)", text.replace(",", "")):
+            if float(number) * _SCALES.get(unit.lower(), 1) == float(value) or float(number) == float(value) or (len(value) >= 4 and number.startswith(value)):
+                return True
+    words = "|".join(w for w in _SCALES if len(w) > 2)
+    return any(float(n) == float(value) for n in re.findall(rf"(\d+(?:\.\d+)?)(?=[a-z十百千万亿%％‰]|\s+(?:{words}|percent)\b)", question.replace(",", ""), re.I))
+
+
+def changed_numbers(question: str, before: str, after: str) -> list:
+    """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-229)。
+
+    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或是有依据的单位换算(见 _rescaled)。问题里没有的数是模型选的编码,可以改。
+    单位没变、只有数变了(200万 → 2000万)不是换写法;两位年份补成四位(12年 → 2012年)是。"""
+    def numbers(sql):
+        out: dict = {}
+        for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
+            out.setdefault(column.lower(), []).extend(str(x.this) for x in (pred.expressions if isinstance(pred, exp.In) else [pred.expression]))
+        return out
+
+    def digits(value):
+        return value.replace(".", "").strip("0")
+    def found(text):
+        return {digits(n) for n in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
+
+    def amount(text):
+        m = re.fullmatch(r"%?(\d+(?:\.\d+)?)([^\d%]+)%?", text.replace(",", ""))
+        return (m[1], m[2]) if m else None
+    old, new, said = numbers(before), numbers(after), found(question)
+    changed = []
+    for column, values in old.items():
+        now = set().union(*map(found, new.get(column, [])))
+        for value in values:
+            if now and re.fullmatch(r"\d+(?:\.\d+)?", value) and digits(value) in said and (
+                    digits(value) not in now or not _rescaled(question, value, new[column])):
+                changed.append((column, value, new[column][0]))
+            elif (asked := amount(value)) and digits(asked[0]) in said:
+                same_unit = [n for x in new.get(column, []) if (a := amount(x)) and a[1] == asked[1] for n in (a[0],)]
+                if same_unit and all(float(n) != float(asked[0]) and not (len(n) == 4 and len(asked[0]) == 2 and n.endswith(asked[0])) for n in same_unit):
+                    changed.append((column, value, same_unit[0] + asked[1]))
+    return changed
+
+
+def partial_numbers(question: str, sql: str, run: Runner, before: str = "") -> list:
+    """用 LIKE 找问题里的数,命中的却都是更长的数里的一段 → [(列, 问题里的数, 命中的取值)]。
+
+    找 5 时 '%5千克%' 会命中「0.05千克」和「15千克」,它们都不是 5(DR-229)。四位以上的数允许作前缀,如 2023 → 20230501。
+    before 是改写前的查询:它已经按「以…开头」或「以…结尾」查找、改写只换了列的,问的就是编码的一段,不在此列。"""
+    tree, first = _parse(sql), _parse(before) if before else None
+    ends = {p for _t, _c, pred in (_filters(first) if first is not None else []) if isinstance(pred, (exp.Like, exp.ILike))
+            and (p := str(pred.expression.this)).startswith("%") != p.endswith("%")}
+    said = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", question.replace(",", ""))]
+    hits: dict = {}
+    for table, column, pred in _filters(tree) if tree is not None else []:
+        pattern = str(pred.expression.this) if isinstance(pred, (exp.Like, exp.ILike)) else ""
+        for number in re.findall(r"\d+(?:\.\d+)?", pattern):
+            if pattern in ends or float(number) not in said:
+                continue
+            c_sql = _ident(column)
+            rows = run(f"SELECT DISTINCT {c_sql} AS v FROM {_table_sql(table)} WHERE {c_sql} LIKE {exp.Literal.string(pattern).sql(dialect='sqlite')} LIMIT 50")
+            for v in (str(r["v"]) for r in rows or []):
+                tokens = re.findall(r"\d+(?:\.\d+)?", v.replace(",", ""))
+                whole = any(float(t) == float(number) or (len(number) >= 4 and t.startswith(number)) for t in tokens)
+                hits.setdefault((column.lower(), number), []).append((whole, v))
+    return [(column, number, found[0][1]) for (column, number), found in hits.items() if not any(whole for whole, _v in found)]
+
+
+def _starts_a_word(part: str, whole: str) -> bool:
+    """part 在 whole 里是否从一个词的开头出现。字母或数字中间截出的一段不算:Pennsylvania 里的 va 与 VA 无关。"""
+    def inside(i):
+        a, b = whole[i - 1], whole[i]
+        return i > 0 and a.isascii() and a.isalnum() and b.isascii() and b.isalnum() and not (a.islower() and b.isupper())
+    return any(not inside(m.start()) for m in re.finditer(re.escape(part), whole, re.I))
+
+
 def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
-    """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
+    """同一列里包含这个文本、或被它包含的取值,最多 8 个。只在词的中间碰巧相同的不算(DR-229)。"""
     lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"
     stored = f"lower(CAST({column_sql} AS TEXT))"
-    return run(f"SELECT {column_sql} AS v, COUNT(*) AS n FROM {table_sql} WHERE instr({stored}, {lit}) > 0 "
-               f"OR (length({column_sql}) >= 3 AND instr({lit}, {stored}) > 0) GROUP BY {column_sql} ORDER BY n DESC LIMIT 8") or []
+    rows = run(f"SELECT {column_sql} AS v, COUNT(*) AS n FROM {table_sql} WHERE instr({stored}, {lit}) > 0 "
+               f"OR (length({column_sql}) >= 3 AND instr({lit}, {stored}) > 0) GROUP BY {column_sql} ORDER BY n DESC LIMIT 60") or []
+    return [r for r in rows if _starts_a_word(text, str(r["v"])) or _starts_a_word(str(r["v"]), text)][:8]
 
 
 def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> list:
@@ -269,8 +410,9 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> li
         else:
             wanted = _wanted_text(pred)
             near = _similar_values(wanted, t_sql, c_sql, run) if wanted else []
-            common = near or run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
-                                 f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            usual = run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
+                        f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            common = near or usual
             used = table.name.lower()
             elsewhere = locate_value(wanted, sorted(
                 ((t, c) for t, c in columns if (t.lower(), c.lower()) != (used, column.lower())),
@@ -283,6 +425,10 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> li
             if common:
                 note += (f"{here} 里{'与它相近的' if near else '常见的'}取值:" + "、".join(repr(r.get("v")) for r in common)
                          + (f"(只适用于 {here},不能用在别的列上)。" if elsewhere else "。"))
+                # 字面相近的不一定就是所问的对象(缩写、译名从字面上看不出来),常见取值也一并给出
+                others = [r for r in usual or [] if r.get("v") not in [x.get("v") for x in common]]
+                if near and others and not elsewhere:
+                    note += f"{here} 里其他常见的取值:" + "、".join(repr(r.get("v")) for r in others) + "。"
             elif common is not None:
                 note += f"{here} 没有非空值。"
         findings.append(note)
