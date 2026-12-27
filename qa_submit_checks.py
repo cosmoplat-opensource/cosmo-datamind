@@ -231,6 +231,38 @@ def shortened_texts(before: str, after: str) -> list:
     return [(o, n) for n in new if n and n not in old for o in old if n.casefold() in o.casefold() and n.casefold() != o.casefold()]
 
 
+def replaced_texts(question: str, before: str, after: str) -> list:
+    """改写时把问题里写明的文本换成了另一个取值 → [(原文, 换成的取值)]。
+
+    「计算机」换成 computer 是翻译,「罗超的简历」换成 'Robbin CV' 是猜测;从数据里分不出来,一律告诉提问者(DR-229)。
+    只差大小写、空格和标点,一方包含另一方,或日期换了写法(数字相同)的不算;改短的由 shortened_texts 处理。"""
+    def texts(sql):
+        out: dict = {}
+        for _table, column, pred in _filters(tree) if (tree := _parse(sql)) is not None else []:
+            if text := _wanted_text(pred):
+                out.setdefault(column.lower(), {})[text] = None
+        return out
+
+    def plain(text):
+        return re.sub(r"[\W_]+", "", text).casefold()
+
+    def number(text):
+        return "".join(str(int(n)) for n in re.findall(r"\d+", text))
+    old, new, said = texts(before), texts(after), plain(question)
+    kept = {plain(n) for values in new.values() for n in values}
+    out = []
+    for column, values in old.items():
+        now = [n for n in new.get(column, {}) if n not in values]
+        for value in values:
+            text = plain(value)
+            if not now or not text or text not in said or any(text in k or k in text for k in kept if k):
+                continue
+            if number(value) and all(number(n) == number(value) for n in now):
+                continue
+            out.append((value, "、".join(now)))
+    return out
+
+
 def other_names(pairs: list, sql: str, run: Runner) -> list:
     """改短后的名称在库里是不是一个完整的取值;只是别的名称里的一段时,查到的是别的对象 → [(原文, 改短后的, [库里的名称])]。
 

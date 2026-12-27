@@ -6081,6 +6081,16 @@
       ]
     },
     {
+      "id": "REPLACED-VALUE-01",
+      "decision": "DR-229",
+      "status": "implemented",
+      "criterion": "查不到数据时，改写把问题里写明的文本换成了另一个取值的，答案写明原文和实际使用的取值；只差大小写、标点或日期写法，以及问题里没有的取值，不提示。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_a_value_given_in_the_question_was_replaced",
+        "tests/unit/test_text_numbers_dr224.py::test_the_answer_says_when_another_value_was_used"
+      ]
+    },
+    {
       "id": "SHARED-READ-01",
       "decision": "DR-230",
       "status": "implemented",

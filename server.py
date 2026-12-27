@@ -4093,6 +4093,13 @@ def _shortened_caveat(pairs):
     return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + ",可能包含其他对象,请核对。"
 
 
+def _replaced_caveat(pairs):
+    """问题里写明的取值查不到、换成另一个取值才查到时,在答案里说明(DR-229)。"""
+    if not pairs:
+        return ""
+    return "\n\n注意:" + ";".join(f"没有查到「{old}」,以下结果按「{new}」查询" for old, new in pairs) + "。两者是不是同一个对象无法从数据确认,请核对。"
+
+
 def _other_names_caveat(found):
     """原名称查不到,只有别的名称里含其中一段:不拿别的对象作答,列出来供提问者选择(DR-229)。"""
     if not found:
@@ -8022,6 +8029,7 @@ def _chat_impl():
         return jsonify(gate.failure(exc)), 409
     results = []
     widened: list = []
+    swapped: list = []
     others: list = []
     for a in (plan.get("analyses") or [])[:1 if exact else 4]:
         try:
@@ -8045,6 +8053,7 @@ def _chat_impl():
         # DR-224 改写后重新核对:出现了新的发现就再改一次,发现没有变化说明改不动,到此为止
         reported: set = set()
         shortened: list = []
+        replaced: list = []
         asked = sql
         for attempt in range(_MAX_REPAIRS + 1):
             nothing = data is not None and (not data["rows"] or qa_submit_checks.aggregate_found_nothing(data["rows"], sql))
@@ -8084,6 +8093,7 @@ def _chat_impl():
                         steps.append({"step": "self_check", "ok": False, "info": "改写后查到的是别的名称,不采用"})
                         break
                     shortened += pairs
+                    replaced = qa_submit_checks.replaced_texts(q_eff, asked, revised)       # 与提问后的第一条查询比较,以最后一次改写为准
                 data, sql, err = rewritten, revised, ""
                 steps.append({"step": "self_check", "ok": True, "info": f"按结果核对后改写 → {len(data['rows'])}行"})
             except QAContractError as exc:
@@ -8094,6 +8104,7 @@ def _chat_impl():
         if data is not None and not err:
             if data["rows"]:
                 widened += [x for x in shortened if x[1] in sql and x not in widened]
+                swapped += [x for x in replaced if x not in swapped]
             for _st in _clean_steps(data):
                 steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, []),
@@ -8105,6 +8116,7 @@ def _chat_impl():
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
         text += _shortened_caveat(widened)
+        text += _replaced_caveat(swapped)
         text += _other_names_caveat(others)
         text += _assumption_caveat(plan)
     elif review.unresolved or review.blocked:

@@ -185,6 +185,28 @@ def test_the_answer_says_when_a_shorter_name_was_used(monkeypatch):
     assert "没有查到" not in reply["narrative"]
 
 
+@pytest.mark.parametrize("question, before, after, found", [
+    ("名称为“罗超的简历”的文档", "n = '罗超的简历'", "n = 'Robbin CV'", [("罗超的简历", "Robbin CV")]),
+    ("名字含计算机的学院", "n LIKE '%计算机%'", "n LIKE '%computer%'", [("计算机", "computer")]),
+    ("已完成的工单", "n = 'done'", "n = 'COMPLETED'", []),                     # 原来的取值是模型选的,不是问题写明的
+    ("robbin-cv 这份文档", "n = 'robbin-cv'", "n = 'Robbin CV'", []),          # 只差大小写和标点
+    ("北京的客户", "n = '北京'", "n = '北京市'", []),
+    ("上海机场的客户", "n = '上海机场'", "n = '上海'", []),                     # 改短的另有说明
+    ("2023年5月的订单", "n = '2023年5月'", "n LIKE '2023-05%'", []),           # 日期换写法
+    ("罗超的简历", "n = '罗超的简历'", "n = 'Robbin CV' OR n = '罗超的简历'", []),
+    ("罗超的简历", "n = '罗超的简历'", "m = '罗超的简历'", []),                 # 换了列,取值没变
+])
+def test_a_value_given_in_the_question_was_replaced(question, before, after, found):
+    a, b = ("SELECT * FROM t WHERE " + x for x in (before, after))
+    assert C.replaced_texts(question, a, b) == found
+
+
+def test_the_answer_says_when_another_value_was_used(monkeypatch):
+    """换成完全不同的取值才查到时,答案里写明原文和实际使用的取值(DR-229)。"""
+    reply, _ = _ask(monkeypatch, COUNT.format("ASKED"), [COUNT.format("已完成")], q="ASKED 的工单有多少")
+    assert "没有查到「ASKED」,以下结果按「已完成」查询" in reply["narrative"]
+
+
 def test_a_fragment_of_other_names_is_not_an_answer(monkeypatch):
     """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-229)。"""
     reply, _ = _ask(monkeypatch, COUNT.format("未完成工单"), ["SELECT COUNT(*) AS n FROM fact_production_order WHERE status LIKE '%完成%' HAVING n > 0"])
