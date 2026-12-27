@@ -1588,7 +1588,13 @@ def _text_number(table, col):
                 # 先取一段再去重:整列去重在大表上太慢
                 rows = con.execute(f'SELECT DISTINCT v FROM (SELECT "{col}" AS v FROM "{t}" WHERE typeof("{col}") = \'text\' LIMIT 5000) '
                                    f"LIMIT {text_numbers.SAMPLE}").fetchall()
-            _TEXT_NUMBER_CACHE[key] = text_numbers.describe([r[0] for r in rows])
+                values = [r[0] for r in rows]
+                found = text_numbers.describe(values)
+                if found and len(values) < text_numbers.SAMPLE:       # 全列都在读过的那一段里,且都是文本,才算看全
+                    total, texts = con.execute(f'SELECT COUNT(*), SUM(typeof(v) = \'text\') FROM (SELECT "{col}" AS v FROM "{t}" '
+                                               f'WHERE "{col}" IS NOT NULL LIMIT 5001)').fetchone()
+                    if total == texts and total <= 5000: found = text_numbers.describe(values, complete=True)
+            _TEXT_NUMBER_CACHE[key] = found
         except sqlite3.Error:
             _TEXT_NUMBER_CACHE[key] = None
     return _TEXT_NUMBER_CACHE[key]

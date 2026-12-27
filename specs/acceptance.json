@@ -6110,6 +6110,16 @@
       ]
     },
     {
+      "id": "WHOLE-NUMBER-01",
+      "decision": "DR-229",
+      "status": "implemented",
+      "criterion": "文本列的取值已全部看过、都是整数且查询里没有除法时，取最大、最小值或排序建议转成整数；没看全、有小数、有除法或与数比较时建议转成 REAL。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_whole_numbers_are_ordered_without_gaining_decimals",
+        "tests/unit/test_text_numbers_dr224.py::test_a_column_counts_as_fully_read_only_when_every_value_was_seen"
+      ]
+    },
+    {
       "id": "SHARED-READ-01",
       "decision": "DR-230",
       "status": "implemented",

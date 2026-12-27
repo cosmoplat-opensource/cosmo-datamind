@@ -327,3 +327,30 @@ def test_a_metric_with_spaces_in_its_name_is_answered_without_a_model(make_sqlit
     if answered:
         title = "月度Completed orders" if question.startswith("按月") else "Completed orders by month"      # 标题跟随提问语言
         assert "completed" in plan["analyses"][0]["sql"] and plan["analyses"][0]["title"] == title
+
+
+@pytest.mark.parametrize("values, complete, sql, kind", [
+    (["95500", "121000"], True, "SELECT MIN(code) FROM t", "INTEGER"),                    # 编码仍按原样显示,不带「.0」
+    (["95500", "121000"], True, "SELECT code FROM t ORDER BY code", "INTEGER"),
+    (["95500", "121000"], False, "SELECT MIN(code) FROM t", "REAL"),                      # 没看全,可能还有小数
+    (["95500.5", "121000"], True, "SELECT MIN(code) FROM t", "REAL"),
+    (["95500", "121000"], True, "SELECT MAX(code) / 7 FROM t", "REAL"),                   # 整数相除会舍去小数
+    (["95500", "121000"], True, "SELECT code FROM t WHERE code > 99999", "REAL"),
+])
+def test_whole_numbers_are_ordered_without_gaining_decimals(values, complete, sql, kind):
+    found = T.describe(values, complete=complete)
+    assert f"CAST 成 {kind}" in "".join(T.problems(sql, lambda _t, _c: found))
+
+
+@pytest.mark.parametrize("extra, whole", [("", True), ("INSERT INTO t VALUES (7.5)", False),
+                                          ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001) INSERT INTO t SELECT '9' FROM n", False)])
+def test_a_column_counts_as_fully_read_only_when_every_value_was_seen(tmp_path, monkeypatch, extra, whole):
+    db = tmp_path / "w.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE t (code)")
+    con.execute("INSERT INTO t VALUES ('95500'), ('121000'), (NULL)")
+    if extra: con.execute(extra)
+    con.commit(); con.close()
+    monkeypatch.setattr(server, "_qa_db", lambda: str(db))
+    server._TEXT_NUMBER_CACHE.clear()
+    assert server._text_number("t", "code")["whole"] is whole
