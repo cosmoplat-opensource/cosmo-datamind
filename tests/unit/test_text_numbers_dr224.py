@@ -269,6 +269,12 @@ def test_a_number_given_in_the_question_is_not_replaced(before, after, changed):
     ("年营业额刚好是200万的公司", "p = '200万'", "p = '200.0万'", False),
     ("12年成立的公司", "p = '12年'", "p = '2012年'", False),
     ("重量 5kg 的货物", "p = '5kg'", "p = '15kg' OR p = '5kg'", False),
+    ("摄入量为5的国家", "p = 5", "p = '0.05千克'", True),                              # 光秃秃的 5 不是 0.05
+    ("摄入量为5？", "p = '5'", "p = '5千克'", False),
+    ("份额为20%的品牌", "p = 20", "p = 0.2", False),
+    ("revenue of 5 million", "p = 5", "p = 5000000", False),
+    ("人口 80000 的国家", "p = 80000", "p = '8万'", False),
+    ("人口 80000 的国家", "p = 80000", "p = '80万'", True),
     ("最大的公司", "p = '200万'", "p = '2000万'", False),                                # 问题里没有这个数
 ])
 def test_a_quantity_with_a_unit_is_not_replaced(question, before, after, changed):

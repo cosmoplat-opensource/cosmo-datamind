@@ -288,10 +288,27 @@ def other_names(pairs: list, sql: str, run: Runner) -> list:
     return out
 
 
+_SCALES = {"十": 10, "百": 100, "千": 1e3, "万": 1e4, "百万": 1e6, "千万": 1e7, "亿": 1e8, "万亿": 1e12,
+           "k": 1e3, "m": 1e6, "b": 1e9, "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+
+def _rescaled(question: str, value: str, texts: list) -> bool:
+    """value 变成 texts 里的数,是不是有依据的换算(两者有效数字相同,只差十的整数次幂)。
+
+    换算后数值相等(80000 → '8万'),或问题里这个数后面带着单位(20% → 0.2、5km → 5000)才算;
+    问的是光秃秃的 5,库里的「0.05千克」不是它。中文没有空格,紧跟的汉字只认数量级。"""
+    for text in texts:
+        for number, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([^\W\d_]*)", text.replace(",", "")):
+            if float(number) * _SCALES.get(unit.lower(), 1) == float(value) or float(number) == float(value) or (len(value) >= 4 and number.startswith(value)):
+                return True
+    words = "|".join(w for w in _SCALES if len(w) > 2)
+    return any(float(n) == float(value) for n in re.findall(rf"(\d+(?:\.\d+)?)(?=[a-z十百千万亿%％‰]|\s+(?:{words}|percent)\b)", question.replace(",", ""), re.I))
+
+
 def changed_numbers(question: str, before: str, after: str) -> list:
     """改写时把问题里写明的数换成了另一个数 → [(列, 原来的数, 换成的数)]。问人口 80000 的国家,不能改查 78000 再当作答案(DR-229)。
 
-    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或两者只差十的整数次幂(80000 → '8万'、20 → 0.2)。问题里没有的数是模型选的编码,可以改。
+    只换写法不算:新取值里仍含这个数(2023 → '2023-05%'),或是有依据的单位换算(见 _rescaled)。问题里没有的数是模型选的编码,可以改。
     单位没变、只有数变了(200万 → 2000万)不是换写法;两位年份补成四位(12年 → 2012年)是。"""
     def numbers(sql):
         out: dict = {}
@@ -312,7 +329,8 @@ def changed_numbers(question: str, before: str, after: str) -> list:
     for column, values in old.items():
         now = set().union(*map(found, new.get(column, [])))
         for value in values:
-            if now and re.fullmatch(r"\d+(?:\.\d+)?", value) and digits(value) in said - now:
+            if now and re.fullmatch(r"\d+(?:\.\d+)?", value) and digits(value) in said and (
+                    digits(value) not in now or not _rescaled(question, value, new[column])):
                 changed.append((column, value, new[column][0]))
             elif (asked := amount(value)) and digits(asked[0]) in said:
                 same_unit = [n for x in new.get(column, []) if (a := amount(x)) and a[1] == asked[1] for n in (a[0],)]
