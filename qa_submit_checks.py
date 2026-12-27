@@ -339,17 +339,20 @@ def changed_numbers(question: str, before: str, after: str) -> list:
     return changed
 
 
-def partial_numbers(question: str, sql: str, run: Runner) -> list:
+def partial_numbers(question: str, sql: str, run: Runner, before: str = "") -> list:
     """用 LIKE 找问题里的数,命中的却都是更长的数里的一段 → [(列, 问题里的数, 命中的取值)]。
 
-    找 5 时 '%5千克%' 会命中「0.05千克」和「15千克」,它们都不是 5(DR-229)。四位以上的数允许作前缀,如 2023 → 20230501。"""
-    tree = _parse(sql)
+    找 5 时 '%5千克%' 会命中「0.05千克」和「15千克」,它们都不是 5(DR-229)。四位以上的数允许作前缀,如 2023 → 20230501。
+    before 是改写前的查询:它已经按「以…开头」或「以…结尾」查找、改写只换了列的,问的就是编码的一段,不在此列。"""
+    tree, first = _parse(sql), _parse(before) if before else None
+    ends = {p for _t, _c, pred in (_filters(first) if first is not None else []) if isinstance(pred, (exp.Like, exp.ILike))
+            and (p := str(pred.expression.this)).startswith("%") != p.endswith("%")}
     said = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", question.replace(",", ""))]
     hits: dict = {}
     for table, column, pred in _filters(tree) if tree is not None else []:
         pattern = str(pred.expression.this) if isinstance(pred, (exp.Like, exp.ILike)) else ""
         for number in re.findall(r"\d+(?:\.\d+)?", pattern):
-            if float(number) not in said:
+            if pattern in ends or float(number) not in said:
                 continue
             c_sql = _ident(column)
             rows = run(f"SELECT DISTINCT {c_sql} AS v FROM {_table_sql(table)} WHERE {c_sql} LIKE {exp.Literal.string(pattern).sql(dialect='sqlite')} LIMIT 50")

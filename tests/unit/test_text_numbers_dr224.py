@@ -354,3 +354,17 @@ def test_a_column_counts_as_fully_read_only_when_every_value_was_seen(tmp_path, 
     monkeypatch.setattr(server, "_qa_db", lambda: str(db))
     server._TEXT_NUMBER_CACHE.clear()
     assert server._text_number("t", "code")["whole"] is whole
+
+
+@pytest.mark.parametrize("before, after, kept", [
+    ("SELECT * FROM t WHERE name LIKE '00%'", "SELECT * FROM t WHERE code LIKE '00%'", True),          # 问「00 开头的」,只是换到正确的列
+    ("SELECT * FROM t WHERE name LIKE '%01'", "SELECT * FROM t WHERE code LIKE '%01'", True),
+    ("SELECT * FROM t WHERE name = '00'", "SELECT * FROM t WHERE code LIKE '00%'", False),              # 原来不是按开头找
+    ("SELECT * FROM t WHERE name LIKE '%00%'", "SELECT * FROM t WHERE code LIKE '%00%'", False),        # 「包含」分不出是不是同一个数
+])
+def test_a_prefix_asked_for_from_the_start_may_match_longer_numbers(before, after, kept):
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.executescript("CREATE TABLE t (name TEXT, code TEXT); INSERT INTO t VALUES ('甲', '000001'), ('乙', '600101')")
+    found = C.partial_numbers("00 开头、01 结尾的公司", after, lambda sql: [dict(r) for r in con.execute(sql)], before)
+    assert bool(found) is not kept
