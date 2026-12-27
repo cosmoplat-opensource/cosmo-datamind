@@ -186,3 +186,49 @@ def test_the_source_database_is_recorded_with_the_connection(shop, tmp_path, mon
     assert post(dialect="nosuch").status_code == 400
     with server.ro_connect(shop) as con:
         assert con.execute("SELECT VARIANCE(x) FROM (SELECT 1 AS x UNION ALL SELECT 3)").fetchone() == (1.0,)
+
+
+def test_without_window_support_the_functions_still_work_as_aggregates():
+    """Python 3.10 的连接没有 create_window_function。"""
+    real = sqlite3.connect(":memory:")
+
+    class Old:
+        create_aggregate = real.create_aggregate
+
+    sql_stats.install(Old(), "mysql")
+    assert real.execute("SELECT VARIANCE(x) FROM (SELECT 1 AS x UNION ALL SELECT 3)").fetchone() == (1.0,)
+
+
+def test_std_is_checked_like_the_other_statistics():
+    """STD 不在语法库的函数表里,按名称识别;去重的统计不受重复行影响。"""
+    joined = "FROM term t JOIN course c ON c.starts = t.code JOIN loan l ON l.term_code = t.code"
+    ok, why = _ok(f"SELECT STD(c.units) {joined}")
+    assert not ok and "扇出风险" in why
+    assert _ok(f"SELECT COUNT(DISTINCT c.id) {joined}") == (True, "")
+
+
+def test_the_check_reads_nothing_when_the_query_or_source_is_not_usable(monkeypatch):
+    assert server._no_repeats("DELETE FROM course") is False
+    monkeypatch.setattr(server, "_qa_db", lambda: "/nonexistent/x.db")
+    assert server._no_repeats("SELECT AVG(t.year) FROM course c JOIN term t ON c.starts = t.code") is False
+
+
+def test_a_window_that_empties_starts_over():
+    s = sql_stats._function(False, True)()
+    s.step(5)
+    s.inverse(None)
+    s.inverse(5)
+    assert s.value() is None
+    s.step(7)
+    assert s.value() == 0.0
+
+
+def test_a_row_count_over_joined_tables_passes_when_nothing_repeats(shop):
+    """COUNT(*) 没有指明哪张表:每个来源都不重复才放行。"""
+    ok, why = _ok("SELECT COUNT(*) FROM term t JOIN course c ON c.starts = t.code "
+                  "JOIN (SELECT DISTINCT term_code FROM loan) l ON l.term_code = t.code")
+    assert ok, why
+    with sqlite3.connect(shop) as con:
+        con.execute("DELETE FROM loan WHERE rowid > 6")
+    ok, why = _ok("SELECT COUNT(*) FROM term t JOIN course c ON c.starts = t.code JOIN loan l ON l.term_code = t.code")
+    assert ok, why
