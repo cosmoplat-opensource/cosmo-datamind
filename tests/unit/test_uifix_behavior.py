@@ -27,6 +27,7 @@ CASES = [
     "graph_view_fits_when_legible_and_a_resize_never_overrides_the_user",
     "review_rows_demote_delete_and_keep_focus_on_the_toggled_checkbox",
     "a_running_task_refresh_keeps_unsaved_answers_and_backs_off_on_failure",
+    "agent_studio_duplicate_creates_independent_unsaved_draft",
 ]
 
 
