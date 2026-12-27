@@ -207,6 +207,21 @@ def test_the_answer_says_when_another_value_was_used(monkeypatch):
     assert "没有查到「ASKED」,以下结果按「已完成」查询" in reply["narrative"]
 
 
+def test_an_abbreviation_is_not_matched_inside_a_word():
+    """VA 是 Virginia 的缩写,与 Pennsylvania 中间的 va 无关;字面相近的取值也不能挡住其他候选(DR-229)。"""
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE t (n TEXT)")
+    con.executemany("INSERT INTO t VALUES (?)", [(v,) for v in ("Pennsylvania", "Virginia", "Vermont", "Acme West", "AcmeCorp", "BigAcme", "南方恒祥债券")])
+
+    def note(value):
+        return C.probe_empty_filters(f"SELECT * FROM t WHERE n = '{value}'", lambda s: [dict(r) for r in con.execute(s)])[0]
+    assert "相近" not in note("VA") and "'Virginia'" in note("VA")
+    near, other = note("Acme").split("其他常见的取值")
+    assert all(repr(v) in near for v in ("Acme West", "AcmeCorp", "BigAcme")) and "'Virginia'" in other
+    assert "与它相近的取值:'南方恒祥债券'" in note("恒祥")                    # 中文没有词边界,照旧按包含判断
+
+
 def test_a_fragment_of_other_names_is_not_an_answer(monkeypatch):
     """短名只是别的取值里的一段:保留空结果,列出库里的名称(DR-229)。"""
     reply, _ = _ask(monkeypatch, COUNT.format("未完成工单"), ["SELECT COUNT(*) AS n FROM fact_production_order WHERE status LIKE '%完成%' HAVING n > 0"])

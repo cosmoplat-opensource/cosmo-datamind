@@ -312,12 +312,21 @@ def changed_numbers(question: str, before: str, after: str) -> list:
     return changed
 
 
+def _starts_a_word(part: str, whole: str) -> bool:
+    """part 在 whole 里是否从一个词的开头出现。字母或数字中间截出的一段不算:Pennsylvania 里的 va 与 VA 无关。"""
+    def inside(i):
+        a, b = whole[i - 1], whole[i]
+        return i > 0 and a.isascii() and a.isalnum() and b.isascii() and b.isalnum() and not (a.islower() and b.isupper())
+    return any(not inside(m.start()) for m in re.finditer(re.escape(part), whole, re.I))
+
+
 def _similar_values(text: str, table_sql: str, column_sql: str, run: Runner) -> list:
-    """同一列里包含这个文本、或被它包含的取值,最多 8 个。"""
+    """同一列里包含这个文本、或被它包含的取值,最多 8 个。只在词的中间碰巧相同的不算(DR-229)。"""
     lit = f"lower({exp.Literal.string(text).sql(dialect='sqlite')})"
     stored = f"lower(CAST({column_sql} AS TEXT))"
-    return run(f"SELECT {column_sql} AS v, COUNT(*) AS n FROM {table_sql} WHERE instr({stored}, {lit}) > 0 "
-               f"OR (length({column_sql}) >= 3 AND instr({lit}, {stored}) > 0) GROUP BY {column_sql} ORDER BY n DESC LIMIT 8") or []
+    rows = run(f"SELECT {column_sql} AS v, COUNT(*) AS n FROM {table_sql} WHERE instr({stored}, {lit}) > 0 "
+               f"OR (length({column_sql}) >= 3 AND instr({lit}, {stored}) > 0) GROUP BY {column_sql} ORDER BY n DESC LIMIT 60") or []
+    return [r for r in rows if _starts_a_word(text, str(r["v"])) or _starts_a_word(str(r["v"]), text)][:8]
 
 
 def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> list:
@@ -350,8 +359,9 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> li
         else:
             wanted = _wanted_text(pred)
             near = _similar_values(wanted, t_sql, c_sql, run) if wanted else []
-            common = near or run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
-                                 f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            usual = run(f"SELECT {c_sql} AS v, COUNT(*) AS n FROM {t_sql} WHERE {c_sql} IS NOT NULL "
+                        f"GROUP BY {c_sql} ORDER BY n DESC LIMIT 8")
+            common = near or usual
             used = table.name.lower()
             elsewhere = locate_value(wanted, sorted(
                 ((t, c) for t, c in columns if (t.lower(), c.lower()) != (used, column.lower())),
@@ -364,6 +374,10 @@ def probe_empty_filters(sql: str, run: Runner, limit: int = 4, columns=()) -> li
             if common:
                 note += (f"{here} 里{'与它相近的' if near else '常见的'}取值:" + "、".join(repr(r.get("v")) for r in common)
                          + (f"(只适用于 {here},不能用在别的列上)。" if elsewhere else "。"))
+                # 字面相近的不一定就是所问的对象(缩写、译名从字面上看不出来),常见取值也一并给出
+                others = [r for r in usual or [] if r.get("v") not in [x.get("v") for x in common]]
+                if near and others and not elsewhere:
+                    note += f"{here} 里其他常见的取值:" + "、".join(repr(r.get("v")) for r in others) + "。"
             elif common is not None:
                 note += f"{here} 没有非空值。"
         findings.append(note)

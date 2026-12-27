@@ -6091,6 +6091,15 @@
       ]
     },
     {
+      "id": "NEAR-VALUE-01",
+      "decision": "DR-229",
+      "status": "implemented",
+      "criterion": "过滤值查不到时，只在英文词或数字中间碰巧相同的取值不列为相近；有相近取值、又没有在别的列找到原值时，同时列出该列其他常见的取值。",
+      "tests": [
+        "tests/unit/test_text_numbers_dr224.py::test_an_abbreviation_is_not_matched_inside_a_word"
+      ]
+    },
+    {
       "id": "SHARED-READ-01",
       "decision": "DR-230",
       "status": "implemented",
