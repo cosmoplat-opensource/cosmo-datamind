@@ -8630,7 +8630,7 @@ EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运�
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
 _EVAL_START_LOCK = threading.Lock()
-_EVAL_ANSWERED: set = set()       # 当前一组里实际作答过的模型标识(DR-229);同一时间只有一轮评测
+_EVAL_ANSWERED: set = set()       # 当前一组里实际作答过的模型标识(DR-232);同一时间只有一轮评测
 
 
 def _eval_drivers(model=None):
@@ -8674,7 +8674,7 @@ def _eval_items():
 
 
 def _eval_set_sha256():
-    """题集文件的 SHA-256(DR-229)。题目按当前数据源的表生成、没有题集文件时为 None。"""
+    """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
     if _active_source() and not database_scope.same_path(_active_db(), DB):
         return None
     try:
@@ -8702,7 +8702,7 @@ def _ctx_graph(question):
     return "\n".join(lines)
 
 def _eval_model_id(rt, asked):
-    """一次作答所用的模型标识(DR-229):指定的模型适用于该引擎时取指定值,否则取引擎自身的设置。"""
+    """一次作答所用的模型标识(DR-232):指定的模型适用于该引擎时取指定值,否则取引擎自身的设置。"""
     name = getattr(rt, "name", "")
     if asked and _model_fits(name, asked):
         return asked
@@ -8846,7 +8846,7 @@ def _run_eval(model=None, limit=None, repeats=1):
            "dataset_type": "business_reference" if database_scope.same_path(_active_db(), DB) else "source_count_smoke",
            **_source_record_fields(),
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
-    # 输入台账(DR-229):只记标识和摘要,不记密钥、问题原文或 SQL
+    # 输入台账(DR-232):只记标识和摘要,不记密钥、问题原文或 SQL
     answered: dict = {k: set() for k, *_r in arms}
     ledger = out["ledger"] = {
         "started_at": out["ts"], "finished_at": None, "models": {k: out["model"] for k in answered},
@@ -8935,7 +8935,7 @@ def _run_eval(model=None, limit=None, repeats=1):
 def _eval_summarize(out, keys):
     """按题先对重复取平均,再汇总各组;组间差按题配对给出区间。旧的计数字段按平均正确率取整,便于沿用。
     未运行(没拿到 SQL)的那几次不是答错:从各项分母里去掉,并按组报出次数。
-    任一组未运行过多时照常给出各组数字,标为不可引用,不给出组间比较(DR-229)。"""
+    任一组未运行过多时照常给出各组数字,标为不可引用,不给出组间比较(DR-232)。"""
     ran = lambda arm: [r for r in (arm or {}).get("runs") or [] if r.get("state") != "not_run"]      # noqa: E731
     rows = [{**row, "arms": {k: {**arm, "runs": ran(arm)} for k, arm in row["arms"].items()}} for row in out["items"]]
     summary: dict = {**qa_eval_stats.run_health(out["items"], keys), "arms": {}}

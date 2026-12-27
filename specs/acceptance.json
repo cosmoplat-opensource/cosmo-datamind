@@ -1503,7 +1503,7 @@
     },
     {
       "id": "QA-EVAL-03",
-      "decision": "DR-229",
+      "decision": "DR-232",
       "status": "implemented",
       "criterion": "每一对组给出变好和变坏的题号，平均差为 0 时也能看出哪些题变了；过半数运行答对才算答对，一组未运行的题两边都不列；页面在差值旁列出题号",
       "tests": [
@@ -1515,7 +1515,7 @@
     },
     {
       "id": "QA-EVAL-04",
-      "decision": "DR-229",
+      "decision": "DR-232",
       "status": "implemented",
       "criterion": "任一组未运行超过该组总次数的 5% 时，结果标为不可引用，给出各组未运行比例，不给出组间比较，其余数字照常返回；页面写明不可引用；以前保存的结果照旧打开",
       "tests": [
@@ -1529,7 +1529,7 @@
     },
     {
       "id": "QA-EVAL-05",
-      "decision": "DR-229",
+      "decision": "DR-232",
       "status": "implemented",
       "criterion": "每次评测记录开始与结束时间、各组实际作答的模型标识、图谱键与版本、题集文件的 SHA-256 和重复次数，不含密钥、问题原文或 SQL；未完成的评测也有台账",
       "tests": [
