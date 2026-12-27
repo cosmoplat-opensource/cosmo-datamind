@@ -25,6 +25,46 @@ _KIND_BFO = ontology_grounding.KIND_DEFAULTS
 
 
 _KEY_OVERLAP_REASON = "字段命名和取值重叠支持候选连接，但不能单独确定 BFO/IOF 关系语义"
+_WAL_READONLY_MSG = (
+    "该 SQLite 数据库使用 WAL（Write-Ahead Logging）模式，"
+    "只读挂载可能阻止 SQLite 访问或创建所需的 WAL 文件。\n"
+    "请在宿主机导出独立快照：\n\n"
+    "  sqlite3 app.db \"VACUUM INTO 'shop.db'\"\n\n"
+    "然后将 shop.db 作为只读数据库挂载。"
+)
+# Named constants were added in Python 3.11 alongside sqlite_errorcode.
+_SQLITE_READONLY = getattr(sqlite3, "SQLITE_READONLY", 8)
+_WAL_CANTOPEN_CODES = frozenset((
+    getattr(sqlite3, "SQLITE_CANTOPEN", 14),
+    getattr(sqlite3, "SQLITE_CANTOPEN_DIRTYWAL", 1294),
+))
+
+
+class _WalReadonlyError(RuntimeError):
+    """Confirmed WAL-mode SQLite read-only/cantopen failure."""
+
+
+def _is_wal_database(path):
+    """Read the first 20 bytes of a SQLite file and check whether WAL mode is set."""
+    try:
+        with open(path, "rb") as fp:
+            header = fp.read(20)
+    except OSError:
+        return False
+    return (
+        len(header) == 20
+        and header.startswith(b"SQLite format 3\x00")
+        and header[18:20] == b"\x02\x02"
+    )
+
+
+def _is_readonly_open_error(exc):
+    """Match SQLITE_READONLY (incl. extended codes) or WAL-relevant SQLITE_CANTOPEN codes."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int):
+        return (code & 0xFF) == _SQLITE_READONLY or code in _WAL_CANTOPEN_CODES
+    msg = str(exc).lower()
+    return "attempt to write a readonly database" in msg or "unable to open database file" in msg
 
 # 以下连接和表结构只在一次持锁构建期间使用。
 con: sqlite3.Connection | None = None
@@ -125,21 +165,26 @@ def _build(db, out, name, action_types=None, tables=None, source=None, metrics=N
     db, out = _checked_paths(db, out)
     query_errors.clear()
     # 只读打开(mode=ro):建本体只取数、绝不改源库;缺库时显式报错而非静默新建空库
-    con = sqlite3.connect(Path(db).as_uri() + "?mode=ro", uri=True, timeout=2.0)
-    con.row_factory = sqlite3.Row
-    deadline = time.monotonic() + _BUILD_TIMEOUT_SECONDS
-    con.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
-    con.execute("BEGIN")
-    # SQLite may create sqlite_stat1/sqlite_sequence and similar internal tables.
-    # They are storage-engine metadata, not business entities, and must not enter
-    # the ontology object count or relationship discovery space.
-    tabs = [
-        r[0]
-        for r in con.execute(
-            "SELECT name FROM sqlite_master "
-            "WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name"
-        )
-    ]
+    try:
+        con = sqlite3.connect(Path(db).as_uri() + "?mode=ro", uri=True, timeout=2.0)
+        con.row_factory = sqlite3.Row
+        deadline = time.monotonic() + _BUILD_TIMEOUT_SECONDS
+        con.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        con.execute("BEGIN")
+        # SQLite may create sqlite_stat1/sqlite_sequence and similar internal tables.
+        # They are storage-engine metadata, not business entities, and must not enter
+        # the ontology object count or relationship discovery space.
+        tabs = [
+            r[0]
+            for r in con.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name"
+            )
+        ]
+    except sqlite3.OperationalError as exc:
+        if _is_readonly_open_error(exc) and _is_wal_database(db):
+            raise _WalReadonlyError(_WAL_READONLY_MSG) from exc
+        raise
     # 只读抽样写入的库表 / 字段注释是元数据,不是业务实体
     tabs = [t for t in tabs if t not in ("_dm_tables", "_dm_columns")]
     if tables:
@@ -385,3 +430,5 @@ if __name__ == "__main__":
               _metrics)
     except ValueError as e:            # 路径检查不过:给一行清楚的原因,不抛裸栈
         print(f"[quick_build] 参数错误:{e}", file=sys.stderr); sys.exit(2)
+    except _WalReadonlyError as e:
+        print(f"[quick_build] 错误:{e}", file=sys.stderr); sys.exit(1)

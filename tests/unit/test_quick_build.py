@@ -276,3 +276,133 @@ def test_command_line_records_where_a_registered_database_came_from(make_sqlite,
     registry.write_text(json.dumps([{"id": "smp", "kind": "sqlite", "path": db, "name": "抽样"}]), encoding="utf-8")
     assert source() == {"id": "smp", "name": "抽样"}
     assert source("", "", json.dumps({"id": "given"})) == {"id": "given", "name": "given"}     # 显式给出的优先
+
+
+class TestWalReadonlyDiagnostic:
+    @staticmethod
+    def _make_wal_db(tmp_path, fname="wal.db"):
+        db = tmp_path / fname
+        con = sqlite3.connect(str(db))
+        try:
+            con.execute("CREATE TABLE t(id INTEGER PRIMARY KEY)")
+            con.execute("INSERT INTO t VALUES (1)")
+            con.commit()
+            con.execute("PRAGMA journal_mode=WAL")
+            con.commit()
+        finally:
+            con.close()
+        return db
+
+    @staticmethod
+    def _code_error(msg, code):
+        class _CodeError(sqlite3.OperationalError):
+            sqlite_errorcode = code
+
+        return _CodeError(msg)
+
+    def test_wal_readonly_and_cantopen_cli_diagnostics(self, tmp_path, monkeypatch, capsys):
+        import runpy
+        import sys
+        import pytest
+
+        db = self._make_wal_db(tmp_path)
+        assert db.read_bytes()[18:20] == b"\x02\x02"
+        out = tmp_path / "ir.json"
+        for exc in (
+            sqlite3.OperationalError("attempt to write a readonly database"),
+            sqlite3.OperationalError("unable to open database file"),
+            self._code_error("readonly dir", 1544),   # SQLITE_READONLY_DIRECTORY
+            self._code_error("cantopen", 14),         # SQLITE_CANTOPEN
+            self._code_error("dirty wal", 1294),      # SQLITE_CANTOPEN_DIRTYWAL
+        ):
+            def fail_connect(*args, _exc=exc, **kwargs):
+                raise _exc
+
+            monkeypatch.setattr(sqlite3, "connect", fail_connect)
+            monkeypatch.setattr(sys, "argv", ["quick_build.py", str(db), str(out), "wal_test"])
+            with pytest.raises(SystemExit) as error:
+                runpy.run_path(quick_build.__file__, run_name="__main__")
+            err = capsys.readouterr().err
+            assert error.value.code == 1
+            assert "WAL" in err and "VACUUM INTO" in err
+            assert "sqlite3 app.db \"VACUUM INTO 'shop.db'\"" in err
+            assert "shop.db" in err and "Traceback" not in err and not out.exists()
+
+    def test_wal_failure_during_first_query_closes_connection(self, tmp_path, monkeypatch):
+        import pytest
+
+        db = self._make_wal_db(tmp_path)
+        closed = []
+        real_connect = sqlite3.connect
+
+        class _FakeConn:
+            def __init__(self, inner):
+                object.__setattr__(self, "_inner", inner)
+
+            def __setattr__(self, key, value):
+                setattr(self._inner, key, value)
+
+            def set_progress_handler(self, *args, **kwargs):
+                return self._inner.set_progress_handler(*args, **kwargs)
+
+            def execute(self, sql, *args, **kwargs):
+                if sql == "BEGIN":
+                    raise sqlite3.OperationalError("attempt to write a readonly database")
+                return self._inner.execute(sql, *args, **kwargs)
+
+            def close(self):
+                closed.append(True)
+                return self._inner.close()
+
+        monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: _FakeConn(real_connect(*a, **kw)))
+        with pytest.raises(quick_build._WalReadonlyError, match="WAL"):
+            quick_build.build(str(db), str(tmp_path / "ir.json"), "wal_query")
+        assert closed == [True] and quick_build.con is None
+
+    def test_normal_rollback_and_readable_wal_databases_succeed(self, make_sqlite, tmp_path):
+        normal_db = make_sqlite({"items": ("id INTEGER PRIMARY KEY", [(1,)])}, fname="normal.db")
+        wal_db = self._make_wal_db(tmp_path, fname="readable_wal.db")
+        assert quick_build._is_wal_database(normal_db) is False
+        assert quick_build._is_wal_database(wal_db) is True
+        assert [o["name"] for o in quick_build.build(normal_db, str(tmp_path / "normal.json"), "normal")["objects"]] == ["items"]
+        assert [o["name"] for o in quick_build.build(str(wal_db), str(tmp_path / "wal.json"), "wal")["objects"]] == ["t"]
+
+    def test_non_wal_readonly_and_unrelated_wal_errors_are_preserved(self, make_sqlite, tmp_path, monkeypatch):
+        import pytest
+
+        normal_db = make_sqlite({"items": ("id INTEGER PRIMARY KEY", [(1,)])}, fname="normal.db")
+        wal_db = self._make_wal_db(tmp_path)
+        for target, exc, match in (
+            (normal_db, sqlite3.OperationalError("attempt to write a readonly database"), "readonly database"),
+            (normal_db, sqlite3.OperationalError("unable to open database file"), "unable to open"),
+            (str(wal_db), sqlite3.OperationalError("database is locked"), "locked"),
+            (str(wal_db), self._code_error("busy", 5), "busy"),
+            (str(wal_db), self._code_error("is dir", 526), "is dir"),       # SQLITE_CANTOPEN_ISDIR
+            (str(wal_db), self._code_error("symlink", 1550), "symlink"),    # SQLITE_CANTOPEN_SYMLINK
+            (str(wal_db), self._code_error("fullpath", 782), "fullpath"),   # SQLITE_CANTOPEN_FULLPATH
+        ):
+            def fail_connect(*args, _exc=exc, **kwargs):
+                raise _exc
+
+            monkeypatch.setattr(sqlite3, "connect", fail_connect)
+            with pytest.raises(sqlite3.OperationalError, match=match) as caught:
+                quick_build.build(target, str(tmp_path / "ir.json"), "fx")
+            assert "VACUUM INTO" not in str(caught.value)
+
+    def test_is_wal_database_header_edge_cases(self, make_sqlite, tmp_path):
+        sig = b"SQLite format 3\x00"
+        samples = {
+            "empty.db": b"",
+            "truncated.db": sig + b"\x04\x00\x02",
+            "bad_sig.db": b"not sqlite file\x00\x04\x00\x02\x02",
+            "mixed_12.db": sig + b"\x04\x00\x01\x02",
+            "mixed_21.db": sig + b"\x04\x00\x02\x01",
+        }
+        for name, content in samples.items():
+            path = tmp_path / name
+            path.write_bytes(content)
+            assert quick_build._is_wal_database(path) is False
+        assert quick_build._is_wal_database(tmp_path / "missing.db") is False
+        assert quick_build._is_wal_database(tmp_path) is False
+        assert quick_build._is_wal_database(make_sqlite({"t": ("id INTEGER PRIMARY KEY", [(1,)])}, fname="rollback.db")) is False
+        assert quick_build._is_wal_database(self._make_wal_db(tmp_path, fname="header_wal.db")) is True
