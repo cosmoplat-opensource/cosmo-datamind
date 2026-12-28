@@ -89,6 +89,12 @@ The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the
 
 ## Use it
 
+### Try it in your browser
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/cosmoplat-opensource/cosmo-datamind?quickstart=1&devcontainer_path=.devcontainer%2Fen%2Fdevcontainer.json)
+
+Nothing to install: sign in to GitHub and create the environment with the button above. The first start installs the dependencies, then opens the sample workbench. If your browser blocks the pop-up, open the address for port 8092 in the Ports tab. It uses your own free Codespaces quota, so delete it at [github.com/codespaces](https://github.com/codespaces) when you are done.
+
 ### Docker
 
 No clone needed:
@@ -183,6 +189,7 @@ Selected for the 2026 OSCAR "AI + Software" peak practice list, in the AI-native
 
 ## Contributing and support
 
+- Stuck connecting your own database, or got it working and have feedback? [Use this form](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml). It does not have to be a bug
 - Common problems: [FAQ](docs/guides/faq.en.md). Questions and ideas: open a [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues). To start contributing, pick one labelled [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22); see [CONTRIBUTING.md](CONTRIBUTING.md)
 - The backend uses Python and Flask; the frontend is plain JavaScript. Run `python scripts/check.py --suite unit` before opening a pull request. It runs lint, type checks, unit tests, frontend behaviour tests and an isolated HTTP regression, and combined statement and branch coverage of production Python code must stay at or above 99%. Design decisions are recorded under [specs/decisions](specs/map.md); see also [ARCHITECTURE.md](ARCHITECTURE.md)
 - If the project is useful to you, a star helps others find it

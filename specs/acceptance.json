@@ -6491,6 +6491,36 @@
         "tests/unit/test_ext_sample_postgres.py::test_types",
         "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns"
       ]
+    },
+    {
+      "id": "TRIAL-01",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "GitHub Codespaces 的中文和英文配置各自使用对应语言的示例数据，Python 版本与镜像一致，README 和常见问题里的链接指向仓库里存在的配置",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_the_trial_environment_uses_the_supported_python_and_existing_scripts",
+        "tests/unit/test_trial_and_feedback.py::test_every_trial_link_points_at_a_configuration_in_the_repository"
+      ]
+    },
+    {
+      "id": "TRIAL-02",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "在 Codespaces 里启动时登记本环境的转发地址，从该地址可以提问；其他来源的写请求仍被拒绝",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_starting_registers_the_forwarded_address",
+        "tests/unit/test_trial_and_feedback.py::test_only_the_registered_forwarded_address_can_write"
+      ]
+    },
+    {
+      "id": "TRIAL-03",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "README、接库指南和工作台侧栏都能打开接自己数据库的反馈表单，链接只含表单名，表单提醒不要粘贴密码和真实数据",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_every_feedback_link_opens_the_database_form",
+        "tests/unit/test_trial_and_feedback.py::test_the_form_asks_for_the_step_and_warns_about_private_data"
+      ]
     }
   ],
   "planned_requirements": []
