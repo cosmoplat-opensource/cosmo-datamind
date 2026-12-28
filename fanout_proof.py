@@ -4,6 +4,8 @@
 重复计数检查按键的登记情况推断「可能会重复」。推断要拦下查询时,这里在当前数据上数一遍:
 每个带汇总的查询块里,被汇总的那张表连接后的行数与不同行数相同,就没有重复,不必拦。
 数不了(超时、写法不支持、没有数据)一律当作没有证明,仍然拦下。
+
+行有重复但结果不受影响的一种情况也放行(DR-235):只求平均值,且每组里各行重复的次数都相同。
 """
 import sqlite3
 import time
@@ -88,6 +90,54 @@ def _check_sql(block, alias, ctes):
     return q.sql("sqlite")
 
 
+def _group_keys(block, agg):
+    """这个汇总按哪些表达式分组;分不清时返回 None。窗口里有排序或范围时每行的取值范围不同,不适用。"""
+    window = agg.find_ancestor(exp.Window)
+    if window is not None and window.find_ancestor(exp.Select) is block:
+        if window.args.get("order") or window.args.get("spec") or block.args.get("group"):
+            return None
+        keys = list(window.args.get("partition_by") or [])
+    else:
+        group = block.args.get("group")
+        if group is not None and {k for k, v in group.args.items() if v} != {"expressions"}:
+            return None
+        keys = list(group.expressions) if group else []
+    # 序号和没写表名的列可能指输出列,换个位置意思就变了
+    if any(isinstance(k, exp.Literal) or any(not c.table for c in k.find_all(exp.Column)) for k in keys):
+        return None
+    return keys
+
+
+def _uneven_sql(block, alias, ctes):
+    """只对这个来源求平均时,找出「组内各行重复次数不同」的组;有别的汇总时返回 None。"""
+    out = []
+    for agg in aggregates(block):
+        if agg.find_ancestor(exp.Select) is not block or distinct(agg):
+            continue
+        owners = {c.table.lower() for c in agg.find_all(exp.Column)}
+        if owners and alias not in owners and "" not in owners:
+            continue                                        # 汇总的是别的来源,由它自己的核对负责
+        keys = _group_keys(block, agg)
+        if not isinstance(agg, exp.Avg) or owners != {alias} or keys is None:
+            return None
+        base = sqlglot.parse_one(_check_sql(block, alias, ctes), read="sqlite")
+        row = base.expressions[0].this.copy()
+        names = [exp.alias_(k.copy(), f"dm_key_{i}") for i, k in enumerate(keys)]
+        inner = base.copy()
+        inner.set("expressions", [*names, exp.alias_(row.copy(), _ROW), exp.alias_(exp.Count(this=exp.Star()), "dm_times")])
+        inner = inner.where(exp.Not(this=exp.Is(this=row.copy(), expression=exp.Null())))
+        inner = inner.group_by(*[k.copy() for k in keys], row.copy())
+        cte = _with(inner)
+        for name in ("with_", "with"):
+            if name in inner.args:
+                inner.set(name, None)
+        by = ", ".join(n.alias for n in names)
+        text = (f"SELECT 1 FROM (SELECT MIN(dm_times) AS lo, MAX(dm_times) AS hi FROM ({inner.sql('sqlite')})"
+                + (f" GROUP BY {by}" if by else "") + ") WHERE lo <> hi LIMIT 1")
+        out.append((cte.sql("sqlite") + " " if cte is not None else "") + text)
+    return out or None
+
+
 def no_repeats(con, sql, alias=None, limit=TIME_LIMIT):
     """被汇总的行没有因连接而重复 → True。con 是调用方打开的只读连接。
     alias 是被认为会重复的那个来源的别名,凡是汇总它的查询块都要核对;不指定时核对所有带汇总的连接。"""
@@ -102,15 +152,19 @@ def no_repeats(con, sql, alias=None, limit=TIME_LIMIT):
             ctes = _visible_ctes(block)
             if ctes is None:
                 return False
-            checks += [_check_sql(block, name, ctes) for name in sorted(need)]
+            checks += [(_check_sql(block, name, ctes), block, name, ctes) for name in sorted(need)]
         if not checks or len(checks) > MAX_CHECKS:
             return False
         deadline = time.monotonic() + limit
         con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
-        for text in checks:
-            rows, distinct = con.execute(text).fetchone()
-            if not rows or rows != distinct:
+        for text, block, name, ctes in checks:
+            rows, different = con.execute(text).fetchone()
+            if not rows:
                 return False
+            if rows != different:
+                uneven = _uneven_sql(block, name, ctes)
+                if not uneven or any(con.execute(u).fetchone() for u in uneven):
+                    return False
         return True
     except (sqlite3.Error, sqlglot.errors.SqlglotError, ValueError, AttributeError, KeyError, RecursionError):
         return False

@@ -148,7 +148,7 @@ def _review(monkeypatch, reasons, fixes):
     review = server._PlanReview(types.SimpleNamespace(fresh=lambda: None, validate_sql=lambda s: None), "g", {"objects": []},
                                 "q", "q", True, [], {}, {}, engine_plan=True)
     review.check_analysis = lambda sql, title, results: next(reasons)
-    monkeypatch.setattr(server, "_repair_sql", lambda task, ctx, sql, why: seen.append(why) or next(fixes))
+    monkeypatch.setattr(server, "_repair_sql", lambda task, ctx, sql, why, *_more: seen.append(why) or next(fixes))
     steps = []
     return review.prepare("SELECT 1 FROM t", [], steps, ""), seen
 

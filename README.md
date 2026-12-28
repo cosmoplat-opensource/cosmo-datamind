@@ -85,6 +85,12 @@ COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。�
 
 ## 用起来
 
+### 在浏览器里试用
+
+[![在 GitHub Codespaces 中打开](https://github.com/codespaces/badge.svg)](https://codespaces.new/cosmoplat-opensource/cosmo-datamind?quickstart=1)
+
+不用在本机安装，登录 GitHub 后点上面的按钮创建环境。首次创建要安装依赖，完成后会打开示例工作台；浏览器拦下弹窗时，在“端口”标签页点 8092 的地址。用的是你自己的 Codespaces 免费额度，试完请在 [github.com/codespaces](https://github.com/codespaces) 删除。
+
 ### Docker
 
 不用克隆仓库，一条命令：
@@ -184,7 +190,8 @@ Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里
 
 ## 参与和支持
 
-- 常见问题见 [FAQ](docs/guides/faq.md)；问题和建议提 [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)；想上手贡献，可以从标了 [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 的开始，流程见[参与贡献](CONTRIBUTING.md)
+- 接自己的数据库遇到问题，或者已经跑通想说说体验，[填这张表单](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml)，不确定是不是 bug 也可以提
+- 常见问题见 [FAQ](docs/guides/faq.md)；其他问题和建议提 [GitHub issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)；想上手贡献，可以从标了 [good first issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 的开始，流程见[参与贡献](CONTRIBUTING.md)
 - 后端用 Python 和 Flask，前端是原生 JavaScript。提交前运行 `python scripts/check.py --suite unit`，包括静态检查、单元测试、前端行为测试和 HTTP 回归；Python 生产代码的语句与分支综合覆盖率须达到 99%。桌面和窄屏浏览器验收耗时较长，CI 中改为在 Actions 页手动触发。[开发与测试](docs/guide/README.md#开发与测试) · [系统架构](ARCHITECTURE.md) · [开发约定](specs/decisions/DR-066-ai-era-development-paradigms.md)
 - 觉得有用，欢迎点个 Star
 

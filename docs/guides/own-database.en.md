@@ -130,4 +130,4 @@ That is: rejected, because `products.product_id = orders.order_id` is not a veri
 - **A relationship you expected is missing.** Usually the child table holds IDs that the parent does not have, or the column types differ. The Review page lists rejected candidates and the reasons.
 - **Sharing with a team.** There is no built-in login. Put it behind a reverse proxy with authentication and TLS first; see [INSTALL.md](../../INSTALL.md).
 
-If you get stuck, open an [issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues) with the error and the table structure. Please leave real data out.
+If you get stuck, or it works and you have feedback, [use this form](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml) and include the error and the table structure. Please leave real data out.

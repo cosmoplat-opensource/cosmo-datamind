@@ -99,6 +99,8 @@ def contracts(question, ir):
         for m in arr if isinstance(arr, list) else []:
             if (
                 not isinstance(m, dict)
+                # DR-233 条件未读入的候选不参与核对,也不因名称相同而拦下问题
+                or metric_contract.unread_filter(m)
                 or not (metric_contract.suspension(m) or
                         (m.get("status") == "certified" and metric_contract.is_contract(m)))
             ):
@@ -531,6 +533,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     continue
                 if not valid:
                     right = (waiting or [join])[0].this.alias_or_name.lower()
+                    if not keys and len(waiting) <= 1:
+                        return f"JOIN 键不在本体已验证关系上，{aliases[right]} 与其他来源之间没有写出能核实的等值关联条件"
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"
                 seen.add(right)
                 stuck = 0

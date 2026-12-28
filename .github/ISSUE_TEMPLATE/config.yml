@@ -6,3 +6,6 @@ contact_links:
   - name: 文档目录 / Documentation
     url: https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/guide/README.md
     about: 安装、问数、本体构建与接口说明 / Installation, Q&A, ontology building and APIs
+  - name: 分享你的用法 / Share how you use it
+    url: https://github.com/cosmoplat-opensource/cosmo-datamind/discussions/50
+    about: 你在用 DataMind 做什么 / What you are using DataMind for
