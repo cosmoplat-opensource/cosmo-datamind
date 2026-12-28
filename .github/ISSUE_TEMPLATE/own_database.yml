@@ -1,0 +1,55 @@
+name: 接自己的数据库遇到问题 / Trouble with your own database
+description: 连不上、建不出本体、关系不对，或问不出结果 / Cannot connect, build, relate tables or get an answer
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        不确定是不是 bug 也可以提。请勿粘贴密码、连接串或真实业务数据，表名和字段名可以改成代号。
+        It does not have to be a bug. Please leave out passwords, connection strings and real data; you can rename tables and columns.
+  - type: dropdown
+    id: source
+    attributes:
+      label: 数据来源 / Data source
+      options:
+        - SQLite
+        - PostgreSQL
+        - MySQL
+        - Doris
+        - Hive / Spark
+        - CSV / Excel
+        - 其他，在下面说明 / Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: 卡在哪一步 / Where you got stuck
+      options:
+        - 启动 / Starting DataMind
+        - 连接或抽样 / Connecting or sampling
+        - 构建本体 / Building the ontology
+        - 核对关系 / Reviewing relationships
+        - 提问 / Asking questions
+        - 接到智能体（MCP） / Connecting an agent (MCP)
+        - 已经跑通，想反馈体验 / It works; I have feedback
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 做了什么、看到什么提示；结果不对时写出期望的数字或做法 / What you did and what you saw; if the result is wrong, what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: schema
+    attributes:
+      label: 相关表结构 / Table structure
+      description: 选填。建表语句最有用 / Optional. CREATE TABLE statements help most
+      render: sql
+  - type: input
+    id: version
+    attributes:
+      label: 版本和启动方式 / Version and how you run it
+      placeholder: "1.2.3, Docker / 源码 source / Codespaces"

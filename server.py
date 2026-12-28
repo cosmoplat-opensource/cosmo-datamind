@@ -115,7 +115,7 @@ for _h in logging.getLogger().handlers:        # basicConfig 建的 root handler
     _h.addFilter(_LogSanitizer())
 _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
-from runtime_settings import configured_path, int_env, listen_port
+from runtime_settings import configured_path, int_env, is_loopback_host, listen_port
 from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, sql_code,
                          ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
                          _atomic_bytes, _RDF_LOCK)
@@ -301,6 +301,10 @@ def _csrf_guard():
     # X-Forwarded-* headers. Local loopback access retains its own origin.
     if _PUBLIC_ORIGIN and expected and expected[1] == _PUBLIC_ORIGIN[1]:
         expected = _PUBLIC_ORIGIN
+    # 端口转发(如 GitHub Codespaces)把 Host 和 Origin 都改写成本机地址,协议却可能一个是 http、一个是 https。
+    # 同一主机名和端口上只会有一个服务,本机地址因此不比较协议;其他主机名仍要求完全一致。
+    if supplied and expected and supplied[1:] == expected[1:] and is_loopback_host(expected[1]):
+        return
     if supplied is None or supplied != expected:
         return jsonify({"error": "跨站请求被拒绝(CSRF 防护)"}), 403
 

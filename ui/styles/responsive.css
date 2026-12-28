@@ -2,6 +2,8 @@
 .nav-toggle{display:none}
 /* 配置项的说明和操作都应能换行，不能沿用数据表的省略显示。 */
 #eg_llm{overflow-wrap:anywhere}
+/* 侧栏底部的反馈入口 */
+.side-help{padding:6px 8px;font-size:12px;color:var(--acc);text-decoration:none} .side-help:hover{text-decoration:underline}
 .eg-fields{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:14px 8px;max-width:925px;font-size:14px;padding:8px 0}
 .eg-fields label{font-weight:500}
 .eg-fields .muted{font-size:14px;line-height:1.5}
@@ -27,7 +29,7 @@
  /* DR-112:菜单默认收起,只留数据库切换;点顶栏「菜单」展开,选中页面后自动收起 */
  aside:not(.open) .nav,aside:not(.open) .nav-group{display:none}
  /* 收起的菜单整体不显示、不可聚焦(脚本另设 inert):数据库切换与菜单一起在展开后出现 */
- aside:not(.open) .database-switch{display:none} aside:not(.open){padding:0;border-bottom:0}
+ aside:not(.open) .database-switch,aside:not(.open) .side-help{display:none} aside:not(.open){padding:0;border-bottom:0}
  aside .nav{padding:7px 12px;font-size:13px}
  aside>div[style*="flex:1"]{display:none} aside>.muted{display:none}
  main{padding:14px 12px;overflow:visible}

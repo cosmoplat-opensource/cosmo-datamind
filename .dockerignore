@@ -1,6 +1,7 @@
 # 版本库、虚拟环境与本机配置
 .git
 .github
+.devcontainer
 .venv
 venv
 .env

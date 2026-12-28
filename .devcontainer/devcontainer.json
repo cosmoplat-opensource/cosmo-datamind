@@ -1,0 +1,10 @@
+{
+  "name": "COSMO DataMind（中文示例）",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [8092],
+  "portsAttributes": {
+    "8092": { "label": "DataMind", "onAutoForward": "openBrowser" }
+  }
+}
