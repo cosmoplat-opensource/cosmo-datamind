@@ -73,7 +73,7 @@ const cases = {
 
     const {ctx, I18N, tx} = load({href: 'http://localhost/?lang=en'});
     assert.deepEqual([tx('catalog.title'), tx('catalog.search'), tx('catalog.select_table')],
-                     ['Data catalog', 'Search table names / Chinese comments…',
+                     ['Data catalog', 'Search table names / descriptions…',
                       'Select a table to view its columns and data preview']);
     const nodes = Object.fromEntries(['#cat_tags', '#cat_q', '#tbl_list', '#tbl_cols', '#tbl_prev']
       .map(id => [id, {innerHTML: '', value: '', style: {}}]));
@@ -129,11 +129,18 @@ const cases = {
     const detail = () => nodes['#tbl_cols'].innerHTML + nodes['#tbl_prev'].innerHTML;
     for (const s of ['Basic information', '12 rows × 2 columns', 'Linked objects', 'Supporting metrics',
                      '订单对象', '销售收入', 'fact_sales · Columns</h3>',
-                     '<th>Column</th><th>Chinese name</th><th>Type</th><th>PK</th>',
+                     '<th>Column</th><th>Description</th><th>Type</th><th>PK</th>',
                      'order_id', '订单编号', 'Data preview'])
       assert.ok(detail().includes(s), s);
     for (const s of ['基本信息', '所属对象', '支撑指标', '数据预览', '字段</h3>'])
       assert.ok(!detail().includes(s), s);
+
+    // 加载途中切换语言:仍显示加载中,不误报“返回内容不完整”
+    const loading = ctx.tbl('fact_sales');
+    ctx.catRefreshLang();
+    assert.ok(nodes['#tbl_cols'].innerHTML.includes(tx('common.loading')));
+    assert.ok(!nodes['#tbl_cols'].innerHTML.includes(tx('catalog.incomplete')));
+    await loading;
 
     const callsBefore = calls.length;
     I18N.set('zh');
