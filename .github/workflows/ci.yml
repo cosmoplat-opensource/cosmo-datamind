@@ -299,6 +299,14 @@ jobs:
           test "$(docker inspect -f '{{.Config.User}}' datamind)" = datamind
           if docker exec datamind test -e /app/.env; then echo "镜像中不应包含 .env"; exit 1; fi
           if docker exec datamind test -e /app/tests; then echo "镜像中不应包含测试目录"; exit 1; fi
+      - name: 用英文示例启动，确认镜像带齐所需文件
+        run: |
+          docker run -d --name datamind-en -p 127.0.0.1:8093:8092 -e DATAMIND_SAMPLE_LANG=en cosmo-datamind:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8093/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8093/api/health || { docker logs datamind-en; exit 1; }
       - if: always()
         run: docker logs datamind || true
 

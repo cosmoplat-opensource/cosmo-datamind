@@ -1,4 +1,5 @@
 """英文示例数据:译文完整、数值不变,只在使用随附示例库时启用(DR-226)。"""
+import fnmatch
 import json
 import os
 import sqlite3
@@ -88,3 +89,15 @@ def test_unknown_text_is_returned_unchanged():
     tr = sample_locale.load()
     assert tr.text("没有登记的词") == "没有登记的词" and tr.text("PP-T20") == "PP-T20" and tr.text(3) == 3
     assert tr.label("dim_line_id") == "Line ID" and tr.label("qty_per_ton") == "Quantity per ton"
+
+
+def test_the_image_contains_every_file_the_english_sample_needs():
+    """.dockerignore 按顺序匹配,后面的 ! 规则可以重新包含前面排除的文件。"""
+    lines = [r.strip() for r in (sample_locale.HERE / ".dockerignore").read_text(encoding="utf-8").splitlines()]
+    rules = [r for r in lines if r and not r.startswith("#")]
+    for name in sample_locale.load().files:
+        path, excluded = f"workdir/{name}", False
+        for rule in rules:
+            if fnmatch.fnmatch(path, rule.lstrip("!")):
+                excluded = not rule.startswith("!")
+        assert not excluded, path
