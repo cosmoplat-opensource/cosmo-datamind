@@ -64,6 +64,8 @@ import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结�
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
 import fanout_proof
+import join_facts
+import sql_identifiers
 import llm_json      # DR-058:LLM 回复 JSON 抽取与提议形状校验的集中定义
 
 class _QAHost:
@@ -3507,6 +3509,24 @@ def _ontology_tables(ir):
             for t in [o["table"], *(o.get("tables") or [])] if t}
 
 
+def _query_names(con, sql):
+    """语句里 WITH 定义的名称,去掉与真实表、视图同名的(DR-233)。对它们计数时 SQLite 报的是这个名称,
+    读的仍是定义里的表,那些表各自核对。以 sqlite_、pragma_ 开头的不认:那是系统表。"""
+    import sqlglot
+    from sqlglot import exp
+    try:
+        names = {c.alias_or_name.lower() for c in sqlglot.parse_one(sql, read="sqlite").find_all(exp.CTE)}
+    except (sqlglot.errors.SqlglotError, RecursionError, AttributeError):
+        return set()
+    names = {n for n in names if n and not n.startswith(("sqlite_", "pragma_"))}
+    if not names:
+        return names
+    real = set()
+    for (db,) in [(r[1],) for r in con.execute("PRAGMA database_list")]:
+        real |= {str(r[0]).lower() for r in con.execute(f"SELECT name FROM {_quote_ident(db)}.sqlite_master")}
+    return names - real
+
+
 def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
     """查询读到的表是否都在所选范围内(所选本体、显式选择的数据表)。未限定范围时直接通过。
     由 SQLite 自己解析语句(EXPLAIN + 授权回调),带引号的标识符、嵌套查询和 CTE 都能认出。"""
@@ -3520,11 +3540,12 @@ def _qa_scope_check(sql, ir, strict=False, focus_tables=None):
         try:
             with closing(ro_connect(_qa_db())) as con:
                 _attach_uploads(con)
+                queries = _query_names(con, sql)
 
                 def authorize(action, table, column, database, source):
                     if action == sqlite3.SQLITE_READ:
                         full = ("up." if database == "up" else "") + str(table).lower()
-                        if full not in allowed:
+                        if full not in allowed and full not in queries:
                             denied.append(full)
                             return sqlite3.SQLITE_DENY
                     return sqlite3.SQLITE_OK
@@ -3897,8 +3918,29 @@ _PROBE_RULE = ('\n如需先查看取值、确认字段含义或试运行,可先�
                '表名、列名、取值不确定时先探查,不要猜。')
 
 
+def _quote_plan_names(plan):
+    """给计划里漏写引号的表名、列名补上引号(DR-233)。能准备的语句不动。"""
+    if not isinstance(plan, dict):
+        return plan
+    parts = [plan, *(x for k in ("analyses", "probes") for x in (plan.get(k) if isinstance(plan.get(k), list) else []))]
+    parts = [x for x in parts if isinstance(x, dict) and isinstance(x.get("sql"), str) and sql_is_readonly(x["sql"])]
+    if parts:
+        try:
+            with closing(ro_connect(_qa_db())) as con:
+                _attach_uploads(con)
+                for x in parts:
+                    x["sql"] = sql_identifiers.repair(con, x["sql"])
+        except (sqlite3.Error, OSError):
+            pass
+    return plan
+
+
 def _plan_once(prompt, steps):
-    """调用一次规划模型,返回解析出的 JSON(失败返回 None)。"""
+    """调用一次规划模型,返回解析出的 JSON(失败返回 None);其中漏写的标识符引号已补上。"""
+    return _quote_plan_names(_ask_plan(prompt, steps))
+
+
+def _ask_plan(prompt, steps):
     try:
         from agent_runtime import get_runtime, available
     except Exception as e:
@@ -7810,6 +7852,8 @@ def chat():
 
 
 _MAX_REPAIRS = 2
+_MAX_GATE_REPAIRS = 3            # 每次都露出新问题时最多改三次(DR-233)
+_GATE_REPAIR_SECS = 90           # 一次修改的时限,含先查数据的时间
 
 
 @dataclasses.dataclass
@@ -7832,6 +7876,7 @@ class _PlanReview:
     requirements: list = dataclasses.field(default_factory=list)
     output_unit: str | None = None
     output_source = None
+    probe: object = None             # 修改被拦下的查询时,引擎用它先查数据(DR-233)
 
     def __post_init__(self):
         self.requirements = qa_submit_checks.requirements(self.question)
@@ -7912,10 +7957,10 @@ class _PlanReview:
         ok, reason = self.check_analysis(sql, title, results)
         tried = set()
         # 校验一次只报一处问题:改好第一处可能露出第二处。只要是新的问题就再改一次,同一个问题改不动就停(DR-221)
-        while not ok and self.engine_plan and len(tried) < _MAX_REPAIRS and str(reason) not in tried:
+        while not ok and self.engine_plan and len(tried) < _MAX_GATE_REPAIRS and str(reason) not in tried:
             tried.add(str(reason))
             steps.append({"step": "sql_repair", "ok": False, "info": f"第 {len(tried)} 次校验未通过，将根据校验结果修正。" + reason})
-            fixed = _repair_sql(task, context, sql, reason)
+            fixed = _repair_sql(task, context, sql, reason, _GATE_REPAIR_SECS, _repair_facts(sql, reason, self.ir), self.probe)
             if not fixed:
                 break
             sql = _trim_outputs(task, fixed)
@@ -8055,7 +8100,7 @@ def _chat_impl():
     if reused:
         steps.append({"step": "skill_reuse", "ok": True, "info": reused})
     if plan is None:
-        probe = _probe_runner(clean_rules, scope=review.scope, gate=gate)
+        probe = review.probe = _probe_runner(clean_rules, scope=review.scope, gate=gate)
         plan = _bounded(lambda: _grounded_plan(q_eff, ctx, steps, probe_runner=probe, ir=ir_gate), 210)
         review.engine_plan = bool(plan)
     degraded = False                           # DR-098 引擎没给出计划、改用内置模板作答:如实标出,且不进缓存
@@ -8321,7 +8366,7 @@ def chat_stream():
             yield {"type": "status", "text": "正在生成 SQL 查询计划…"}
             def make_plan(emit):
                 from types import SimpleNamespace
-                probe = _probe_runner(clean_rules, scope=review.scope, gate=gate)
+                probe = review.probe = _probe_runner(clean_rules, scope=review.scope, gate=gate)
                 return _grounded_plan(q_eff, ctx, SimpleNamespace(append=emit), probe_runner=probe, ir=ir_gate)
 
             for event in _worker_events(make_plan, 215, 4):
@@ -11668,8 +11713,8 @@ def _overlap_probe(db, sample=5000):
     return probe
 
 
-def _revised_sql(ask, ctx, sql, budget):
-    plan = _bounded(lambda: agent_sql_plan(ask, ctx, []), budget)
+def _revised_sql(ask, ctx, sql, budget, probe_runner=None):
+    plan = _bounded(lambda: agent_sql_plan(ask, ctx, [], probe_runner=probe_runner), budget)
     analyses = plan.get("analyses") if isinstance(plan, dict) else None
     if not isinstance(analyses, list) or not analyses or not isinstance(analyses[0], dict):
         return None
@@ -11718,11 +11763,27 @@ def _clarify_text(question, ir, ics=(), blocked=()):
             + ("\n".join(lines) if lines else "- (本体中没有找到对应对象)"))
 
 
-def _repair_sql(question, ctx, sql, why, budget=60):
-    """本体约束校验拦下的 SQL 按拦截原因让引擎改一次;返回只读的新 SQL 或 None(DR-069)。"""
+def _repair_facts(sql, why, ir):
+    """连接被拦下时,数据核对的结果和可用的关联键(DR-233)。查不了时为空,照常按原因修改。"""
+    if "JOIN 键" not in str(why) or not runtime_join.enabled():
+        return ""
+    tables = {_obj_key(o, i): str(o.get("table") or "").lower() for i, o in enumerate((ir or {}).get("objects") or [])}
+    known = set()
+    links, source, target = _rels(ir or {})
+    for link in links:
+        if cq_check.relation_is_strong(link) and tables.get(link.get(source)) and tables.get(link.get(target)):
+            for pair, _keys in query_evidence.relation_keys(tables[link[source]], tables[link[target]], link.get("evidence") or {}):
+                known.add(pair)
+    return "\n".join(join_facts.describe(sql, _qa_db(), _table_cols, known.__contains__))
+
+
+def _repair_sql(question, ctx, sql, why, budget=60, facts="", probe_runner=None):
+    """本体约束校验拦下的 SQL 按拦截原因让引擎改一次;返回只读的新 SQL 或 None(DR-069)。
+    facts 是数据核对的结果;给了 probe_runner 时,引擎可以先查数据再改(DR-233)。"""
     ask = (f"{question}\n[修正要求] 下面这条 SQL 被本体约束校验拦下,原因:{why}。"
-           f"请只按该原因修正这一条 SQL,输出一个分析即可:\n{sql}")
-    return _revised_sql(ask, ctx, sql, budget)
+           + (f"\n数据核对的结果:\n{facts}\n" if facts else "")
+           + f"请只按该原因修正这一条 SQL,输出一个分析即可:\n{sql}")
+    return _revised_sql(ask, ctx, sql, budget, probe_runner)
 
 
 def _dimension_caveat(warns):

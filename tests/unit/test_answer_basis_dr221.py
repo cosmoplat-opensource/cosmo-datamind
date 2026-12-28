@@ -158,8 +158,10 @@ def test_a_new_problem_gets_another_repair_but_the_same_one_does_not(monkeypatch
     assert sql == "SELECT 3 FROM t" and seen == ["甲", "乙"]
     sql, seen = _review(monkeypatch, [(False, "甲"), (False, "甲")], ["SELECT 2 FROM t"])
     assert sql is None and seen == ["甲"]
-    sql, seen = _review(monkeypatch, [(False, "甲"), (False, "乙"), (False, "丙")], ["SELECT 2 FROM t", "SELECT 3 FROM t"])
-    assert sql is None and seen == ["甲", "乙"]
+    # DR-233 每次都露出新问题时最多改三次
+    sql, seen = _review(monkeypatch, [(False, "甲"), (False, "乙"), (False, "丙"), (False, "丁")],
+                        ["SELECT 2 FROM t", "SELECT 3 FROM t", "SELECT 4 FROM t"])
+    assert sql is None and seen == ["甲", "乙", "丙"]
     assert _review(monkeypatch, [(False, "甲")], [None]) == (None, ["甲"])
 
 
