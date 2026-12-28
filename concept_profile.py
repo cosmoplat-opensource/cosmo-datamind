@@ -49,7 +49,7 @@ def build(ir):
             if isinstance(m, dict) and m.get("table"):
                 metrics_by_table.setdefault(str(m["table"]).lower(), []).append(
                     {"name": m.get("name"), "status": m.get("status") or ("candidate" if m.get("candidate", True) else ""),
-                     "caliber": MC.describe(m) if MC.is_contract(m) else ""})
+                     "caliber": MC.describe(m) if MC.is_contract(m) and not MC.unread_filter(m) else ""})
     out = []
     for i, o in enumerate(objs):
         k = _key(o, i)
