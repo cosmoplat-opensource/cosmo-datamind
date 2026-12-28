@@ -39,4 +39,5 @@ workdir/custom_skills
 workdir/sample_en
 workdir/obs
 workdir/edits_*.json
+!workdir/edits_demo.json
 workdir/viz_boards.json
