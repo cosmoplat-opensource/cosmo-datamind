@@ -301,6 +301,10 @@ def _csrf_guard():
     # X-Forwarded-* headers. Local loopback access retains its own origin.
     if _PUBLIC_ORIGIN and expected and expected[1] == _PUBLIC_ORIGIN[1]:
         expected = _PUBLIC_ORIGIN
+    # 端口转发(如 GitHub Codespaces)把 Host 和 Origin 都改写成本机地址,协议却可能一个是 http、一个是 https。
+    # 同一主机名和端口上只会有一个服务,本机地址因此不比较协议;其他主机名仍要求完全一致。
+    if supplied and expected and supplied[1:] == expected[1:] and is_loopback_host(expected[1]):
+        return
     if supplied is None or supplied != expected:
         return jsonify({"error": "跨站请求被拒绝(CSRF 防护)"}), 403
 

@@ -4,10 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 url="http://127.0.0.1:8092"
 if [ -n "${CODESPACE_NAME:-}" ]; then
-  # 页面从转发域名打开。转发会把 Host 和 Origin 改写成 http://localhost:8092，同时带上 X-Forwarded-Proto: https；
-  # Gunicorn 默认采信本机发来的这个头，会把来源判成不一致而拒绝提问，所以这里不采信。
-  # 同时登记转发域名，转发不改写 Host 时也能通过跨站校验。
-  export FORWARDED_ALLOW_IPS=""
+  # 转发通常把 Host 和 Origin 改写成本机地址；登记转发域名后，不改写时也能通过跨站校验。
   url="https://${CODESPACE_NAME}-8092.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
   export DATAMIND_PUBLIC_ORIGIN="$url"
 fi

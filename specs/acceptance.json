@@ -6543,7 +6543,7 @@
       "id": "TRIAL-02",
       "decision": "DR-234",
       "status": "implemented",
-      "criterion": "在 Codespaces 里启动时登记本环境的转发地址，从该地址可以提问；其他来源的写请求仍被拒绝",
+      "criterion": "在 Codespaces 里启动时登记本环境的转发地址，从该地址可以提问；转发改写成本机地址时，协议不同也能提问；其他主机名和端口的写请求仍被拒绝",
       "tests": [
         "tests/unit/test_trial_and_feedback.py::test_starting_registers_the_forwarded_address",
         "tests/unit/test_trial_and_feedback.py::test_only_the_registered_forwarded_address_can_write"

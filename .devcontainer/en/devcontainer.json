@@ -4,6 +4,7 @@
   "containerEnv": { "DATAMIND_SAMPLE_LANG": "en" },
   "postCreateCommand": "bash .devcontainer/setup.sh",
   "postStartCommand": "bash .devcontainer/start.sh",
+  "customizations": { "codespaces": { "openFiles": ["README.en.md"] } },
   "forwardPorts": [8092],
   "portsAttributes": {
     "8092": { "label": "DataMind", "onAutoForward": "openBrowser" }
