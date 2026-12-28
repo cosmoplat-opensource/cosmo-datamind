@@ -533,6 +533,8 @@ def join_problem(sql, allowed, companions, scopes, parents, *, matched=None, unv
                     continue
                 if not valid:
                     right = (waiting or [join])[0].this.alias_or_name.lower()
+                    if not keys and len(waiting) <= 1:
+                        return f"JOIN 键不在本体已验证关系上，{aliases[right]} 与其他来源之间没有写出能核实的等值关联条件"
                     return f"JOIN 键不在本体已验证关系上，{aliases[right]} 不能仅凭同名编号或取值重叠关联，请补充关联证据"
                 seen.add(right)
                 stuck = 0
