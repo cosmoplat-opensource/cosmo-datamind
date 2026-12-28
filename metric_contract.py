@@ -97,19 +97,29 @@ def model_version(ir):
 
 
 def find_metric(ir, name):
-    """优先按标识解析，旧调用方传入的名称必须唯一。"""
+    """优先按标识解析，旧调用方传入的名称必须唯一。条件未读入的候选不与同名的其他指标争用名称(DR-233)。"""
     entries = [(layer, i, m) for layer, arr in ((ir or {}).get("metric_layers") or {}).items()
                for i, m in enumerate(arr or []) if isinstance(m, dict)]
-    matches = [e for e in entries if e[2].get("id") == name] or [e for e in entries if e[2].get("name") == name]
+    named = [e for e in entries if e[2].get("name") == name]
+    matches = ([e for e in entries if e[2].get("id") == name]
+               or [e for e in named if not unread_filter(e[2])] or named)
     if len(matches) > 1:
         raise ValueError("指标标识或名称不唯一")
     return matches[0] if matches else (None, None, None)
+
+
+def unread_filter(m):
+    """反解时未能读入、且指标尚未经人工确认的 WHERE 原文(DR-233);没有时返回空串。
+    这样的契约算的是不带条件的合计,名称却来自带条件的语句。"""
+    return "" if m.get("status") in ("certified", "deprecated") else str(m.get("unread_where") or "")
 
 
 def suspension(m):
     """业务确认和最近一次复算是两项独立事实。暂停使用时仍保留二者。"""
     if m.get("status") == "deprecated":
         return "指标已停用，请选择现行指标。"
+    if where := unread_filter(m):
+        return f"来源语句的筛选条件未能读入，当前计算规则不含该条件，确认后才能使用：WHERE {where}"
     evidence = m.get("evidence") or {}
     if evidence.get("match") is False:
         return "指标复算结果与参照不一致，请核对计算规则和参照范围。"
@@ -237,6 +247,8 @@ def normalize(m, ir=None):
         out["decimals"] = decimals
     if agg == "formula":
         _normalize_formula(out, m, ir)
+    if m.get("unread_where"):
+        out["unread_where"] = str(m["unread_where"])[:300]
     for key in ("certified_by", "certified_at", "review_reason", "previous_certified_by", "previous_certified_at"):
         if m.get(key):
             out[key] = str(m[key])[:120]
@@ -1074,7 +1086,8 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
     if ev["rows"] != 1 or len(res["rows"][0]) != 1:
         return _failed_adjudication(c, ev, "汇总指标应返回单行单列结果")
     ev["value"] = res["rows"][0][0]
-    refs = [r for r in (references or []) if isinstance(r, dict)]
+    # DR-233 契约缺少来源语句的条件时不比对:当前数据恰好都满足该条件时两者相等,不能说明规则相同
+    refs = [] if c.get("unread_where") else [r for r in (references or []) if isinstance(r, dict)]
     # DR-099 独立给出的参照值先比。契约自己的来源 SQL 也在参照里,它与契约出自同一条语句,
     # 比对必然一致;此前它排在前面且一致即停,人工校准的参照值永远比不到。
     refs.sort(key=lambda r: r.get("kind") != "value")

@@ -24,10 +24,11 @@ _AGG_RE = re.compile(
 _FROM_RE = re.compile(r"\bFROM\s+(`?\"?[A-Za-z_][A-Za-z0-9_.]*\"?`?)(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?", re.I)
 _JOIN_RE = re.compile(r"\bJOIN\b", re.I)
 _GROUP_RE = re.compile(r"\bGROUP\s+BY\s+(.+?)(?:\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
-_WHERE_RE = re.compile(r"\bWHERE\s+(.+?)(?:\bGROUP\b|\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
+_WHERE_RE = re.compile(r"\bWHERE\b\s*(.+?)(?:\bGROUP\b|\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
 _PRED_RE = re.compile(
     r"^\s*`?\"?([A-Za-z_][A-Za-z0-9_]*)\"?`?\s*(=|!=|<>|>=|<=|>|<)\s*('(?:[^']|'')*'|-?\d+(?:\.\d+)?)\s*$")
 _TIME_BUCKET_RE = re.compile(r"substr\(\s*`?\"?([A-Za-z_][A-Za-z0-9_]*)\"?`?\s*,\s*1\s*,\s*(4|7|10)\s*\)", re.I)
+_TOKEN_RE = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"|`[^`]*`|\w+|[^\w\s]")
 _SQL_KW = {"select", "from", "where", "group", "order", "by", "as", "on", "and", "or", "not", "null"}
 _DATE_HINT = re.compile(r"date|time|day|month|dt$|_at$", re.I)
 
@@ -62,6 +63,26 @@ def _filters(where):
         val = lit[1:-1].replace("''", "'") if lit.startswith("'") else (float(lit) if "." in lit else int(lit))
         out.append({"col": col, "op": op, "value": val})
     return out, False
+
+
+def _where_text(rest):
+    """WHERE 之后的条件原文,到本层查询的 GROUP / ORDER / HAVING / LIMIT 为止。
+
+    引号和括号里的同名词不算结束:``_WHERE_RE`` 会在 ``IN ('order placed')`` 的引号中间截断,
+    用截断后的文字区分指标,会把不同的条件当成同一个。"""
+    depth = end = 0
+    for t in _TOKEN_RE.finditer(rest):
+        word = t.group().upper()
+        if depth == 0 and word in ("GROUP", "ORDER", "HAVING", "LIMIT", ")"):
+            break
+        depth += (word == "(") - (word == ")")
+        end = t.end()
+    return rest[:end]
+
+
+def _where_key(where):
+    """条件的比较形式:忽略空白和引号外的大小写,引号内的取值原样保留。"""
+    return " ".join(t if t[0] in "'\"`" else t.lower() for t in _TOKEN_RE.findall(where or ""))
 
 
 def parse_sql(text, source, tab_cols=None):
@@ -100,6 +121,7 @@ def parse_sql(text, source, tab_cols=None):
                     dims.append(_strip(g))
         wm = _WHERE_RE.search(st)
         filters, unparsed = _filters(wm.group(1).strip() if wm else "")
+        unread = _where_text(st[wm.start(1):]) if wm and unparsed else ""
         for am in aggs:
             fn, distinct, col, alias = am.group(1).lower(), bool(am.group(2)), _strip(am.group(3)), am.group(4)
             if distinct and (fn != "count" or col == "*"):
@@ -116,7 +138,7 @@ def parse_sql(text, source, tab_cols=None):
             if not tcol:
                 tcol = _guess_time_col(table, tab_cols)
             cand = {
-                "id": f"mine.{table}.{col or 'rows'}.{agg}" + _filter_suffix(filters),
+                "id": f"mine.{table}.{col or 'rows'}.{agg}" + _filter_suffix(filters, unread),
                 "name": name, "layer": "atomic", "table": table,
                 "measure": {"col": col, "agg": agg},
                 "filters": filters, "dimensions": dims,
@@ -129,17 +151,21 @@ def parse_sql(text, source, tab_cols=None):
             if unparsed:
                 cand["provenance"][0]["note"] = "WHERE 含无法确定性解析的条件,未作为过滤写入契约"
                 cand["references"] = []           # 过滤条件不完整时,原 SQL 不能作为该契约的参照
+                cand["unread_where"] = unread     # DR-233 人工确认前不参与问数,见 metric_contract.unread_filter
             cands.append(cand)
     return cands, skipped
 
 
-def _filter_suffix(filters):
+def _filter_suffix(filters, unread=""):
     """过滤条件进入指标 id(DR-099)。此前 id 只含表、列、聚合:同一列上「已支付金额」与「已作废金额」
-    共用一个 id,写入指标层时后一个覆盖前一个。无过滤条件时 id 不变。"""
-    if not filters:
-        return ""
+    共用一个 id,写入指标层时后一个覆盖前一个。无过滤条件时 id 不变。
+    未能读入的条件按原文进入 id(DR-233),否则会与没有条件的合计共用一个 id。"""
     import hashlib
     import json
+    if unread:
+        return ".w" + hashlib.sha1(_where_key(unread).encode("utf-8")).hexdigest()[:8]
+    if not filters:
+        return ""
     canon = json.dumps(sorted(filters, key=lambda f: json.dumps(f, sort_keys=True, ensure_ascii=False, default=str)),
                        sort_keys=True, ensure_ascii=False, default=str)
     return ".f" + hashlib.sha1(canon.encode("utf-8")).hexdigest()[:8]
@@ -216,7 +242,7 @@ def from_gold_set(items, tab_cols=None):
             continue
         c, s = parse_sql(it["gold_sql"], f"gold:{it.get('id', '?')}", tab_cols)
         for x in c:
-            if it.get("gold") is not None and not x.get("dimensions"):
+            if it.get("gold") is not None and not x.get("dimensions") and not x.get("unread_where"):
                 x["references"].append({"kind": "value", "value": it["gold"], "tol": float(it.get("tol") or 0.01) or 0.01,
                                         "source": f"gold:{it.get('id', '?')}"})
         cands += c
@@ -227,7 +253,8 @@ def from_gold_set(items, tab_cols=None):
 def _key(c):
     m = c.get("measure") or {}
     return (str(c.get("table") or "").lower(), str(m.get("col") or "").lower(), m.get("agg") or "",
-            tuple(sorted((f["col"], f["op"], str(f["value"])) for f in (c.get("filters") or []))))
+            tuple(sorted((f["col"], f["op"], str(f["value"])) for f in (c.get("filters") or []))),
+            _where_key(c.get("unread_where")))
 
 
 def collect(tab_cols=None, sql_texts=None, glossary_rows=None, qa_skills=None, gold_items=None):

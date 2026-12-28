@@ -2723,7 +2723,7 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
     for k, arr in (_ml if isinstance(_ml, dict) else {}).items():
         if not isinstance(arr, list): continue
         for m in arr:
-            if isinstance(m, dict):
+            if isinstance(m, dict) and not metric_contract.unread_filter(m):
                 mets.append({"name": m.get("name"), "table": m.get("table"), "col": m.get("value_col"), "layer": k,
                              "unit": m.get("unit") or "", "status": m.get("status") or "",
                              "caliber": metric_contract.describe(m) if metric_contract.is_contract(m) else ""})
