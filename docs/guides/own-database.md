@@ -127,4 +127,4 @@ GROUP BY 1
 - **该有的关系没有出现**：常见原因是子表里有主表查不到的编号，或两边类型不同。到“本体评审”看被驳回的候选和理由。
 - **要给团队用**：DataMind 没有内置登录，请先放到带认证和 TLS 的反向代理后面，见[安装部署](../../INSTALL.md)。
 
-卡住了欢迎提 [issue](https://github.com/cosmoplat-opensource/cosmo-datamind/issues)，附上报错和表结构即可，不要贴真实数据。
+卡住了，或者已经跑通想说说体验，都欢迎[填这张表单](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml)，附上报错和表结构即可，不要贴真实数据。

@@ -6548,6 +6548,73 @@
         "tests/unit/test_ext_sample_postgres.py::test_types",
         "tests/unit/test_ext_sample_postgres.py::test_partition_estimates_policies_and_unreadable_key_columns"
       ]
+    },
+    {
+      "id": "MET-WHERE-01",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "上传的 SQL 中，WHERE 未能读入的指标与没有条件的合计各成一项，与语句先后无关；条件相同而空白或大小写不同时 id 相同，条件不同时 id 不同；能读入的条件不受影响",
+      "tests": [
+        "tests/unit/test_unread_where.py::test_a_built_graph_keeps_the_total_apart_from_the_metric_whose_filter_was_not_read",
+        "tests/unit/test_unread_where.py::test_every_unread_condition_gets_its_own_entry",
+        "tests/unit/test_unread_where.py::test_a_bracket_directly_after_where_is_still_a_condition",
+        "tests/unit/test_unread_where.py::test_spacing_and_keyword_case_do_not_change_the_id",
+        "tests/unit/test_unread_where.py::test_different_conditions_stay_apart",
+        "tests/unit/test_unread_where.py::test_conditions_that_can_be_read_are_unchanged"
+      ]
+    },
+    {
+      "id": "MET-WHERE-02",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "WHERE 未能读入的指标不会判为 verified，当前数据全部满足条件、参考值相等或重新核验时也一样",
+      "tests": [
+        "tests/unit/test_unread_where.py::test_it_is_not_verified_even_when_the_condition_removes_nothing_today",
+        "tests/unit/test_unread_where.py::test_a_reference_answer_is_not_attached_to_it",
+        "tests/unit/test_unread_where.py::test_rebuilding_a_saved_graph_gives_the_total_its_own_name_back"
+      ]
+    },
+    {
+      "id": "MET-WHERE-03",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "人工确认前，这类指标不能即时查询，不作为问数的计算规则，也不影响同名的可用指标和问题的回答；页面写明未读入的条件；确认后可以使用，重新核验不推翻确认，撤回后恢复限制",
+      "tests": [
+        "tests/unit/test_unread_where.py::test_questions_use_the_metric_only_after_a_person_confirms_it",
+        "tests/unit/test_unread_where.py::test_confirmation_can_be_withdrawn_and_a_disabled_metric_stays_disabled",
+        "tests/unit/test_unread_where.py::test_it_does_not_replace_or_block_a_usable_metric_of_the_same_name",
+        "tests/unit/test_unread_where.py::test_the_concept_profile_lists_it_without_a_calculation_rule"
+      ]
+    },
+    {
+      "id": "TRIAL-01",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "GitHub Codespaces 的中文和英文配置各自使用对应语言的示例数据，Python 版本与镜像一致，README 和常见问题里的链接指向仓库里存在的配置",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_the_trial_environment_uses_the_supported_python_and_existing_scripts",
+        "tests/unit/test_trial_and_feedback.py::test_every_trial_link_points_at_a_configuration_in_the_repository"
+      ]
+    },
+    {
+      "id": "TRIAL-02",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "在 Codespaces 里启动时登记本环境的转发地址，从该地址可以提问；转发改写成本机地址时，协议不同也能提问；其他主机名和端口的写请求仍被拒绝",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_starting_registers_the_forwarded_address",
+        "tests/unit/test_trial_and_feedback.py::test_only_the_registered_forwarded_address_can_write"
+      ]
+    },
+    {
+      "id": "TRIAL-03",
+      "decision": "DR-234",
+      "status": "implemented",
+      "criterion": "README、接库指南和工作台侧栏都能打开接自己数据库的反馈表单，链接只含表单名，表单提醒不要粘贴密码和真实数据",
+      "tests": [
+        "tests/unit/test_trial_and_feedback.py::test_every_feedback_link_opens_the_database_form",
+        "tests/unit/test_trial_and_feedback.py::test_the_form_asks_for_the_step_and_warns_about_private_data"
+      ]
     }
   ],
   "planned_requirements": []

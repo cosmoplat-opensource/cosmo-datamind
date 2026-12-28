@@ -99,6 +99,8 @@ def contracts(question, ir):
         for m in arr if isinstance(arr, list) else []:
             if (
                 not isinstance(m, dict)
+                # DR-233 条件未读入的候选不参与核对,也不因名称相同而拦下问题
+                or metric_contract.unread_filter(m)
                 or not (metric_contract.suspension(m) or
                         (m.get("status") == "certified" and metric_contract.is_contract(m)))
             ):

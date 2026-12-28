@@ -425,3 +425,11 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 问数评测的逐题变化、健康检查与输入台账
 
 [DR-232 评测结论可以引用的条件与依据](decisions/DR-232-evaluation-changes-health-ledger.md)（proposed；implemented） ／ [QA-EVAL-03～05 验收映射](acceptance.json)。
+
+## 筛选条件未能读入的指标
+
+[DR-233 人工确认前不参与问数](decisions/DR-233-unread-where-stays-unconfirmed.md)（proposed；implemented） ／ [MET-WHERE-01～03 验收映射](acceptance.json)。
+
+## 浏览器试用与反馈入口
+
+[DR-234 在浏览器里试用，并提供接自己数据库的反馈入口](decisions/DR-234-trial-and-feedback-entry.md)（proposed；implemented） ／ [TRIAL-01～03 验收映射](acceptance.json)。
