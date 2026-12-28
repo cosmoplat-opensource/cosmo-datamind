@@ -7852,7 +7852,6 @@ def chat():
 
 
 _MAX_REPAIRS = 2
-_MAX_GATE_REPAIRS = 3            # 每次都露出新问题时最多改三次(DR-233)
 _GATE_REPAIR_SECS = 90           # 一次修改的时限,含先查数据的时间
 
 
@@ -7957,7 +7956,7 @@ class _PlanReview:
         ok, reason = self.check_analysis(sql, title, results)
         tried = set()
         # 校验一次只报一处问题:改好第一处可能露出第二处。只要是新的问题就再改一次,同一个问题改不动就停(DR-221)
-        while not ok and self.engine_plan and len(tried) < _MAX_GATE_REPAIRS and str(reason) not in tried:
+        while not ok and self.engine_plan and len(tried) < _MAX_REPAIRS and str(reason) not in tried:
             tried.add(str(reason))
             steps.append({"step": "sql_repair", "ok": False, "info": f"第 {len(tried)} 次校验未通过，将根据校验结果修正。" + reason})
             fixed = _repair_sql(task, context, sql, reason, _GATE_REPAIR_SECS, _repair_facts(sql, reason, self.ir), self.probe)
