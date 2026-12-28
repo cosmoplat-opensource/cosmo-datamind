@@ -3510,7 +3510,7 @@ def _ontology_tables(ir):
 
 
 def _query_names(con, sql):
-    """语句里 WITH 定义的名称,去掉与真实表、视图同名的(DR-233)。对它们计数时 SQLite 报的是这个名称,
+    """语句里 WITH 定义的名称,去掉与真实表、视图同名的(DR-235)。对它们计数时 SQLite 报的是这个名称,
     读的仍是定义里的表,那些表各自核对。以 sqlite_、pragma_ 开头的不认:那是系统表。"""
     import sqlglot
     from sqlglot import exp
@@ -3919,7 +3919,7 @@ _PROBE_RULE = ('\n如需先查看取值、确认字段含义或试运行,可先�
 
 
 def _quote_plan_names(plan):
-    """给计划里漏写引号的表名、列名补上引号(DR-233)。能准备的语句不动。"""
+    """给计划里漏写引号的表名、列名补上引号(DR-235)。能准备的语句不动。"""
     if not isinstance(plan, dict):
         return plan
     parts = [plan, *(x for k in ("analyses", "probes") for x in (plan.get(k) if isinstance(plan.get(k), list) else []))]
@@ -7875,7 +7875,7 @@ class _PlanReview:
     requirements: list = dataclasses.field(default_factory=list)
     output_unit: str | None = None
     output_source = None
-    probe: object = None             # 修改被拦下的查询时,引擎用它先查数据(DR-233)
+    probe: object = None             # 修改被拦下的查询时,引擎用它先查数据(DR-235)
 
     def __post_init__(self):
         self.requirements = qa_submit_checks.requirements(self.question)
@@ -11763,7 +11763,7 @@ def _clarify_text(question, ir, ics=(), blocked=()):
 
 
 def _repair_facts(sql, why, ir):
-    """连接被拦下时,数据核对的结果和可用的关联键(DR-233)。查不了时为空,照常按原因修改。"""
+    """连接被拦下时,数据核对的结果和可用的关联键(DR-235)。查不了时为空,照常按原因修改。"""
     if "JOIN 键" not in str(why) or not runtime_join.enabled():
         return ""
     tables = {_obj_key(o, i): str(o.get("table") or "").lower() for i, o in enumerate((ir or {}).get("objects") or [])}
@@ -11778,7 +11778,7 @@ def _repair_facts(sql, why, ir):
 
 def _repair_sql(question, ctx, sql, why, budget=60, facts="", probe_runner=None):
     """本体约束校验拦下的 SQL 按拦截原因让引擎改一次;返回只读的新 SQL 或 None(DR-069)。
-    facts 是数据核对的结果;给了 probe_runner 时,引擎可以先查数据再改(DR-233)。"""
+    facts 是数据核对的结果;给了 probe_runner 时,引擎可以先查数据再改(DR-235)。"""
     ask = (f"{question}\n[修正要求] 下面这条 SQL 被本体约束校验拦下,原因:{why}。"
            + (f"\n数据核对的结果:\n{facts}\n" if facts else "")
            + f"请只按该原因修正这一条 SQL,输出一个分析即可:\n{sql}")

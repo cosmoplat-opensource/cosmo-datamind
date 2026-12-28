@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""DR-233:被拦下的查询带着数据核对的结果去修改;漏写的标识符引号自动补上;WITH 名称不算范围外的表。"""
+"""DR-235:被拦下的查询带着数据核对的结果去修改;漏写的标识符引号自动补上;WITH 名称不算范围外的表。"""
 import sqlite3
 from contextlib import closing
 
