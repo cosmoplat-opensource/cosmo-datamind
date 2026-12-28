@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """WHERE 未能读入的指标候选(DR-233):单独成项,不判 verified,人工确认前不参与问数。
 
-库里 100 元:已支付 40、已结清 20、已作废 40。IN ('paid','settled') 的正确合计是 60。"""
+库里 100 元:已支付 40、已结清 20、已作废 40。已支付或已结清的正确合计是 60。"""
 import json
 
 import pytest
@@ -14,7 +14,7 @@ import qa_measure
 import query_evidence
 import server
 
-PAID = "SELECT SUM(amount) AS paid_revenue FROM orders WHERE status IN ('paid','settled')"
+PAID = "SELECT SUM(amount) AS paid_revenue FROM orders WHERE status = 'paid' OR status = 'settled'"
 TOTAL = "SELECT SUM(amount) AS total_amount FROM orders"
 ROWS = [(1, 40.0, "paid", "2026-01-05"), (2, 20.0, "settled", "2026-01-06"), (3, 40.0, "void", "2026-01-07")]
 DDL = "id INTEGER PRIMARY KEY, amount REAL, status TEXT, order_date DATE"
@@ -73,7 +73,7 @@ def test_a_built_graph_keeps_the_total_apart_from_the_metric_whose_filter_was_no
     assert total["id"] == PLAIN_ID and total["status"] == "verified" and total["evidence"]["value"] == 100
     assert not total["suspension"]
     assert paid["id"] != PLAIN_ID and paid["status"] == "candidate" and paid["evidence"]["match"] is None
-    assert "WHERE status IN ('paid','settled')" in paid["suspension"]
+    assert "WHERE status = 'paid' OR status = 'settled'" in paid["suspension"]
 
 
 def test_questions_use_the_metric_only_after_a_person_confirms_it(build):
@@ -109,8 +109,10 @@ def test_questions_use_the_metric_only_after_a_person_confirms_it(build):
 # ── 标识与合并 ──────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("where", [
-    "status IN ('paid','settled')", "status LIKE 'pa%'", "amount BETWEEN 1 AND 50", "status = 'paid' OR amount > 9",
-    "(status = 'paid')", "amount IS NOT NULL", "status = 'order placed'",
+    "status LIKE 'pa%'", "amount BETWEEN 1 AND 50", "status = 'paid' OR amount > 9", "(status = 'paid')",
+    "status IN ('paid', NULL)", "status IN (SELECT status FROM t LIMIT 5)", "status IN (lower('PAID'))", "status IN ()",
+    "lower(status) IN ('paid')", "status IN ('paid') AND amount BETWEEN 1 AND 50",
+    f"status IN ({', '.join(repr(str(i)) for i in range(51))})",
 ])
 def test_every_unread_condition_gets_its_own_entry(where):
     paid, total = _mined(f"SELECT SUM(amount) AS part FROM orders WHERE {where} GROUP BY status LIMIT 5", TOTAL)
@@ -125,7 +127,7 @@ def test_a_bracket_directly_after_where_is_still_a_condition():
 
 
 def test_spacing_and_keyword_case_do_not_change_the_id():
-    rows = _mined(PAID, "select sum(amount) as again from orders where  STATUS in ( 'paid',\n 'settled' ) ;")
+    rows = _mined(PAID, "select sum(amount) as again from orders where  STATUS = 'paid'\n or  status='settled'  ;")
     assert len(rows) == 1 and rows[0]["name"] == "paid_revenue" and len(rows[0]["provenance"]) == 2
 
 
@@ -159,7 +161,7 @@ def test_it_is_not_verified_even_when_the_condition_removes_nothing_today(make_s
     for m in (*ir["metric_layers"]["atomic"], *again):
         assert m["status"] == "candidate" and m["evidence"]["value"] == 60
         assert m["evidence"]["match"] is None and m["evidence"]["reference"] is None
-        assert m["unread_where"] == "status IN ('paid','settled')"
+        assert m["unread_where"] == "status = 'paid' OR status = 'settled'"
 
 
 def test_a_reference_answer_is_not_attached_to_it():
