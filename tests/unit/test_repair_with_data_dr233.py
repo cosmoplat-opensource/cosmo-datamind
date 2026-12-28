@@ -193,3 +193,17 @@ def test_repair_gets_the_facts_and_may_look_at_data(monkeypatch):
     assert server._repair_facts(sql, "扇出风险", ir) == ""
     monkeypatch.setenv("DATAMIND_RUNTIME_JOIN", "0")
     assert server._repair_facts(sql, "JOIN 键不在本体已验证关系上", ir) == ""
+
+
+def test_facts_ignore_conditions_that_do_not_link_two_tables(shop):
+    same_side = "SELECT 1 FROM maker m JOIN review r ON m.id = m.rating AND r.stars > 3"
+    assert "没有写出关联条件" in "\n".join(join_facts.describe(same_side, shop, _columns(shop)))
+    same_column = "SELECT 1 FROM review a JOIN review b ON a.stars = b.stars"
+    assert join_facts.describe(same_column, shop, _columns(shop)) == []
+    one_table = join_facts.describe("SELECT 1 FROM review a JOIN review b ON a.legacy_code = b.stars", shop, _columns(shop))
+    assert len(one_table) == 1 and "不能用" in one_table[0]
+
+
+def test_an_average_beside_a_distinct_count_is_still_checked(shop):
+    sql = "SELECT AVG(m.rating), COUNT(DISTINCT m.id), IIF2(1) FROM maker m JOIN item i ON i.maker_id = m.id"
+    assert _proved(shop, sql, "m")

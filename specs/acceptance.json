@@ -6185,7 +6185,7 @@
       "id": "GATE-DATA-02",
       "decision": "DR-231",
       "status": "implemented",
-      "criterion": "被汇总的行确实重复时仍然拦下，标准差、方差与合计、平均、计数同样检查。",
+      "criterion": "被汇总的行确实重复时仍然拦下，标准差、方差与合计、平均、计数同样检查（平均值不受影响的情况见 REPAIR-DATA-05）。",
       "tests": [
         "tests/unit/test_evidence_based_gate_dr231.py::test_a_total_whose_rows_really_repeat_is_still_blocked"
       ]
@@ -6207,6 +6207,63 @@
       "criterion": "只核对被点名的表，别的查询块对另一张表的取数不影响它。",
       "tests": [
         "tests/unit/test_evidence_based_gate_dr231.py::test_only_the_input_named_by_the_check_is_counted"
+      ]
+    },
+    {
+      "id": "REPAIR-DATA-01",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "连接被拦下时，修改依据写明原始的表和列、数据核对结果、可用的关联键，以及不必关联就能取到的列；没有写关联条件时单独说明；不含取值。",
+      "tests": [
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_name_the_real_columns_and_the_keys_that_work",
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_point_out_columns_one_side_already_has",
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_when_no_key_works_or_none_was_written",
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_skip_verified_keys_and_unreadable_statements",
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_stop_at_the_time_limit",
+        "tests/unit/test_repair_with_data_dr233.py::test_facts_ignore_conditions_that_do_not_link_two_tables"
+      ]
+    },
+    {
+      "id": "REPAIR-DATA-02",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "修改被拦下的查询时带上数据核对结果，并可先做只读探查。",
+      "tests": [
+        "tests/unit/test_repair_with_data_dr233.py::test_repair_gets_the_facts_and_may_look_at_data"
+      ]
+    },
+    {
+      "id": "REPAIR-DATA-03",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "漏写引号的表名、列名按库里实际名称补上；能运行的语句、补了也不能运行的语句保持原样。",
+      "tests": [
+        "tests/unit/test_repair_with_data_dr233.py::test_names_that_need_quotes_are_quoted",
+        "tests/unit/test_repair_with_data_dr233.py::test_other_statements_stay_as_written",
+        "tests/unit/test_repair_with_data_dr233.py::test_planned_queries_and_probes_are_repaired"
+      ]
+    },
+    {
+      "id": "REPAIR-DATA-04",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "对 WITH 定义的名称计数不算读取范围外的表；与真实表、系统表同名时仍然拦下。",
+      "tests": [
+        "tests/unit/test_repair_with_data_dr233.py::test_counting_a_with_query_stays_in_scope",
+        "tests/unit/test_repair_with_data_dr233.py::test_with_names_do_not_open_other_tables",
+        "tests/unit/test_repair_with_data_dr233.py::test_with_names_are_empty_when_the_statement_cannot_be_parsed"
+      ]
+    },
+    {
+      "id": "REPAIR-DATA-05",
+      "decision": "DR-233",
+      "status": "implemented",
+      "criterion": "只求平均值且每组内各行重复次数相同时放行，其他汇总仍然拦下。",
+      "tests": [
+        "tests/unit/test_repair_with_data_dr233.py::test_an_average_over_evenly_repeated_rows_is_unchanged",
+        "tests/unit/test_repair_with_data_dr233.py::test_other_totals_over_repeated_rows_are_not_proved",
+        "tests/unit/test_repair_with_data_dr233.py::test_the_average_that_passes_equals_the_one_without_repeats",
+        "tests/unit/test_repair_with_data_dr233.py::test_an_average_beside_a_distinct_count_is_still_checked"
       ]
     },
     {

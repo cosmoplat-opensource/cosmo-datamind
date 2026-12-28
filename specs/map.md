@@ -71,6 +71,7 @@
 - [DR-220 · 问数选表按整词匹配并按预算补齐，缺数据时如实说明，只在需要时让模型改写查询](decisions/DR-220-qa-table-recall.md)（proposed）
 - [DR-221 · 联表按列来源与行唯一性推导，作答前后双向核对数据依据，同词根的表列结构相近才归并](decisions/DR-221-qa-evidence-inference.md)（proposed）
 - [DR-231 · 拦截前按数据核对重复计数，标准差和方差写明口径](decisions/DR-231-evidence-based-gate.md)（proposed，补充 DR-055、DR-217、DR-221）
+- [DR-233 · 被拦下的查询带着数据核对结果去修改](decisions/DR-233-repair-with-data.md)（proposed，补充 DR-069、DR-217、DR-221、DR-231）
 - [DR-230 · 组织一次提问的上下文时，逐列读取共用一个只读连接](decisions/DR-230-shared-column-reads.md)（proposed）
 - [DR-229 · 查不到数据时，不改成别的名称或别的数来作答](decisions/DR-229-fragment-of-other-names.md)（proposed，修订 DR-224 第 2、5 条）
 - [DR-224 · 识别存成文本的数值，空结果逐列说明并重新核对，查询准备失败时转述原因](decisions/DR-224-qa-text-numbers-and-empty-results.md)（proposed）
