@@ -27,7 +27,7 @@ def test_inline_handlers_do_not_put_html_escaped_text_inside_js_strings():
 
 
 def test_server_strings_are_escaped_before_reaching_innerhtml():
-    assert "<h3>${esc(n)} · 字段</h3>" in MODULES["catalog.js"]
+    assert "<h3>${esc(n)} · ${esc(tx('catalog.fields'))}</h3>" in MODULES["catalog.js"]
     review = MODULES["review.js"]
     assert "(rd.sources||[]).map(esc).join('、')" in review
     assert "esc(RV_STATUS[rd.status]||rd.status)" in review

@@ -64,6 +64,109 @@ const cases = {
       assert.deepEqual(notices, [[message, false]]);
     }
   },
+  async catalog_uses_the_current_language_and_preserves_selection() {
+    const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+    const pCatalog = index.slice(index.indexOf('id="p_catalog"'), index.indexOf('id="p_conn"'));
+    assert.ok(pCatalog.includes('<h2 data-i18n="catalog.title">数据目录</h2>'));
+    assert.ok(pCatalog.includes('data-i18n-placeholder="catalog.search"'));
+    assert.ok(pCatalog.includes('data-i18n="catalog.select_table">选择数据表查看字段和数据预览</h3>'));
+
+    const {ctx, I18N, tx} = load({href: 'http://localhost/?lang=en'});
+    assert.deepEqual([tx('catalog.title'), tx('catalog.search'), tx('catalog.select_table')],
+                     ['Data catalog', 'Search table names / Chinese comments…',
+                      'Select a table to view its columns and data preview']);
+    const nodes = Object.fromEntries(['#cat_tags', '#cat_q', '#tbl_list', '#tbl_cols', '#tbl_prev']
+      .map(id => [id, {innerHTML: '', value: '', style: {}}]));
+    const calls = [];
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    Object.assign(ctx, {
+      $: s => nodes[s],
+      esc,
+      cell: s => `<td>${esc(s)}</td>`,
+      KCOL: () => '#4A5FF3',
+      JL: async url => { calls.push(url); return [
+        {name: 'fact_sales', cn: '销售订单', rows: 12, cols: 2},
+        {name: 'dim_customer', cn: '客户', rows: 3, cols: 1},
+        {name: 'metadata_log', cn: '', rows: 1, cols: 1},
+      ]; },
+      J: async url => { calls.push(url); return url.endsWith('/info')
+        ? {rows: 12, cols: 2, objects: [{kind: 'entity', name: '订单对象'}], metrics: [{name: '销售收入'}]}
+        : {columns: [{col: 'order_id', cn: '订单编号', type: 'INTEGER', pk: true},
+                     {col: 'amount', cn: '金额', type: 'REAL', pk: false}],
+           preview: {columns: ['order_id', 'amount'], rows: [{order_id: 1, amount: 9.5}]}}; },
+    });
+    let tags = [];
+    ctx.document.querySelectorAll = sel => {
+      if (sel !== '#cat_tags .tag') return [];
+      tags = [...nodes['#cat_tags'].innerHTML.matchAll(/<span ([^>]*)>/g)].map(([, attrs]) => {
+        const tag = {
+          dataset: {d: /data-d="([^"]+)"/.exec(attrs)[1]},
+          className: /class="([^"]*)"/.exec(attrs)[1],
+          onclick: /onclick="([^"]+)"/.exec(attrs)[1],
+        };
+        tag.click = () => { ctx.__tag = tag; vm.runInContext(`(function(){${tag.onclick}}).call(__tag)`, ctx); };
+        return tag;
+      });
+      return tags;
+    };
+    vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/catalog.js'), 'utf8'), ctx);
+
+    await ctx.catalog();
+    assert.doesNotMatch(nodes['#cat_tags'].innerHTML, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/);
+    for (const s of ['All', 'Dimension (dim)', 'Fact (fact)', 'Summary (DWS)', 'Aggregate (agg)', 'Metadata'])
+      assert.ok(nodes['#cat_tags'].innerHTML.includes(s), s);
+    for (const s of ['3/3 tables', '<th>Table</th><th>Rows</th><th>Columns</th>', 'fact_sales', '销售订单'])
+      assert.ok(nodes['#tbl_list'].innerHTML.includes(s), s);
+
+    nodes['#cat_q'].value = 'sales';
+    ctx.catalog_tags();
+    tags.find(t => t.dataset.d === 'fact').click();
+    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
+    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/3 tables'));
+    assert.ok(nodes['#tbl_list'].innerHTML.includes('fact_sales') && nodes['#tbl_list'].innerHTML.includes('销售订单'));
+    assert.ok(!nodes['#tbl_list'].innerHTML.includes('dim_customer'));
+    await ctx.tbl('fact_sales');
+    const detail = () => nodes['#tbl_cols'].innerHTML + nodes['#tbl_prev'].innerHTML;
+    for (const s of ['Basic information', '12 rows × 2 columns', 'Linked objects', 'Supporting metrics',
+                     '订单对象', '销售收入', 'fact_sales · Columns</h3>',
+                     '<th>Column</th><th>Chinese name</th><th>Type</th><th>PK</th>',
+                     'order_id', '订单编号', 'Data preview'])
+      assert.ok(detail().includes(s), s);
+    for (const s of ['基本信息', '所属对象', '支撑指标', '数据预览', '字段</h3>'])
+      assert.ok(!detail().includes(s), s);
+
+    const callsBefore = calls.length;
+    I18N.set('zh');
+    ctx.catRefreshLang();
+    assert.equal(calls.length, callsBefore);
+    assert.equal(nodes['#cat_q'].value, 'sales');
+    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
+    ctx.catalog_tags();
+    assert.equal(tags.find(t => t.dataset.d === 'fact').className, 'tag ok');
+    assert.equal(tags.find(t => t.dataset.d === 'all').className, 'tag ');
+    for (const s of ['全部', '维度dim', '事实fact', '汇总DWS', '聚合agg', '元数据'])
+      assert.ok(nodes['#cat_tags'].innerHTML.includes(s), s);
+    for (const s of ['1/3 张', '<th>表</th><th>行</th><th>列</th>', 'fact_sales', '销售订单'])
+      assert.ok(nodes['#tbl_list'].innerHTML.includes(s), s);
+    for (const s of ['基本信息', '12 行 × 2 列', '所属对象', '支撑指标', '订单对象', '销售收入',
+                     'fact_sales · 字段', '<th>列</th><th>中文</th><th>类型</th><th>PK</th>',
+                     'order_id', '订单编号', '数据预览'])
+      assert.ok(detail().includes(s), s);
+
+    I18N.set('en');
+    ctx.catRefreshLang();
+    assert.equal(nodes['#cat_q'].value, 'sales');
+    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
+    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/3 tables'));
+    assert.ok(detail().includes('Data preview') && detail().includes('订单编号'));
+
+    ctx.J = async () => ({error: 'BAD'});
+    await ctx.tbl('broken');
+    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted" style="color:#b91c1c">Failed to load table info: BAD</div>');
+    I18N.set('zh');
+    ctx.catRefreshLang();
+    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted" style="color:#b91c1c">表信息加载失败:BAD</div>');
+  },
   async agent_studio_uses_the_current_language_and_preserves_data() {
     const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
     const nodes = Object.fromEntries(
