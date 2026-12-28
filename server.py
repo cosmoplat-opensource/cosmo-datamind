@@ -66,6 +66,7 @@ import ext_sample
 import fanout_proof
 import join_facts
 import sql_identifiers
+import table_contrast
 import llm_json      # DR-058:LLM 回复 JSON 抽取与提议形状校验的集中定义
 
 class _QAHost:
@@ -2914,6 +2915,10 @@ def build_context(question, focus_tables=None, trace=None, graph_keys=None):
             misses += 1
     picked += more                                  # 补齐的表不记入召回依据:它们不是因为与问题相关才入选
     lines += join_lines(picked)                     # 关联提示覆盖所有展开的表,补齐的表也要知道怎么连
+    if os.environ.get("DATAMIND_TABLE_CONTRAST") == "1":
+        _near = table_contrast.describe([o["table"].lower() for o in picked if o.get("table")], _table_cols, _qa_db())
+        if _near:
+            lines.append("结构相近的表,数据上的差别(按问题要的内容和范围选用):\n" + "\n".join(_near))
     _ar = _arithmetic_lines(ir, [o.get("table") for o in picked])
     if _ar: lines.append(_ar)
     # DR-080 列出其余表名:召回不全时模型会编造表名;给出全部表名后,可先探查再用
