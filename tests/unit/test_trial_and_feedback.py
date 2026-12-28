@@ -54,11 +54,11 @@ def test_starting_registers_the_forwarded_address(tmp_path, env, origin, shown):
     shutil.copytree(ROOT / ".devcontainer", tmp_path / ".devcontainer")
     fake = tmp_path / ".venv/bin/python"
     fake.parent.mkdir(parents=True)
-    fake.write_text('#!/bin/sh\necho "origin=$DATAMIND_PUBLIC_ORIGIN args=$*"\n', encoding="utf-8")
+    fake.write_text('#!/bin/sh\necho "origin=$DATAMIND_PUBLIC_ORIGIN trust=${FORWARDED_ALLOW_IPS-default} args=$*"\n', encoding="utf-8")
     fake.chmod(0o755)
     out = subprocess.run(["bash", str(tmp_path / ".devcontainer/start.sh")], capture_output=True, text=True, timeout=30,
                          env={"PATH": os.environ["PATH"], **env}, check=True).stdout.splitlines()
-    assert out == [f"origin={origin} args=scripts/service.py start", f"DataMind: {shown}"]
+    assert out == [f"origin={origin} trust={'' if env else 'default'} args=scripts/service.py start", f"DataMind: {shown}"]
 
 
 @pytest.mark.parametrize("host, origin, error", [

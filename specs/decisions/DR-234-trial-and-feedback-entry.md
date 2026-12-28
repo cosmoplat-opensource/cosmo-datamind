@@ -15,7 +15,9 @@
 1. 仓库带两份 GitHub Codespaces 配置，分别使用中文和英文示例数据。首次创建时安装依赖，每次启动时用现有的
    `scripts/service.py` 在后台运行工作台。
 2. 服务仍只监听本机，由 Codespaces 转发 8092 端口，不改端口的默认可见范围（只有创建者能打开）。
-   启动脚本把转发地址写入 `DATAMIND_PUBLIC_ORIGIN`，跨站校验的规则不变，也不信任 `X-Forwarded-*`。
+   启动脚本把转发地址写入 `DATAMIND_PUBLIC_ORIGIN`，跨站校验的规则不变。
+   实测转发会把 `Host` 和 `Origin` 改写成 `http://localhost:8092`，并带上 `X-Forwarded-Proto: https`；Gunicorn 默认采信本机发来的
+   这个头，提问因此被拒。只在这个环境里用 `FORWARDED_ALLOW_IPS` 关闭采信，其他部署方式不变。
 3. 新增“接自己的数据库遇到问题”表单，询问数据来源和卡住的步骤，提醒不要粘贴密码和真实数据。
    README、接库指南和工作台侧栏底部链接到它。
 4. 工作台里的入口是普通链接，地址只含表单名，不附带版本、库名或问题内容。
