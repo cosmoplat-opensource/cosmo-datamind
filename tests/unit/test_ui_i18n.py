@@ -19,12 +19,14 @@ CASES = ["action_center_filters_and_prompts_in_both_languages",
          "apply_translates_marked_text_and_attributes", "placeholders_are_filled_and_missing_keys_are_visible",
          "without_a_browser_the_module_loads_in_chinese",
          "evidence_card_uses_the_current_language_and_preserves_data",
-         "agent_studio_uses_the_current_language_and_preserves_data"]
+         "agent_studio_uses_the_current_language_and_preserves_data",
+         "catalog_uses_the_current_language_and_preserves_selection"]
 # 首页与问数页的脚本:其中 tx('...') 用到的 key 必须两种语言都有
 SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
-           UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js"]
+           UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js",
+           UI / "modules/catalog.js"]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 

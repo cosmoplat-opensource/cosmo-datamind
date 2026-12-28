@@ -258,12 +258,12 @@ a{color:var(--acc)}
   <div class="grid2"><div class="card"><h3 id="home_trend_title" data-i18n="home.trend">指标趋势</h3><div id="c_trend" class="chart"></div></div>
   <div class="card"><h3 id="home_prod_title" data-i18n="home.trend">指标趋势</h3><div id="c_prod" class="chart"></div></div></div></div>
 
- <div class="page" id="p_catalog"><h2>数据目录</h2>
-  <div class="row" style="margin-bottom:10px"><input id="cat_q" placeholder="搜索表名 / 中文注释…" style="width:300px" oninput="catRender()">
+ <div class="page" id="p_catalog"><h2 data-i18n="catalog.title">数据目录</h2>
+  <div class="row" style="margin-bottom:10px"><input id="cat_q" data-i18n-placeholder="catalog.search" placeholder="搜索表名 / 中文注释…" style="width:300px" oninput="catRender()">
    <span id="cat_tags"></span></div>
   <div class="grid2" style="grid-template-columns:360px minmax(0,1fr)">
    <div class="card scroll" id="tbl_list"></div>
-   <div><div class="card" id="tbl_cols"><h3>选择数据表查看字段和数据预览</h3></div>
+   <div><div class="card" id="tbl_cols"><h3 data-i18n="catalog.select_table">选择数据表查看字段和数据预览</h3></div>
       <div class="card scroll" id="tbl_prev"></div></div></div></div>
 
  <div class="page" id="p_conn"><h2>数据连接 <span class="muted">配置数据源 · 连接原始数据库</span></h2>
@@ -2376,7 +2376,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.agentstudio)asRefreshLang();if(loaded.actioncenter)acCenter();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.actioncenter)acCenter();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>
