@@ -17,6 +17,8 @@
 
 ![Asked for 2025 sales and gross margin by product line, DataMind first asks which margin definition and which orders to count, then shows one row per product line and the SQL it ran](docs/img/clarify-demo-en.gif)
 
+**Try it without a model key**: [open the sample workbench in your browser](https://codespaces.new/cosmoplat-opensource/cosmo-datamind?quickstart=1&devcontainer_path=.devcontainer%2Fen%2Fdevcontainer.json) (needs a GitHub account) · [start it with one Docker command](#docker) · [try it in Claude Code or Cursor](#in-your-ai-agent-mcp)
+
 COSMO DataMind is an open-source workbench for modelling industrial data as an ontology and asking questions about it. You map business objects such as orders, products and production lines to source tables and columns, and record how they relate and how each metric is calculated. When someone asks a question, the answer shows the result, the SQL that ran and the tables it read, so the numbers can be rechecked.
 
 It comes as a web app, a Docker image, and an MCP server for agents such as Claude Code, Cursor and VS Code. The repository ships a synthetic manufacturing database with 108 tables, so you can try it without a model key.
