@@ -17,6 +17,8 @@
 
 ![问“2025 年各产品线的销售额和毛利率”，系统先追问用哪种毛利率、统计哪些订单，确认后给出各产品线的结果和执行的 SQL](docs/img/clarify-demo.gif)
 
+**先试一下，不需要模型密钥**：[在浏览器里打开示例工作台](https://codespaces.new/cosmoplat-opensource/cosmo-datamind?quickstart=1)（需要 GitHub 账号） · [用 Docker 一条命令启动](#docker) · [在 Claude Code、Cursor 里试用](#在智能体里用mcp)
+
 COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。先把订单、产品、产线等业务对象映射到源表和字段，登记对象之间的关系和每个指标的算法；之后业务人员用中文提问，答案里同时给出查询结果、实际执行的 SQL 和用到的数据表，数字可以复算。
 
 提供网页工作台、Docker 镜像，以及供 Claude Code、Cursor、VS Code 等智能体调用的 MCP 服务。仓库自带 108 张表的合成制造数据库，不配置模型密钥也能试用。
