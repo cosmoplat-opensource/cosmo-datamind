@@ -126,6 +126,14 @@ Under Applications > QA evaluation you can compare three settings of the context
 
 The fixed query test has 8 questions, 4 of which also exclude returned orders. By the rule set for each question, all 8 answers are acceptable. Under the stricter comparison, 5 are identical to the reference. By source tables, filters and similar items, the data scope of 4 agrees with the reference query. These numbers verify the scoring program. No online model was called.
 
+## Answer quality
+
+Applications > Answer quality shows recent questions for the current database by day: how many were answered, partly answered, not answered, waiting for a definition or failed, why questions went unanswered, how long they took, and how many answers were reported as wrong. The figures come from the run records, so they survive a restart. Run records contain no question text and no SQL.
+
+The same page lists words the ontology does not know. When a question goes unanswered, common words and names already in the ontology are removed and the remaining words are saved. A word is listed after it has been seen twice. Choose the object it refers to, enter who is confirming it, and click "Save as alias". The next question that uses the word will find the object. The change goes into the edit history of the ontology and can be undone. Chinese words may be cut in the wrong place, so read them before saving. For a word that does not refer to an object, click "Do not show again".
+
+Only the words are saved, never the whole question. To turn this off, set the environment variable `DATAMIND_QA_TERMS` to `0`.
+
 ## Terms and scope
 
 - DataMind registers key fields that need one identifier, definition and review as critical data elements (CDEs). A business term gives the business area and meaning of a concept. The technical rule records the source table, column, unit, calculation and conditions. Microsoft Purview uses the same term, see [critical data elements and terms in the Purview unified catalog](https://learn.microsoft.com/en-us/purview/unified-catalog).

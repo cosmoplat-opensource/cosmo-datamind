@@ -6716,6 +6716,24 @@
         "tests/unit/test_eval_refusal.py::test_own_question_file_replaces_the_generated_questions",
         "tests/unit/test_verify_build_qa.py::test_questions_without_data_are_right_only_when_refused"
       ]
+    },
+    {
+      "id": "QA-HEALTH-01",
+      "decision": "DR-242",
+      "status": "implemented",
+      "criterion": "问数质量页按天汇总当前数据源的回答状态、未答成的原因、耗时和反馈，重启后不丢失；未答成的提问里本体没有的词只存词不存问题，由人确认后才登记为别名",
+      "tests": [
+        "tests/unit/test_qa_health.py::test_only_words_missing_from_the_ontology_are_picked",
+        "tests/unit/test_qa_health.py::test_terms_are_counted_per_graph_and_source_and_trimmed",
+        "tests/unit/test_qa_health.py::test_summary_reads_several_days_and_survives_damaged_lines",
+        "tests/unit/test_qa_health.py::test_an_unanswered_question_is_counted_without_storing_it",
+        "tests/unit/test_qa_health.py::test_answered_questions_and_the_off_switch_leave_no_terms",
+        "tests/unit/test_qa_health.py::test_a_failing_term_store_does_not_break_the_answer",
+        "tests/unit/test_qa_health.py::test_outcome_written_to_the_run_record",
+        "tests/unit/test_qa_health.py::test_period_is_checked",
+        "tests/unit/test_qa_health.py::test_an_alias_is_added_next_to_the_existing_ones",
+        "tests/unit/test_qa_health.py::test_events_go_where_the_summary_reads"
+      ]
     }
   ],
   "planned_requirements": []

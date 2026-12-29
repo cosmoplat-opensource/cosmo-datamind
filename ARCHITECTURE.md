@@ -7,7 +7,7 @@
 | 层次 | 实现 | 职责 |
 | --- | --- | --- |
 | 工作台 | `ui/index.html`、`ui/modules/`、`ui/styles/` | 页面导航、数据源选择、图谱交互和图表展示。业务对象图使用 G6，机器人交互图使用 SVG，问数图表使用 ECharts。 |
-| HTTP 服务 | `server.py`、`bp_*.py`、`asset_lifecycle.py` | Flask 应用和蓝图提供 219 个路由声明。开发环境默认使用 8092 端口，生产入口为 `wsgi.py`。 |
+| HTTP 服务 | `server.py`、`bp_*.py`、`asset_lifecycle.py` | Flask 应用和蓝图提供 222 个路由声明。开发环境默认使用 8092 端口，生产入口为 `wsgi.py`。 |
 | 共享服务 | `runtime_settings.py`、`srv_context.py`、`srv_engine.py`、`srv_actions.py` | 管理工作目录、只读连接、运行时、模型配置和动作参数。 |
 | 业务模块 | 本体构建、问数、数据治理、应用契约及领域模块 | 分别处理关系验证、取数范围、指标口径、字段检查、版本兼容与动作执行条件。 |
 | 存储 | SQLite、工作目录中的版本文件和运行记录 | 源数据通过只读连接访问。治理记录、本体编辑、应用运行状态分别保存，按数据源和版本关联。 |
@@ -111,6 +111,7 @@
 | `concept_profile.py` | 汇总对象的名称、定义、属性、可用关系和指标，支持按别名和关键词检索 | DR-055 |
 | `osi_export.py` | 根据本地保存的 Apache Ossie 模式导出 YAML，在扩展字段中保留状态与证据 | DR-055 |
 | `osi_import.py` | 校验 Apache Ossie 语义模型并转成图谱，关系和指标都是候选，转不了的内容列在 `import_notes` | DR-239 |
+| `bp_qa_health.py` | 汇总近期提问的回答情况，列出本体里没有的说法 | DR-242 |
 | `bp_semantic.py` | 提供概念检索和语义模型导出接口 | DR-055 |
 | `translate_cn.py` | 使用离线词典匹配中文术语 | — |
 | `action_ontology.py` | 将已登记的动作类型及其对象、源表绑定写入本体，执行记录另行保存 | DR-015/050 |
