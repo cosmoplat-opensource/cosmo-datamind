@@ -119,11 +119,11 @@ class TestCatalogAndResponsiveBehavior:
 
 class TestNavGrouping:
     def test_every_page_reachable_and_count_stable(self):
-        """重排分组不得丢页:23 个页面入口：保留 master 的 18 项、DR-158 合并的四个领域入口及 DR-210 的智能体工坊。"""
+        """重排分组不得丢页:24 个页面入口：保留 master 的 18 项、DR-158 合并的四个领域入口、DR-210 的智能体工坊及 DR-242 的问数质量。"""
         groups, top = _groups()
         allp = top + [p for _, ps in groups for p in ps]
-        assert len(allp) == 23, f"页面数 {len(allp)} ≠ 23"
-        assert {"library", "jobs", "robotics-task", "robotics-view", "agentstudio"} <= set(allp)
+        assert len(allp) == 24, f"页面数 {len(allp)} ≠ 24"
+        assert {"library", "jobs", "robotics-task", "robotics-view", "agentstudio", "qahealth"} <= set(allp)
         assert not {"layers", "apis", "sysadmin", "agents", "assistant", "skills", "rules"} & set(allp)
         assert len(set(allp)) == len(allp), "存在重复的 data-p"
 
