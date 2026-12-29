@@ -157,6 +157,20 @@ An option with `"default": true` is used without asking when the question does n
 
 To find devices that are known not to be running, set `status != "运行"` (running). A value of "维护" (maintenance) matches. If the status is not provided, is `NULL` or is an empty string, an ordinary comparison does not fire. To find missing values, add a separate `missing` condition. Zero and boolean false both count as provided values. If a table lacks a column that the rule refers to, check the column mapping first.
 
+## Import a semantic model from another tool
+
+`osi_import.py` reads an [Apache Ossie](https://github.com/apache/ossie) semantic model and turns it into a DataMind graph file. Run it in the source directory. Its messages are in Chinese.
+
+```bash
+python osi_import.py model.json -o graph.json
+```
+
+Datasets become objects and fields become attributes. Relationships and metrics that aggregate one table are imported as candidates. Even if the file says that something is verified or confirmed, it has to be checked again on your database. Retired metrics and rejected relations keep that status.
+
+If the file does not follow the Ossie format, repeats a name or refers to a dataset that does not exist, the command lists every error and writes no graph. Calculated fields, metrics across tables and primary keys with several columns have no counterpart. They are listed in the command output and in `import_notes` in the graph.
+
+The input can be JSON or YAML exported by DataMind. Convert YAML from other tools to JSON first. When a DataMind export is imported again, objects, attributes, join keys and metric rules stay the same. There is no import page in the UI yet.
+
 ## Check exports and validation results
 
 | Item | Where to read it | How to check it |
