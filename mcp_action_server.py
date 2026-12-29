@@ -251,6 +251,8 @@ TOOLS = [
                 "action_id": {"type": "string", "description": _text("动作类型 id(见 list_actions)", "Action type ID from list_actions.")},
                 "params": {"type": "object", "description": _text("动作参数,键名须与该动作的参数 schema 一致", "Parameters matching the action schema.")},
                 "operator": {"type": "string", "description": _text("发起人(姓名或工号,必填,入审计)", "Required name or employee ID for the audit log.")},
+                "objects": {"type": "array", "maxItems": 50, "items": {"type": "object"},
+                            "description": _text("动作针对的对象,每个给出绑定表的主键,如 {\"order_id\": 12}。动作有前置条件(见 list_actions)时必填;服务端按当前数据核对状态,不满足时不会发起。", "Objects to act on, each given by the primary key of the bound table, such as {\"order_id\": 12}. Required when the action has conditions (see list_actions). The server checks their current state and refuses if a condition is not met.")},
             },
             "required": ["action_id", "params", "operator"],
             "additionalProperties": False,
@@ -372,6 +374,10 @@ def call_tool(name, args, http=None):
                 _text('高风险,须人审批', 'high risk, human approval required') if t.get('risk')=='high' else _text('低风险,直接登记', 'low risk, recorded directly'),
                 ps,
                 t.get('desc','')))
+            if t.get("preconditions"):
+                out.append(_text("  对象须满足:{}。发起时在 objects 里给出 {} 的主键", "  Conditions: {}. Give the primary keys of {} in objects.").format(
+                    "; ".join(" ".join([c["col"], c["op"], json.dumps(c["value"], ensure_ascii=False) if "value" in c else ""]).strip()
+                              for c in t["preconditions"]), t.get("object_table")))
         return "\n".join(out), False
     if name == "invoke_action":
         action_id = str(args.get("action_id") or "").strip()
@@ -383,6 +389,8 @@ def call_tool(name, args, http=None):
             return _text("动作 params 必须为 JSON 对象", "Action params must be a JSON object"), True
         payload = {"action_id": action_id, "params": params,
                    "operator": operator}
+        if args.get("objects") is not None:
+            payload["objects"] = args["objects"]
         d, err = req("POST", "/api/action/invoke", payload)
         if err: return _text("发起失败:{}", "Submission failed: {}").format(err), True
         o = _outcome(d)

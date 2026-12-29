@@ -6734,6 +6734,30 @@
         "tests/unit/test_qa_health.py::test_an_alias_is_added_next_to_the_existing_ones",
         "tests/unit/test_qa_health.py::test_events_go_where_the_summary_reads"
       ]
+    },
+    {
+      "id": "RESULT-ACTION-01",
+      "decision": "DR-243",
+      "status": "implemented",
+      "criterion": "带有主键的问数结果可以选中对象发起动作；发起和批准时按数据库当前内容核对前置条件，不满足则拒绝；试运行不写记录也不调用执行器",
+      "tests": [
+        "tests/unit/test_action_objects.py::test_which_results_carry_an_object_key",
+        "tests/unit/test_action_objects.py::test_conditions",
+        "tests/unit/test_action_objects.py::test_invalid_conditions",
+        "tests/unit/test_action_objects.py::test_conditions_are_normalised",
+        "tests/unit/test_action_objects.py::test_invalid_objects",
+        "tests/unit/test_action_objects.py::test_objects_keep_only_the_key_and_drop_repeats",
+        "tests/unit/test_action_objects.py::test_problem_lists_at_most_five_objects",
+        "tests/unit/test_action_objects.py::test_only_objects_in_the_required_state_can_be_acted_on",
+        "tests/unit/test_action_objects.py::test_trying_an_action_writes_nothing",
+        "tests/unit/test_action_objects.py::test_state_is_checked_again_before_approval",
+        "tests/unit/test_action_objects.py::test_the_executor_receives_the_objects",
+        "tests/unit/test_action_objects.py::test_actions_offered_for_a_result",
+        "tests/unit/test_action_objects.py::test_conditions_need_a_table_with_a_key_and_changes_are_signed",
+        "tests/unit/test_action_objects.py::test_objects_cannot_be_named_without_a_bound_table",
+        "tests/unit/test_action_objects.py::test_reading_defaults_to_nothing",
+        "tests/unit/test_action_objects.py::test_agents_see_the_conditions_and_pass_the_objects"
+      ]
     }
   ],
   "planned_requirements": []
