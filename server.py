@@ -67,6 +67,7 @@ import text_numbers  # DR-224:存成文本的数值
 import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结果逐个核对过滤条件、最接近的名称
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
+import source_query   # DR-244:到源库全表上核对和查询
 import fanout_proof
 import join_facts
 import sql_identifiers
@@ -1934,12 +1935,61 @@ def _checked_partial_tables(queries, path=None):
         return None
 
 
+def _full_table_source(path):
+    """这个抽样库是否允许到源库全表上查询(DR-244)→ 源库连接的登记,不允许或不支持时返回 None。"""
+    local = next((c for c in _load_conns() if c.get("kind") == "sqlite" and c.get("path")
+                  and os.path.realpath(c["path"]) == os.path.realpath(path)), None)
+    if not local or not local.get("full_table"):
+        return None
+    return _single_postgres(local)
+
+
+def _single_postgres(local):
+    """抽样库只来自一个 PostgreSQL 连接时返回该连接。"""
+    ids = local.get("sampled_from") or []
+    source = _find_conn(ids[0]) if len(ids) == 1 else None
+    return source if source and _ext_kind(source) == "postgres" else None
+
+
+@contextmanager
+def _source_reader(conn):
+    con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
+    try:
+        yield ext_sample.open_readonly(con, kind="postgres")
+    finally:
+        con.close()
+
+
+def _at_source(sql, data):
+    """用到没有取全的表时,改到源库全表上执行同一条查询 → (结果, 步骤或 None)。做不到时原样返回本地结果。"""
+    path = _qa_db()
+    conn = _full_table_source(path)
+    if not conn or data.get("cleaning") or not _checked_partial_tables([sql], path):
+        return data, None
+    try:
+        with _source_reader(conn) as reader:
+            out = source_query.run(reader, sql, source_query.readable(lambda: ro_connect(path)), data["columns"])
+    except source_query.NotPortable:
+        why = "这条查询在两种数据库里的写法不能保证含义相同"
+    except Exception as exc:                                    # noqa: BLE001 —— 源库不可用时仍用本地结果,并照常注明部分数据
+        why = "源库没有执行成功(" + type(exc).__name__ + ")"
+    else:
+        observability.count("qa.source_query", ok=True)
+        return {**{k: v for k, v in data.items() if k not in ("rows", "columns", "truncated", "truncated_cells")}, **out,
+                "source_rows": True}, {"step": "source_query", "ok": True, "info": f"已在源库全表上执行 → {len(out['rows'])} 行"}
+    observability.count("qa.source_query", ok=False)
+    return data, {"step": "source_query", "ok": True, "status": "skipped", "info": "仍用本地数据:" + why}
+
+
 def _answer_coverage(results, card=None, tables=()):
     """答案用到的、没有取全的表;核对不了时返回 None。tables 是不在结果 SQL 里、但作答时读过的表。"""
+    # 已在源库全表上执行过的查询不再受本地取数范围限制(DR-244)
+    full = {str(r.get("sql")) for r in results if isinstance(r, dict) and r.get("sql") and (r.get("data") or {}).get("source_rows")}
     queries = [str(r.get("sql") or json.dumps((r.get("data") or {}).get("rows") or [], ensure_ascii=False, default=str))
                for r in results if isinstance(r, dict)]
     queries += [str(b.get("text") or "") for b in (card or {}).get("basis") or [] if isinstance(b, dict) and b.get("kind") == "sql"]
     queries += [str(t) for t in tables]
+    queries = [text for text in queries if text not in full]
     return _checked_partial_tables(queries) if queries else []
 
 
@@ -7612,6 +7662,11 @@ def _qa_cache_begin(question, history, focus_tables, graph_keys, bypass=False, c
         return key, _QA_CACHE.get(key)
 
 
+def _from_source(results):
+    """有结果来自源库全表:源库随时在变,这样的答案不缓存(DR-244)。"""
+    return any((r.get("data") or {}).get("source_rows") for r in results)
+
+
 def _qa_cache_store(key, response):
     with _QA_CACHE_LOCK:
         if key not in _QA_CACHE and len(_QA_CACHE) >= 200:
@@ -8298,6 +8353,8 @@ def _chat_impl():
                 swapped += [x for x in replaced if x not in swapped]
             for _st in _clean_steps(data):
                 steps.append(_st)
+            data, _st = _at_source(sql, data)
+            if _st: steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, []),
                             **_compiled_from(a, sql)})
     if results:
@@ -8331,7 +8388,7 @@ def _chat_impl():
     resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
     _qa_attach_record(resp, question, gate_keys)
     if degraded: resp["degraded"] = True
-    if results and confirmed and not bypass_cache and not degraded:   # 强制刷新请求既不读缓存，也不回写缓存;降级答案不缓存
+    if results and confirmed and not bypass_cache and not degraded and not _from_source(results):   # 强制刷新请求既不读缓存，也不回写缓存;降级答案不缓存
         _qa_cache_store(cache_key, resp)
     return jsonify(resp)
 
@@ -8517,6 +8574,9 @@ def chat_stream():
                         yield push("filter_probe", False, f"[{idx}] " + " ".join(found)[:400])
                 for _st in _clean_steps(data):
                     yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"])
+                data, _st = _at_source(sql, data)
+                if _st:
+                    yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"], _st.get("status", ""))
                 checks = audit.get(sql, [])
                 note = f"{len(checks)} 条适用规则通过" if checks else "未检查"
                 yield push("data_check", bool(checks), f"[{idx}] 字段质量 · {note}", "" if checks else "skipped")
@@ -8577,7 +8637,7 @@ def chat_stream():
         resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
         _qa_attach_record(resp, question, _gate_keys)
         if degraded: resp["degraded"] = True
-        if results and confirmed and not bypass_cache and not degraded:
+        if results and confirmed and not bypass_cache and not degraded and not _from_source(results):
             _qa_cache_store(cache_key, resp)
         yield {"type": "done", **resp, "cached": False, "elapsed": round(_t.time() - t0, 1), "session": session}
     from flask import Response, stream_with_context
@@ -10046,7 +10106,7 @@ def build_sources():
             ready = bool(table and table in utabs and table.casefold() not in file_tables
                          and bindings[table.casefold()] == 1)
             tabs = int(ready)
-        srcs.append({**_mask_conn(c), "tables": tabs, "ready": ready})   # DSN 里的残留凭据不回显
+        srcs.append({**_mask_conn(c), "tables": tabs, "ready": ready, "can_full_table": bool(_single_postgres(c))})   # DSN 里的残留凭据不回显
     assets = []
     for p in upload_files:
         fn = os.path.basename(p)[8:]
@@ -10344,6 +10404,23 @@ def build_connect_sample():
                            "foreign_keys_unread": total["foreign_keys_unread"]})
                 return
     return Response(stream_with_context(gen()), mimetype="text/event-stream")
+
+@app.post("/api/build/connect/full_table")
+def build_connect_full_table():
+    """开启或关闭「在源库全表上核对和查询」(DR-244)。默认关闭:开启后会给源库增加只读查询。"""
+    body = request.json or {}
+    if not isinstance(body.get("enabled"), bool):
+        return jsonify({"error": "enabled 须为 true 或 false"}), 400
+    with _WRITE_LOCK:
+        conns = _conns_for_write()
+        cur = next((c for c in conns if c.get("id") == body.get("id")), None)
+        if not cur or not _single_postgres(cur):
+            return jsonify({"error": "只有从单个 PostgreSQL 连接抽样得到的数据源可以开启"}), 400
+        cur["full_table"] = body["enabled"]
+        _atomic_json(_BUILD_CONN_F, conns)
+    _QA_CACHE.clear()
+    return jsonify({"ok": True, "enabled": body["enabled"]})
+
 
 @app.post("/api/build/connect/delete")
 def build_connect_del():
@@ -11681,6 +11758,27 @@ def _mark_sample_limited(ir, db):
                     ("子表" if k == "child" else "父表") + v for k, v in sides.items()) + ",须在全量数据上核对后才能认定)"
         n += 1
     return n
+
+
+def _recheck_at_source(ir, db):
+    """因取数不全降为候选的关系,允许时到源库全表核对(DR-244)→ 各结果的条数,没有可核对的返回 None。"""
+    conn = _full_table_source(db)
+    o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
+    pending = []
+    for r in _rels(ir)[0]:
+        ev = r.get("evidence") or {}
+        ends = o2t.get(r.get("source_concept")), o2t.get(r.get("target_concept"))
+        if ev.get("verified_on_sample") and all(ends) and ev.get("child_key") and ev.get("parent_key") \
+                and not (ev.get("condition") or ev.get("scope") or ev.get("value_pattern")):
+            pending.append((r, *ends))
+    if not conn or not pending:
+        return None
+    try:
+        with _source_reader(conn) as reader:
+            return source_query.recheck(reader, source_query.readable(lambda: ro_connect(db)), pending)
+    except Exception as exc:                                    # noqa: BLE001 —— 连不上源库时保持候选
+        app.logger.warning("未能到源库核对关系:%s", type(exc).__name__)
+        return {"verified": 0, "refuted": 0, "failed": len(pending)}
 
 
 def _dedupe_parents(ir):
@@ -13672,6 +13770,9 @@ def build_inquire():
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
             yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端在本地没有取全,证据标为不完整;其中在抽样上成立的转为候选,须由人在源库核对后确认")
+            if (_src := _recheck_at_source(ir, db)):
+                yield push("relation_triage", True, f"源库全表核对 · {_src['verified']} 条恢复为已验证,{_src['refuted']} 条在全表上不成立,"
+                                                    f"{_src['failed']} 条未能核对,后两类保持候选")
         _niso = build_quality.isolate_contradictions(ir)
         if _niso:
             yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
