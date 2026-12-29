@@ -40,7 +40,7 @@ def test_translation(sql, parts):
     "SELECT id FROM up.orders", "SELECT julianday(day) FROM orders", "SELECT CAST(id AS INTEGER) FROM orders", "SELECT id FROM orders WHERE id IS 3",
     "SELECT cust || 'x' FROM orders", "SELECT strftime('%W', day) FROM orders", "SELECT id FROM orders WHERE cust LIKE id",
     "SELECT id FROM orders WHERE cust LIKE 'a\\_b'", "SELECT id FROM orders LIMIT 1 + 1", "SELECT x FROM odd",
-    "SELECT amount FROM orders JOIN customer ON orders.cust = customer.id", "WITH t(a) AS (SELECT id FROM orders) SELECT a FROM t"])
+    "SELECT amount FROM orders JOIN customer ON orders.cust = customer.id", "WITH t(id) AS (SELECT id FROM orders) SELECT id FROM t", "PRAGMA table_info(orders)", "SELECT o.* FROM orders o"])
 def test_anything_that_may_mean_something_else_is_left_alone(sql):
     with pytest.raises(Q.NotPortable):
         Q.to_postgres(sql, TABLES)
@@ -96,6 +96,16 @@ def test_a_database_without_sampling_records_has_no_catalog():
 def test_generated_queries_still_pass_the_read_only_check():
     with pytest.raises(PermissionError):
         pg.PostgresCursor(None).rows("DROP TABLE x")
+    done = []
+
+    class Con:
+        def cursor(self): return self
+        def execute(self, sql, args=None): done.append(sql)
+        def fetchall(self): return [(True,)]
+        def close(self): done.append("close")
+        def rollback(self): done.append("rollback")
+    assert pg.PostgresCursor(Con()).row_filtered(['"t"'])
+    assert done[0].startswith("SET LOCAL statement_timeout") and done[-2:] == ["close", "rollback"]
 
 
 # ── 接到问数与构建 ──
