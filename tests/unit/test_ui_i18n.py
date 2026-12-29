@@ -20,13 +20,15 @@ CASES = ["action_center_filters_and_prompts_in_both_languages",
          "without_a_browser_the_module_loads_in_chinese",
          "evidence_card_uses_the_current_language_and_preserves_data",
          "agent_studio_uses_the_current_language_and_preserves_data",
-         "catalog_uses_the_current_language_and_preserves_selection"]
+         "catalog_uses_the_current_language_and_preserves_selection",
+         "metric_center_uses_the_current_language_and_preserves_data",
+         "result_csv_holds_the_rows_on_the_page_in_both_languages"]
 # 首页与问数页的脚本:其中 tx('...') 用到的 key 必须两种语言都有
 SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
            UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js",
-           UI / "modules/catalog.js"]
+           UI / "modules/catalog.js", UI / "modules/metrics.js"]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 
@@ -63,6 +65,10 @@ def test_every_key_used_in_markup_and_scripts_exists_in_both_languages(dictionar
     # 拼接出来的 key(如 'home.kpi.'+l)单独列出
     used |= {f"home.kpi.{k}" for k in ("tables", "rows", "metrics", "objects", "links")}
     used |= {f"qa.state.{k}" for k in ("answered", "partial", "unanswered", "unconfirmed", "awaiting_choice")}
+    used |= {f"metric.status.{k}" for k in ("certified", "verified", "candidate", "deprecated", "heuristic")}
+    used |= {f"metric.g.check.{k}" for k in ("passed", "failed", "error")}
+    used |= {f"metric.layer.{k}" for k in ("atomic", "derived", "composite")}
+    used |= {f"metric.col.{k}" for k in ("name", "status", "rule", "table", "value", "unit", "desc")}
     assert len(used) > 80
     for lang in ("zh", "en"):
         assert not used - set(dictionaries[lang]), lang

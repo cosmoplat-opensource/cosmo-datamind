@@ -36,6 +36,7 @@ import metric_choice
 import qa_measure
 import question_text
 import sample_locale
+import step_text
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
@@ -7844,6 +7845,8 @@ def chat():
                 observability.count("qa.cleaning_applied")
         results = (data or {}).get("results") if isinstance(data, dict) else None
         run.finish("ok" if results else "empty", results=len(results or []), cached=bool((data or {}).get("cached")))
+        if isinstance(data, dict) and question_text.is_english(str(body.get("q") or "")):
+            resp.set_data(json.dumps(step_text.localized(data), ensure_ascii=False))       # 英文提问:运行日志用英文
         return resp
     except QAContractError as exc:
         run.finish("error", error=exc.code)
@@ -8498,7 +8501,7 @@ def chat_stream():
                     results += 1
                 elif ev.get("type") == "done":
                     results = max(results, len(ev.get("results") or []))
-                yield _sse_event(ev)
+                yield _sse_event(step_text.localized(ev) if question_text.is_english(question) else ev)
             run.finish("error" if error else "ok" if results else "empty", results=results)
         except QAContractError as exc:
             run.finish("error", error=exc.code)
