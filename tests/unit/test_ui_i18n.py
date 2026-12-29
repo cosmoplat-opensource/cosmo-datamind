@@ -125,7 +125,7 @@ def test_the_graph_page_follows_the_language():
     index = (UI / "index.html").read_text(encoding="utf-8")
     page = re.sub(r"<!--.*?-->", "", index[index.index('id="p_graph"'):index.index('id="p_review"')], flags=re.S)
     for tag, text in re.findall(r"<([^<>]+)>([^<>]*)", page):
-        assert not CJK.search(text) or "data-i18n=" in tag, text
+        assert not re.search(r"[一-鿿]", text) or "data-i18n=" in tag, text
         for attr in ("title", "aria-label"):
             assert not re.search(rf'(?<![-\w]){attr}="[^"]*[一-鿿]', tag) or f"data-i18n-{attr}=" in tag, tag
     for start, end in (("async function graphs(pref)", "// 业务分类"), ("function showNodeDetail(n)", "let CHAT_HIST"),
