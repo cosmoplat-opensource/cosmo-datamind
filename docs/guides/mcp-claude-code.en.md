@@ -145,4 +145,4 @@ Errors from DataMind end with a code in square brackets, such as `指标不存�
 
 - `DataMind 服务不可达` (service unreachable): DataMind is not running, or `DATAMIND_URL` is wrong.
 - `未命中任何概念` (no concept matched): try another business term, or pass `graph` to pick an ontology.
-- To use your own database, connect it in DataMind and build an ontology (see [QUICKSTART.md](../../QUICKSTART.md)), or let an agent do it with `start_build` from `mcp_build_server.py`.
+- To use your own database, connect it in DataMind and build an ontology (see [the quick start](../../QUICKSTART.en.md)), or let an agent do it with `start_build` from `mcp_build_server.py`.

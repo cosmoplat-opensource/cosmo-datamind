@@ -2,20 +2,25 @@
    数据来自 /api/ont/review;写操作经 rvmOpen / rvmSubmit(index.html)提交到 /api/ont/apply。 */
 const RV = {data: null, filter: {pending: true, status: '', q: ''}, shown: 50, picked: new Set(), open: new Set(), samples: {}};
 const RV_STATUS = {verified: '已验证', asserted: '人工确认', candidate: '候选', inferred: '推理得出', gap: '证据不足', rejected: '已否决'};
+// 图谱页上的状态名称跟随界面语言;评审页仍用上面的中文
+function rvStatusName(status) {
+  const name = {verified: tx('graph.st.verified'), asserted: tx('graph.st.asserted'), candidate: tx('graph.st.candidate'), inferred: tx('graph.st.inferred'), gap: tx('graph.st.gap'), rejected: tx('graph.st.rejected')};
+  return Object.hasOwn(name, status) ? name[status] : status;
+}
 const RV_PAGE = 50;
 // rvLoad(index.html)的请求序号:连续切换图谱时只采用最后一次请求的结果,晚到的响应丢弃(DR-161)
 let RV_LOAD_SEQ = 0;
 
 // 关系在评审里的键:源->目标,同一对对象有多种关系时带 #角色(DR-114),与后端的 rel: 引用写法一致
 function rvSemanticStatus(status) {
-  const label = {pass:'通过', approved:'已批准', model_supported:'模型支持', fail:'存疑', disputed:'有争议', rejected:'已否决'};
-  if (!Object.hasOwn(label, status)) return '<span class="muted">未评估</span>';
+  const label = {pass: tx('graph.sem.pass'), approved: tx('graph.sem.approved'), model_supported: tx('graph.sem.model'), fail: tx('graph.sem.fail'), disputed: tx('graph.sem.disputed'), rejected: tx('graph.st.rejected')};
+  if (!Object.hasOwn(label, status)) return `<span class="muted">${esc(tx('graph.sem.none'))}</span>`;
   return `<span class="tag ${['fail', 'disputed', 'rejected'].includes(status) ? 'warn' : 'ok'}">${label[status]}</span>`;
 }
 function rvObjectStatus(obj) {
-  if (obj.confirmed) return '<span class="tag ok">人工确认</span>';
-  if (obj.candidate) return '<span class="tag warn">候选</span>';
-  return '<span class="muted">无人工确认记录</span>';
+  if (obj.confirmed) return `<span class="tag ok">${esc(tx('graph.st.asserted'))}</span>`;
+  if (obj.candidate) return `<span class="tag warn">${esc(tx('graph.st.candidate'))}</span>`;
+  return `<span class="muted">${esc(tx('graph.node.unconfirmed'))}</span>`;
 }
 function rvKey(r) { return r.s + '->' + r.t + (r.role ? '#' + r.role : ''); }
 function rvPct(v) { return typeof v === 'number' && isFinite(v) ? (Math.round(v * 10) / 10) + '%' : '-'; }
@@ -29,24 +34,24 @@ function rvVisible() {
 }
 
 function rvRelationDetail(rd, nodes) {
-  const status = `<span class="tag ${rd.status==='verified'?'ok':rd.status==='asserted'?'warn':'evt'}">${esc(RV_STATUS[rd.status]||rd.status)}</span>`;
+  const status = `<span class="tag ${rd.status==='verified'?'ok':rd.status==='asserted'?'warn':'evt'}">${esc(rvStatusName(rd.status))}</span>`;
   const action = rd.evidence_status === 'configured' && nodes.find(n=>n.id===rd.source && n.kind==='action');
   if (action) {
     const target = nodes.find(n=>n.id===rd.target);
     return `<h3 style="padding-right:28px">${esc(action.name||rd.source)}</h3>
-      <div class="step">${status} 注册动作绑定</div>
-      <div class="step">动作标识　<code>${esc(action.action_id||rd.source)}</code></div>
-      <div class="step">关系类型　${esc(rd.verb)}</div>
-      <div class="step">目标对象　${esc(target?.name||rd.target)}（${esc(rd.target)}）</div>
-      <div class="step">绑定依据　动作注册表</div>`;
+      <div class="step">${status} ${esc(tx('graph.rel.action'))}</div>
+      <div class="step">${esc(tx('graph.rel.action_id'))}　<code>${esc(action.action_id||rd.source)}</code></div>
+      <div class="step">${esc(tx('graph.rel.type'))}　${esc(rd.verb)}</div>
+      <div class="step">${esc(tx('graph.rel.target'))}　${esc(target?.name||rd.target)}（${esc(rd.target)}）</div>
+      <div class="step">${esc(tx('graph.rel.basis'))}　${esc(tx('graph.rel.registry'))}</div>`;
   }
   const ov=rd.overlap_pct, ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
   return `<h3 style="padding-right:28px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
-    <div class="step">${status}关系基数 ${esc(rd.card)||'未记录'}</div>
-    <h3 style="margin-top:8px">关系证据</h3>
-    <div class="step">子键 ${esc(rd.child_key)||'-'} → 父键 ${esc(rd.parent_key)||'-'}</div>
-    <div class="step">取值重叠率　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:'<span class=muted>未记录重叠率</span>'}</div>
-    <div class="step">证据来源　${(rd.sources||[]).map(esc).join('、')||'-'}</div>`;
+    <div class="step">${status}${esc(tx('graph.rel.card'))} ${esc(rd.card||tx('graph.rel.unset'))}</div>
+    <h3 style="margin-top:8px">${esc(tx('graph.rel.evidence'))}</h3>
+    <div class="step">${esc(tx('graph.rel.child'))} ${esc(rd.child_key)||'-'} → ${esc(tx('graph.rel.parent'))} ${esc(rd.parent_key)||'-'}</div>
+    <div class="step">${esc(tx('graph.rel.overlap'))}　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:`<span class="muted">${esc(tx('graph.rel.no_overlap'))}</span>`}</div>
+    <div class="step">${esc(tx('graph.rel.sources'))}　${(rd.sources||[]).map(esc).join('、')||'-'}</div>`;
 }
 
 /* 一条关系的评审依据。纯函数:所有来自数据或模型的文本都经 esc。 */

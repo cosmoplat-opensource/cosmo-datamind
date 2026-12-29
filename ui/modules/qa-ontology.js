@@ -102,8 +102,8 @@ function gQaSync(id) {
   const graph = dqGraphMeta(id);
   const ok = !!(graph && graph.queryable);
   button.disabled = !ok;
-  button.textContent = ok ? '基于此本体问数' : '此本体暂无可查询表';
-  button.title = graph ? graph.reason : '正在读取本体的数据表绑定状态';
+  button.textContent = ok ? tx('graph.ask') : tx('graph.ask_none');
+  button.title = !graph ? tx('graph.ask_wait') : ok ? tx('graph.ask_tables', {n: graph.available_table_count, total: graph.bound_table_count}) : graph.reason;
 }
 
 async function dqStartFromOntology(id) {

@@ -471,3 +471,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 源库全表查询
 
 [DR-244 本地没有取全时，到 PostgreSQL 源库全表上查询和核对](decisions/DR-244-full-table-source.md)（proposed；implemented） ／ [SOURCE-FULL-01 验收映射](acceptance.json)。
+
+## 英文快速入门与图谱页
+
+[DR-246 英文快速入门与图谱页](decisions/DR-246-english-quickstart.md)（proposed；implemented） ／ [EN-START-01、UI-I18N-03 验收映射](acceptance.json)。

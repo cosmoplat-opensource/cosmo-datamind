@@ -314,25 +314,25 @@ a{color:var(--acc)}
      <div id="vz_grid" class="vz-grid" style="margin-top:12px"><div class="muted" style="padding:20px;text-align:center">运行取数后点「添加到看板」，可拼装多图看板并保存</div></div></div>
    </div></div></div>
 
- <div class="page" id="p_graph"><h2>本体图谱</h2>
+ <div class="page" id="p_graph"><h2 data-i18n="graph.title">本体图谱</h2>
   <!-- 工具条按「组」排布：组内 white-space:nowrap，组间由 flex-wrap 整体换行。
        约束的是「标签被从中间拆开」这一形态——JSON-LD / RDF/XML / 补定义/反例 都含
        连字符或斜杠，是浏览器的合法断行点，一旦容器压缩就会拆成「JSON-」「LD」两行。
        当前视口(1180~1600px)下未观察到该现象，此处是预防性约束，不改变正常布局。 -->
-  <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><select id="g_sel" aria-label="图谱" style="width:340px"></select>
-   <label>关系<select id="g_layer" onchange="drawGraph($('#g_sel').value)" style="width:120px"><option value="business">业务逻辑</option><option value="annotation">治理标注</option><option value="lineage">加工血缘</option><option value="constraint">规则约束</option></select></label>
+  <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><select id="g_sel" aria-label="图谱" data-i18n-aria-label="graph.select" style="width:340px"></select>
+   <label><span data-i18n="graph.layer">关系</span><select id="g_layer" onchange="drawGraph($('#g_sel').value)" style="width:120px"><option value="business" data-i18n="graph.layer.business">业务逻辑</option><option value="annotation" data-i18n="graph.layer.annotation">治理标注</option><option value="lineage" data-i18n="graph.layer.lineage">加工血缘</option><option value="constraint" data-i18n="graph.layer.constraint">规则约束</option></select></label>
    <span class="muted" id="g_info"></span><span style="flex:1"></span>
    <span id="g_legend"></span>
-   <button id="g_ask" onclick="dqStartFromOntology($('#g_sel').value)" title="以当前本体为语义与数据边界新建深度问数">基于此本体问数</button>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">导出:<button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核">补定义/反例</button></span>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">视图<button class="ghost" onclick="gReadable()">可读</button><button class="ghost" onclick="gFitAll()">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱">－</button></span>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap">布局<select id="g_layout" aria-label="布局" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)" style="width:120px"><option value="dagre">分层</option><option value="force">力导向</option><option value="circular">环形</option><option value="radial">辐射</option></select></span></div>
+   <button id="g_ask" onclick="dqStartFromOntology($('#g_sel').value)" title="以当前本体为语义与数据边界新建深度问数" data-i18n-title="graph.ask_hint" data-i18n="graph.ask">基于此本体问数</button>
+   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><span data-i18n="graph.export">导出:</span><button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核" data-i18n-title="graph.enrich_hint" data-i18n="graph.enrich">补定义/反例</button></span>
+   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><span data-i18n="graph.view">视图</span><button class="ghost" onclick="gReadable()" data-i18n="graph.readable">可读</button><button class="ghost" onclick="gFitAll()" data-i18n="graph.fit_all">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱" data-i18n-aria-label="graph.zoom_in">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱" data-i18n-aria-label="graph.zoom_out">－</button></span>
+   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><span data-i18n="graph.layout">布局</span><select id="g_layout" aria-label="布局" data-i18n-aria-label="graph.layout" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)" style="width:120px"><option value="dagre" data-i18n="graph.layout.dagre">分层</option><option value="force" data-i18n="graph.layout.force">力导向</option><option value="circular" data-i18n="graph.layout.circular">环形</option><option value="radial" data-i18n="graph.layout.radial">辐射</option></select></span></div>
   <div id="g_evidence" hidden></div>
   <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px"></div>
   <div style="position:relative"><div class="card" style="padding:6px"><div id="g_canvas"></div></div>
    <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
   </div>
-  <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
+  <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px" data-i18n="graph.tip">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
 
  <div class="page" id="p_review"><h2>本体评审 <span class="muted">人工确认与数据验证分别记录。可查看评审人及意见，也可撤销操作。</span></h2>
   <div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">图谱 <select id="rv_sel" aria-label="图谱" style="min-width:280px;max-width:440px" onchange="rvLoad()"></select>
@@ -653,7 +653,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=7"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=8"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>
@@ -669,15 +669,15 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/database-scope.js?v=5"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
-<script src="/assets/modules/review.js?v=6"></script>
+<script src="/assets/modules/review.js?v=7"></script>
 <script src="/assets/modules/build-prep.js?v=6"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
-<script src="/assets/modules/qa-ontology.js?v=9"></script>
+<script src="/assets/modules/qa-ontology.js?v=10"></script>
 <script src="/assets/modules/qa-result.js?v=2"></script>
 <script src="/assets/modules/qa-history.js?v=6"></script>
 <script src="/assets/modules/qa-anchor.js?v=12"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
-<script src="/assets/modules/governance-views.js?v=2"></script>
+<script src="/assets/modules/governance-views.js?v=3"></script>
 <script src="/assets/modules/governance-register.js"></script>
 <script src="/assets/modules/governance.js?v=5"></script>
 <script src="/assets/modules/qa-evaluation.js?v=4"></script>
@@ -713,7 +713,7 @@ Object.assign(window,{$,J,esc,jsAttr,cell});
 function toast(msg,ok){document.getElementById('app_toast')?.remove();const t=document.createElement('div');t.id='app_toast';t.setAttribute('role',ok?'status':'alert');t.textContent=msg;t.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:9999;background:'+(ok?'#16a34a':'#1f2740')+';color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;max-width:70vw;box-shadow:0 6px 20px rgba(31,39,64,.22);opacity:0;transition:opacity .2s';document.body.appendChild(t);requestAnimationFrame(()=>t.style.opacity='1');setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),250);},2800);}
 // 六类业务节点的名称和颜色由目录、图例与图谱节点共用。
 const KIND={object:{c:'#314ac1',n:'对象'},event:{c:'#a5470e',n:'事件'},action:{c:'#007061',n:'动作'},asset:{c:'#993379',n:'资产'},role:{c:'#006780',n:'角色'},ice:{c:'#6738a6',n:'信息内容实体'}};
-const KCOL=k=>(KIND[k]||{c:'#5b9dff'}).c, KNM=k=>(KIND[k]||{n:k}).n;
+const KCOL=k=>(KIND[k]||{c:'#5b9dff'}).c, KNM=k=>({object:tx('graph.kind.object'),event:tx('graph.kind.event'),action:tx('graph.kind.action'),asset:tx('graph.kind.asset'),role:tx('graph.kind.role'),ice:tx('graph.kind.ice')})[k]||k;
 // 页面切换 + URL 寻址：每个子页对应 #<page> hash，可直接寻址/前进后退/刷新保持
 // 弹窗挂在 body 上,不随页面隐藏:切页时一并关掉,否则会留在新页面上挡住操作
 function toggleMobileMenu(){const aside=$('#app_sidebar');
@@ -821,30 +821,30 @@ function gFitAll(){if(gChart)gChart.__setView('all');}
 function gZoom(scale){if(!gChart)return;try{gChart.zoomTo(Math.max(.2,Math.min(2.5,gChart.getZoom()*scale)));}catch(_){}}
 // 为缺定义对象提出属加种差定义、正例和反例；生成内容仍需人工复核。
 async function enrichOnt(btn){const k=$('#g_sel').value;if(!k)return;
- const t0=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='补定义中…';}
+ if(btn){btn.disabled=true;btn.textContent=tx('graph.enrich.running');}
  const P=(p)=>appFetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:k})}).then(x=>x.json());
  try{
   const r=await P('/api/ont/enrich');
-  if(r.error)(window.toast||alert)('补定义:'+r.error);
-  if(btn)btn.textContent='正在核对关系映射…';
+  if(r.error)(window.toast||alert)(tx('graph.enrich.error')+r.error);
+  if(btn)btn.textContent=tx('graph.enrich.mapping');
   const g=await P('/api/ont/reground');                 // 顺带把通用「关联」标注具体动词、接地到 BFO
   const parts=[r.note,g.note].filter(Boolean);
-  (window.toast||alert)('IOF 升级:'+(parts.join(' · ')||'完成'));
+  (window.toast||alert)(tx('graph.enrich.done')+(parts.join(' · ')||tx('graph.enrich.ok')));
   drawGraph(k);
- }catch(e){(window.toast||alert)('升级请求失败:'+e);}
- finally{if(btn){btn.disabled=false;btn.textContent=t0||'补定义/反例';}}}
+ }catch(e){(window.toast||alert)(tx('graph.enrich.failed')+e);}
+ finally{if(btn){btn.disabled=false;btn.textContent=tx('graph.enrich');}}}
 async function promoteMaturity(key,oid,mat){            // 成熟度人审:candidate/Provisional → Released 等
  try{const r=await appFetch('/api/ont/maturity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:key,object:oid,maturity:mat})}).then(x=>x.json());
   if(r.error){(window.toast||alert)(r.error);return;}
-  toast('成熟度已改为「'+(MAT_CN[r.maturity]||r.maturity)+'」',true);
+  toast(tx('graph.mat.changed',{name:matName(r.maturity)}),true);
   const n=GRAPH_CUR.nodes.find(x=>x.id===oid);if(n){n.maturity=mat;showNodeDetail(n);}
- }catch(e){(window.toast||alert)('更新失败:'+e);}}
+ }catch(e){(window.toast||alert)(tx('graph.mat.failed')+e);}}
 // 图谱下拉统一分组渲染：精选/场景样例/构建历史 三组 optgroup(全站三个选择器共用，消散乱堆叠)
-const _GCAT=[['curated','精选本体'],['scenario','场景样例'],['built','构建历史']];
+const _GCAT=()=>[['curated',tx('graph.group.curated')],['scenario',tx('graph.group.scenario')],['built',tx('graph.group.built')]];
 function graphOptions(gs,label){
- return _GCAT.map(([cat,gl])=>{const items=gs.filter(g=>(g.cat||'curated')===cat);
+ return _GCAT().map(([cat,gl])=>{const items=gs.filter(g=>(g.cat||'curated')===cat);
   if(!items.length)return '';
-  return `<optgroup label="${gl}">`+items.map(g=>`<option value="${esc(g.id)}">${esc(label(g))}</option>`).join('')+`</optgroup>`;}).join('');
+  return `<optgroup label="${esc(gl)}">`+items.map(g=>`<option value="${esc(g.id)}">${esc(label(g))}</option>`).join('')+`</optgroup>`;}).join('');
 }
 let G_DELETED_SELECTION=false, G_LIST_SEQ=0;
 function clearGraphSelection(message,info=''){
@@ -867,17 +867,17 @@ window.addEventListener('ontology-lifecycle-changed',e=>{
  const keys=e.detail.legacy_keys||[];
  if(keys.includes($('#g_sel')?.value)){
   ++G_LIST_SEQ;  // 删除前发出的列表请求不再更新当前选择。
-  clearGraphSelection('当前本体已移到回收站，请重新选择本体。');
+  clearGraphSelection(tx('graph.deleted'));
  }
  if(keys.includes(BC.base))bcIterClear();
 });
 async function graphs(pref){const seq=++G_LIST_SEQ;const got=await JL('/api/graphs');const gs=got||[];
  if(seq!==G_LIST_SEQ)return;            // 只认最后一次调用:重访重取与「在本体图谱中查看」先后返回不定
  if(got)DQ_GRAPHS=gs;                   // 请求失败时保留原来的列表,不用空列表顶替
- $('#g_sel').innerHTML=graphOptions(gs,g=>`${g.name}(${g.nodes}节点/${g.edges}关系)`);
+ $('#g_sel').innerHTML=graphOptions(gs,g=>tx('graph.option',{name:g.name,nodes:g.nodes,edges:g.edges}));
  $('#g_sel').onchange=()=>{G_DELETED_SELECTION=false;const k=$('#g_sel').value;gQaSync(k);drawGraph(k);};
  if(pref&&!gs.some(g=>g.id===pref)){
-  clearGraphSelection('所选本体当前不可用。','当前数据库中没有该本体，请切换数据库或重新选择本体。');
+  clearGraphSelection(tx('graph.unavailable'),tx('graph.unavailable_hint'));
   return;
  }
  if(G_DELETED_SELECTION&&!pref){$('#g_sel').value='';gQaSync(null);return;}
@@ -898,52 +898,51 @@ let GRAPH_CUR={key:'demo',nodes:[],edges:[]};
 let GRAPH_HL=null;      // 本次问数的候选对象和结果 SQL 引用的表
 let graphDrawSequence=0, graphDetailSequence=0;
 async function drawGraph(k){const seq=++graphDrawSequence;++graphDetailSequence;$('#g_detail').style.display='none';const g=await J('/api/graph/'+k);if(G_DELETED_SELECTION||seq!==graphDrawSequence)return;
- if(g.error||!Array.isArray(g.nodes)){$('#g_info').textContent=g.error||'图谱加载失败';return;}
+ if(g.error||!Array.isArray(g.nodes)){$('#g_info').textContent=g.error||tx('graph.load_failed');return;}
  const business=gvGraphLayer(g);
  appGraphInitialLayout(g);
  GRAPH_CUR={key:k,nodes:g.nodes,edges:g.edges};
- $('#g_info').textContent=`${g.nodes.length} 节点 · ${g.edges.length} 关系`;
+ $('#g_info').textContent=tx('graph.count',{nodes:g.nodes.length,edges:g.edges.length});
  // 元数据覆盖率仅用于定位待补项，不代表本体完备性。
  if(business)J('/api/ont/completeness/'+k).then(cp=>{if(seq===graphDrawSequence&&cp&&cp.score!=null&&GRAPH_CUR.key===k){const c=cp.score>=70?'#16a34a':cp.score>=40?'#d97706':'#b91c1c';
-  $('#g_info').innerHTML=`${g.nodes.length} 节点 · ${g.edges.length} 关系 · <span title="元数据覆盖：定义${cp.objects.withDefinition}/${cp.objects.total}、反例${cp.objects.withCounterExample}、标准关系映射${cp.relations.grounded}/${cp.relations.total}；不代表本体完备性" style="color:${c};font-weight:600">元数据覆盖 ${cp.score}%</span>`;}}).catch(()=>{});
+  $('#g_info').innerHTML=`${esc(tx('graph.count',{nodes:g.nodes.length,edges:g.edges.length}))} · <span title="${esc(tx('graph.coverage_hint',{d:cp.objects.withDefinition,o:cp.objects.total,x:cp.objects.withCounterExample,m:cp.relations.grounded,r:cp.relations.total}))}" style="color:${c};font-weight:600">${esc(tx('graph.coverage',{n:cp.score}))}</span>`;}}).catch(()=>{});
  const kset=[...new Set(g.nodes.map(n=>n.kind))].filter(x=>x);
  // 图例:对象类型(色块)+ 图中出现的关系状态(线型与颜色,附文字,不只靠颜色区分)
  const sset=[...new Set(g.edges.map(e=>e.status))].filter(x=>EST[x]);
  $('#g_legend').innerHTML=kset.map(x=>`<span class="tag" style="background:${KCOL(x)}22;color:${KCOL(x)}">${esc(KNM(x))}</span>`).join('')
-  +sset.map(x=>`<span class="muted" style="font-size:12px;margin-left:8px;white-space:nowrap"><svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><line x1="1" y1="4" x2="25" y2="4" stroke="${EST[x].c}" stroke-width="2"${EST[x].d?` stroke-dasharray="${EST[x].d.join(' ')}"`:''}/></svg> ${EST[x].n}</span>`).join('');
+  +sset.map(x=>`<span class="muted" style="font-size:12px;margin-left:8px;white-space:nowrap"><svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><line x1="1" y1="4" x2="25" y2="4" stroke="${EST[x].c}" stroke-width="2"${EST[x].d?` stroke-dasharray="${EST[x].d.join(' ')}"`:''}/></svg> ${esc(rvStatusName(x))}</span>`).join('');
  if(gChart){try{gChart.destroy();}catch(_){}gChart=null;}
  $('#g_canvas').textContent='';
  const hl=(business&&GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
  const hb=$('#g_hlbar');
  if(hl&&hb){const inG=g.nodes.filter(x=>hl.set.has(x.id)).length;
   const matched=g.nodes.filter(x=>gNodeUsed(x,hl)).length;
-  const evidence=hl.known?`。图中 <b>${matched}</b> 个对应 SQL 使用的表`
-   :hl.complete?`。取数记录不完整，已识别出 <b>${matched}</b> 个关联对象`:'。等待查询结果';
+  const evidence=hl.known?tx('graph.hl.used',{n:matched})
+   :hl.complete?tx('graph.hl.partial',{n:matched}):tx('graph.hl.waiting');
   hb.style.display='block';
-  hb.innerHTML=`<b style="color:#3046cf">本次查询</b>　图中共 ${g.nodes.length} 个对象类型，候选对象类型 <b>${inG}</b> 个`
-   +evidence+(matched?'（浅黄色、粗边框）':'')
-   +`　<a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">清除高亮</a>`;
-  if(inG===0)toast('当前图谱不含本次查询的候选对象',false);}
+  hb.innerHTML=`<b style="color:#3046cf">${esc(tx('graph.hl.title'))}</b>　${esc(tx('graph.hl.count',{total:g.nodes.length,n:inG})+evidence+(matched?tx('graph.hl.style'):''))}`
+   +`　<a href="#" onclick="GRAPH_HL=null;drawGraph(${jsAttr(k)});return false">${esc(tx('graph.hl.clear'))}</a>`;
+  if(inG===0)toast(tx('graph.hl.none'),false);}
  else if(hb)hb.style.display='none';
  gChart=g6render('g_canvas',g,($('#g_layout')&&$('#g_layout').value)||'dagre',{onNode:showNodeDetail,onEdge:showEdgeDetail,hl:hl});}
 async function showEdgeDetail(e){
  const seq=++graphDetailSequence;
  if(e.relation_kind&&e.relation_kind!=='business')return gvGraphDetail(e);
  const k=GRAPH_CUR.key,det=$('#g_detail'),params=new URLSearchParams({s:e.s,t:e.t,role:e.role||''});
- det.style.display='block';det.scrollTop=0;det.textContent='正在读取关系证据…';
- const rd=await J('/api/ont/relation/'+encodeURIComponent(k)+'?'+params).catch(()=>({error:'无法读取关系证据，请刷新图谱。'}));
+ det.style.display='block';det.scrollTop=0;det.textContent=tx('graph.edge.loading');
+ const rd=await J('/api/ont/relation/'+encodeURIComponent(k)+'?'+params).catch(()=>({error:tx('graph.edge.failed')}));
  if(seq!==graphDetailSequence||k!==GRAPH_CUR.key)return;
  if(rd.error){det.textContent=rd.error;return;}
  const target=rvKey(e),semantic=rd.semantic_status||rd.semantic;
- det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="关闭">✕</span>
+ det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="${esc(tx('graph.close'))}">✕</span>
   ${rvRelationDetail(rd,GRAPH_CUR.nodes)}
-  ${rd.note?`<div class="step">说明　${esc(rd.note)}</div>`:''}${rd.grounding_status==='mapped'?`<div class="step" title="已通过官方关系 IRI 与定义域/值域检查">BFO/IOF 映射　<code>${esc(rd.founded_relation)}</code> <span class="muted">${esc(rd.grounding_iri||'')}${rd.temporal?' · '+esc(rd.temporal):''}</span></div>`:`<div class="step">BFO/IOF 映射　<span class="tag warn">未映射</span> <span class="muted">${esc(rd.grounding_reason||'现有信息不足以确定标准关系')}</span></div>`}${semantic&&semantic!=='skipped'?`<div class="step">语义复核 ${rvSemanticStatus(semantic)}</div>`:''}
-  ${rd.usable===false&&rd.evidence_status!=='configured'?'<div class="step">当前关系不能作为业务连接依据。</div>':''}
-  <div class="step" style="margin-top:8px;border-top:1px solid #EEF1F6;padding-top:8px">人工复核
-   <button class="ghost" onclick="gEdgeOp('confirm_relation',${jsAttr(target)})">确认业务关系</button>
-   <button class="ghost" onclick="gEdgeOp('reject_relation',${jsAttr(target)})">否决</button>
-   <button class="ghost" onclick="gEdgeOp('verb',${jsAttr(target)},${jsAttr(rd.verb||'')})">修改动词</button>
-   <a href="#" style="margin-left:6px" onclick="event.preventDefault();goReview(GRAPH_CUR.key)">评审队列 ↗</a></div>`;}
+  ${rd.note?`<div class="step">${esc(tx('graph.edge.note'))}　${esc(rd.note)}</div>`:''}${rd.grounding_status==='mapped'?`<div class="step" title="${esc(tx('graph.edge.mapped_hint'))}">${esc(tx('graph.edge.mapping'))}　<code>${esc(rd.founded_relation)}</code> <span class="muted">${esc(rd.grounding_iri||'')}${rd.temporal?' · '+esc(rd.temporal):''}</span></div>`:`<div class="step">${esc(tx('graph.edge.mapping'))}　<span class="tag warn">${esc(tx('graph.edge.unmapped'))}</span> <span class="muted">${esc(rd.grounding_reason||tx('graph.edge.unmapped_why'))}</span></div>`}${semantic&&semantic!=='skipped'?`<div class="step">${esc(tx('graph.edge.semantic'))} ${rvSemanticStatus(semantic)}</div>`:''}
+  ${rd.usable===false&&rd.evidence_status!=='configured'?`<div class="step">${esc(tx('graph.edge.unusable'))}</div>`:''}
+  <div class="step" style="margin-top:8px;border-top:1px solid #EEF1F6;padding-top:8px">${esc(tx('graph.edge.review'))}
+   <button class="ghost" onclick="gEdgeOp('confirm_relation',${jsAttr(target)})">${esc(tx('graph.edge.confirm'))}</button>
+   <button class="ghost" onclick="gEdgeOp('reject_relation',${jsAttr(target)})">${esc(tx('graph.edge.reject'))}</button>
+   <button class="ghost" onclick="gEdgeOp('verb',${jsAttr(target)},${jsAttr(rd.verb||'')})">${esc(tx('graph.edge.verb'))}</button>
+   <a href="#" style="margin-left:6px" onclick="event.preventDefault();goReview(GRAPH_CUR.key)">${esc(tx('graph.edge.queue'))} ↗</a></div>`;}
 function gEdgeOp(op,key,verb){rvmOpen(op,'rel:'+key,'关系 '+key,verb==null?{}:{verb},true);}
 // ── 本体评审(人机协同)：机器提议 → 人逐条裁决；通过→asserted / 否决→剔除；白名单op可撤销 ──
 let RV_KEY=null;
@@ -1402,44 +1401,44 @@ function acApprove(id,decision){ACM={mode:'approve',id,decision};$('#acm_oplabel
  $('#ac_modal').style.display='flex';}
 function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.governance)return gvGraphDetail(n);const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
  const det=$('#g_detail');det.style.display='block';det.scrollTop=0;
- det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="关闭">✕</span>
-  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${esc(KNM(n.kind))} · 字段 ${n.fields||0} ${rvObjectStatus(n)}</div>
-  <div id="gd_desc" class="step" style="background:#F7F9FF;border-radius:6px;padding:8px 10px;border-bottom:0">说明加载中…</div>
+ det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="${esc(tx('graph.close'))}">✕</span>
+  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${esc(KNM(n.kind))} · ${esc(tx('graph.node.fields',{n:n.fields||0}))} ${rvObjectStatus(n)}</div>
+  <div id="gd_desc" class="step" style="background:#F7F9FF;border-radius:6px;padding:8px 10px;border-bottom:0">${esc(tx('graph.node.loading'))}</div>
   <div id="gd_iof"></div>${govNode(n)}
-  <h3 style="margin-top:10px" class="gd-h">绑定表(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">查数据↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">业务${esc(KNM(n.kind))}节点 · 由流程/规则定义，不直接绑定数据表</div>`:'<div class="muted">无绑定表(纯概念节点)</div>'))+
-  `<div id="gd_acts"></div><h3 style="margin-top:10px" class="gd-h">业务指标 <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">加载中…</div></div>
-  <h3 style="margin-top:10px" class="gd-h">关系(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)}${r.role?' · '+esc(r.role):''} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc((EST[r.status]||{}).n||r.status)}</span></div>`).join('')||'<div class="muted">无</div>')+
-  `<h3 style="margin-top:10px" class="gd-h">字段/属性 <span class="muted" id="gd_attr_n"></span></h3><div id="gd_attrs"><div class="muted">加载中…</div></div>
-  <div style="margin-top:10px"><button class="ghost" onclick="objDetail(${esc(JSON.stringify(GRAPH_CUR.key))},${esc(JSON.stringify(n.id))})">完整证据/来源↗</button></div>`;
+  <h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.tables'))}(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">${esc(tx('graph.node.browse'))}↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">${esc(tx('graph.node.by_rule',{kind:KNM(n.kind)}))}</div>`:`<div class="muted">${esc(tx('graph.node.no_table'))}</div>`))+
+  `<div id="gd_acts"></div><h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.metrics'))} <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">${esc(tx('graph.loading'))}</div></div>
+  <h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.relations'))}(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)}${r.role?' · '+esc(r.role):''} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc(rvStatusName(r.status))}</span></div>`).join('')||`<div class="muted">${esc(tx('graph.none'))}</div>`)+
+  `<h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.columns'))} <span class="muted" id="gd_attr_n"></span></h3><div id="gd_attrs"><div class="muted">${esc(tx('graph.loading'))}</div></div>
+  <div style="margin-top:10px"><button class="ghost" onclick="objDetail(${esc(JSON.stringify(GRAPH_CUR.key))},${esc(JSON.stringify(n.id))})">${esc(tx('graph.node.evidence'))}↗</button></div>`;
  // 异步取对象详情：说明/描述、业务指标(编码+描述+类型)、字段(列名/中文/类型)
  J('/api/ont/object/'+encodeURIComponent(GRAPH_CUR.key)+'/'+encodeURIComponent(n.id)).then(d=>{
   if(seq!==graphDetailSequence||det.style.display==='none')return;
-  const dsc=$('#gd_desc');if(dsc)dsc.textContent=d.summary||d.description||'暂未提供说明';
+  const dsc=$('#gd_desc');if(dsc)dsc.textContent=d.summary||d.description||tx('graph.node.no_desc');
   const iof=$('#gd_iof');if(iof){                       // IOF/BFO 语义标注(借鉴 Industrial Ontology Foundry)
    const bits=[];
-   if(d.bfo)bits.push(`<span class="tag" style="background:#eef2ff;color:#4a5ff3" title="BFO 2020 上层范畴">BFO · ${esc(d.bfo)}</span>`);
-   const mat=d.maturity||'';if(mat)bits.push(`<span class="tag" style="background:${mat==='Released'?'#e7f7ec':'#fff4e5'};color:${mat==='Released'?'#16a34a':'#d97706'}" title="成熟度">${esc(MAT_CN[mat]||mat)}</span>`);
-   if(d.isPrimitive)bits.push(`<span class="tag" style="background:#f3f4f6;color:#6b7280" title="模型已声明为原始概念">原始概念</span>`);
+   if(d.bfo)bits.push(`<span class="tag" style="background:#eef2ff;color:#4a5ff3" title="${esc(tx('graph.node.bfo'))}">BFO · ${esc(d.bfo)}</span>`);
+   const mat=d.maturity||'';if(mat)bits.push(`<span class="tag" style="background:${mat==='Released'?'#e7f7ec':'#fff4e5'};color:${mat==='Released'?'#16a34a':'#d97706'}" title="${esc(tx('graph.node.maturity'))}">${esc(matName(mat))}</span>`);
+   if(d.isPrimitive)bits.push(`<span class="tag" style="background:#f3f4f6;color:#6b7280" title="${esc(tx('graph.node.primitive_hint'))}">${esc(tx('graph.node.primitive'))}</span>`);
    let h=bits.length?`<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap">${bits.join('')}</div>`:'';
-   if(d.definition)h+=`<div class="step"><b>定义</b> ${esc(d.definition)}</div>`;
-   if(d.example)h+=`<div class="step"><b>正例</b>:${esc(d.example)}</div>`;
-   if(d.counterExample)h+=`<div class="step" style="border-left:2px solid #f0a;padding-left:8px"><b>反例</b>:${esc(d.counterExample)}</div>`;
-   const ds=(d.provenance&&d.provenance.directSource)||'';if(ds)h+=`<div class="step muted" style="font-size:12px">来源(directSource):${esc(ds)}</div>`;
-   if(d.kind==='action'&&d.action_spec){const a=d.action_spec;h+=`<div class="step"><b>动作绑定</b>: ${esc(a.binding_status||'未绑定')} · ${a.invocable?'可从页面发起':'仅为候选'} · 执行方式:${esc(a.execution_mode||'未配置')}</div><div class="step muted">当前真实写回:${a.real_writeback?'已配置':'未配置（仅形成决策记录）'}</div>`;}
+   if(d.definition)h+=`<div class="step"><b>${esc(tx('graph.node.definition'))}</b> ${esc(d.definition)}</div>`;
+   if(d.example)h+=`<div class="step"><b>${esc(tx('graph.node.example'))}</b>:${esc(d.example)}</div>`;
+   if(d.counterExample)h+=`<div class="step" style="border-left:2px solid #f0a;padding-left:8px"><b>${esc(tx('graph.node.counter'))}</b>:${esc(d.counterExample)}</div>`;
+   const ds=(d.provenance&&d.provenance.directSource)||'';if(ds)h+=`<div class="step muted" style="font-size:12px">${esc(tx('graph.node.source'))}:${esc(ds)}</div>`;
+   if(d.kind==='action'&&d.action_spec){const a=d.action_spec;h+=`<div class="step"><b>${esc(tx('graph.act.binding'))}</b>: ${esc(a.binding_status||tx('graph.act.unbound'))} · ${esc(a.invocable?tx('graph.act.invocable'):tx('graph.act.candidate'))} · ${esc(tx('graph.act.mode'))}:${esc(a.execution_mode||tx('graph.act.unset'))}</div><div class="step muted">${esc(tx('graph.act.writeback'))}:${esc(a.real_writeback?tx('graph.act.wb_on'):tx('graph.act.wb_off'))}</div>`;}
    const mv=d.maturity||'Provisional';                  // 成熟度人审 promote(IOF 治理)
-   h+=`<div class="step" style="font-size:12px">成熟度审核:${['Provisional','Released','Deprecated'].map(m=>m===mv?`<b style="color:#4a5ff3">${MAT_CN[m]}</b>`:`<a href="#" onclick="event.preventDefault();promoteMaturity(${jsAttr(GRAPH_CUR.key)},${jsAttr(n.id)},'${m}')">${MAT_CN[m]}</a>`).join(' · ')}</div>`;
+   h+=`<div class="step" style="font-size:12px">${esc(tx('graph.node.review'))}:${['Provisional','Released','Deprecated'].map(m=>m===mv?`<b style="color:#4a5ff3">${esc(matName(m))}</b>`:`<a href="#" onclick="event.preventDefault();promoteMaturity(${jsAttr(GRAPH_CUR.key)},${jsAttr(n.id)},'${m}')">${esc(matName(m))}</a>`).join(' · ')}</div>`;
    iof.innerHTML=h;}
   const mets=d.metrics||[];const mn=$('#gd_metn');if(mn)mn.textContent='('+mets.length+')';
-  const me=$('#gd_mets');if(me)me.innerHTML=mets.length?mets.slice(0,20).map(m=>`<div class="step"><span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(m.type)}</span> <b>${esc(m.name)}</b>${m.unit?' <span class="muted">'+esc(m.unit)+'</span>':''}<div class="muted" style="font-size:12px">编码 ${esc(m.code||'-')}${m.table?' · 来源表 '+esc(m.table):''}${m.desc?' · '+esc(m.desc):''}</div></div>`).join(''):'<div class="muted">绑定表未登记指标</div>';
+  const me=$('#gd_mets');if(me)me.innerHTML=mets.length?mets.slice(0,20).map(m=>`<div class="step"><span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(m.type)}</span> <b>${esc(m.name)}</b>${m.unit?' <span class="muted">'+esc(m.unit)+'</span>':''}<div class="muted" style="font-size:12px">${esc(tx('graph.met.code'))} ${esc(m.code||'-')}${m.table?` · ${esc(tx('graph.met.table'))} ${esc(m.table)}`:''}${m.desc?' · '+esc(m.desc):''}</div></div>`).join(''):`<div class="muted">${esc(tx('graph.met.none'))}</div>`;
   const attrs=d.attrs||[];const nc=$('#gd_attr_n');if(nc)nc.textContent='('+attrs.length+')';
-  const el=$('#gd_attrs');if(el)el.innerHTML=attrs.length?('<div class="scroll" style="max-height:180px;border:1px solid var(--line);border-radius:var(--rs)"><table><tr><th>列</th><th>中文</th><th>类型</th></tr>'+attrs.map(a=>`<tr><td><code>${esc(a.col)}</code></td><td>${esc(a.cn||'')}</td><td class="muted">${esc(a.type||'')}</td></tr>`).join('')+'</table></div>'):'<div class="muted">无字段(概念/事件节点)</div>';
- }).catch(()=>{if(seq!==graphDetailSequence)return;['#gd_desc','#gd_mets','#gd_attrs'].forEach(s=>{const el=$(s);if(el)el.innerHTML='<span class="muted">详情不可用</span>';});});
+  const el=$('#gd_attrs');if(el)el.innerHTML=attrs.length?(`<div class="scroll" style="max-height:180px;border:1px solid var(--line);border-radius:var(--rs)"><table><tr><th>${esc(tx('graph.col.name'))}</th><th>${esc(tx('graph.col.label'))}</th><th>${esc(tx('graph.col.type'))}</th></tr>`+attrs.map(a=>`<tr><td><code>${esc(a.col)}</code></td><td>${esc(a.cn||'')}</td><td class="muted">${esc(a.type||'')}</td></tr>`).join('')+'</table></div>'):`<div class="muted">${esc(tx('graph.col.none'))}</div>`;
+ }).catch(()=>{if(seq!==graphDetailSequence)return;['#gd_desc','#gd_mets','#gd_attrs'].forEach(s=>{const el=$(s);if(el)el.innerHTML=`<span class="muted">${esc(tx('graph.node.unavailable'))}</span>`;});});
  acTypes().then(ts=>{if(seq!==graphDetailSequence)return;const el=$('#gd_acts');if(!el)return;
   const tbl=(n.tables||[]).filter(Boolean).map(x=>String(x).toLowerCase());
   const mine=(ts||[]).filter(t=>t.id===n.action_id||(t.object_table&&tbl.includes(t.object_table.toLowerCase()))||t.object===n.name);
-  if(mine.length)el.innerHTML='<h3 style="margin-top:10px" class="gd-h">已配置动作('+mine.length+')</h3>'
-   +mine.map(t=>`<div class="step">${esc(t.cn)} <span class="tag ${t.risk==='high'?'warn':'ok'}" style="margin-left:4px">${t.risk==='high'?'须审批':'直接登记'}</span> <a href="#" onclick="event.preventDefault();acOpen(${jsAttr(t.id)})">发起 ↗</a></div>`).join('');}).catch(()=>{});}
-const MAT_CN={Provisional:'试行',Released:'已发布',Deprecated:'已废弃'};
+  if(mine.length)el.innerHTML=`<h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.act.configured'))}(${mine.length})</h3>`
+   +mine.map(t=>`<div class="step">${esc(t.cn)} <span class="tag ${t.risk==='high'?'warn':'ok'}" style="margin-left:4px">${esc(t.risk==='high'?tx('graph.act.approval'):tx('graph.act.direct'))}</span> <a href="#" onclick="event.preventDefault();acOpen(${jsAttr(t.id)})">${esc(tx('graph.act.start'))} ↗</a></div>`).join('');}).catch(()=>{});}
+const matName=m=>({Provisional:tx('graph.mat.provisional'),Released:tx('graph.mat.released'),Deprecated:tx('graph.mat.deprecated')})[m]||m;
 let CHAT_HIST=[];
 async function chatInit(){
  if(!DQ_CONV && !$('#dq_stream').innerHTML.trim()){$('#dq_stream').innerHTML=dqHero();$('#dqv_deep').classList.add('dqv-empty');}
@@ -2389,7 +2388,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>

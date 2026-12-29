@@ -6799,6 +6799,27 @@
         "tests/unit/test_source_query.py::test_both_databases_give_the_same_answer",
         "tests/unit/test_source_query.py::test_relations_and_row_filters_on_a_real_source"
       ]
+    },
+    {
+      "id": "EN-START-01",
+      "decision": "DR-246",
+      "status": "implemented",
+      "criterion": "英文快速入门与中文版用同一套计算口径，教程里的问法不用模型就能答，数值与文档一致；按对不上日期列的月份提问照旧拒答；以日期开头的句子单独核对数字",
+      "tests": [
+        "tests/unit/test_english_quickstart.py::test_both_metric_files_register_the_same_calculations",
+        "tests/unit/test_english_quickstart.py::test_the_tutorial_question_gives_the_figures_in_the_guide",
+        "tests/unit/test_english_quickstart.py::test_a_sentence_starting_with_a_date_is_checked_on_its_own"
+      ]
+    },
+    {
+      "id": "UI-I18N-03",
+      "decision": "DR-246",
+      "status": "implemented",
+      "criterion": "图谱页的工具栏、图例、节点与关系详情可以切换中英文，切换后按新语言重画当前图谱；表名、对象名、关系动词和后端返回的说明保持原样",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_the_graph_page_follows_the_language",
+        "tests/unit/test_ui_i18n.py::test_every_key_used_in_markup_and_scripts_exists_in_both_languages"
+      ]
     }
   ],
   "planned_requirements": []
