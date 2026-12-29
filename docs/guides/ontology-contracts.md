@@ -1,5 +1,7 @@
 # 本体术语、指标计算与数据交换
 
+[English](ontology-contracts.en.md)
+
 ## 从业务概念到源字段
 
 “订单”可以指销售订单或采购订单。建模时先确定业务域和业务定义，再登记首选词、别名与概念标识。名称便于检索，标识用于区分同名概念。术语的名称与概念的区别可参照 [SKOS 词汇标签](https://www.w3.org/TR/skos-reference/#labels)。

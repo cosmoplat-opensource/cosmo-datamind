@@ -1,5 +1,7 @@
 # 字段标准、质量检查与问数验收
 
+[English](field-governance.en.md)
+
 ## 核对示例订单的统计范围
 
 按[项目说明](../../README.md)启动应用，选择制造运营示例库的示例本体，在「深度问数」逐次输入下列完整问句。安装依赖时使用本版本 `requirements.txt`，其中包含 SQL 解析库 `sqlglot`。
