@@ -15,6 +15,7 @@ CASES = [
     "a_rejected_run_reports_the_reason",
     "a_wrong_model_id_can_be_corrected_and_retried_and_a_busy_reply_follows_the_running_job",
     "completed_results_with_a_few_unrun_attempts_are_scored_without_them",
+    "questions_without_data_are_scored_by_refusal",
     "evaluation_pairs_list_the_questions_that_changed",
     "evaluation_results_unfit_to_quote_say_so_next_to_the_numbers",
     "evaluation_records_saved_before_the_health_check_still_open",

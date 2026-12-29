@@ -317,6 +317,20 @@ const cases = {
     f.ctx.qeRender({repeats: 2, incomplete: true, items: [item([ok, lost])], summary: {arms: {}}});
     assert.match(f.$('#qe_kpis').innerHTML, /未计分/);
   },
+  questions_without_data_are_scored_by_refusal() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    const no = {sql: '', refused: true, err: '没有年龄', exec: false, correct: true};
+    const made = {sql: 'SELECT 35', exec: true, value: 35, correct: false};
+    const over = {sql: '', refused: true, err: '看不懂', exec: false, correct: false};
+    const ok = {sql: 'SELECT 1', exec: true, correct: true, scope_match: true};
+    const items = [{id: 'N', q: '平均年龄', refuse: true, why: '没有年龄', arms: {A: {runs: [no]}, B: {...made, runs: [made]}, C: {runs: [no]}}},
+      {id: 'Q', q: '订单数', gold: 1, arms: {A: {runs: [ok]}, B: {runs: [ok]}, C: {...over, runs: [over]}}}];
+    f.ctx.qeRender({items, summary: {healthy: true, arms: {A: {wrong_rate: 0, over_refusal: 0, refusal_hit: 1, unanswerable: 1}, B: {}, C: {}}}});
+    const body = f.$('#qe_body').innerHTML, kpis = f.$('#qe_kpis').innerHTML;
+    assert.match(body, /应拒答/); assert.match(body, /正确拒答/); assert.match(body, /缺少数据仍给出结果/); assert.match(body, />拒答</);
+    assert.doesNotMatch(body, /未执行/);
+    assert.match(kpis, />2\/2</); assert.match(kpis, /答错 0\.0% · 能答却拒答 0\.0% · 应拒答时拒答 100\.0%/);
+  },
   evaluation_pairs_list_the_questions_that_changed() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
     const ok = {sql: 'SELECT 1', exec: true, correct: true};

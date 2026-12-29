@@ -8696,8 +8696,20 @@ def diagnose_stream():
 
 # ── C9 问数评测(P20):参考问题集 × 三组对照(A朴素 / B图谱 / C本体全量),自动判分 ──
 _EVAL_SET_F = os.path.join(HERE, "benchmark", "qa_set.json")
+
+
+def _eval_custom_set():
+    """DATAMIND_EVAL_SET 指定的自有题集,用于当前数据源;未设置时为空。"""
+    return (os.environ.get("DATAMIND_EVAL_SET") or "").strip()
+
+
+def _eval_generated():
+    """自己的库又没有自有题集时,题目按表自动生成。"""
+    return bool(not _eval_custom_set() and _active_source() and not database_scope.same_path(_active_db(), DB))
+
+
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
-EVAL_SCORING_VERSION = 2          # 2:未运行的题不进分母、容许少量未运行仍出分;结果文件据此区分不可直接比较的旧成绩
+EVAL_SCORING_VERSION = 3          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);结果文件据此区分不可直接比较的旧成绩
 EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
@@ -8720,20 +8732,23 @@ def _eval_result_file():
     return os.path.join(WORK, "eval_" + _source_record_fields()["source_path_fp"][:16] + ".json")
 
 def _eval_items():
-    if _active_source() and not database_scope.same_path(_active_db(), DB):
+    if _eval_generated():
         # Source-specific smoke questions, not a replacement for a business benchmark.
         rows = [t for t in table_list() if t['name'].lower() in _qa_table_inventory()[0]][:5]
         return [{'id': f'count_{i}', 'q': f'表 {t["name"]} 共有多少条记录？',
                  'gold': t['rows'], 'gold_tables': [t['name']], 'tol': 0, 'exact': True,
                  'dataset_type': 'source_count_smoke'} for i,t in enumerate(rows,1)]
-    data = _read_record(_EVAL_SET_F, "评测题集")
+    custom = _eval_custom_set()
+    if custom and not os.path.isfile(custom):
+        raise _ReadProblem("找不到 DATAMIND_EVAL_SET 指定的评测题集", 422)
+    data = _read_record(custom or _EVAL_SET_F, "评测题集")
     if data is None:
         return []
     if not isinstance(data, dict) or not isinstance(data.get("items"), list) or any(
         not isinstance(it, dict) or not isinstance(it.get("q"), str) or not isinstance(it.get("id", ""), (str, int))
         or not isinstance(it.get("gold_tables", []), list)
         or not all(isinstance(t, str) for t in it.get("gold_tables", []))
-        or not isinstance(it.get("gold_sql", ""), str) for it in data["items"]
+        or not isinstance(it.get("gold_sql", ""), str) or not isinstance(it.get("refuse", False), bool) for it in data["items"]
     ):
         raise _ReadProblem("评测题集格式错误，请检查题号、题目、参考表和参考 SQL", 422)
     # 旧版题集只有问题文本，按原始题序补充标识，避免重复题号复用参考答案。
@@ -8747,10 +8762,10 @@ def _eval_items():
 
 def _eval_set_sha256():
     """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
-    if _active_source() and not database_scope.same_path(_active_db(), DB):
+    if _eval_generated():
         return None
     try:
-        return hashlib.sha256(Path(_EVAL_SET_F).read_bytes()).hexdigest()
+        return hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes()).hexdigest()
     except OSError:
         return None
 
@@ -8783,7 +8798,8 @@ def _eval_model_id(rt, asked):
 
 
 def _eval_sql_gen(question, ctx, model=None):
-    """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql or None, err)"""
+    """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql, err)。
+    sql 为空串表示模型说明缺少数据、没有作答,err 是它给出的理由;为 None 表示没有拿到回复。"""
     try:
         from agent_runtime import get_runtime
     except Exception as e:
@@ -8791,6 +8807,7 @@ def _eval_sql_gen(question, ctx, model=None):
     prompt = (f"你是数据分析引擎。基于 SQLite 库(日期是 TEXT 'YYYY-MM-DD')写一条 SQL 回答问题。\n"
               f"问题: {question}\n可用表结构:\n{ctx}\n"
               f'只输出一个 JSON(不要其它文字): {{"sql": "SELECT ..."}}\n'
+              f'表里没有回答所需的数据时不要用含义相近的列代替,改为输出 {{"refuse": "缺少什么数据"}}\n'
               f"要求: 只用上面列出的表列;单条 SELECT;若问「万元」记得除以 10000;「⋈/⋈⋈」是可信 JOIN 键(⋈⋈ 沿链经中间表),不要自造 JOIN;『月均』分母用 count(DISTINCT 月),不得除以固定常数;『最…的』问题:聚合排序 LIMIT 1。")
     reason = "没有可用的评测引擎"
     for drv in _eval_drivers(model):
@@ -8816,6 +8833,10 @@ def _eval_sql_gen(question, ctx, model=None):
             if isinstance(sql, str) and sql.strip():
                 _EVAL_ANSWERED.add(_eval_model_id(rt, asked))
                 return sql.strip(), ""
+            refusal = result.get("refuse") if isinstance(result, dict) else None
+            if isinstance(refusal, str) and refusal.strip():
+                _EVAL_ANSWERED.add(_eval_model_id(rt, asked))
+                return "", refusal.strip()[:200]
     return None, reason
 
 def _eval_value(data):
@@ -8890,7 +8911,7 @@ def _eval_covered(item, context):
 def eval_coverage():
     """核对每题的参考表列是否出现在检索结果中，无需调用模型或执行参考 SQL。"""
     groups = _eval_groups()
-    items = _eval_items()
+    items = [item for item in _eval_items() if not item.get("refuse")]
     rows = [
         {"id": item["id"], "q": item["q"],
          "covered": {key: _eval_covered(item, context(item)) for key, _, context, _ in groups}}
@@ -8914,8 +8935,9 @@ def _run_eval(model=None, limit=None, repeats=1):
            "rules": {"correct": "题集声明的判定:数值按容差,字符串按等值或包含",
                      "strict": "按参考 SQL 的结果:行作为集合相等,列序有意义",
                      "columns": "列容忍:可多带列、列序可不同,参考的每一列都能对上",
-                     "ceiling": "参考答案所需的表和列都出现在给模型的上下文里"},
-           "dataset_type": "business_reference" if database_scope.same_path(_active_db(), DB) else "source_count_smoke",
+                     "ceiling": "参考答案所需的表和列都出现在给模型的上下文里",
+                     "refuse": "标为 refuse 的题库里没有所需数据,拒答算答对,给出结果算答错"},
+           "dataset_type": "source_count_smoke" if _eval_generated() else "business_reference",
            **_source_record_fields(),
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
     # 输入台账(DR-232):只记标识和摘要,不记密钥、问题原文或 SQL
@@ -8933,18 +8955,19 @@ def _run_eval(model=None, limit=None, repeats=1):
             v = _eval_value({"rows": ref["rows"]})
             if v is not None:
                 it = {**{k: x for k, x in it.items() if k not in ("gold", "gold_str")}, **({"gold_str": v} if isinstance(v, str) else {"gold": v})}
-        row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {}}
+        row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {},
+               **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
-            arm = {"ceiling": _eval_covered(it, ctx), "runs": []}
+            arm = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
                 EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
                 sql, err = _eval_sql_gen(it["q"], ctx, model=model)
-                if not sql:                 # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
+                if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
                     sql, err = _eval_sql_gen(it["q"], ctx, model=model)
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
-                       "gate_block": False, "strict": None, "columns": None}
+                       "gate_block": False, "strict": None, "columns": None, "refused": sql == ""}
                 gold_sql = it.get("gold_sql") or ""
                 rec["coverage"] = arm["ceiling"]
                 rec["scope_match"] = bool(sql) and query_evidence.score_scope(sql, gold_sql) if ref and gold_sql else None
@@ -8960,19 +8983,21 @@ def _run_eval(model=None, limit=None, repeats=1):
                         try:
                             data = q(sql, attach_uploads=True)
                             rec["exec"] = True; rec["value"] = _eval_value(data)
-                            rec["correct"] = _eval_judge(it, rec["value"])
+                            rec["correct"] = not it.get("refuse") and _eval_judge(it, rec["value"])
                             if ref:
                                 rec.update(qa_eval_stats.compare((ref["columns"], ref["rows"]), (data["columns"], data["rows"])))
                         except Exception as e:
                             rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
-                    rec["cite"] = all(t.lower() in sql_l for t in it.get("gold_tables") or [])
-                if not sql:
+                    rec["cite"] = not it.get("refuse") and all(t.lower() in sql_l for t in it.get("gold_tables") or [])
+                if it.get("refuse") and sql is not None:
+                    rec["correct"] = rec["refused"] or rec["gate_block"]
+                if sql is None:
                     missing += 1
                     rec.update(correct=None, state="not_run", scope_match=None, err=err or "未生成 SQL")
                 elif ref and rec["strict"] is None:
                     rec["strict"] = rec["columns"] = False
-                rec["accepted"] = bool(rec["correct"] and rec["scope_match"] is True) if sql else None
+                rec["accepted"] = None if sql is None else bool(rec["correct"] and (it.get("refuse") or rec["scope_match"] is True))
                 rec["reference"] = rec["scope_match"] is not None
                 arm["runs"].append(rec)
                 EVAL_JOB["done"] += 1
@@ -9018,6 +9043,7 @@ def _eval_summarize(out, keys):
         for field in ("strict", "columns"):
             judged = [r for r in runs if r.get(field) is not None]
             s[field] = (sum(1 for r in judged if r[field]) / len(judged)) if judged else None
+        s.update(qa_eval_stats.refusal_summary(rows, k))
         summary["arms"][k] = s
         per_q[k] = qa_eval_stats.question_means({row["id"]: [r.get("correct") for r in (row["arms"].get(k) or {}).get("runs") or []]
                                                  for row in rows})
