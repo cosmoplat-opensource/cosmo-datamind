@@ -903,7 +903,7 @@ def table_list(db=None):
 
 # IR-011/DR-043 第二个路由簇：动作 API 依赖主应用的数据目录函数，以显式注入代替
 # blueprint 反向导入 server，避免循环依赖；动作文件存储与 schema 原语在 srv_actions。
-from bp_actions import bp_actions as _bp_actions, configure_actions as _configure_actions  # noqa: E402
+from bp_actions import ObjectAccess as _ObjectAccess, bp_actions as _bp_actions, configure_actions as _configure_actions  # noqa: E402
 class _ReadProblem(Exception):
     def __init__(self,message,code):
         super().__init__(message)
@@ -983,7 +983,39 @@ def _governance(db=None):
 def governance():
     return bp_governance.governance(_governance, _active_ir, _concept_ask)
 
-_configure_actions(table_list, quality_guard=lambda aid: _governance().blocking(action=aid), scope_fields=lambda: _source_record_fields() if _active_source() else {},
+class _ActionObjects(_ObjectAccess):
+    """动作按当前问数数据源读取对象(DR-243)。"""
+
+    def key(self, table):
+        return _primary_key(table)
+
+    def columns(self, table):
+        return _table_cols(table)
+
+    def row(self, table, key):
+        where = " AND ".join(f'"{k}" = ?' for k in key)          # 列名来自表结构,不来自请求
+        with closing(ro_connect(_qa_db())) as con:
+            con.row_factory = sqlite3.Row
+            found = con.execute(f'SELECT * FROM "{table}" WHERE {where} LIMIT 1', list(key.values())).fetchone()
+        return {k: found[k] for k in found.keys() if not isinstance(found[k], bytes)} if found else None
+
+    def tables_read(self, sql):
+        import qa_query_status
+        return qa_query_status.tables_read(sql, lambda: ro_connect(_qa_db()))
+
+    def references(self):
+        ir = _active_ir() or {}
+        rels, sk, tk = _rels(ir)
+        tables = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
+        out = []
+        for r in rels:
+            child, parent, (ck, pk, _basis) = tables.get(r.get(sk)), tables.get(r.get(tk)), _rel_keys(r)
+            if cq_check.relation_is_strong(r) and child and parent and ck and pk and "," not in ck + pk:
+                out.append((child, ck, parent, pk))
+        return out
+
+
+_configure_actions(table_list, objects=_ActionObjects(), quality_guard=lambda aid: _governance().blocking(action=aid), scope_fields=lambda: _source_record_fields() if _active_source() else {},
                    scope_matches=lambda record: not _active_source() or _source_record_matches(record))
 app.register_blueprint(_bp_actions)
 

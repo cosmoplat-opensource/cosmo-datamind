@@ -67,6 +67,7 @@ nav:
   - 使用指南:
       - 接上自己的数据库: docs/guides/own-database.md
       - 用 PostgreSQL 从头走一遍: docs/guides/postgres.md
+      - 从问数结果发起动作: docs/guides/result-actions.md
       - 在各个 MCP 客户端里接入: docs/guides/mcp-clients.md
       - 在 Claude Code 里通过 MCP 使用: docs/guides/mcp-claude-code.md
       - 用智能体工坊搭业务智能体: docs/guides/agent-studio.md
@@ -85,6 +86,7 @@ nav:
       - Overview: en.md
       - Connect your own database: docs/guides/own-database.en.md
       - PostgreSQL from start to finish: docs/guides/postgres.en.md
+      - Start actions from results: docs/guides/result-actions.en.md
       - Connect your MCP client: docs/guides/mcp-clients.en.md
       - Use DataMind over MCP: docs/guides/mcp-claude-code.en.md
       - Build agents in the agent studio: docs/guides/agent-studio.en.md
