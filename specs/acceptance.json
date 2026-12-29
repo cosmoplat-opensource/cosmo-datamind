@@ -6646,6 +6646,17 @@
         "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
         "tests/unit/test_metrics_ui.py::test_lineage_shows_evidence_and_dimension_reachability"
       ]
+    },
+    {
+      "id": "SRC-NAME-01",
+      "decision": "DR-237",
+      "status": "implemented",
+      "criterion": "主库是随附的示例库或其副本时名称不变，否则显示为“主库（文件名）”，英文界面显示对应英文；数据源清单、按标识取库和构建清单用同一个名称，标识 demo 不变",
+      "tests": [
+        "tests/unit/test_database_scope.py::test_the_main_database_is_named_after_the_users_file",
+        "tests/unit/test_database_scope.py::test_copies_of_the_sample_keep_its_name",
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour"
+      ]
     }
   ],
   "planned_requirements": []

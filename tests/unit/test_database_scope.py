@@ -3,9 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import shutil
 
 import pytest
 
+import database_scope
+import sample_locale
 import server
 
 
@@ -286,3 +289,35 @@ def test_the_graphs_of_a_database_are_cached_until_an_ontology_file_changes(make
     (tmp_path / 'built_b.json').write_text('{}', encoding='utf-8')
     server._source_graph_keys(db)
     assert len(calls) == 2
+
+
+def test_the_main_database_is_named_after_the_users_file(make_sqlite, monkeypatch):
+    """接了自己的库就不再叫示例主库,各处取同一个名称,标识仍是 demo(DR-237)。"""
+    own = make_sqlite({'orders': ('id INTEGER', [(1,)])}, fname='shop.db')
+    monkeypatch.setattr(server, 'DB', own)
+    client = server.app.test_client()
+    first = client.get('/api/build/sources').get_json()['sources'][0]
+    assert (first['id'], first['name'], first['file']) == ('demo', '主库（shop.db）', 'shop.db')
+    assert server._resolve_src('demo') == (own, '主库（shop.db）')
+    assert database_scope.resolve('demo', own, None, [])['name'] == '主库（shop.db）'
+    assert client.get('/api/build/defaults').get_json()['build_name'] == 'shop本体'
+    monkeypatch.setenv('DATAMIND_SAMPLE_LANG', 'en')
+    assert database_scope.main_source(own)['name'] == 'Main database (shop.db)'
+
+
+def test_copies_of_the_sample_keep_its_name(tmp_path, monkeypatch):
+    copy = tmp_path / 'elsewhere.db'
+    shutil.copyfile(sample_locale.SAMPLE_DB, copy)
+    for db in (sample_locale.SAMPLE_DB, copy):
+        assert database_scope.main_source(str(db)) == {'name': '示例主库'}
+    english = sample_locale.prepare(str(sample_locale.SAMPLE_DB), str(tmp_path / 'work'))[0]
+    monkeypatch.setenv('DATAMIND_SAMPLE_LANG', 'en')
+    assert database_scope.main_source(english) == {'name': 'Sample database'}
+    assert database_scope.main_source(str(tmp_path / 'missing.db'))['file'] == 'missing.db'
+    # 大小相同、内容不同的文件不是示例库
+    with copy.open('r+b') as f:
+        f.seek(-1, 2)
+        last = f.read(1)
+        f.seek(-1, 2)
+        f.write(bytes([last[0] ^ 1]))
+    assert database_scope.main_source(str(copy))['file'] == 'elsewhere.db'

@@ -13,7 +13,8 @@ from tests.unit.ui_source_limits import INDEX_HTML_MAX_LINES
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UI = ROOT / "ui"
 HARNESS = ROOT / "tests/frontend/i18n-ui.cjs"
-CASES = ["action_center_filters_and_prompts_in_both_languages",
+CASES = ["main_database_is_named_after_its_file_in_both_languages",
+         "action_center_filters_and_prompts_in_both_languages",
          "defaults_follow_the_browser_language", "automated_browsers_keep_the_chinese_default",
          "the_choice_persists_across_page_loads", "url_parameter_overrides_saved_and_browser_language",
          "apply_translates_marked_text_and_attributes", "placeholders_are_filled_and_missing_keys_are_visible",

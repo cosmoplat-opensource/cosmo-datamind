@@ -191,7 +191,7 @@ def _sources():
                if isinstance(x, dict) and x.get("id") and x.get("kind") == "sqlite" and x.get("ready")]
     except (OSError, ValueError, KeyError, TypeError):
         got = []
-    return got or [{"id": DEFAULT_SOURCE, "name": "示例主库"}]
+    return got or [{"id": DEFAULT_SOURCE, "name": "主库"}]
 
 
 def _context(tok):

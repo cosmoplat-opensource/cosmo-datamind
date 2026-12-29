@@ -20,7 +20,7 @@ Replace `/path/to/shop.db` with the absolute path of your file. The `datamind-wo
 
 When running from source, set the same variable: `DATAMIND_DB=/path/to/shop.db python server.py`.
 
-Open http://127.0.0.1:8092/?lang=en. In the database selector at the top left, 示例主库 (main database) is the file `DATAMIND_DB` points to, and the table count next to it should match yours. The ontologies already in the list belong to the bundled sample. They cannot query your file, so ignore them.
+Open http://127.0.0.1:8092/?lang=en. In the database selector at the top left, "Main database (data.db)" is the file `DATAMIND_DB` points to (version 1.2.5 and earlier show 示例主库), and the table count next to it should match yours. The ontologies already in the list belong to the bundled sample. They cannot query your file, so ignore them.
 
 **Not using SQLite?** Register MySQL, Doris or PostgreSQL under Data assets > Connections; drivers and settings are in [INSTALL.md](../../INSTALL.md) (Chinese). Then click 只读抽样 (read-only sampling) on that source on the Build ontology page; the local copy it creates is the source for the next steps. For PostgreSQL, every schema the account can read is included, and tables outside the current schema are named `schema__table` locally. See [PostgreSQL from start to finish](postgres.en.md) for a full example. If your SQLite file was exported from another database, you can add its origin, such as `"dialect": "mysql"`, when you register it through `/api/build/connect`. Standard deviation and variance functions then follow that database; without it they use the sample formula. For CSV and Excel files, click 上传资料 (upload files) on the Build ontology page; the tables appear under 上传数据库 (uploads).
 
@@ -37,7 +37,7 @@ Under Operations > Engine settings, enter the base URL, key and model name of an
 
 ## 3. Build the ontology
 
-1. Open Ontology > Build ontology and choose 示例主库 (main database) as the data source.
+1. Open Ontology > Build ontology and choose 主库（data.db） (main database) as the data source.
 2. Give the ontology a name, such as `My shop`.
 3. Describe the scope in one sentence, such as "customers, products, orders and order items", and click 构建 (build).
 

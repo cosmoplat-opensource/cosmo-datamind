@@ -562,7 +562,7 @@ a{color:var(--acc)}
      <div class="bc-inrow">
       <textarea id="bc_q" oninput="bcScopeChanged()" aria-label="本轮建模诉求" placeholder="描述你要构建的本体，例：从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();bcInquire()}"></textarea>
       <button id="bc_send" onclick="bcInquire()">构建 ▸</button></div>
-     <div class="muted bc-hint">Enter 发送 · Shift+Enter 换行 · 当前数据源 <b id="bc_cur_src">示例主库</b> · 技能 <b id="bc_cur_sk">0</b> 个 · 参照 <b id="bc_cur_ref">BFO 2020 + IOF Core（参照）</b> · <span id="bc_cur_dest">产出：新建本体</span></div>
+     <div class="muted bc-hint">Enter 发送 · Shift+Enter 换行 · 当前数据源 <b id="bc_cur_src">主库</b> · 技能 <b id="bc_cur_sk">0</b> 个 · 参照 <b id="bc_cur_ref">BFO 2020 + IOF Core（参照）</b> · <span id="bc_cur_dest">产出：新建本体</span></div>
     </div>
    </div>
   </div>
@@ -621,7 +621,7 @@ a{color:var(--acc)}
 
  <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
   <div class="card"><div class="row" style="margin-bottom:8px;align-items:center"><span class="muted" style="font-size:12px">数据源</span>
-    <select id="sd_src" style="width:240px"><option value="demo">示例主库(含 up.* 上传表)</option></select></div>
+    <select id="sd_src" style="width:240px"><option value="demo">主库(含 up.* 上传表)</option></select></div>
    <textarea id="sd_q" style="height:120px;font-family:monospace">SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入万元, round(sum(gross_profit_actual)/10000,1) 毛利万元
 FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
    <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
@@ -645,7 +645,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=4"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=5"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>
@@ -658,11 +658,11 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
 <script src="/assets/modules/catalog.js?v=3"></script>
-<script src="/assets/modules/database-scope.js?v=4"></script>
+<script src="/assets/modules/database-scope.js?v=5"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
 <script src="/assets/modules/review.js?v=6"></script>
-<script src="/assets/modules/build-prep.js?v=5"></script>
+<script src="/assets/modules/build-prep.js?v=6"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=9"></script>
 <script src="/assets/modules/qa-result.js?v=2"></script>
@@ -769,7 +769,7 @@ async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=b
  }catch(e){(window.toast||alert)('升级失败:'+e);}finally{btn.disabled=false;btn.textContent=t0;}}
 // SQL 工作台(C7：可选外部库实连数据源)
 async function sdInit(){try{const d=await J('/api/build/sources');const ss=(d.sources||[]).filter(s=>s.kind!=='api');
- $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">示例主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;}catch(_){}}
+ $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;}catch(_){}}
 async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#sd_info').textContent='执行中…';
  const src=($('#sd_src')&&$('#sd_src').value)||'demo',srcName=($('#sd_src')?.selectedOptions[0]?.textContent||src).trim();   // 结果注明出自哪个库:切换数据源后旧结果不会被误认成新库的
  const d=await J('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,src})});
@@ -1691,7 +1691,7 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
  if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}
 // ══════ 本体构建·问询台 ══════
-const BC={src:'demo',srcName:'示例主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};
+const BC={src:'demo',srcName:'主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};
 function bcNew(){if(BC_BUSY){toast('构建进行中，请稍候再新建');return;}
  bcSaveConv();                                             // 先把当前对话存入历史
  bcResetScope();
@@ -1852,7 +1852,7 @@ async function bcDelBuilt(key,el){if(BC_BUSY&&BC.base===key){toast('该本体正
  loaded.graph=0;bcBuilt();}
 function bcWelcome(){if(BC.welcomed)return;BC.welcomed=true;
  const egs=[['从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体','uploads'],
-  ['基于示例主库自动识别核心对象、事件与关系，建一张企业数据本体','demo'],
+  ['基于主库自动识别核心对象、事件与关系，建一张企业数据本体','demo'],
   ['分析上传的表格与文档，抽取实体并推断主外键关系，给出候选语义待确认','uploads']];
  $('#bc_log').innerHTML=`<div class="bc-welcome">
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.4" style="margin:0 auto;display:block"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
@@ -1965,7 +1965,7 @@ async function skDel(){const name=SKM&&SKM.orig;if(!name)return;
  bcSkills();}
 // ── 技能对比实验(DR-022 #1)：两组技能 × 同一目标，真实构建对比 ──
 let SKC_TIMER=null;
-async function skcOpen(){$('#skc_q').value=(BC.def&&BC.def.build_query)||'从示例主库自动识别核心对象、事件与关系，构建一张可审计的制造企业本体';
+async function skcOpen(){$('#skc_q').value=(BC.def&&BC.def.build_query)||'从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体';
  const sel=[...BC.skills];
  $('#skc_a').value='ontology-semi-auto';
  $('#skc_b').value=sel.length?sel.join(','):'ontology-agentic';
@@ -2146,7 +2146,7 @@ let VZ_DATA=null,VZ_QUICK={},VZ_REQUEST=0,VZ_OPTIONS_SEQ=0,VZ_PICK_SEQ=0;
 async function vzInit(){
  const d=await J('/api/build/sources').catch(()=>({sources:[]}));
  const ready=(d.sources||[]).filter(s=>(s.ready&&s.kind==='sqlite')||(!s.builtin&&s.kind!=='sqlite'&&s.kind!=='api'));   // 外部实连库与 SQL 工作台一致可选
- $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">示例主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
+ $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
  await vzQuickOpts();vzBoardsLoad();if(VZ_BOARD.length)vzGridRender();}
 async function vzQuickOpts(){
  const seq=++VZ_OPTIONS_SEQ,items={},src=$('#vz_src').value||'demo';
@@ -2215,7 +2215,7 @@ function vzGridRender(){const g=$('#vz_grid');$('#vz_board_n').textContent='（'
  g.querySelectorAll('.vc').forEach(el=>{const i=echarts.getInstanceByDom(el);if(i)i.dispose();});  // 释放旧实例，防重渲染泄漏
  const gen=++VZ_GEN;
  if(!VZ_BOARD.length){g.innerHTML='<div class="muted" style="padding:20px;text-align:center;grid-column:1/-1">运行取数后点「添加到看板」，可拼装多图看板并保存</div>';return}
- g.innerHTML=VZ_BOARD.map((c,i)=>`<div class="vz-card"><div class="hd"><span>${esc(c.title)} <small class="muted">· ${esc((APP_DATA.sources||[]).find(s=>s.id===c.src)?.name||c.src||"示例主库")}</small></span><span class="x" title="移除" onclick="VZ_BOARD.splice(${i},1);vzGridRender()">✕</span></div><div class="vc" id="vzc_${i}"><div class="muted" style="padding:20px;text-align:center">加载中…</div></div></div>`).join('');
+ g.innerHTML=VZ_BOARD.map((c,i)=>`<div class="vz-card"><div class="hd"><span>${esc(c.title)} <small class="muted">· ${esc((APP_DATA.sources||[]).find(s=>s.id===c.src)?.name||c.src||"主库")}</small></span><span class="x" title="移除" onclick="VZ_BOARD.splice(${i},1);vzGridRender()">✕</span></div><div class="vc" id="vzc_${i}"><div class="muted" style="padding:20px;text-align:center">加载中…</div></div></div>`).join('');
  VZ_BOARD.forEach((c,i)=>vzCardRender(c,i,gen));}
 async function vzCardRender(c,i,gen){const d=await J('/api/viz/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({src:c.src,sql:c.sql})}).catch(e=>({error:''+e}));
  if(gen!==VZ_GEN)return;                     // 该渲染已被更新的取代，丢弃陈旧结果(防串卡)

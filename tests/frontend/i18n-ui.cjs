@@ -142,6 +142,16 @@ const cases = {
       assert.ok(ctx.dqCsvButton({...data, truncated_cells: 2}, 0).includes(cells));
     }
   },
+  main_database_is_named_after_its_file_in_both_languages() {
+    const {ctx, I18N} = load();
+    ctx.esc = String;
+    vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/database-scope.js'), 'utf8'), ctx);
+    const own = {id: 'demo', name: '主库（shop.db）', file: 'shop.db'}, sample = {id: 'demo', name: '示例主库'};
+    assert.equal(ctx.sourceLabel(own, [own]), '主库（shop.db）');
+    I18N.set('en');
+    assert.equal(ctx.sourceLabel(own, [own]), 'Main database (shop.db)');
+    assert.equal(ctx.sourceLabel(sample, [sample]), '示例主库');                // 示例库的名称由服务端决定
+  },
   async catalog_uses_the_current_language_and_preserves_selection() {
     const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
     const pCatalog = index.slice(index.indexOf('id="p_catalog"'), index.indexOf('id="p_conn"'));
