@@ -19,7 +19,7 @@ Set `DATAMIND_MCP_LANG=en` in the action server environment and restart it. For 
 claude mcp add datamind -e DATAMIND_MCP_LANG=en -- python3 "$PWD/mcp_action_server.py"
 ```
 
-Only the exact value `en` enables English. Other values and an unset variable keep Chinese. The switch covers tool and argument descriptions, instructions, fixed response text and the sample data notice. Current DataMind servers also return English concept labels. Older versions may return Chinese labels. Business data, SQL, server errors and machine-readable codes are preserved. The separate build server is unchanged.
+Only the exact value `en` enables English. Other values and an unset variable keep Chinese. The switch covers tool and argument descriptions, instructions, fixed response text and the sample data notice. Current DataMind servers also return English concept labels. Older versions may return Chinese labels. Business data, SQL, server errors and machine-readable codes are preserved. The build server `mcp_build_server.py` reads the same variable from 1.2.6.
 
 ## 1. Start DataMind
 
