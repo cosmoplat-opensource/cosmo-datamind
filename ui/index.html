@@ -1874,6 +1874,8 @@ function bcPick(q,src){if(src){const s=(BC._sources||[]).find(x=>x.id===src);
   if(s&&s.ready)bcSelectSrc(src);                       // 仅切到就绪源；空的上传库不切，提示先上传
   else if(src==='uploads')toast('上传数据库暂无数据，示例保留当前数据源；如需按上传数据构建请先在左侧上传');}
  $('#bc_q').value=q;$('#bc_q').focus();}
+async function bcFullTable(id,enabled){const d=await J('/api/build/connect/full_table',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,enabled})}).catch(()=>({error:'设置没有保存，请重试'}));
+ toast(d.error||(enabled?'已开启：没有取全的表会到源库全表上查询':'已关闭：只用本地数据'),!d.error);if(!d.error)bcSources();}
 async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sources:[],assets:[]}));
  if(!d||d.error||!Array.isArray(d.sources)){$('#bc_sources').innerHTML='<div class="muted" role="alert">'+esc(d&&d.error||'数据源加载失败')+'</div><button class="ghost" onclick="bcSources()">重新加载</button>';return;}
  BC._sources=d.sources||[];
@@ -1884,7 +1886,7 @@ async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sou
   const on=s.id===BC.src?' on':'';const dot=s.ready?'ok':(s.builtin?'':'off');
   const del=s.builtin?'':`<span class="x" title="移除" onclick="event.stopPropagation();bcDelConn(${jsAttr(s.id)})">✕</span>`;
   // meta 一律是已转义的 HTML：只有抽样入口是固定标记，数据源自身的字段都经 esc
-  const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)
+  const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)+(s.can_full_table?` · <a href="#" title="本地没有取全的表，到源库全表上核对关系和执行查询；会给源库增加只读查询" onclick="event.stopPropagation();event.preventDefault();bcFullTable(${jsAttr(s.id)},${!s.full_table})">${s.full_table?'全表查询已开启':'开启全表查询'}</a>`:'')
    :s.kind==='api'?esc(`API 数据源 · ${s.ready?'已取数':'未取数'}`)
    :(window.bcSampleable&&bcSampleable(s))?`外部库 · 已登记 · <a href="#" onclick="event.stopPropagation();event.preventDefault();bcSampleDlg(${jsAttr(s.id)})">只读抽样</a>后可构建`
    :esc('外部库 · 已登记 · 只读抽样目前支持 MySQL/Doris/PostgreSQL');
