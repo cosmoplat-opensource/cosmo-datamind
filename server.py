@@ -4032,7 +4032,7 @@ def _trim_outputs(question, sql):
 
 
 def _grounded_plan(question, context, steps, probe_runner=None, ir=None):
-    """规划、核对数据依据,再去掉多余的输出列。"""
+    """规划、核对数据依据,去掉多余的输出列,再按问题写明的小数位数取整(DR-237)。"""
     plan = _checked_plan(question, context, steps, probe_runner=probe_runner, ir=ir)
     for a in (plan.get("analyses") or [] if isinstance(plan, dict) else []):
         if isinstance(a, dict) and a.get("sql"):
@@ -4040,6 +4040,10 @@ def _grounded_plan(question, context, steps, probe_runner=None, ir=None):
             if sql != str(a["sql"]):
                 a["sql"] = sql
                 steps.append({"step": "output_columns", "ok": True, "info": "去掉了问题没有要求的输出列"})
+            sql = str(a["sql"]) if a.get("contracts") else output_columns.rounded(question, str(a["sql"]))       # 登记指标编译出的查询不改
+            if sql != str(a["sql"]):
+                a["sql"] = sql
+                steps.append({"step": "decimals", "ok": True, "info": f"按问题要求保留 {output_columns.decimals(question)} 位小数"})
     return plan
 
 
@@ -7969,7 +7973,7 @@ class _PlanReview:
             fixed = _repair_sql(task, context, sql, reason, _GATE_REPAIR_SECS, _repair_facts(sql, reason, self.ir), self.probe)
             if not fixed:
                 break
-            sql = _trim_outputs(task, fixed)
+            sql = output_columns.rounded(self.question, _trim_outputs(task, fixed))
             runtime_join.reset()
             ok, reason = self.check_analysis(sql, title, results)
         if not ok:
@@ -7992,7 +7996,7 @@ class _PlanReview:
         if self.engine_plan and check["verdict"] == "mismatch":
             steps.append(intent_check.step_of(check))
             try:
-                fixed = _trim_outputs(task, _intent_repair(task, context, sql, check) or "")
+                fixed = output_columns.rounded(self.question, _trim_outputs(task, _intent_repair(task, context, sql, check) or ""))
             except (TimeoutError, RuntimeError, ValueError):
                 fixed = None
             if fixed and self.check_analysis(fixed, title, results)[0]:
@@ -8166,6 +8170,7 @@ def _chat_impl():
                 if exact and data is not None:
                     steps.append({"step": "self_check", "ok": True, "info": "按结果核对:无需改写"})
                 break
+            revised = output_columns.rounded(q_eff, revised)
             okr, whyr = review.check_analysis(revised, a.get("title") or "", results)
             if not okr:
                 steps.append({"step": "self_check", "ok": False, "info": "改写被本体约束校验拦下:" + str(whyr)[:80]})
