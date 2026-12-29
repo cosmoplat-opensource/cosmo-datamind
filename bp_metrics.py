@@ -121,7 +121,7 @@ def metric_adjudicate():
             return err
         ir = deepcopy(ir)
     previous_version = metric_contract.model_version(ir)
-    # 数据源取构建清单记录的来源,没有记录时是示例主库;外部库或不存在则如实拒绝。
+    # 数据源取构建清单记录的来源,没有记录时是主库;外部库或不存在则如实拒绝。
     # 请求里的 source 只能与之一致:拿别的库的数据核验这张图谱的指标,结论会被当成它自己的保存下来
     source = ((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo"
     if body.get("source") not in (None, "", source):

@@ -2477,7 +2477,7 @@ def data_context():
 
 
 def _graph_source_db(ir):
-    """本体构建时的数据源:登记为 SQLite 且文件仍在时返回路径;示例主库、上传库与外部库返回 None。"""
+    """本体构建时的数据源:登记为 SQLite 且文件仍在时返回路径;主库、上传库与外部库返回 None。"""
     src = ((ir or {}).get("build_manifest") or {}).get("source") or {}
     sid = str(src.get("id") or "")
     if sid in ("", "demo", "uploads"):
@@ -9899,7 +9899,7 @@ def _sqlite_tables(path):
 @app.get("/api/build/sources")
 def build_sources():
     """构建数据源清单:内置库 + 已连接库 + 已上传多源资产"""
-    srcs = [{"id": "demo", "name": sample_locale.name("示例主库"), "kind": "sqlite", "builtin": True,
+    srcs = [{"id": "demo", **database_scope.main_source(DB), "kind": "sqlite", "builtin": True,
              "tables": len(_sqlite_tables(DB)), "desc": "配置的只读 SQLite 数据源", "ready": os.path.exists(DB)}]
     utabs = _sqlite_tables(UPLOAD_DB) if os.path.exists(UPLOAD_DB) else []
     srcs.append({"id": "uploads", "name": "上传数据库", "kind": "sqlite", "builtin": True,
@@ -10586,7 +10586,7 @@ def _skill_compare(query, arms):
         if extracted and extracted.get("objects"):
             key = "built_" + uuid.uuid4().hex[:6]
             ir = _adjudicate_ir(_active_db(), f"技能对比-{label}组", extracted, ev)
-            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or sample_locale.name("示例主库")}}
+            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or database_scope.main_source(DB)["name"]}}
             _atomic_json(os.path.join(WORK, key + ".json"), ir)
             arm.update(ok=True, key=key, stats=_build_stats(ir))
         else:
@@ -10606,7 +10606,7 @@ def skill_compare_run():
         for group in arms
     ):
         return jsonify({"error": "查询须为文字，每组最多选择五项技能"}), 400
-    query = query.strip() or "从示例主库自动识别核心对象、事件与关系，构建一张可审计的制造企业本体"
+    query = query.strip() or "从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体"
     known = (_builtin_skill_names() | _custom_skill_names()) - _skill_tombs()
     bad = [s for group in arms for s in group if s not in known]
     if bad:
@@ -10655,7 +10655,7 @@ def build_defaults():
     return jsonify({
         "sqlite_path": os.path.abspath(_active_db()),                       # 示例库绝对路径(填入即可校验通过)
         "conn_name": "示例制造数据库",
-        "build_name": "示例企业本体",
+        "build_name": "示例企业本体" if sample_locale.is_sample(_active_db()) else f"{Path(_active_db()).stem}本体",
         "build_query": "从当前数据库识别对象、事件与关系，构建附有数据证据且可人工复核的本体",
         "default_skill": "ontology-semi-auto",                      # 本仓自带,无上游引擎也真实可用
         "ext": {"kind": "hive", "host": "<hive-host>", "port": "10000", "db": "default"},
@@ -14129,7 +14129,7 @@ def _find_conn(src):
 
 def _resolve_src(src):
     """数据源 id → (sqlite 路径, 名称);外部库/离线返回 (None, 名称)"""
-    if src == "demo": return DB, sample_locale.name("示例主库")
+    if src == "demo": return DB, database_scope.main_source(DB)["name"]
     if src == "uploads": return UPLOAD_DB, "上传数据库"
     for c in _load_conns():
         if c.get("id") == src:

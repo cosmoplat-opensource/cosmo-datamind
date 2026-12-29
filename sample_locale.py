@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import filecmp
 import functools
 import hashlib
 import json
@@ -83,6 +84,26 @@ def wanted(db):
     return language() == "en" and os.path.realpath(db) == str(SAMPLE_DB)
 
 
+_COPIES: set = set()                   # prepare() 生成的英文示例库
+
+
+@functools.lru_cache(maxsize=16)
+def _same_file(path, size, mtime):
+    return size == SAMPLE_DB.stat().st_size and filecmp.cmp(path, SAMPLE_DB, shallow=False)
+
+
+def is_sample(db):
+    """是不是随附的示例库:原文件、内容相同的副本(MCP 示例和容器会复制一份),或由它生成的英文库。"""
+    path = os.path.realpath(db)
+    if path == str(SAMPLE_DB) or path in _COPIES:
+        return True
+    try:
+        stat = os.stat(path)
+        return _same_file(path, stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return False
+
+
 def name(label):
     """示例库和示例图谱的显示名称。"""
     return load().text(label) if language() == "en" else label
@@ -102,6 +123,7 @@ def prepare(db, workdir):
         translate_db(db, target, tr)
         _write(stamp, source)
     translate_workdir(SEEDS, home, tr, [f for f in tr.files if not (home / f).exists()])
+    _COPIES.add(os.path.realpath(target))
     return str(target), str(home)
 
 
