@@ -181,6 +181,8 @@ python osi_import.py model.json -o graph.json
 
 示例模型 `demo` 沿用原命名空间。其余模型的资源命名空间包含模型键。旧文件可原样查阅。接入方升级时先按源模型、对象和字段核对资源标识，再更新依赖旧 IRI 的查询。模型副本沿用原模型键，版本由保存的内容决定。
 
+画布和 RDF/OWL 文件都由同一份图谱生成。对象对应 `owl:Class`，字段对应 `owl:DatatypeProperty`，可用关系对应 `owl:ObjectProperty`，并用 `dm:childKey`、`dm:parentKey`、`dm:cardinality` 和 `dm:businessRole` 记录连接键、基数和角色。画布也显示候选关系，文件中只把它们写进 `dm:relationEvidence`，所以两边的关系数可以不同。候选对象带有 `dm:candidate`。
+
 固定版本的页面只统计显式记录，不包含推理结果。名称和定义单独展示，未展开的匿名类表达式和其他注释可在原始 OWL 文件中核对。
 
 保存副本成功只说明文件已写入。按 [SHACL 验证报告](https://www.w3.org/TR/shacl/#validation-report)查看 `validation` 中的目标数量和逐项结果。没有本地类时返回 `uncovered`。形状校验只检查已声明的约束，不能据此认定业务口径正确。

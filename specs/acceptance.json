@@ -4,18 +4,24 @@
     {
       "id": "MASTER-UPLOAD-01",
       "criterion": "CSV 上传与 API 取数保留各自已经接受的数据。两种入口发生物理表名冲突时，使用独立的表或明确拒绝并保留原数据。",
-      "tests": ["tests/unit/test_master_workflows.py::test_upload_and_api_source_preserve_both_datasets",
-                "tests/unit/test_master_workflows.py::test_deleting_uploaded_file_keeps_api_table_with_long_suffix"]
+      "tests": [
+        "tests/unit/test_master_workflows.py::test_upload_and_api_source_preserve_both_datasets",
+        "tests/unit/test_master_workflows.py::test_deleting_uploaded_file_keeps_api_table_with_long_suffix"
+      ]
     },
     {
       "id": "MASTER-RECONNECT-01",
       "criterion": "来源名称复用后，新连接首次取数前须正确显示尚未就绪。",
-      "tests": ["tests/unit/test_master_workflows.py::test_new_connection_needs_its_own_first_fetch"]
+      "tests": [
+        "tests/unit/test_master_workflows.py::test_new_connection_needs_its_own_first_fetch"
+      ]
     },
     {
       "id": "MASTER-IMPORT-01",
       "criterion": "API 响应的原始总列数包括首次出现在行数上限以后的字段。",
-      "tests": ["tests/unit/test_master_workflows.py::test_import_total_columns_includes_fields_first_seen_after_row_limit"]
+      "tests": [
+        "tests/unit/test_master_workflows.py::test_import_total_columns_includes_fields_first_seen_after_row_limit"
+      ]
     },
     {
       "id": "MASTER-RESOLVE-01",
@@ -28,88 +34,123 @@
     {
       "id": "MASTER-RECEIPT-01",
       "criterion": "未结审批占满记录容量时，普通动作的成功回执仍应可回读。无法保存时应明确返回失败。",
-      "tests": ["tests/unit/test_master_workflows.py::test_successful_record_is_readable_when_approval_queue_is_full"]
+      "tests": [
+        "tests/unit/test_master_workflows.py::test_successful_record_is_readable_when_approval_queue_is_full"
+      ]
     },
     {
       "id": "MASTER-METRIC-01",
       "criterion": "图表快捷指标的取数结果与所选指标契约一致，即使另一个指标使用相同的业务名称。",
-      "tests": ["tests/frontend/master_workflows_browser.py::test_chart_quick_metric_applies_the_selected_calculation",
-                "tests/scenarios/test_scenarios.py::test_duplicate_metric_labels_resolve_by_id"]
+      "tests": [
+        "tests/frontend/master_workflows_browser.py::test_chart_quick_metric_applies_the_selected_calculation",
+        "tests/scenarios/test_scenarios.py::test_duplicate_metric_labels_resolve_by_id"
+      ]
     },
     {
       "id": "MASTER-PICKER-01",
       "criterion": "连续切换两个快捷指标时，最终选项、编辑器中的 SQL 与实际取数一致，包括较早的契约响应晚到的情况。",
-      "tests": ["tests/frontend/master_workflows_browser.py::test_quick_metric_changes_keep_the_last_selected_contract"]
+      "tests": [
+        "tests/frontend/master_workflows_browser.py::test_quick_metric_changes_keep_the_last_selected_contract"
+      ]
     },
     {
       "id": "MASTER-ALLTABLES-01",
       "criterion": "在同一问数范围对话框中选中单表后，分析所有表的复选框应与实际选表状态一致。",
-      "tests": ["tests/frontend/master_workflows_browser.py::test_all_tables_checkbox_matches_selection_before_confirm"]
+      "tests": [
+        "tests/frontend/master_workflows_browser.py::test_all_tables_checkbox_matches_selection_before_confirm"
+      ]
     },
     {
       "id": "MASTER-KEYBOARD-01",
       "criterion": "键盘选中的问数数据表向辅助技术提供可区分的选中状态，关闭对话框后焦点返回入口并保留此前确认的范围。",
-      "tests": ["tests/frontend/master_workflows_browser.py::test_keyboard_user_can_identify_the_selected_table_and_cancel"]
+      "tests": [
+        "tests/frontend/master_workflows_browser.py::test_keyboard_user_can_identify_the_selected_table_and_cancel"
+      ]
     },
     {
       "id": "SCOPE-PAGE-01",
       "criterion": "从链接进入任意已登记页面并刷新，全局数据库选择、上下文请求和实际表数一致。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_link_and_reload_keep_the_database_shown_on_each_page"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_link_and_reload_keep_the_database_shown_on_each_page"
+      ]
     },
     {
       "id": "SCOPE-IMPORT-01",
       "criterion": "API 导入达到行列边界时，保留原数据或明确告知拒绝或部分导入；成功响应的行数和列名与物化表相符。",
-      "tests": ["tests/unit/test_result_scope.py::test_api_import_reports_the_actual_scope"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_api_import_reports_the_actual_scope"
+      ]
     },
     {
       "id": "SCOPE-SOURCE-01",
       "criterion": "不同 API 连接分别报告取数状态，并保留各自的查询结果，即使两项业务名称归一化后相同。",
-      "tests": ["tests/unit/test_result_scope.py::test_fetching_one_source_preserves_the_other_source"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_fetching_one_source_preserves_the_other_source"
+      ]
     },
     {
       "id": "SCOPE-RDF-01",
       "criterion": "SPARQL 查询或构造图谱的返回值须与导出的对象集合一致；截断时能识别部分结果或取得正确总数。",
-      "tests": ["tests/unit/test_result_scope.py::test_sparql_reports_full_cardinality_or_discloses_a_partial_result"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_sparql_reports_full_cardinality_or_discloses_a_partial_result"
+      ]
     },
     {
       "id": "SCOPE-PENDING-01",
       "criterion": "在动作中心能从待审批数找到对应的未结事项，即使有超过一页的较新记录。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_pending_approval_is_reachable_from_the_action_center"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_pending_approval_is_reachable_from_the_action_center"
+      ]
     },
     {
       "id": "SCOPE-RETENTION-01",
       "criterion": "保存新的动作记录时保留仍待处理的审批及其身份。",
-      "tests": ["tests/unit/test_result_scope.py::test_new_action_preserves_unresolved_approval"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_new_action_preserves_unresolved_approval"
+      ]
     },
     {
       "id": "SCOPE-CSV-01",
       "criterion": "动作记录导出与当前状态、关键词筛选相符，若导出所有记录，操作入口明确标识；无匹配时同样适用。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_action_csv_matches_filtered_rows"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_action_csv_matches_filtered_rows"
+      ]
     },
     {
       "id": "SCOPE-CHAT-01",
       "criterion": "问数请求使用最终确认的表范围，确认“分析所有表”清除先前表限制，取消编辑保留已确认的选择。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_question_uses_the_confirmed_table_selection"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_question_uses_the_confirmed_table_selection"
+      ]
     },
     {
       "id": "SCOPE-REPLAY-01",
       "criterion": "历史回放保留实时答案的行数和末条数据，使用户能复查同一期的结果。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_history_replays_the_latest_row_and_total_of_the_live_answer"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_history_replays_the_latest_row_and_total_of_the_live_answer"
+      ]
     },
     {
       "id": "SCOPE-REVIEW-01",
       "criterion": "批量评审仅更新提交的关系，任一项无效则整批不写入；分页筛选后全选按钮按本页实际勾选状态显示。",
-      "tests": ["tests/unit/test_result_scope.py::test_batch_review_preserves_selected_scope_and_atomicity", "tests/frontend/result_scope_browser.py::test_review_page_select_all_reflects_the_visible_checkboxes"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_batch_review_preserves_selected_scope_and_atomicity",
+        "tests/frontend/result_scope_browser.py::test_review_page_select_all_reflects_the_visible_checkboxes"
+      ]
     },
     {
       "id": "SCOPE-REVIEW-02",
       "criterion": "连续切换图谱后，当前选项、显示的关系、最终写入评审结论的图谱一致，包括较早响应晚到的情况。",
-      "tests": ["tests/frontend/result_scope_browser.py::test_review_saves_the_graph_whose_relationship_was_displayed"]
+      "tests": [
+        "tests/frontend/result_scope_browser.py::test_review_saves_the_graph_whose_relationship_was_displayed"
+      ]
     },
     {
       "id": "SCOPE-OBS-01",
       "criterion": "按类型查询当天最近的事件时，其他类型的新增事件不能让最近的匹配记录消失。",
-      "tests": ["tests/unit/test_result_scope.py::test_recent_build_filter_finds_latest_build_in_todays_log"]
+      "tests": [
+        "tests/unit/test_result_scope.py::test_recent_build_filter_finds_latest_build_in_todays_log"
+      ]
     },
     {
       "id": "ALG-01",
@@ -4017,27 +4058,37 @@
     {
       "id": "DISC-IMPORT-01",
       "criterion": "上传逗号、分号或竖线分隔文件后，带引号的表头和单元格内的逗号不改变实际列边界，SQL 可读取保留下来的两列和原始值。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_delimited_upload_preserves_column_boundaries"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_delimited_upload_preserves_column_boundaries"
+      ]
     },
     {
       "id": "DISC-EDIT-01",
       "criterion": "两个对象共用业务别名时，以此别名编辑须消歧，两个对象的别名均可原样回读。以唯一 ID 编辑仅更新所指对象，与对象排列顺序无关。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_alias_edit_never_guesses_between_shared_names"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_alias_edit_never_guesses_between_shared_names"
+      ]
     },
     {
       "id": "DISC-ALIAS-01",
       "criterion": "通过文本输入多个中文业务别名时，逗号、顿号和全角分号分隔的别名可独立回读与检索。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_aliases_entered_as_business_text_remain_separately_searchable"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_aliases_entered_as_business_text_remain_separately_searchable"
+      ]
     },
     {
       "id": "DISC-PROFILE-01",
       "criterion": "用完整且唯一的中文业务名查询对象画像时，单字名与多字名均可命中对应对象。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_exact_business_label_finds_its_profile"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_exact_business_label_finds_its_profile"
+      ]
     },
     {
       "id": "DISC-OBJECT-01",
       "criterion": "从图谱公开节点 ID 打开对象详情，即使另一个对象使用相同文本作名称，也须返回所选节点的 ID 与中文名。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_object_detail_resolves_selected_node_id"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_object_detail_resolves_selected_node_id"
+      ]
     },
     {
       "id": "DISC-METRIC-01",
@@ -4050,27 +4101,37 @@
     {
       "id": "DISC-QA-01",
       "criterion": "无模型时对已绑定且唯一、明确点名的中文物理表询问记录总数，同步和流式入口均可核对同一源表的 COUNT 结果与锚定表名。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_offline_count_follows_explicit_business_table"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_offline_count_follows_explicit_business_table"
+      ]
     },
     {
       "id": "DISC-PAGE-01",
       "criterion": "在 320 与 1440 CSS 像素宽的窗口中，各页面原生可见表单控件提供可访问名称，页面整体无需横向滚动。",
-      "tests": ["tests/frontend/business_name_browser.py::test_page_forms_are_named_and_fit_viewport"]
+      "tests": [
+        "tests/frontend/business_name_browser.py::test_page_forms_are_named_and_fit_viewport"
+      ]
     },
     {
       "id": "DISC-EXPORT-01",
       "criterion": "同一图谱中业务对象和关系的标识保持稳定。仅交换对象或关系列表顺序，重新解析 Turtle、JSON-LD、OWL 后，每个相同概念或关系仍有原来的 IRI。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_rdf_terms_keep_identity_after_reordering"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_rdf_terms_keep_identity_after_reordering"
+      ]
     },
     {
       "id": "DISC-SOURCE-01",
       "criterion": "两个真实且内容不同的连接登记为同名时，全局数据库、SQL 工作台和图表的源选择器提供可辨识的信息。",
-      "tests": ["tests/frontend/business_name_browser.py::test_distinct_sources_can_be_identified_in_picker"]
+      "tests": [
+        "tests/frontend/business_name_browser.py::test_distinct_sources_can_be_identified_in_picker"
+      ]
     },
     {
       "id": "DISC-BOARD-01",
       "criterion": "两个同名看板按各自 ID 保存和回读，更新第二块看板的 SQL 和卡片后，第一块保留原结果定义。",
-      "tests": ["tests/unit/test_business_name_discovery.py::test_same_name_boards_reopen_with_independent_cards"]
+      "tests": [
+        "tests/unit/test_business_name_discovery.py::test_same_name_boards_reopen_with_independent_cards"
+      ]
     },
     {
       "id": "FIELD-PORT-01",
@@ -5655,38 +5716,46 @@
       "decision": "DR-217",
       "status": "implemented",
       "criterion": "本体里没有的连接键对，在当前数据源上只读核验：库里声明的外键直接通过；否则要求取值类型一致、一侧唯一、子侧不同取值至少 90% 落在父侧且至少 2 个能对上；父键为从小整数起的稠密编号时还要求子键名与父表名或父键名有词元关联，跨表 id = id 不放行；数据源不可读或开关 DATAMIND_RUNTIME_JOIN=0 时不放行；同一对表的多个键对逐列不过时按组合键核验，通过后连接须写全这组列。",
-      "tests": ["tests/unit/test_runtime_join.py::test_name_related_follows_key_tokens",
-                "tests/unit/test_runtime_join.py::test_foreign_key_like_join_passes_with_containment_and_unique_parent",
-                "tests/unit/test_runtime_join.py::test_autoincrement_id_collision_and_unrelated_key_names_are_refused",
-                "tests/unit/test_runtime_join.py::test_orphans_many_to_many_and_type_mismatch_are_refused",
-                "tests/unit/test_runtime_join.py::test_declared_foreign_key_passes_even_when_the_name_says_nothing",
-                "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through",
-                "tests/unit/test_runtime_join.py::test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full"]
+      "tests": [
+        "tests/unit/test_runtime_join.py::test_name_related_follows_key_tokens",
+        "tests/unit/test_runtime_join.py::test_foreign_key_like_join_passes_with_containment_and_unique_parent",
+        "tests/unit/test_runtime_join.py::test_autoincrement_id_collision_and_unrelated_key_names_are_refused",
+        "tests/unit/test_runtime_join.py::test_orphans_many_to_many_and_type_mismatch_are_refused",
+        "tests/unit/test_runtime_join.py::test_declared_foreign_key_passes_even_when_the_name_says_nothing",
+        "tests/unit/test_runtime_join.py::test_unreadable_database_and_disabled_switch_do_not_let_joins_through",
+        "tests/unit/test_runtime_join.py::test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full"
+      ]
     },
     {
       "id": "RTJOIN-02",
       "decision": "DR-217",
       "status": "implemented",
       "criterion": "问数校验（兼容与严格模式，含经单表 CTE / 子查询还原到物理列的连接）对运行时核验通过的连接放行并记录「运行时核验的连接」，候选关系追加到工作目录 runtime_join_candidates.jsonl，不写成已核实关系；未通过的连接照旧拦截。",
-      "tests": ["tests/unit/test_runtime_join.py::test_gate_lets_a_runtime_verified_join_through_and_records_it",
-                "tests/unit/test_runtime_join.py::test_gate_still_refuses_collisions_and_respects_the_switch",
-                "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored",
-                "tests/unit/test_runtime_join.py::test_join_through_a_single_source_cte_is_verified_on_the_physical_columns"]
+      "tests": [
+        "tests/unit/test_runtime_join.py::test_gate_lets_a_runtime_verified_join_through_and_records_it",
+        "tests/unit/test_runtime_join.py::test_gate_still_refuses_collisions_and_respects_the_switch",
+        "tests/unit/test_runtime_join.py::test_candidates_are_logged_for_review_and_write_errors_are_ignored",
+        "tests/unit/test_runtime_join.py::test_join_through_a_single_source_cte_is_verified_on_the_physical_columns"
+      ]
     },
     {
       "id": "RTJOIN-03",
       "decision": "DR-217",
       "status": "implemented",
       "criterion": "意图核对：查询表按库里声明的外键引用问句对象时（模型语义评审存疑不影响），判为部分一致而不是答非所问；人工否决或没有声明外键时不放宽；英文问句里与 SQL 保留字同形的词不作为表名点名。",
-      "tests": ["tests/unit/test_intent_check.py::test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch",
-                "tests/unit/test_intent_check.py::test_sql_keyword_in_an_english_question_does_not_name_a_table"]
+      "tests": [
+        "tests/unit/test_intent_check.py::test_question_object_reached_by_a_data_backed_relation_is_not_a_mismatch",
+        "tests/unit/test_intent_check.py::test_sql_keyword_in_an_english_question_does_not_name_a_table"
+      ]
     },
     {
       "id": "RTJOIN-04",
       "decision": "DR-217",
       "status": "implemented",
       "criterion": "问题长度上限由 DATAMIND_MAX_QUESTION_CHARS 配置，默认 16000，夹在 1000~64000，非数字按默认。",
-      "tests": ["tests/unit/test_server_review_fixes_1216.py::test_question_limit_is_configurable_and_clamped"]
+      "tests": [
+        "tests/unit/test_server_review_fixes_1216.py::test_question_limit_is_configurable_and_clamped"
+      ]
     },
     {
       "id": "RECALL-01",
@@ -6681,6 +6750,23 @@
         "tests/unit/test_osi_import.py::test_external_aggregates_become_metric_rules",
         "tests/unit/test_osi_import.py::test_metrics_that_cannot_be_represented_are_kept_as_text_and_reported",
         "tests/unit/test_osi_import.py::test_invalid_files_list_every_error_and_build_nothing"
+      ]
+    },
+    {
+      "id": "OWL-VIEW-01",
+      "decision": "DR-240",
+      "status": "implemented",
+      "criterion": "RDF/OWL 导出与图谱画布的对象、字段、可用关系和连接键一致；候选对象与候选关系保留标记；重名、数字标识、数据库类型和控制字符不会造成内容错误或丢失",
+      "tests": [
+        "tests/unit/test_owl_graph_alignment.py::test_shipped_graph_has_the_same_objects_fields_and_keys_in_both_views",
+        "tests/unit/test_owl_graph_alignment.py::test_relations_carry_keys_cardinality_and_role",
+        "tests/unit/test_owl_graph_alignment.py::test_unconfirmed_items_stay_marked",
+        "tests/unit/test_owl_graph_alignment.py::test_an_object_named_like_another_identifier_keeps_its_own_table_and_columns",
+        "tests/unit/test_owl_graph_alignment.py::test_a_column_never_shares_an_identifier_with_an_object",
+        "tests/unit/test_owl_graph_alignment.py::test_numeric_or_missing_identifiers_lose_nothing",
+        "tests/unit/test_owl_graph_alignment.py::test_database_types_become_standard_types",
+        "tests/unit/test_owl_graph_alignment.py::test_only_chinese_text_is_tagged_as_chinese",
+        "tests/unit/test_owl_graph_alignment.py::test_control_characters_do_not_break_the_xml_file"
       ]
     }
   ],
