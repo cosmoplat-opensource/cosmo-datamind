@@ -65,10 +65,20 @@ def test_different_lists_and_their_opposites_stay_apart():
 @pytest.mark.parametrize("sql", [
     "SELECT SUM(amount) AS part FROM (SELECT DISTINCT amount FROM orders WHERE status IN ('paid')) t",
     "SELECT SUM(amount) AS part FROM (SELECT DISTINCT amount FROM orders WHERE status = 'paid') t",
+    "SELECT SUM(amount) AS part FROM (SELECT DISTINCT amount FROM orders WHERE status IN ('paid','settled') LIMIT 5) t",
+    "SELECT SUM(amount) AS part FROM (SELECT DISTINCT amount FROM orders WHERE status = 'paid' LIMIT 5) t",
+    "SELECT SUM(amount) AS part FROM (SELECT amount FROM orders WHERE status IN ('paid') ORDER BY amount LIMIT 1) t",
+    "SELECT SUM(amount) AS part FROM (SELECT amount FROM orders WHERE status IN ('paid') GROUP BY amount) t",
+    "SELECT SUM(amount) AS part, ')' AS note FROM (SELECT amount FROM orders WHERE status IN ('paid') LIMIT 1) t",
 ])
 def test_a_condition_inside_a_subquery_is_still_not_read(sql):
     metric, = _mined(sql)
     assert metric["filters"] == [] and metric["references"] == [] and metric["unread_where"]
+
+
+def test_brackets_that_are_closed_or_quoted_do_not_hide_the_condition():
+    metric, = _mined("SELECT SUM(amount) AS part, '(' AS note FROM orders WHERE status IN ('paid','settled') LIMIT 5")
+    assert metric["filters"] == [{"col": "status", "op": "in", "value": ["paid", "settled"]}]
 
 
 def test_rebuilding_reads_a_condition_that_was_not_read_before(make_sqlite):

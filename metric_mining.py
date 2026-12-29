@@ -82,6 +82,12 @@ def _filters(where):
     return out, False
 
 
+def _in_brackets(before):
+    """这段 SQL 结束时是否还有未闭合的括号;引号里的括号不算。"""
+    words = [t.group() for t in _TOKEN_RE.finditer(before)]
+    return words.count("(") > words.count(")")
+
+
 def _where_text(rest):
     """WHERE 之后的条件原文,到本层查询的 GROUP / ORDER / HAVING / LIMIT 为止。
 
@@ -139,7 +145,7 @@ def parse_sql(text, source, tab_cols=None):
         rest = st[wm.end():] if wm else ""
         where = _where_text(rest)
         filters, unparsed = _filters(where)
-        if rest[len(where):].lstrip().startswith(")"):      # 条件写在子查询里,外层还有别的计算,不猜
+        if wm and _in_brackets(st[:wm.start()]):      # 条件写在子查询里,外层还有别的计算,不猜
             filters, unparsed = [], True
         unread = where if unparsed else ""
         for am in aggs:
