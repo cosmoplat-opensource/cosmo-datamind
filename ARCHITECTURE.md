@@ -110,6 +110,7 @@
 | `bp_metrics.py` | 提供指标契约查询、人工复核和重新核验接口，验证状态由复算结果决定 | DR-054 |
 | `concept_profile.py` | 汇总对象的名称、定义、属性、可用关系和指标，支持按别名和关键词检索 | DR-055 |
 | `osi_export.py` | 根据本地保存的 Apache Ossie 模式导出 YAML，在扩展字段中保留状态与证据 | DR-055 |
+| `osi_import.py` | 校验 Apache Ossie 语义模型并转成图谱，关系和指标都是候选，转不了的内容列在 `import_notes` | DR-239 |
 | `bp_semantic.py` | 提供概念检索和语义模型导出接口 | DR-055 |
 | `translate_cn.py` | 使用离线词典匹配中文术语 | — |
 | `action_ontology.py` | 将已登记的动作类型及其对象、源表绑定写入本体，执行记录另行保存 | DR-015/050 |

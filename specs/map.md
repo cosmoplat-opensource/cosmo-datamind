@@ -445,3 +445,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 构建服务英文输出
 
 [DR-238 构建服务的 MCP 工具支持英文](decisions/DR-238-build-mcp-english.md)（proposed；implemented） ／ [MCP-LANG-02 验收映射](acceptance.json)。
+
+## Ossie 语义模型导入
+
+[DR-239 导入 Apache Ossie 语义模型](decisions/DR-239-ossie-import.md)（proposed；implemented） ／ [OSI-IMPORT-01 验收映射](acceptance.json)。
