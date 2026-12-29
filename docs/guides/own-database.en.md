@@ -96,7 +96,7 @@ docker exec datamind python quick_build.py /data/data.db /app/workdir/built_shop
   --metrics /tmp/metrics.json
 ```
 
-Reload the page, select the new ontology and ask "Completed orders by month". This one needs no model. If a table or column name is wrong, the build stops and names the metric. All fields are described in [Ontology terms and metric definitions](ontology-contracts.md) (Chinese).
+Reload the page, select the new ontology and ask "Completed orders by month". This one needs no model. If a table or column name is wrong, the build stops and names the metric. All fields are described in [Ontology terms and metric definitions](ontology-contracts.en.md).
 
 ## 7. Connect an agent
 

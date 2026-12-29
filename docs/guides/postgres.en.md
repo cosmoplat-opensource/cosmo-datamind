@@ -162,4 +162,4 @@ The `datamind-workdir` volume holds the ontologies and the sampled copy. Delete 
 - **It reports no readable tables**: the account is missing `USAGE` or `SELECT`. Grant them as in step 2.
 - **A question returns 绑定的数据表尚未接入当前问数连接 (the tables are not connected)**: step 5 was run with version 1.2.1 or earlier. Upgrade and run that command again.
 
-Next, [connect an agent](mcp-clients.en.md) or read [how metrics are defined](ontology-contracts.md) (Chinese).
+Next, [connect an agent](mcp-clients.en.md) or read [how metrics are defined](ontology-contracts.en.md).

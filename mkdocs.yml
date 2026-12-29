@@ -88,4 +88,7 @@ nav:
       - Connect your MCP client: docs/guides/mcp-clients.en.md
       - Use DataMind over MCP: docs/guides/mcp-claude-code.en.md
       - Build agents in the agent studio: docs/guides/agent-studio.en.md
+      - Ontology terms and metric definitions: docs/guides/ontology-contracts.en.md
+      - Field standards, quality checks and lineage: docs/guides/field-governance.en.md
+      - Governance register and change impact: docs/guides/governance-review.en.md
       - FAQ: docs/guides/faq.en.md
