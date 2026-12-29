@@ -21,14 +21,13 @@ def test_metric_logic_is_loaded_from_its_own_script():
 def test_status_vocabulary_covers_all_states_and_labels_are_chinese():
     m = re.search(r"const MST=\{(.+?)\};", METRICS, re.S)
     assert m, "指标状态词表缺失"
-    body = m.group(1)
     for key, label in (("certified", "业务已确认"), ("verified", "已核验"), ("candidate", "待核验"),
                        ("deprecated", "已停用"), ("heuristic", "旧规则(启发式)")):
-        assert key in body and label in body
+        assert key in m.group(1) and f"'metric.status.{key}': '{label}'" in I18N
 
 
 def test_metrics_table_shows_status_and_caliber_columns():
-    assert "<th>状态</th><th>计算规则</th>" in METRICS
+    assert "'status','rule'" in METRICS and "'metric.col.status': '状态'" in I18N and "'metric.col.rule': '计算规则'" in I18N
     assert "mstTag(mStatus(x))" in METRICS and "mCaliber(x)" in METRICS
 
 
@@ -44,16 +43,16 @@ def test_ui_never_offers_verified_as_a_human_action():
     assert not any(re.search(r"metricStatus\([^)]*'verified'", source) for source in (UI, METRICS))
     for status in ("'certified'", "'deprecated'", "'candidate'"):
         assert f"metricStatus(${{jsAttr(name)}},{status})" in METRICS
-    assert "「已核验」只能由核验产生" in METRICS
+    assert "tx('metric.d.verified_rule')" in METRICS and "「已核验」只能由核验产生" in I18N
 
 
 def test_certified_requires_reviewer_before_request():
-    assert "业务确认须填写确认人" in METRICS
+    assert "tx('metric.need_reviewer')" in METRICS and "业务确认须填写确认人" in I18N
     assert "if(status==='certified'&&!who)" in METRICS
 
 
 def test_legacy_metric_cannot_be_certified_in_ui():
-    assert "不能做业务确认" in METRICS
+    assert "tx('metric.d.legacy')" in METRICS and "不能做业务确认" in I18N
 
 
 def test_metric_cards_expose_status_and_warn_on_unverified():
@@ -63,5 +62,6 @@ def test_metric_cards_expose_status_and_warn_on_unverified():
 
 
 def test_lineage_shows_evidence_and_dimension_reachability():
-    for phrase in ("核验证据", "与参照一致", "与参照不一致", "无参照", "可下钻维度", "扇出风险", "编译 SQL"):
-        assert phrase in METRICS, phrase
+    for key, phrase in (("evidence", "核验证据"), ("match", "与参照一致"), ("mismatch", "与参照不一致"), ("no_reference", "无参照"),
+                        ("dimensions", "可下钻维度"), ("fan_out", "扇出风险"), ("sql", "编译 SQL")):
+        assert f"tx('metric.d.{key}')" in METRICS and re.search(rf"'metric\.d\.{key}': '[^']*{phrase}", I18N), phrase

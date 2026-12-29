@@ -6615,6 +6615,37 @@
         "tests/unit/test_trial_and_feedback.py::test_every_feedback_link_opens_the_database_form",
         "tests/unit/test_trial_and_feedback.py::test_the_form_asks_for_the_step_and_warns_about_private_data"
       ]
+    },
+    {
+      "id": "LOG-EN-01",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "问题里没有中文时，同步和流式回答的运行说明用英文，步骤名、成功与否、跳过标记和数值与中文提问一致；中文提问的日志不变；没有译文的说明和数据保持原文，缓存和统计所用的步骤不改",
+      "tests": [
+        "tests/unit/test_step_text.py::test_only_the_wording_follows_the_language_of_the_question",
+        "tests/unit/test_step_text.py::test_data_and_unknown_text_are_kept",
+        "tests/unit/test_step_text.py::test_every_verdict_of_the_question_check_has_an_english_line",
+        "tests/unit/test_step_text.py::test_the_original_steps_are_not_changed"
+      ]
+    },
+    {
+      "id": "QA-CSV-01",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "有数据的结果可以下载 CSV，内容是页面已取得的列和行，Excel 打开时中文正常；以 =、+、-、@ 开头的文字不会成为公式，负数仍是数字；结果不完整时在按钮旁说明，没有数据时不显示按钮",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour"
+      ]
+    },
+    {
+      "id": "UI-I18N-02",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "指标中心可以切换中英文，切换时用已有数据重画，只重新读取打开的指标的计算规则说明，已填写的确认人和意见保留；指标名、字段名和 SQL 保持原样",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
+        "tests/unit/test_metrics_ui.py::test_lineage_shows_evidence_and_dimension_reachability"
+      ]
     }
   ],
   "planned_requirements": []

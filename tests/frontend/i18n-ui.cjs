@@ -64,6 +64,84 @@ const cases = {
       assert.deepEqual(notices, [[message, false]]);
     }
   },
+  async metric_center_uses_the_current_language_and_preserves_data() {
+    const CJK = /[\u3001-\u303f\u4e00-\u9fff\uff00-\uffef]/;
+    const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
+    const nodes = {}, node = () => ({innerHTML: '', textContent: '', value: '', style: {}, dataset: {}, scrollIntoView() {}, focus() {}});
+    for (const id of ['#m_body', '#m_kpi', '#m_sel', '#m_lineage', '#m_tables']) nodes[id] = node();
+    const calls = [], notices = [];
+    const metric = {id: 'm1', name: '销售收入', layer: 'atomic', status: 'verified', table: 'fact_sales', value_col: 'amount', unit: '元', desc: '',
+      measure: {agg: 'sum', col: 'amount'}, filters: [{col: 'status', op: '=', value: '已付'}], time: {col: 'order_date', grain: ['month']},
+      evidence: {executed: true, match: true, value: 150, checked_at: '2026-12-01', reference: {source: 'a.sql'}}};
+    Object.assign(ctx, {
+      $: id => nodes[id], esc: s => String(s == null ? '' : s), jsAttr: s => JSON.stringify(s),
+      toast: (...args) => notices.push(args), graphOptions: () => '', JL: async () => [{id: 'demo', name: 'demo'}],
+      J: async url => { calls.push(url);
+        if (url.includes('/lineage')) return {version: 'v1', metric, source_table: 'fact_sales', source_col: 'amount', source_fields: ['fact_sales.amount'], unresolved_inputs: ['x'], standard_changes: [{cde_code: 'C1', before: 'v1'}], standards: [{name: 'S', check: {state: 'passed'}, expression: 'e', inputs: ['i']}], referenced_by: [{object: '订单', kind: 'entity'}]};
+        if (url.includes('/contract')) return {version: 'v1', is_contract: true, caliber: url.includes('lang=en') ? 'SUM(amount) by order_date' : 'SUM(amount) 按 order_date', compiled_sql: 'SELECT 1', allowed_dimensions: {columns: ['region'], objects: [{object: '客户', role: '买方', table: 'dim_customer', fan_out_risk: true}]}};
+        if (url.includes('/adjudicate')) return {contracts: 3, verified: 2};
+        return {atomic: [metric], derived: [{name: '毛利率', status: 'candidate', table: 'fact_sales'}], composite: []}; },
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/metrics.js'), 'utf8'), ctx);
+    const governance = fs.readFileSync(path.join(root, 'ui/modules/governance.js'), 'utf8');       // 依据部分由数据治理脚本生成
+    vm.runInContext(governance.match(/function govMetric\(d\)\{[\s\S]*?\n\}/)[0], ctx);
+    const text = () => nodes['#m_kpi'].innerHTML + nodes['#m_tables'].innerHTML + nodes['#m_lineage'].innerHTML;
+    const data = /销售收入|毛利率|已付|订单|客户|买方|元/g;            // 指标名、取值和对象名来自数据,两种语言都原样显示
+    assert.equal(await ctx.metrics(), true);
+    await ctx.lineage('m1');
+    for (const s of ['Atomic metrics(1)', '<th>Rule</th>', 'Verified', 'Not verified', 'Not declared', 'by order_date/month', '销售收入', '已付',
+                     'Matches the reference', 'Available dimensions', 'parent side, rows may be repeated', 'Used by ontology objects (1)', 'Columns used', 'from version v1 to Disabled', 'Confirm</button>', '订单'])
+      assert.ok(text().includes(s), s);
+    assert.doesNotMatch(text().replace(data, ''), CJK);
+    // 切换语言只用已有数据重画,已填写的确认人和意见保留
+    nodes['#ml_who'] = {...node(), value: '王五'}; nodes['#ml_reason'] = {...node(), value: 'ok'};
+    nodes['#m_lineage'].style.display = 'block';
+    const before = calls.length;
+    I18N.set('zh');
+    const redrawn = ctx.metricsRefreshLang();
+    assert.ok(text().includes('数据来源'));                       // 已有数据立即重画
+    await redrawn;
+    assert.deepEqual(calls.slice(before).map(u => u.split('?')[0] + u.slice(-8)), ['/api/metric/contract&lang=zh']);
+    assert.ok(text().includes('SUM(amount) 按 order_date<'));
+    assert.equal(nodes['#ml_who'].value + nodes['#ml_reason'].value, '王五ok');
+    for (const s of ['原子指标(1)', '<th>状态</th><th>计算规则</th>', '已核验', '未声明', '按 order_date/month', '与参照一致', '有扇出风险', '被本体对象引用(1)', '业务确认</button>'])
+      assert.ok(text().includes(s), s);
+    await ctx.metricReadjudicate();
+    nodes['#ml_who'].value = '';
+    await ctx.metricStatus('m1', 'certified');
+    assert.deepEqual(notices.map(n => n[0]), ['重跑核验中…', '核验完成 · 规则 3 条 · 已核验 2 条', '业务确认须填写确认人(姓名或工号)']);
+    // 读取过程中切换语言:重新读取,不用旧图谱的数据重画
+    const loading = ctx.metrics();
+    I18N.set('en');
+    assert.equal(await ctx.metricsRefreshLang(), true);
+    assert.equal(await loading, false);
+    assert.ok(text().includes('Atomic metrics(1)'));
+  },
+  result_csv_holds_the_rows_on_the_page_in_both_languages() {
+    const {ctx, I18N} = load();
+    const saved = [], links = [];
+    Object.assign(ctx, {
+      $: () => null, esc: String, dqColumn: s => s, toast() {}, Blob: class { constructor(parts) { saved.push(parts.join('')); } },
+    });
+    ctx.URL = Object.assign(class extends URL {}, {createObjectURL: () => 'blob:1', revokeObjectURL() {}});
+    ctx.document.createElement = () => { const a = {click() { links.push(a.download); }}; return a; };
+    for (const f of ['action-log.js', 'qa-result.js']) vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules', f), 'utf8'), ctx);
+    const data = {columns: ['产品', '金额'], rows: [{产品: '=SUM(1)', 金额: -5}, {产品: '-1+2', 金额: '-12.50'}, {产品: '说"好",换行\n', 金额: null}, {产品: '@a', 金额: 0}]};
+    const button = {closest: () => ({_d: {results: [{title: '月度: 销售/毛利', data}]}})};
+    ctx.dqDownloadCsv(button, 0);
+    assert.equal(saved[0], '\ufeff"产品","金额"\r\n"\'=SUM(1)","-5"\r\n"\'-1+2","-12.50"\r\n"说""好"",换行\n",""\r\n"\'@a","0"');
+    assert.match(links[0], /^月度_销售_毛利_\d{4}-\d\d-\d\d\.csv$/);
+    assert.equal(ctx.dqCsvButton({columns: ['a'], rows: []}, 0), '');       // 没有数据时不显示
+    assert.equal(ctx.dqCsvButton({columns: [], rows: []}, 0), '');
+    for (const [lang, label, part, cells] of [['zh', '下载 CSV', '仅含前 4 行', '有 2 个单元格的内容被截短'], ['en', 'Download CSV', 'First 4 rows only', '2 cells are shortened']]) {
+      I18N.set(lang);
+      const full = ctx.dqCsvButton(data, 1);
+      assert.ok(full.includes(`dqDownloadCsv(this,1)">${label}</button>`) && !full.includes('muted'));
+      for (const limited of [{truncated: true}, {total_rows: 9}])           // 服务端截断,或历史记录只保留了前面几行
+        assert.ok(ctx.dqCsvButton({...data, ...limited}, 0).includes(part));
+      assert.ok(ctx.dqCsvButton({...data, truncated_cells: 2}, 0).includes(cells));
+    }
+  },
   async catalog_uses_the_current_language_and_preserves_selection() {
     const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
     const pCatalog = index.slice(index.indexOf('id="p_catalog"'), index.indexOf('id="p_conn"'));

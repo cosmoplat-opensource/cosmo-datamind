@@ -433,3 +433,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 浏览器试用与反馈入口
 
 [DR-234 在浏览器里试用，并提供接自己数据库的反馈入口](decisions/DR-234-trial-and-feedback-entry.md)（proposed；implemented） ／ [TRIAL-01～03 验收映射](acceptance.json)。
+
+## 英文运行日志与结果下载
+
+[DR-236 英文提问时运行日志用英文，问数结果可以下载](decisions/DR-236-english-run-log.md)（proposed；implemented） ／ [LOG-EN-01、QA-CSV-01、UI-I18N-02 验收映射](acceptance.json)。
