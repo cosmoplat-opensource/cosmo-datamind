@@ -6682,6 +6682,23 @@
         "tests/unit/test_osi_import.py::test_metrics_that_cannot_be_represented_are_kept_as_text_and_reported",
         "tests/unit/test_osi_import.py::test_invalid_files_list_every_error_and_build_nothing"
       ]
+    },
+    {
+      "id": "OWL-VIEW-01",
+      "decision": "DR-240",
+      "status": "implemented",
+      "criterion": "RDF/OWL 导出与图谱画布的对象、字段、可用关系和连接键一致；候选对象与候选关系保留标记；重名、数字标识、数据库类型和控制字符不会造成内容错误或丢失",
+      "tests": [
+        "tests/unit/test_owl_graph_alignment.py::test_shipped_graph_has_the_same_objects_fields_and_keys_in_both_views",
+        "tests/unit/test_owl_graph_alignment.py::test_relations_carry_keys_cardinality_and_role",
+        "tests/unit/test_owl_graph_alignment.py::test_unconfirmed_items_stay_marked",
+        "tests/unit/test_owl_graph_alignment.py::test_an_object_named_like_another_identifier_keeps_its_own_table_and_columns",
+        "tests/unit/test_owl_graph_alignment.py::test_a_column_never_shares_an_identifier_with_an_object",
+        "tests/unit/test_owl_graph_alignment.py::test_numeric_or_missing_identifiers_lose_nothing",
+        "tests/unit/test_owl_graph_alignment.py::test_database_types_become_standard_types",
+        "tests/unit/test_owl_graph_alignment.py::test_only_chinese_text_is_tagged_as_chinese",
+        "tests/unit/test_owl_graph_alignment.py::test_control_characters_do_not_break_the_xml_file"
+      ]
     }
   ],
   "planned_requirements": []

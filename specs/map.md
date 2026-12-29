@@ -449,3 +449,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## Ossie 语义模型导入
 
 [DR-239 导入 Apache Ossie 语义模型](decisions/DR-239-ossie-import.md)（proposed；implemented） ／ [OSI-IMPORT-01 验收映射](acceptance.json)。
+
+## RDF/OWL 导出与图谱画布
+
+[DR-240 RDF/OWL 导出与图谱画布保持一致](decisions/DR-240-owl-graph-alignment.md)（proposed；implemented） ／ [OWL-VIEW-01 验收映射](acceptance.json)。

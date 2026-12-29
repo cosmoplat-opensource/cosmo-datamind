@@ -57,7 +57,7 @@ def test_export_scopes_equivalent_names_and_separates_candidate_evidence():
         return rdflib.Graph().parse(data=server._ir_to_turtle(key, ir), format="turtle")
     a, b = read("built_orders"), read("built_stock")
     def orders(graph):
-        return graph.value(predicate=RDFS.label, object=rdflib.Literal("orders",lang="zh"))
+        return graph.value(predicate=RDFS.label, object=rdflib.Literal("orders"))
     assert orders(a) and orders(a) != orders(b)
     assert not list(a.subjects(RDF_TYPE, OWL.ObjectProperty))
     assert len(list(a.subjects(RDF_TYPE, SKOS.Concept))) == 1

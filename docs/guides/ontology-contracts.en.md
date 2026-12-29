@@ -183,6 +183,8 @@ The input can be JSON or YAML exported by DataMind. Convert YAML from other tool
 
 The sample model `demo` keeps its original namespace. For other models the namespace contains the model key. Old files can be read as they are. When you upgrade an integration, check resource identifiers by source model, object and column first, then update the queries that depend on old IRIs. A copy of a model keeps the original model key, and its version is determined by the saved content.
 
+The canvas and the RDF/OWL file are both generated from the same graph. Objects become `owl:Class`, fields become `owl:DatatypeProperty` and usable relations become `owl:ObjectProperty`, with `dm:childKey`, `dm:parentKey`, `dm:cardinality` and `dm:businessRole` for the join keys, cardinality and role. The canvas also shows candidate relations. The file records them only in `dm:relationEvidence`, so the two relation counts can differ. Candidate objects carry `dm:candidate`.
+
 The page of a fixed version counts only explicit records and no inferred results. Names and definitions are shown separately. Anonymous class expressions that are not expanded and other annotations can be checked in the original OWL file.
 
 A saved copy only means that the file was written. Follow the [SHACL validation report](https://www.w3.org/TR/shacl/#validation-report) and look at the number of targets and the individual results in `validation`. If there are no local classes, it returns `uncovered`. Shape validation checks only declared constraints and does not prove that a business definition is correct.

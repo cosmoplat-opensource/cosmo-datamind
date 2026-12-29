@@ -24,6 +24,7 @@ import ir_shape
 import ontology_release
 import skill_registry
 import ontology_grounding
+import osi_export
 import content_quality
 import contextvars
 from contextlib import closing, contextmanager
@@ -689,6 +690,12 @@ def _graph_uses_object_names(ir):
     return "relations" in ir and "links" not in ir
 
 
+def _key_text(relation, side):
+    """连接键的文字写法，复合键按顺序用逗号分隔。"""
+    value = (relation.get("evidence") or {}).get(side)
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value or "")
+
+
 def ir_to_graph(key, ir):
     """统一示例图谱和构建产物的节点、关系及语义注释。"""
     nodes, edges = [], []
@@ -722,7 +729,7 @@ def ir_to_graph(key, ir):
         if left is None or right is None or link.get("status") == "rejected":
             continue
         left, right = aliases.get(left, left), aliases.get(right, right)
-        verb = link.get("verb", "关联")
+        verb = link.get("verb") or "关联"
         edges.append({
             "s": left, "t": right, "verb": verb, "status": link.get("status", ""),
             **({"role": ir_shape.rel_role(link)} if ir_shape.rel_role(link) else {}),
@@ -730,6 +737,9 @@ def ir_to_graph(key, ir):
             "human_review": link.get("human_review", ""),
             "usable": cq_check.relation_is_strong(link),
             "relation_id": link.get("relation_id") or link.get("id") or "",
+            **{name: value for name, value in (
+                ("child_key", _key_text(link, "child_key")), ("parent_key", _key_text(link, "parent_key")),
+                ("card", link.get("card"))) if value},
             **_iof_edge_ann(link, verb, categories.get(left), categories.get(right), bfo_enabled),
         })
     return {"nodes": nodes, "edges": edges}
@@ -6276,9 +6286,10 @@ dm:ClassShape a sh:NodeShape ;
 
 # BFO 2020 / IOF Core 上层类 IRI(供 rdfs:subClassOf 归类;借鉴 Industrial Ontology Foundry)
 _BFO_UP = ontology_grounding.UPPER_CLASS_IRIS
-_TTL_XSD = {"int": "integer", "integer": "integer", "bigint": "integer", "smallint": "integer", "tinyint": "integer",
-            "decimal": "decimal", "numeric": "decimal", "double": "decimal", "float": "decimal", "real": "decimal",
-            "datetime": "dateTime", "timestamp": "dateTime", "bool": "boolean", "boolean": "boolean"}
+_TTL_XSD = {"Integer": "integer", "Float": "decimal", "Decimal": "decimal", "DateTime": "dateTime", "Boolean": "boolean"}
+# XML 1.0 不允许的控制字符，留着会使 RDF/XML 文件无法解析。
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+_CJK = re.compile(r"[\u3400-\u9fff]")
 
 _PN_RANGES = ((0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x2FF), (0x370, 0x37D), (0x37F, 0x1FFF), (0x2070, 0x218F),
               (0x2C00, 0x2FEF), (0x3001, 0xD7FF), (0xF900, 0xFDCF), (0xFDF0, 0xFFFD), (0x10000, 0xEFFFF))
@@ -6296,10 +6307,8 @@ def _ir_to_turtle(key, ir):
     自包含、确定性纯函数;所有图谱(示例/应用/quick_build/forged)统一走此路径,ttl/jsonld/owl 三格式一致且带注释。"""
     g = ir_to_graph(key, ir)
     bfo_enabled = _bfo_enabled_for_ir(ir)
-    raw = {}                                              # 原始对象索引:取 attrs 补字段级数据类型属性,不丢信息
-    for o in (ir.get("objects") or []):
-        for kk in (o.get("id"), o.get("name")):
-            if kk: raw[str(kk)] = o
+    # 图节点与原始对象逐个对应。按名称查找会在一个对象的名称等于另一个对象的标识时取错表和字段。
+    raw = {n["id"]: o for n, o in zip(g["nodes"], ir.get("objects") or [])}
     _loc_of, _loc_used = {}, set()
     def loc(x):
         """本地名:保留 Turtle 允许的字母数字(含中文),其余换成下划线;不同的原名不共用一个本地名(DR-100)。
@@ -6318,13 +6327,15 @@ def _ir_to_turtle(key, ir):
             s = s + "_" + hashlib.sha1(rx.encode("utf-8")).hexdigest()[6:16]
         _loc_used.add(s); _loc_of[rx] = s
         return s
-    def esc(x):                                           # 转义 + C0 控制字符→\uXXXX,兼容严格 TTL 解析器(Jena 等)
-        s = str(x).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-        return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", lambda m: "\\u%04X" % ord(m.group(0)), s)
+    def esc(x):
+        s = _XML_ILLEGAL.sub("", str(x)).replace("\\", "\\\\").replace('"', '\\"')
+        return s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    def text(x):                                          # 含汉字才标 @zh，英文和技术名不加语言标签
+        return f'"{esc(x)}"' + ("@zh" if _CJK.search(str(x)) else "")
     def xsd(t):
-        kind = str(t or "").split("(")[0].strip().lower()
+        kind = osi_export._datatype(t)
         # DATE 无时分秒，保留源类型，避免补造午夜时间。
-        return "rdfs:Literal" if kind == "date" else "xsd:" + _TTL_XSD.get(kind, "string")
+        return "rdfs:Literal" if kind == "Date" else "xsd:" + _TTL_XSD.get(kind, "string")
     scen = ir_shape.scenario(ir).get("name") or key
     # 示例模型保留已有的资源标识。副本继承原模型标识，版本标识取决于保存内容。
     identity = str(ir.get("ontology_key") or key)
@@ -6354,11 +6365,12 @@ def _ir_to_turtle(key, ir):
               ":usageNote a owl:AnnotationProperty ; rdfs:label \"使用说明\"@zh .",
               ":industryConcept a owl:AnnotationProperty ; rdfs:label \"行业参照概念\"@zh .",
               ":standardCandidate a owl:AnnotationProperty ; rdfs:label \"本体标准候选对齐\"@zh ."])
-    L.append((f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh ; iof-av:maturity iof-ind:Provisional .'
-              if bfo_enabled else f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh .'))
+    L.append((f':  a owl:Ontology ; rdfs:label {text(scen)} ; iof-av:maturity iof-ind:Provisional .'
+              if bfo_enabled else f':  a owl:Ontology ; rdfs:label {text(scen)} .'))
     L.append(f': owl:versionIRI <{base}/versions/{version}> .')
     for prop in ("sourceTable", "sourceColumn", "sourceDatatype", "expectedFieldCount", "relationEvidence",
-                 "naturalLanguageDefinition", "isPrimitive"):
+                 "naturalLanguageDefinition", "isPrimitive", "candidate", "childKey", "parentKey", "cardinality",
+                 "businessRole"):
         L.append(f"dm:{prop} a owl:AnnotationProperty .")
     if bfo_enabled:
         for prop in ("maturity", "naturalLanguageDefinition", "directSource", "adaptedFrom", "isPrimitive",
@@ -6370,25 +6382,28 @@ def _ir_to_turtle(key, ir):
     used_iris = set()
     _field_names = collections.Counter(
         loc(n["id"]) + "_" + str(a.get("col")) for n in g["nodes"]
-        for a in ((raw.get(str(n["id"])) or {}).get("attrs") or []) if a.get("col"))
+        for a in ((raw.get(n["id"]) or {}).get("attrs") or []) if a.get("col"))
+    _object_ids = {str(n["id"]) for n in g["nodes"]} | {loc(n["id"]) for n in g["nodes"]}
     for n in g["nodes"]:
         cid = loc(n["id"]); up = _BFO_UP.get(n.get("bfo") or "", "")
         parts = [f':{cid} a owl:Class']
         if up: parts.append(f'rdfs:subClassOf {up}')     # BFO/IOF 上层归类
-        parts.append(f'rdfs:label "{esc(n["name"])}"@zh')
+        parts.append(f'rdfs:label {text(n["name"])}')
         defn = (n.get("definition") or "").strip()
-        original = raw.get(str(n["id"])) or {}
+        original = raw.get(n["id"]) or {}
         for table in ir_shape.table_bindings(original):
             parts.append(f'dm:sourceTable "{esc(table)}"')
+        if n["candidate"]:
+            parts.append('dm:candidate true')
         count = original.get("field_count", original.get("attr_count", len(original.get("attrs") or [])))
         if isinstance(count, int) and count >= 0:
             parts.append(f'dm:expectedFieldCount {count}')
         ann = "iof-av:" if bfo_enabled else "dm:"
-        if defn: parts.append(f'{ann}naturalLanguageDefinition "{esc(defn)}"@zh')
+        if defn: parts.append(f'{ann}naturalLanguageDefinition {text(defn)}')
         if n.get("isPrimitive") is not None:
             parts.append(f'{ann}isPrimitive "{str(bool(n["isPrimitive"])).lower()}"^^xsd:boolean')
-        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example "{esc(n["example"])}"@zh')
-        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample "{esc(n["counterExample"])}"@zh')
+        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example {text(n["example"])}')
+        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample {text(n["counterExample"])}')
         mat = (n.get("maturity") or "").strip() or "Provisional"
         if bfo_enabled and mat in ("Provisional", "Released"):
             parts.append(f'iof-av:maturity iof-ind:{mat}')
@@ -6406,14 +6421,15 @@ def _ir_to_turtle(key, ir):
         if standard_ref.get("candidate"):
             parts.append(f':standardCandidate "{esc(standard_ref.get("standard"))}::{esc(standard_ref.get("candidate"))}"')
         L.append(" ;\n    ".join(parts) + " .")
-        for a in ((raw.get(str(n["id"])) or {}).get("attrs") or []):   # 字段级数据类型属性,全部导出不截断
+        for a in ((raw.get(n["id"]) or {}).get("attrs") or []):   # 字段级数据类型属性,全部导出不截断
             col = a.get("col")
             if not col: continue
-            # 「对象_列」在全图唯一时沿用;与别的对象/列拼成同一名字(plant+line_code 与 plant_line+code)时改用双下划线
+            # 「对象_列」在全图唯一时沿用;与别的对象/列拼成同一名字(plant+line_code 与 plant_line+code)时改用双下划线;
+            # 与某个对象同名(plant+line 与对象 plant_line)时也改用,避免一个标识既是类又是字段
             joined = cid + "_" + col
-            field = joined if _field_names[joined] <= 1 else cid + "__" + col
+            field = joined if _field_names[joined] <= 1 and joined not in _object_ids else cid + "__" + col
             L.append(f':{loc(field)} a owl:DatatypeProperty ; rdfs:domain :{cid} ; '
-                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label "{esc(a.get("cn") or col)}"@zh .')
+                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label {text(a.get("cn") or col)} .')
     concepts = {}
     for layer in (ir.get("metric_layers") or {}).values():
         for m in layer or []:
@@ -6423,11 +6439,12 @@ def _ir_to_turtle(key, ir):
     if concepts:
         L.extend(["skos:Concept a owl:Class .", "skos:prefLabel a owl:AnnotationProperty ."])
         for mid, title in sorted(concepts.items()):
-            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel "{esc(title)}"@zh .')
+            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel {text(title)} .')
     _rel_seen: dict = {}
     for e2 in g["edges"]:
         if not e2["usable"] or e2["s"] not in raw or e2["t"] not in raw:
             note = {k:e2.get(k) for k in ("s", "t", "verb", "role", "relation_id", "status", "grounding_status")}
+            note.update({k: e2[k] for k in ("child_key", "parent_key", "card") if e2.get(k)})
             L.append(f': dm:relationEvidence "{esc(json.dumps(note, ensure_ascii=False, sort_keys=True))}" ; '
                      f':groundingStatus "{esc(e2.get("grounding_status") or "unmapped")}" .')
             continue
@@ -6440,7 +6457,11 @@ def _ir_to_turtle(key, ir):
         i2 = _rel_seen.get(base, 0); _rel_seen[base] = i2 + 1
         rid = f'{base}_{i2}'
         seg = [f':{rid} a owl:ObjectProperty', f'rdfs:domain :{loc(e2["s"])}',
-               f'rdfs:range :{loc(e2["t"])}', f'rdfs:label "{esc(e2.get("verb",""))}"@zh']
+               f'rdfs:range :{loc(e2["t"])}', f'rdfs:label {text(e2.get("verb",""))}']
+        for prop, value in (("childKey", e2.get("child_key")), ("parentKey", e2.get("parent_key")),
+                            ("cardinality", e2.get("card")), ("businessRole", e2.get("role"))):
+            if value:
+                seg.append(f'dm:{prop} "{esc(value)}"')
         grounding_iri = e2.get("grounding_iri") or ""
         grounding_status = e2.get("grounding_status") or "unmapped"
         if bfo_enabled:
@@ -6449,7 +6470,7 @@ def _ir_to_turtle(key, ir):
                 used_iris.add(grounding_iri)
             seg.append(f':groundingStatus "{esc(grounding_status)}"')
             if e2.get("grounding_reason"):
-                seg.append(f':groundingNote "{esc(e2["grounding_reason"])}"@zh')
+                seg.append(f':groundingNote {text(e2["grounding_reason"])}')
             if e2.get("temporal"):
                 seg.append(f':temporal "{esc(e2["temporal"])}"')
         if e2.get("status"): seg.append(f'{"iof-av:" if bfo_enabled else ":"}usageNote "{esc("status=" + str(e2["status"]))}"')
