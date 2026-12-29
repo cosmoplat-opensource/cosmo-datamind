@@ -61,8 +61,11 @@ PAGES = {
     "docs/guides/agent-studio.md": "docs/guides/agent-studio.md",
     "docs/guides/agent-studio.en.md": "docs/guides/agent-studio.en.md",
     "docs/guides/ontology-contracts.md": "docs/guides/ontology-contracts.md",
+    "docs/guides/ontology-contracts.en.md": "docs/guides/ontology-contracts.en.md",
     "docs/guides/field-governance.md": "docs/guides/field-governance.md",
+    "docs/guides/field-governance.en.md": "docs/guides/field-governance.en.md",
     "docs/guides/governance-review.md": "docs/guides/governance-review.md",
+    "docs/guides/governance-review.en.md": "docs/guides/governance-review.en.md",
     "docs/guides/build-qa-verification.md": "docs/guides/build-qa-verification.md",
     "docs/awards/README.md": "docs/awards/index.md",
 }
