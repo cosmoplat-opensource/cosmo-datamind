@@ -135,7 +135,9 @@ def _percentile(values, share):
 def summarize(directory, days=14, source=None, today=None):
     """最近若干天的回答情况。source 给定时只统计该数据源;早先没有记录数据源的事件只在 source 为空时计入。"""
     today = today or dt.date.today()
-    daily, total, reasons, seconds = [], Counter(), Counter(), []
+    daily, seconds = [], []
+    total: Counter = Counter()
+    reasons: Counter = Counter()
     for back in range(max(1, min(int(days), MAX_DAYS)) - 1, -1, -1):
         day = today - dt.timedelta(days=back)
         states: Counter = Counter()
