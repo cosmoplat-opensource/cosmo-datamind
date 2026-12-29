@@ -20,7 +20,9 @@ function fixture() {
   });
   ctx.jsAttr = x => ctx.esc(JSON.stringify(x));
   ctx.rvmOpen = (op, target, sub, params) => { ctx.RVM = {op, target, params: params || {}}; state.opened.push({op, target, sub, params}); };
-  vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/review.js'), 'utf8'), ctx);
+  ctx.window = ctx;
+  for (const f of ['ui/modules/i18n.js', 'ui/modules/review.js'])   // 状态名称取自界面文字词典,缺省中文
+    vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx);
   return {ctx, $, state, run: code => vm.runInContext(code, ctx)};
 }
 const row = (s, t, extra = {}) => ({s, t, sn: s, tn: t, verb: '引用', status: 'candidate', pending: true, human_review: '',

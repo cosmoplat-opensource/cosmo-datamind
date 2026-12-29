@@ -1402,13 +1402,13 @@ chk("AO24 接收实时消息、查询结束及回放历史时更新本体分析�
 chk("AO25 锚定条与气泡复用同一段渲染(bare 模式,不做第二份实现)",
     "function dqAnchorHTML(a,bare)" in _qa_anchor and "dqAnchorHTML(a,true)" in _qa_anchor and "return bare?inner:" in _qa_anchor)
 chk("AO26 可在本体图谱中定位实际用表",
-    "function dqAncHighlight" in _qa_anchor and "GRAPH_HL" in _qa_anchor and "个对应 SQL 使用的表" in _ui)
+    "function dqAncHighlight" in _qa_anchor and "GRAPH_HL" in _qa_anchor and "tx('graph.hl.used'" in _ui and "个对应 SQL 使用的表" in _i18n)
 chk("AO27 图谱渲染按高亮集淡出非锚定节点与关系",
     "function _g6build(g,hl)" in _graph_render and "hl.set.has(n.id)" in _graph_render
     and "hl.set.has(e.s)&&hl.set.has(e.t)" in _graph_render)
 chk("AO28 高亮提示条独立于 g_info(后者会被元数据覆盖回调覆写)",
     'id="g_hlbar"' in _ui and "$('#g_hlbar')" in _ui)
-chk("AO29 高亮可一键清除", "清除高亮" in _ui and "GRAPH_HL=null;drawGraph(" in _ui)
+chk("AO29 高亮可一键清除", "tx('graph.hl.clear')" in _ui and "GRAPH_HL=null;drawGraph(" in _ui)
 chk("AO30 新对话清空锚定条,不残留上一轮", "DQ_ANC_LAST=null;dqAncBar(null)" in _ui)
 chk("AO31 切换至根因诊断和提交诊断问题时清空上一轮问数的分析范围",
     "DQ_ANC_LAST=null;dqAncBar(null)" in _ui.partition("function dqMode(")[2].partition("function dqNew(")[0]
@@ -1712,7 +1712,7 @@ _probe2=("const esc=x=>String(x==null?'':x).replace(/[&<>\"]/g,c=>({'&':'&amp;',
    +"console.log(JSON.stringify({rect:(h.match(/<rect /g)||[]).length,line:(h.match(/<path /g)||[]).length,"
    +"cut:h.includes('图中显示 16 / 60 个节点、8 / 8 条关系'),sum:h.includes('候选 60 张表')}));")
 try:
-    _o2=_sp.run(["node","-e",_probe2],capture_output=True,text=True,timeout=20)
+    _o2=_sp.run(["node","-"],input=_probe2,capture_output=True,text=True,timeout=20)
     _j2=json.loads(_o2.stdout.strip())
     chk("AN15 截断只画上限内对象", _j2["rect"]==16, str(_j2))
     chk("AN15b 截断时优先保留有关系的对象(连线为 8 条)", _j2["line"]==8, str(_j2))
