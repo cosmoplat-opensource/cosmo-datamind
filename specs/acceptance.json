@@ -6646,6 +6646,19 @@
         "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
         "tests/unit/test_metrics_ui.py::test_lineage_shows_evidence_and_dimension_reachability"
       ]
+    },
+    {
+      "id": "QA-DECIMALS-01",
+      "decision": "DR-237",
+      "status": "implemented",
+      "criterion": "问题写明保留几位小数时，模型所写查询最外层算出来的数值列按该位数取整；计数、原样取出的列、已有取整的查询和登记指标编译出的查询不改，行的取舍、分组和排序与取整前相同；没有写明位数、写了几种位数或说不准时查询不变",
+      "tests": [
+        "tests/unit/test_asked_decimals.py::test_places_are_read_from_the_question",
+        "tests/unit/test_asked_decimals.py::test_only_computed_numbers_are_rounded",
+        "tests/unit/test_asked_decimals.py::test_rows_groups_and_order_do_not_change",
+        "tests/unit/test_asked_decimals.py::test_uncertain_queries_are_left_alone",
+        "tests/unit/test_asked_decimals.py::test_plan_is_rounded_without_calling_a_model"
+      ]
     }
   ],
   "planned_requirements": []

@@ -437,3 +437,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 英文运行日志与结果下载
 
 [DR-236 英文提问时运行日志用英文，问数结果可以下载](decisions/DR-236-english-run-log.md)（proposed；implemented） ／ [LOG-EN-01、QA-CSV-01、UI-I18N-02 验收映射](acceptance.json)。
+
+## 问题写明的小数位数
+
+[DR-237 问题写明小数位数时由程序取整](decisions/DR-237-asked-decimals.md)（proposed；implemented） ／ [QA-DECIMALS-01 验收映射](acceptance.json)。

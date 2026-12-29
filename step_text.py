@@ -62,6 +62,7 @@ _PARTS = [(re.compile(pattern, re.S), text) for pattern, text in (
     (r"查询计划包含 (\d+) 项分析。", "Queries in the plan: {0}"),
     (r"查询通过本体校验", "The query passed the ontology checks"),
     (r"问题写明的要求在查询里都有体现", "The query covers every requirement stated in the question"),
+    (r"按问题要求保留 (\d+) 位小数", "Rounded to the number of decimal places in the question: {0}"),
     (r"意图一致", "The query matches the question"),
     (r"意图部分一致", "The query matches part of the question"),
     (r"意图不一致\(疑似答非所问\)", "The query may not answer the question"),
