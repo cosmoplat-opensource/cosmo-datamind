@@ -652,7 +652,7 @@ r=po("/api/engine/config",json={"task_models":{"bogus":"x"}})
 chk("V10 未知任务→400", r.status_code==400)
 po("/api/engine/config",json={"task_models":{"plan":_tm0.get("plan","")}})
 # V11 评测端点
-r=g("/api/eval/set"); chk("V11 评测题集 8 题", r.status_code==200 and r.json()["n"]==8)
+r=g("/api/eval/set"); chk("V11 评测题集 12 题，其中 4 题应当拒答(DR-241)", r.status_code==200 and r.json()["n"]==12 and sum(bool(x.get("refuse")) for x in r.json()["items"])==4)
 r=g("/api/eval/status"); chk("V12 评测状态端点", r.status_code==200 and "running" in r.json())
 r=g("/api/eval/results"); chk("V13 评测结果端点", r.status_code==200)
 # V14 C8 API 源:登记→取数→SQL 可查(自指向 /api/overview,零外网依赖)

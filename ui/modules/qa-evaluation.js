@@ -109,14 +109,25 @@ function qeRuns(record){
  return record.runs?.length?record.runs:[record];
 }
 function qeMissing(x){
- return x.state==='not_run'||(!x.sql&&x.err&&!x.exec&&x.correct!==true);
+ return x.state==='not_run'||(!x.refused&&!x.sql&&x.err&&!x.exec&&x.correct!==true);
 }
-function qeCell(r){
+// 拒答包括模型说明缺少数据,以及本体约束拦下的查询。应当拒答的题没有参考表,只看有没有给出结果。
+function qeRefused(x){return x.refused||x.gate_block;}
+function qeRefuseCell(runs,missing){
+ const n=runs.length,ok=runs.filter(qeRefused).length,wrong=runs.filter(x=>x.exec).length;
+ const label=ok===n?'正确拒答':wrong?'缺少数据仍给出结果':'执行失败';
+ const first=runs.find(x=>x.exec)||runs[0];
+ const flags=[...(n>1?[`拒答 ${ok}/${n}`]:[]),...(missing?[`未执行 ${missing}/${n+missing}`]:[])];
+ return `<td title="${esc(first.sql||first.err||'')}"><strong style="color:${ok===n?'#08735d':'#a44305'}">${label}</strong>
+  <div>${esc(first.exec?String(first.value??'空'):first.err||'')}</div><small>${flags.join(' · ')}</small></td>`;
+}
+function qeCell(r,refuse){
  const all=qeRuns(r);
  const missing=all.filter(qeMissing);
  if(missing.length===all.length)return '<td><strong>未执行 '+missing.length+'/'+all.length+'</strong><div>'+esc(missing[0].err||'未生成 SQL')+'</div></td>';
  // 部分运行未执行:其余各次照常显示,未执行的次数单独注明(服务端同样不把它们计入分母)
  const runs=all.filter(x=>!qeMissing(x)), n=runs.length;
+ if(refuse)return qeRefuseCell(runs,missing.length);
  const count=key=>runs.filter(x=>x[key]===true).length;
  const ok=count('correct');
  const scoped=runs.some(x=>x.reference||x.scope_match!=null);
@@ -129,12 +140,12 @@ function qeCell(r){
   if(scoped)flags.push(`范围一致 ${count('scope_match')}/${n}`);
   if(r.strict!=null)flags.push(`结果一致 ${count('strict')}/${n}`);
  }else{
-  if(r.strict!=null)flags.push(r.strict?'结果集一致':'结果集有差异');
+  if(r.strict!=null&&!r.refused)flags.push(r.strict?'结果集一致':'结果集有差异');
   if(r.scope_match!=null)flags.push(r.scope_match?'范围一致':'取数范围有差异');
-  if(!r.cite)flags.push('未引用全部参考表');
+  if(!r.cite&&!r.refused)flags.push('未引用全部参考表');
  }
  if(missing.length)flags.push(`未执行 ${missing.length}/${all.length}`);
- const label=mismatch?'范围待核对':ok===n?'符合题设':ok?'部分符合':r.gate_block?'已拦截':'不符合题设';
+ const label=mismatch?'范围待核对':ok===n?'符合题设':ok?'部分符合':r.gate_block?'已拦截':r.refused?'拒答':'不符合题设';
  const detail=n>1?'':`<div>${esc(value)}</div>`;
  return `<td title="${esc(r.sql||r.err||'')}"><strong style="color:${!mismatch&&ok===n?'#08735d':'#a44305'}">${label}</strong>
   ${detail}<small>${flags.join(' · ')}</small></td>`;
@@ -166,13 +177,13 @@ function qeRender(d){
   const runs=all.map(list=>list.filter(x=>!qeMissing(x))).filter(list=>list.length);
   const scoredN=runs.length;
   // 先对每题的各次运行求平均，再按题求平均。不要用四舍五入后的题数计算比例。
-  const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true)).length/list.length,0);
+  const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true||qeRefused(x))).length/list.length,0);
   const score=!scoredN?'—':repeats===1?`${match}/${scoredN}`:pct(match/scoredN);
   return `<div class="kpi"><div class="n" style="color:${unfit?'#a44305':'#1d5286'}">${score}</div>
    <div class="l">${k} 组 · ${title} · ${scoped?'答案与取数范围均相符':'符合题设'}<br>
    符合题设 ${pct(s.accuracy)} · 结果集一致 ${pct(s.strict)}<br>
    参考表列覆盖率 ${pct(s.ceiling)} · 覆盖时答对 ${pct(s.accuracy_given_ceiling)}<br>
-   允许增加列时一致 ${pct(s.columns)}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}${unfit?'<br><b>本次结果不可引用</b>':''}</div></div>`;
+   允许增加列时一致 ${pct(s.columns)}${s.wrong_rate==null?'':`<br>答错 ${pct(s.wrong_rate)} · 能答却拒答 ${pct(s.over_refusal)}${s.unanswerable?` · 应拒答时拒答 ${pct(s.refusal_hit)}`:''}`}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}${unfit?'<br><b>本次结果不可引用</b>':''}</div></div>`;
  }).join('');
  const named=ids=>ids.length+' 题'+(ids.length?'（'+ids.map(esc).join('、')+'）':'');
  const changes=v=>v.fixed&&v.broke?` · 变好 ${named(v.fixed)} · 变坏 ${named(v.broke)}`:'';
@@ -185,6 +196,6 @@ function qeRender(d){
   +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>${pairs}${compared?'<div class="muted">变好、变坏按题判断：重复运行中过半数符合题设，才算这道题答对。</div>':''}</div>`:'')
   +'<div class="muted" style="font-size:13px;margin-bottom:8px">答案按题设的数值容差或文本规则判断。取数范围按参考查询的结构核对，等价写法也可能提示差异。</div>'
   +'<table style="table-layout:fixed"><tr><th>题目</th><th>参考答案</th><th>A 表结构</th><th>B 图谱增强</th><th>C 本体约束</th></tr>'
-  +d.items.map(it=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}</td><td><code>${esc(String(it.gold??'—'))}</code></td>`+
-   Object.keys(groups).map(k=>qeCell(it.arms?.[k]||{})).join('')+'</tr>').join('')+'</table>';
+  +d.items.map(it=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}</td><td>${it.refuse?`应拒答<div class="muted">${esc(it.why||'')}</div>`:`<code>${esc(String(it.gold??'—'))}</code>`}</td>`+
+   Object.keys(groups).map(k=>qeCell(it.arms?.[k]||{},it.refuse)).join('')+'</tr>').join('')+'</table>';
 }

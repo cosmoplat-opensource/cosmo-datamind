@@ -6699,6 +6699,23 @@
         "tests/unit/test_owl_graph_alignment.py::test_only_chinese_text_is_tagged_as_chinese",
         "tests/unit/test_owl_graph_alignment.py::test_control_characters_do_not_break_the_xml_file"
       ]
+    },
+    {
+      "id": "EVAL-REFUSE-01",
+      "decision": "DR-241",
+      "status": "implemented",
+      "criterion": "问数评测区分答错、拒答和执行失败；缺少数据的题只有拒答才算答对；各组列出答错、能答却拒答、应拒答时拒答的比例；可用 DATAMIND_EVAL_SET 指定自有题集",
+      "tests": [
+        "tests/unit/test_eval_refusal.py::test_refusing_everything_shows_up_as_refused_answerable_questions",
+        "tests/unit/test_eval_refusal.py::test_answering_without_data_counts_as_wrong",
+        "tests/unit/test_eval_refusal.py::test_failed_queries_are_neither_wrong_nor_refused",
+        "tests/unit/test_eval_refusal.py::test_outcome_of_one_run",
+        "tests/unit/test_eval_refusal.py::test_rates_without_matching_questions_are_empty",
+        "tests/unit/test_eval_refusal.py::test_the_model_can_say_that_data_is_missing",
+        "tests/unit/test_eval_refusal.py::test_shipped_questions_to_refuse_have_no_matching_columns",
+        "tests/unit/test_eval_refusal.py::test_own_question_file_replaces_the_generated_questions",
+        "tests/unit/test_verify_build_qa.py::test_questions_without_data_are_right_only_when_refused"
+      ]
     }
   ],
   "planned_requirements": []

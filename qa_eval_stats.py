@@ -115,6 +115,34 @@ def run_health(rows, arms):
     return out
 
 
+def run_outcome(run, refuse=False):
+    """一次运行的结局。未运行返回 None。没有给出数值的运行分为拒答和执行失败,不算答错。
+    refuse 为真表示库里没有回答所需的数据:这类题拒答才算答对,给出任何结果都算答错。"""
+    if run.get("state") == "not_run":
+        return None
+    if run.get("refused") or run.get("gate_block"):
+        return "refused"
+    if not run.get("exec"):
+        return "failed"
+    return "correct" if run.get("correct") and not refuse else "wrong"
+
+
+def refusal_summary(rows, arm):
+    """按题平均后的三个比例,没有对应题目时为 None。
+    wrong_rate 全部题中给出错误结果的比例;over_refusal 能回答的题中拒答的比例;refusal_hit 应当拒答的题中拒答的比例。"""
+    shares: dict = {"wrong": [], "over": [], "hit": []}
+    for row in rows or []:
+        refuse = bool(row.get("refuse"))
+        runs = [o for r in ((row.get("arms") or {}).get(arm) or {}).get("runs") or [] if (o := run_outcome(r, refuse))]
+        if not runs:
+            continue
+        shares["wrong"].append(runs.count("wrong") / len(runs))
+        shares["hit" if refuse else "over"].append(runs.count("refused") / len(runs))
+    mean = lambda xs: (sum(xs) / len(xs)) if xs else None      # noqa: E731
+    return {"wrong_rate": mean(shares["wrong"]), "over_refusal": mean(shares["over"]), "refusal_hit": mean(shares["hit"]),
+            "answerable": len(shares["over"]), "unanswerable": len(shares["hit"])}
+
+
 def _word(name, text):
     return re.search(r"(?<![\w.])" + re.escape(name) + r"(?![\w])", text, re.I) is not None
 

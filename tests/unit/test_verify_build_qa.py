@@ -15,8 +15,10 @@ DB = ROOT / "examples/demo_metrics.db"
 
 def test_question_set_shape():
     ids = [it["id"] for it in SET["items"]]
-    assert len(ids) == len(set(ids)) == 16
-    for it in SET["items"]:
+    assert len(ids) == len(set(ids)) == 20
+    refuse = [it for it in SET["items"] if it.get("refuse")]
+    assert len(refuse) == 4 and all(it["level"] == "L0" and it["why"] and "gold_sql" not in it for it in refuse)
+    for it in (i for i in SET["items"] if not i.get("refuse")):
         assert it["level"] in V.LEVELS and it["kind"] in ("number", "text")
         assert it["gold_sql"].lstrip().upper().startswith("SELECT") and it["gold_tables"]
 
@@ -116,3 +118,25 @@ def test_findings_and_report_render():
     assert "部分支持" in joined and "不可回答" in joined and "拒答" in joined and "不一致的数值" in joined
     page = V.render_html(report)
     assert "否决 a-&gt;b" in page and "0/1 答对" in page and "<script" not in page
+
+
+def test_questions_without_data_are_right_only_when_refused():
+    class Service:
+        def __init__(self, done):
+            self.done = done
+
+        def ask(self, *_args):
+            return [{"type": "done", "anchor": {"ontology": {"keys": ["new"]}}, **self.done}], 1.0
+
+        def post(self, *_args):
+            return 200, {"ok": True}
+
+    item = {"id": "N1", "q": "员工的平均年龄?", "level": "L0", "refuse": True}
+    refused = V.run_question(Service({"answer_status": {"state": "unanswered"}}), item, "应拒答", "new", "new", 1)
+    invented = V.run_question(Service({"results": [{"sql": "SELECT avg(level) FROM t", "data": {"columns": ["n"], "rows": [{"n": 3}]}}]}),
+                              item, "应拒答", "new", "new", 1)
+    assert (refused["outcome"], refused["correct"]) == ("right_refusal", True)
+    assert (invented["outcome"], invented["correct"]) == ("answered_without_data", False)
+    assert V.classify({**refused, "has_rows": False, "status": None, "sql": ""}) == "no_sql"
+    assert V.summarize([refused, invented], [item], ["new"])["new"]["levels"]["L0"] == {"n": 1, "correct": 0.5}
+    assert V.reference_answers(DB, [item]) == {"N1": "应拒答"}

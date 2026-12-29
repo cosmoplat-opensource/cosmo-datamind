@@ -453,3 +453,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## RDF/OWL 导出与图谱画布
 
 [DR-240 RDF/OWL 导出与图谱画布保持一致](decisions/DR-240-owl-graph-alignment.md)（proposed；implemented） ／ [OWL-VIEW-01 验收映射](acceptance.json)。
+
+## 评测中的拒答
+
+[DR-241 评测单独计算拒答，并支持自有题集](decisions/DR-241-eval-refusal.md)（proposed；implemented） ／ [EVAL-REFUSE-01 验收映射](acceptance.json)。
