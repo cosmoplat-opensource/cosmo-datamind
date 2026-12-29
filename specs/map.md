@@ -430,6 +430,8 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 
 [DR-233 人工确认前不参与问数](decisions/DR-233-unread-where-stays-unconfirmed.md)（proposed；implemented） ／ [MET-WHERE-01～03 验收映射](acceptance.json)。
 
+[DR-245 历史 SQL 里的 IN 和 IS NULL 读成过滤条件](decisions/DR-245-read-in-and-null.md)（proposed；implemented） ／ [MET-WHERE-04、05 验收映射](acceptance.json)。
+
 ## 浏览器试用与反馈入口
 
 [DR-234 在浏览器里试用，并提供接自己数据库的反馈入口](decisions/DR-234-trial-and-feedback-entry.md)（proposed；implemented） ／ [TRIAL-01～03 验收映射](acceptance.json)。

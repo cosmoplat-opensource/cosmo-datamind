@@ -24,9 +24,17 @@ _AGG_RE = re.compile(
 _FROM_RE = re.compile(r"\bFROM\s+(`?\"?[A-Za-z_][A-Za-z0-9_.]*\"?`?)(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?", re.I)
 _JOIN_RE = re.compile(r"\bJOIN\b", re.I)
 _GROUP_RE = re.compile(r"\bGROUP\s+BY\s+(.+?)(?:\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
-_WHERE_RE = re.compile(r"\bWHERE\b\s*(.+?)(?:\bGROUP\b|\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
+_WHERE_RE = re.compile(r"\bWHERE\b\s*(?=\S)", re.I)
+_LIT = r"(?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?)"
+_LIT_RE = re.compile(_LIT)
+# 一个条件连同它后面的 AND(或结尾)。取值按整个字面量匹配,引号里的逗号、括号和 AND 不会被拆开。
 _PRED_RE = re.compile(
-    r"^\s*`?\"?([A-Za-z_][A-Za-z0-9_]*)\"?`?\s*(=|!=|<>|>=|<=|>|<)\s*('(?:[^']|'')*'|-?\d+(?:\.\d+)?)\s*$")
+    r"\s*`?\"?(?P<col>[A-Za-z_][A-Za-z0-9_]*)\"?`?"
+    rf"(?:\s*(?P<op>=|!=|<>|>=|<=|>|<)\s*(?P<lit>{_LIT})"
+    rf"|\s+(?P<not_in>NOT\s+)?IN\s*\(\s*(?P<vals>{_LIT}(?:\s*,\s*{_LIT})*)\s*\)"
+    r"|\s+IS\s+(?P<not_null>NOT\s+)?NULL\b)"
+    r"\s*(?:\bAND\b|(?P<end>$))", re.I)
+_MAX_IN = 50          # 与 metric_contract 对 in / not_in 的上限一致
 _TIME_BUCKET_RE = re.compile(r"substr\(\s*`?\"?([A-Za-z_][A-Za-z0-9_]*)\"?`?\s*,\s*1\s*,\s*(4|7|10)\s*\)", re.I)
 _TOKEN_RE = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"|`[^`]*`|\w+|[^\w\s]")
 _SQL_KW = {"select", "from", "where", "group", "order", "by", "as", "on", "and", "or", "not", "null"}
@@ -47,29 +55,43 @@ def _statements(text):
     return [s.strip() for s in _clean_sql(text).split(";") if s.strip() and re.search(r"\bSELECT\b", s, re.I)]
 
 
+def _value(lit):
+    return lit[1:-1].replace("''", "'") if lit.startswith("'") else (float(lit) if "." in lit else int(lit))
+
+
 def _filters(where):
-    """只接受「AND 连接的简单谓词」;含 OR / 子查询 / 函数的条件不猜,整段放弃并如实标注。"""
-    if not where:
-        return [], False
-    if re.search(r"\bOR\b|\(|\bIN\b|\bLIKE\b|\bBETWEEN\b", where, re.I):
-        return [], True
-    out = []
-    for part in re.split(r"\bAND\b", where, flags=re.I):
-        m = _PRED_RE.match(part)
+    """只接受 AND 连接的简单谓词:与字面量比较、IN / NOT IN 字面量列表、IS [NOT] NULL。
+    含 OR / 子查询 / 函数、列表里有 NULL 或超过上限时不猜,整段放弃并如实标注。"""
+    out, pos, done = [], 0, not where
+    while not done:
+        m = _PRED_RE.match(where, pos)
         if not m:
             return [], True
-        col, op, lit = m.group(1), m.group(2), m.group(3)
-        op = "!=" if op == "<>" else op
-        val = lit[1:-1].replace("''", "'") if lit.startswith("'") else (float(lit) if "." in lit else int(lit))
-        out.append({"col": col, "op": op, "value": val})
+        if m["op"]:
+            op, val = "!=" if m["op"] == "<>" else m["op"], _value(m["lit"])
+        elif m["vals"]:
+            lits = _LIT_RE.findall(m["vals"])
+            if len(lits) > _MAX_IN:
+                return [], True
+            # 先后和重复不影响结果,统一后同一条件只占一个 id
+            op, val = "not_in" if m["not_in"] else "in", [_value(x) for x in sorted(set(lits))]
+        else:
+            op, val = "not_null" if m["not_null"] else "is_null", None
+        out.append({"col": m["col"], "op": op, "value": val})
+        pos, done = m.end(), m["end"] is not None
     return out, False
+
+
+def _in_brackets(before):
+    """这段 SQL 结束时是否还有未闭合的括号;引号里的括号不算。"""
+    words = [t.group() for t in _TOKEN_RE.finditer(before)]
+    return words.count("(") > words.count(")")
 
 
 def _where_text(rest):
     """WHERE 之后的条件原文,到本层查询的 GROUP / ORDER / HAVING / LIMIT 为止。
 
-    引号和括号里的同名词不算结束:``_WHERE_RE`` 会在 ``IN ('order placed')`` 的引号中间截断,
-    用截断后的文字区分指标,会把不同的条件当成同一个。"""
+    引号和括号里的同名词不算结束,例如 ``IN ('order placed')``。"""
     depth = end = 0
     for t in _TOKEN_RE.finditer(rest):
         word = t.group().upper()
@@ -120,8 +142,12 @@ def parse_sql(text, source, tab_cols=None):
                 if re.fullmatch(r'[`"]?[A-Za-z_][A-Za-z0-9_]*[`"]?', g):
                     dims.append(_strip(g))
         wm = _WHERE_RE.search(st)
-        filters, unparsed = _filters(wm.group(1).strip() if wm else "")
-        unread = _where_text(st[wm.start(1):]) if wm and unparsed else ""
+        rest = st[wm.end():] if wm else ""
+        where = _where_text(rest)
+        filters, unparsed = _filters(where)
+        if wm and _in_brackets(st[:wm.start()]):      # 条件写在子查询里,外层还有别的计算,不猜
+            filters, unparsed = [], True
+        unread = where if unparsed else ""
         for am in aggs:
             fn, distinct, col, alias = am.group(1).lower(), bool(am.group(2)), _strip(am.group(3)), am.group(4)
             if distinct and (fn != "count" or col == "*"):

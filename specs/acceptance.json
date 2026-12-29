@@ -6587,6 +6587,28 @@
       ]
     },
     {
+      "id": "MET-WHERE-04",
+      "decision": "DR-245",
+      "status": "implemented",
+      "criterion": "取值为字符串或数字的 IN、NOT IN，以及 IS NULL、IS NOT NULL 写入过滤条件，核验数值与原语句一致；引号里的逗号、括号和 AND 不会被拆开；取值的先后和重复不产生新的指标",
+      "tests": [
+        "tests/unit/test_mined_in_and_null.py::test_a_listed_or_empty_value_becomes_a_filter_with_the_total_of_its_statement",
+        "tests/unit/test_mined_in_and_null.py::test_order_and_repeats_in_a_list_do_not_make_a_second_metric",
+        "tests/unit/test_mined_in_and_null.py::test_different_lists_and_their_opposites_stay_apart"
+      ]
+    },
+    {
+      "id": "MET-WHERE-05",
+      "decision": "DR-245",
+      "status": "implemented",
+      "criterion": "子查询、函数、OR、超过 50 个取值或取值里有 NULL 时仍按未读入处理；重新构建已保存的图谱后，新条目可以使用，旧条目仍需确认",
+      "tests": [
+        "tests/unit/test_unread_where.py::test_every_unread_condition_gets_its_own_entry",
+        "tests/unit/test_mined_in_and_null.py::test_a_condition_inside_a_subquery_is_still_not_read",
+        "tests/unit/test_mined_in_and_null.py::test_rebuilding_reads_a_condition_that_was_not_read_before"
+      ]
+    },
+    {
       "id": "TRIAL-01",
       "decision": "DR-234",
       "status": "implemented",

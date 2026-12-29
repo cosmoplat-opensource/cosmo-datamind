@@ -38,7 +38,7 @@ def test_run_verifies_metric_backed_by_gold_and_keeps_legacy_entries(make_sqlite
 
 def test_run_keeps_unverifiable_as_candidate_and_reports_why(make_sqlite):
     db = _db(make_sqlite)
-    sql = {"v.sql": "SELECT COUNT(*) FROM fact_sales_order WHERE status IN ('done','x')"}
+    sql = {"v.sql": "SELECT COUNT(*) FROM fact_sales_order WHERE status = 'done' OR status = 'x'"}
     out = MP.run(db, IR, TAB, sql)
     m = out["metric_layers"]["atomic"][-1]
     assert m["status"] == "candidate" and m["evidence"]["executed"] is True and m["evidence"]["match"] is None
