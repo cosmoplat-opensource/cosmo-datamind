@@ -229,3 +229,42 @@ def test_command_line(tmp_path, capsys):
     out.unlink()
     source.write_text("{", encoding="utf-8")
     assert OI.main([str(source), "-o", str(out)]) == 1 and not out.exists() and "未导入" in capsys.readouterr().err
+
+
+def _own(data):
+    return [{"vendor_name": "datamind", "data": data if isinstance(data, str) else json.dumps(data)}]
+
+
+def test_unreadable_own_extensions_fall_back_to_the_standard_fields():
+    metric = {"name": "m", "expression": _sql("SUM(sales.revenue)")}
+    for data in ("{", "[1]", {"definition": {"name": "m", "time": 1, "filters": 5}}, {"definition": {"name": "m", "measure": {"agg": "sum"}}}):
+        ir, errors = OI.to_ir(_external(metrics=[{**metric, "custom_extensions": _own(data)}]))
+        assert errors == [] and _metrics(ir)["m"]["measure"] == {"agg": "sum", "col": "amt"}
+
+
+def test_counting_rows_needs_no_table_name_when_there_is_one_dataset():
+    one = [{"name": "visits", "source": "web.visits"}]
+    ir, _ = OI.to_ir(_external(datasets=one, relationships=[], metrics=[{"name": "rows", "expression": _sql("COUNT(*)", "SNOWFLAKE")}]))
+    assert (_metrics(ir)["rows"]["table"], _metrics(ir)["rows"]["measure"]) == ("visits", {"agg": "count", "col": ""})
+
+
+def test_names_the_metric_rules_cannot_hold_are_reported():
+    ir, errors = OI.to_ir(_external(metrics=[{"name": "长" * 81, "expression": _sql("SUM(sales.revenue)")},
+                                             {"name": "odd", "expression": _sql('SUM(sales."unit price")')}]))
+    assert errors == [] and set(_metrics(ir)) == {"odd"} and _metrics(ir)["odd"]["measure"]["agg"] == ""
+    assert sum("没有转成计算规则" in n for n in ir["import_notes"]) == 2 and any("没有导入" in n for n in ir["import_notes"])
+
+
+def test_objects_must_keep_distinct_identifiers():
+    doc = _external()
+    for dataset in doc["semantic_model"][0]["datasets"][:2]:
+        dataset["custom_extensions"] = _own({"object": "same"})
+    ir, errors = OI.to_ir(doc)
+    assert ir is None and errors == ["对象标识「same」重复"]
+
+
+def test_an_explicit_relation_identifier_is_kept():
+    graph = copy.deepcopy(GRAPH)
+    graph["links"][0]["relation_id"] = "R-7"
+    ir, _ = OI.to_ir(OE.semantic_model(graph))
+    assert next(r for r in ir["links"] if r.get("role") == "付款方")["relation_id"] == "R-7"

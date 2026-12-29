@@ -324,7 +324,7 @@ def _metric(metric, datasets, layers, notes):
         try:
             if osi_export._metric_expression(MC.normalize(saved)) == text:   # 表达式没有被改动过,原定义仍然有效
                 return _contract(saved, e, layers)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             pass
         notes.append(f"指标「{name}」的表达式与扩展里的定义不一致,以表达式为准")
     found = _measure(text, datasets)
