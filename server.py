@@ -4555,16 +4555,17 @@ def fallback_plan(question, ir=None, focus_tables=None):
     for word in scope_words:
         remaining = question_text.term(word).sub("", remaining)
     span, remaining = _period_span(remaining, years=True)
-    # 只写年份、没提逐月或趋势时给年度合计;提到了就按其中的十二个月展开
-    whole = bool(span) and len(span[0]) == 4 and not re.search(rf"趋势|走势|变化|月|{question_text.MONTHLY_EN}|\btrends?\b", remaining, re.I)
-    if span and len(span[0]) == 4 and not whole:
-        span = (span[0] + "-01", span[1] + "-12")
     # 「按订单月份」:月份前面可以带指标来源对象或其日期列的名称(取自本体与通用表/列词典)
     owners = sorted({w for c in named for w in _time_owners(c, ir)}, key=len, reverse=True)
     owner = ("(?:" + "|".join(map(re.escape, owners)) + ")?的?") if owners else ""
+    monthly_en = question_text.monthly_en(owners)
+    # 只写年份、没提逐月或趋势时给年度合计;提到了就按其中的十二个月展开
+    whole = bool(span) and len(span[0]) == 4 and not re.search(rf"趋势|走势|变化|月|{monthly_en}|\btrends?\b", remaining, re.I)
+    if span and len(span[0]) == 4 and not whole:
+        span = (span[0] + "-01", span[1] + "-12")
     # 分支按「长词在前」排列:正则的多选一取第一个能匹配的分支,「按月」排在「月份」前面时
     # 「按月份」只吃掉「按月」,剩下一个「份」被当成没覆盖的条件,整句被误拒。月相关的写法合并成一个分支。
-    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}|{question_text.MONTHLY_EN}", "", remaining, flags=re.I)
+    remaining = re.sub(rf"趋势|走势|变化|(?:按|各|每)?个?{owner}月(?:份|度)?|{_FILLER}|{monthly_en}", "", remaining, flags=re.I)
     remaining = re.sub(rf"{question_text.FILLER_EN}|\s", "", remaining, flags=re.I)
     if span is False:
         return {"analyses": [], "note": note, "unavailable": _say(question, *_SPAN_REVERSED)}
@@ -4643,16 +4644,16 @@ def _named_contracts(question, ir):
 
 
 def _time_owners(c, ir):
-    """指标时间列的业务叫法:来源对象的各种名称、时间列的中文名,去掉「日期/时间」字样。"""
+    """指标时间列的业务叫法:来源对象的各种名称、时间列的登记名称和列名,去掉「日期/时间」字样。"""
     import translate_cn
     table, tcol = c["table"].lower(), (c.get("time") or {}).get("col")
-    words = {translate_cn.tr_table(table) or "", translate_cn.tr_col(tcol) or "" if tcol else ""}
+    words = {translate_cn.tr_table(table) or "", translate_cn.tr_col(tcol) or "" if tcol else "", str(tcol or "").replace("_", " ")}
     for o in (ir or {}).get("objects", []):
         if table not in {str(t).lower() for t in [o.get("table"), *ir_shape.table_bindings(o)] if t}:
             continue
         words.update(ir_shape.name_variants(o))
         words.update(a.get("cn") or "" for a in (o.get("attrs") or []) if a.get("col") == tcol)
-    stems = {re.sub(r"(?:日期|时间|日)$", "", str(w)) for w in words}
+    stems = {re.sub(r"(?:日期|时间|日|\s+(?:date|time|day))$", "", str(w).strip(), flags=re.I) for w in words}
     return {w for w in stems if len(w) >= 2}
 
 

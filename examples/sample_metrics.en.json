@@ -1,0 +1,98 @@
+[
+  {
+    "id": "quickstart.sales",
+    "name": "Sales",
+    "synonyms": [
+      "Revenue",
+      "Order amount",
+      "Sales revenue"
+    ],
+    "desc": "Total order amount. The sample only has order dates, not the dates on which revenue was recognised.",
+    "table": "fact_sales_order",
+    "measure": {
+      "col": "amount",
+      "agg": "sum"
+    },
+    "time": {
+      "col": "order_date",
+      "grain": "month"
+    },
+    "unit": "CNY",
+    "decimals": 2
+  },
+  {
+    "id": "quickstart.cost",
+    "name": "Cost",
+    "synonyms": [
+      "Order cost",
+      "Cost of sales"
+    ],
+    "table": "fact_sales_order",
+    "measure": {
+      "col": "cost",
+      "agg": "sum"
+    },
+    "time": {
+      "col": "order_date",
+      "grain": "month"
+    },
+    "unit": "CNY",
+    "decimals": 2
+  },
+  {
+    "id": "quickstart.gross_profit",
+    "name": "Gross profit",
+    "layer": "composite",
+    "synonyms": [
+      "Sales gross profit"
+    ],
+    "desc": "Total order amount minus total cost.",
+    "measure": {
+      "agg": "formula"
+    },
+    "inputs": [
+      "quickstart.sales",
+      "quickstart.cost"
+    ],
+    "formula": "Sales - Cost",
+    "unit": "CNY",
+    "decimals": 2
+  },
+  {
+    "id": "quickstart.gross_margin",
+    "name": "Gross margin",
+    "layer": "composite",
+    "synonyms": [
+      "Sales gross margin",
+      "Profit margin"
+    ],
+    "desc": "(Total order amount - total cost) / total order amount. Totals are added up per month first; margins of single orders are not averaged.",
+    "measure": {
+      "agg": "formula"
+    },
+    "inputs": [
+      "quickstart.sales",
+      "quickstart.cost"
+    ],
+    "formula": "(Sales - Cost) / Sales * 100",
+    "unit": "%",
+    "decimals": 2
+  },
+  {
+    "id": "quickstart.output",
+    "name": "Output",
+    "synonyms": [
+      "Actual output",
+      "Production output"
+    ],
+    "table": "fact_production_output",
+    "measure": {
+      "col": "qty_actual",
+      "agg": "sum"
+    },
+    "time": {
+      "col": "stat_date",
+      "grain": "day"
+    }
+  }
+]

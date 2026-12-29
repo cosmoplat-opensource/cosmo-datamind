@@ -30,7 +30,7 @@ def test_server_strings_are_escaped_before_reaching_innerhtml():
     assert "<h3>${esc(n)} · ${esc(tx('catalog.fields'))}</h3>" in MODULES["catalog.js"]
     review = MODULES["review.js"]
     assert "(rd.sources||[]).map(esc).join('、')" in review
-    assert "esc(RV_STATUS[rd.status]||rd.status)" in review
+    assert "esc(rvStatusName(rd.status))" in review
     assert "esc(RV_STATUS[r.status] || r.status" in review
     assert "jsAttr(target)" in INDEX and "esc(rd.role)" in review
     for value in ("action.name||rd.source", "action.action_id||rd.source", "target?.name||rd.target"):

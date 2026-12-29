@@ -68,7 +68,7 @@ function gvGraphLayer(g){
  const overlay=g.governance||{};
  const current=selector.value;
  if(overlay.layers){
-  selector.innerHTML=Object.entries(overlay.layers).map(([key,label])=>gvOption(key,label)).join('');
+  selector.innerHTML=Object.entries(overlay.layers).map(([key,label])=>gvOption(key,({business:tx('graph.layer.business'),annotation:tx('graph.layer.annotation'),lineage:tx('graph.layer.lineage'),constraint:tx('graph.layer.constraint')})[key]||label)).join('');
   selector.value=Object.hasOwn(overlay.layers,current)?current:'business';
  }
  const mode=selector.value, business=mode==='business';

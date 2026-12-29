@@ -45,6 +45,8 @@ def ask(english, monkeypatch):
     ("Gross profit by month from January 2026 to March 2026", "Gross profit by month", 3),
     ("Monthly sales in 2025", "Sales amount by month (default scope: All orders)", 12),
     ("sales trend between 2025 and 2026", "Sales amount by month (default scope: All orders)", 18),
+    ("Actual gross margin by order month, all orders", "Actual gross margin by month (All orders)", 18),
+    ("Actual gross margin by order month in 2025, delivered orders", "Actual gross margin by month (Delivered orders)", 12),
     ("What were sales in 2025?", "Sales amount · 2025 (default scope: All orders)", 1),
     ("Sales by month, delivered orders", "Sales amount by month (Delivered orders)", 18),
     ("Actual gross margin by product line in 2025, delivered orders", "Actual gross margin by Product line · 2025 · Delivered orders", 4),
@@ -66,7 +68,7 @@ def test_the_figures_match_the_chinese_question(ask):
 
 @pytest.mark.parametrize("question", [
     "Sales by product line excluding returns", "Sales not from Automotive by product line", "sales over 1000 by customer",
-    "last month sales", "sales in 2025 except East China", "sales by weekday", "How many records are in the customer table since 2025?"])
+    "last month sales", "Actual gross margin by shipping month, all orders", "sales in 2025 except East China", "sales by weekday", "How many records are in the customer table since 2025?"])
 def test_conditions_the_templates_cannot_apply_are_refused_in_english(ask, question):
     plan, _results = ask(question)
     assert not plan["analyses"] and plan["unavailable"].startswith("The built-in queries do not cover")

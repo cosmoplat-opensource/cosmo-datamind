@@ -27,9 +27,10 @@ CASES = ["main_database_is_named_after_its_file_in_both_languages",
 # 首页与问数页的脚本:其中 tx('...') 用到的 key 必须两种语言都有
 SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
            UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js",
-           UI / "modules/catalog.js", UI / "modules/metrics.js"]
+           UI / "modules/catalog.js", UI / "modules/metrics.js", UI / "modules/review.js",
+           UI / "modules/governance-views.js"]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 
@@ -117,3 +118,18 @@ def test_translated_scripts_still_parse(tmp_path):
     for path in (inline, UI / "modules/i18n.js", *SCRIPTS[1:]):
         result = subprocess.run([node(), "--check", str(path)], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, (path.name, result.stderr)
+
+
+def test_the_graph_page_follows_the_language():
+    # 图谱页(DR-246):静态文字都有词条,脚本里只剩注释是中文,切换语言时按新语言重画当前图谱
+    index = (UI / "index.html").read_text(encoding="utf-8")
+    page = re.sub(r"<!--.*?-->", "", index[index.index('id="p_graph"'):index.index('id="p_review"')], flags=re.S)
+    for tag, text in re.findall(r"<([^<>]+)>([^<>]*)", page):
+        assert not re.search(r"[一-鿿]", text) or "data-i18n=" in tag, text
+        for attr in ("title", "aria-label"):
+            assert not re.search(rf'(?<![-\w]){attr}="[^"]*[一-鿿]', tag) or f"data-i18n-{attr}=" in tag, tag
+    for start, end in (("async function graphs(pref)", "// 业务分类"), ("function showNodeDetail(n)", "let CHAT_HIST"),
+                       ("async function showEdgeDetail(e)", "function gEdgeOp")):
+        code = re.sub(r"(?m)(?:^|\s)//.*$", "", index[index.index(start):index.index(end, index.index(start))])
+        assert not re.search(r"[一-鿿]", code), re.findall(r".{0,20}[一-鿿]+", code)[:3]
+    assert "if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value)" in index

@@ -11,7 +11,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Your Own Database**](docs/guides/own-database.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Quick Start**](QUICKSTART.en.md) · [**Your Own Database**](docs/guides/own-database.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 
@@ -50,7 +50,7 @@ It comes as a web app, a Docker image, and an MCP server for agents such as Clau
 - Agents can propose and read, but not approve: verified relationships, certified metrics and approved actions come only from replayable data evidence or a person in the UI
 - The UI switches between Chinese and English; optional modelling skills cover manufacturing, energy and carbon, and robotics
 
-The top bar, menu, overview, question page, agent studio and action center are in English. The run log on the question page, the other pages and most docs are still in Chinese. Help with English is welcome.
+The menu, overview, data catalog, ontology graph, question page with its run log, metric center, answer quality, agent studio and action center are in English, and so are the quick start and most user guides. Building, reviewing, connections and settings pages are still in Chinese. Help with English is welcome.
 
 ![In the agent studio: choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base and see cited passages](docs/img/agent-studio-demo.gif)
 
@@ -87,7 +87,7 @@ These screenshots use the English UI and the English sample database. The agent 
 </table>
 </div>
 
-The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the build and question steps are in the [quick start](QUICKSTART.md) (Chinese).
+The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the build and question steps are in the [quick start](QUICKSTART.en.md).
 
 ## Use it
 

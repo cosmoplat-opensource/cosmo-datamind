@@ -41,6 +41,7 @@ PAGES = {
     "README.md": "index.md",
     "README.en.md": "en.md",
     "QUICKSTART.md": "QUICKSTART.md",
+    "QUICKSTART.en.md": "QUICKSTART.en.md",
     "INSTALL.md": "INSTALL.md",
     "ARCHITECTURE.md": "ARCHITECTURE.md",
     "CONTRIBUTING.md": "CONTRIBUTING.md",

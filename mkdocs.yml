@@ -84,6 +84,7 @@ nav:
   - 入选与获奖: docs/awards/index.md
   - English:
       - Overview: en.md
+      - Quick start: QUICKSTART.en.md
       - Connect your own database: docs/guides/own-database.en.md
       - PostgreSQL from start to finish: docs/guides/postgres.en.md
       - Start actions from results: docs/guides/result-actions.en.md

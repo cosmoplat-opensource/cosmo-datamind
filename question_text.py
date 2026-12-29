@@ -23,6 +23,12 @@ FILLER_EN = (r"\b(?:please|show|me|give|list|tell|get|display|compare|calculate|
              r"trend|trends|over time|figures?|numbers?|data)\b|&")
 
 
+def monthly_en(owners=()):
+    """英文的按月说法。owners 是指标日期列的叫法,「by order month」里的 order 由它识别,对不上的词不放行。"""
+    names = "|".join(re.escape(w) for w in owners if re.match(r"[A-Za-z]", w))
+    return MONTHLY_EN + (rf"|\b(?:by|per|each|every)\s+(?:the\s+)?(?:{names})\s+month\b" if names else "")
+
+
 def is_english(text):
     """没有中文、且有英文单词的问句。"""
     return bool(text) and not _CJK.search(text) and bool(re.search(r"[A-Za-z]{2}", text))
