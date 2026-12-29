@@ -441,3 +441,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 主库名称
 
 [DR-237 主库是使用者自己的文件时，名称写明文件名](decisions/DR-237-main-database-name.md)（proposed；implemented） ／ [SRC-NAME-01 验收映射](acceptance.json)。
+
+## 构建服务英文输出
+
+[DR-238 构建服务的 MCP 工具支持英文](decisions/DR-238-build-mcp-english.md)（proposed；implemented） ／ [MCP-LANG-02 验收映射](acceptance.json)。

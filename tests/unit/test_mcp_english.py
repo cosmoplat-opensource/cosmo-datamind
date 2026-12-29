@@ -9,21 +9,25 @@ import mcp_sample
 SERVER = Path(__file__).resolve().parents[2] / "mcp_action_server.py"
 
 
-def load(monkeypatch, lang):
+BUILD_SERVER = SERVER.with_name("mcp_build_server.py")
+
+
+def load(monkeypatch, lang, server=SERVER):
     monkeypatch.setenv("DATAMIND_MCP_LANG", lang)
-    return runpy.run_path(str(SERVER))
+    return runpy.run_path(str(server))
+
+
+def structure(obj):
+    if isinstance(obj, dict):
+        return {k: structure(v) for k, v in obj.items() if k not in ("title", "description")}
+    if isinstance(obj, list):
+        return [structure(v) for v in obj]
+    return obj
 
 
 def test_tool_schemas_and_fallback(monkeypatch):
     en, zh = load(monkeypatch, "en"), load(monkeypatch, "zh")
     assert zh["TOOLS"] == load(monkeypatch, "fr")["TOOLS"]
-
-    def structure(obj):
-        if isinstance(obj, dict):
-            return {k: structure(v) for k, v in obj.items() if k not in ("title", "description")}
-        if isinstance(obj, list):
-            return [structure(v) for v in obj]
-        return obj
 
     assert structure(en["TOOLS"]) == structure(zh["TOOLS"])
     assert not re.search("[一-龥]", json.dumps(en["TOOLS"], ensure_ascii=False))
@@ -95,3 +99,71 @@ def test_readiness_and_truncation_in_english(monkeypatch):
                       {"metric": "销量", "data": {"rows": [{"销量": 12}], "truncated": True}}])
     text, error = call("query_metric", {"name": "销量"}, lambda *_: (next(responses), None))
     assert not error and "销量" in text and "truncated=true" in text and "rankings" in text
+
+
+def test_build_server_schemas_match_in_both_languages(monkeypatch):
+    en, zh = load(monkeypatch, "en", BUILD_SERVER), load(monkeypatch, "", BUILD_SERVER)
+    assert zh["TOOLS"] == load(monkeypatch, "fr", BUILD_SERVER)["TOOLS"]
+    assert structure(en["TOOLS"]) == structure(zh["TOOLS"])
+    assert not re.search("[一-龥]", json.dumps(en["TOOLS"], ensure_ascii=False) + en["INSTRUCTIONS"])
+    assert "构建" in zh["INSTRUCTIONS"]
+
+
+BUILD_REPLIES = {
+    "/api/build/sources": {"sources": [{"id": "demo", "name": "订单库", "kind": "sqlite", "tables": 4, "ready": True}],
+                           "assets": [{"name": "口径.md", "usable": True}]},
+    "/api/build/skills": [{"name": "s1", "builtin": True, "desc": "方法"}],
+    "/api/build/built": [{"key": "built_a", "name": "销售", "quality_result": "review", "objects": 3, "links": 2, "verified": 1}],
+    "/api/build/quality": {"result": "fail", "summary": {"blocking_issues": 1},
+                           "blocking_issues": [{"type": "missing_key", "desc": "缺键", "fix": "补键"}]},
+    "/api/ont/review": {"graph": "built_a", "counts": {"total": 9, "pending": 9},
+                        "rows": [{"sn": "订单", "s": "orders", "verb": "属于", "tn": "客户", "t": "customers",
+                                  "status": "candidate", "pending": True}] * 9},
+}
+BUILD_CALLS = [("list_build_sources", {}, ["订单库", "口径.md"]), ("list_build_skills", {}, ["方法"]),
+               ("list_built_graphs", {}, ["销售"]), ("get_quality", {"graph": "built_a"}, ["缺键", "补键"]),
+               ("review_queue", {"graph": "built_a"}, ["订单", "属于", "客户"]),
+               ("start_build", {}, []), ("start_build", {"q": "x", "source": "../a"}, []), ("get_build", {}, []),
+               ("review_queue", {}, []), ("no_such_tool", {}, [])]
+
+
+def _reply(method, path, payload=None, timeout=20):
+    return BUILD_REPLIES[path.split("?")[0]], None
+
+
+def test_build_server_messages_in_english_keep_business_names(monkeypatch):
+    en, zh = load(monkeypatch, "en", BUILD_SERVER), load(monkeypatch, "", BUILD_SERVER)
+    for mod in (en, zh):
+        monkeypatch.setitem(mod["call_tool"].__globals__, "_http", _reply)
+    for tool, args, names in BUILD_CALLS:
+        text, error = en["call_tool"](tool, args)
+        assert error == zh["call_tool"](tool, args)[1]
+        for name in names:
+            assert name in text
+            text = text.replace(name, "")
+        assert not re.search("[一-龥]", text), text
+
+
+def test_build_status_and_waiting_do_not_depend_on_the_language(monkeypatch):
+    """等待是否结束按作业状态判断,不按返回的文字判断。"""
+    jobs = {"running": {"state": "running", "events": [{"type": "step", "step": "a"}]},
+            "done": {"state": "done", "events": [{"type": "done", "graph_key": "built_x", "stats": {"verified": 2},
+                                                  "quality": {"result": "pass", "summary": {}}}]},
+            "error": {"state": "interrupted", "events": []}, "lost": {"state": "done", "events": []}}
+    for lang in ("en", ""):
+        mod = load(monkeypatch, lang, BUILD_SERVER)
+        for job_id, reply in jobs.items():
+            seen: list = []
+
+            def http(method, path, payload=None, timeout=20, reply=reply, seen=seen):
+                seen.append(path)
+                return (jobs["done"] if len(seen) > 2 else reply), None
+            monkeypatch.setitem(mod["call_tool"].__globals__, "_http", http)
+            text, error = mod["call_tool"]("wait_build", {"job_id": job_id, "timeout": 30})
+            assert error == (job_id in ("error", "lost"))
+            assert len(seen) == (3 if job_id == "running" else 1)
+            assert ("built_x" in text) == (not error)
+            assert lang == "" or not re.search("[一-龥]", text), text
+        monkeypatch.setitem(mod["call_tool"].__globals__, "_http", lambda *a, **k: (None, "错误 [not_found]"))
+        text, error = mod["call_tool"]("get_build", {"job_id": "x"})
+        assert error and "错误 [not_found]" in text
