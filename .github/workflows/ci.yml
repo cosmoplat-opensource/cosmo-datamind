@@ -115,7 +115,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - env:
           DATAMIND_TEST_PG_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: python -m pytest -q -p no:cacheprovider tests/unit/test_ext_sample_postgres.py
+        run: python -m pytest -q -p no:cacheprovider tests/unit/test_ext_sample_postgres.py tests/unit/test_source_query.py
 
   unit_tests:
     name: 单元与前端行为（分组 ${{ matrix.shard }}）

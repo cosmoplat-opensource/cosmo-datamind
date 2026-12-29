@@ -34,6 +34,7 @@ from typing import Callable
 
 from flask import Blueprint, jsonify, request
 
+import action_objects
 import srv_actions
 from srv_actions import (
     ACTION_LOG_F,
@@ -122,7 +123,8 @@ def _run_executor(item, mode="execute"):
     started = time.time()
     item["execution_mode"] = "simulate" if mode == "simulate" else "executor"
     try:
-        payload = json.dumps({"params": item["params"], "operator": item["operator"], "record_id": item["id"],
+        payload = json.dumps({"params": item["params"], **({"objects": [o["key"] for o in item["objects"]]} if item.get("objects") else {}),
+                              "operator": item["operator"], "record_id": item["id"],
                               "idempotency_key": item["id"], "mode": mode}, ensure_ascii=False).encode()
         req = urllib.request.Request(spec["url"], data=payload, headers={"Content-Type": "application/json"})
         with _OPENER.open(req, timeout=EXECUTOR_TIMEOUT) as resp:
@@ -250,10 +252,37 @@ def _load_reconciled():
 _quality_guard = lambda aid: ""  # noqa: E731
 
 
-def configure_actions(table_list_fn, scope_fields=lambda: {}, scope_matches=lambda record: True, quality_guard=None):
+class ObjectAccess:
+    """读取动作绑定表的方式,由主应用注入。默认什么都读不到。"""
+
+    def key(self, table):
+        """定位一行所用的列(小写)。"""
+        return ()
+
+    def columns(self, table):
+        return []
+
+    def row(self, table, key):
+        """按主键读取当前的一行 → dict 或 None。"""
+        return None
+
+    def tables_read(self, sql):
+        return []
+
+    def references(self):
+        """已核实关系 → [(子表, 子列, 父表, 父列)]。"""
+        return []
+
+
+_objects = ObjectAccess()
+
+
+def configure_actions(table_list_fn, scope_fields=lambda: {}, scope_matches=lambda record: True, quality_guard=None, objects=None):
     """注入主应用的数据目录读取函数，避免 blueprint 反向导入 ``server``。"""
     global _table_list_fn, _scope_fields, _scope_matches
-    global _quality_guard
+    global _quality_guard, _objects
+    if objects is not None:
+        _objects = objects
     if quality_guard is not None:
         _quality_guard = quality_guard
     _table_list_fn = table_list_fn
@@ -316,6 +345,9 @@ def action_type_create():
     object_table = str(body.get("object_table") or "").strip()[:60]
     if not _valid_table(object_table):
         return jsonify({"error": f"绑定表 {object_table} 不在数据目录中", "code": "table_not_found"}), 400
+    conditions = _conditions(body.get("preconditions") or [], object_table)
+    if conditions is None:
+        return jsonify(_BAD_CONDITIONS), 400
     type_id = "act_" + uuid.uuid4().hex[:6]
     action_type = {
         "id": type_id,
@@ -326,6 +358,7 @@ def action_type_create():
         "risk": risk,
         "source": "自建动作 · " + creator,
         "params": params,
+        **({"preconditions": conditions} if conditions else {}),
         "effects": [{
             "type": "append_event",
             "event": str(body.get("effects_note") or "").strip()[:120] or "动作已登记",
@@ -341,6 +374,16 @@ def action_type_create():
         action_types.append(action_type)
         _atomic_json(ACTION_TYPES_F, action_types)
     return jsonify({"ok": True, "type": action_type})
+
+
+_BAD_CONDITIONS = {"error": "前置条件不正确：须先绑定有主键的业务表，列须在该表中，比较值不能为空，最多 "
+                   + str(action_objects.MAX_CONDITIONS) + " 条", "code": "invalid_precondition"}
+
+
+def _conditions(raw, table):
+    if raw == []:
+        return []
+    return action_objects.valid_conditions(raw, _objects.columns(table)) if table and _objects.key(table) else None
 
 
 @bp_actions.post("/api/action/type/update")
@@ -362,6 +405,17 @@ def action_type_update():
         if not action_type.get("builtin") and body.get("risk") in ("low", "high"):
             after["risk"] = body["risk"]
         changes = _definition_changes(before, after)
+        conditions = old_conditions = action_type.get("preconditions") or []
+        if not action_type.get("builtin") and ("preconditions" in body or ("object_table" in body and old_conditions)):
+            # 换了绑定表而没有重新给出条件时,旧条件也要在新表上成立,不能留下读不到的列
+            conditions = _conditions(body.get("preconditions", old_conditions) or [],
+                                     str(body.get("object_table", action_type.get("object_table")) or "").strip()[:60])
+            if conditions is None:
+                return jsonify(_BAD_CONDITIONS), 400
+        if conditions != old_conditions:
+            changes.append("前置条件:" + "→".join("、".join(map(action_objects.describe, c)) or "无" for c in (old_conditions, conditions)))
+            if not operator:
+                return jsonify({"error": "修改前置条件须填写操作人(姓名或工号)", "code": "operator_required"}), 400
         # 启用/停用、把高风险降为低风险(降级后再发起就不走审批)都要署名并留痕
         if not operator and (before["enabled"] != after["enabled"] or (before["risk"], after["risk"]) == ("high", "low")):
             return jsonify({"error": "启用、停用或降低风险等级须填写操作人(姓名或工号)", "code": "operator_required"}), 400
@@ -375,6 +429,9 @@ def action_type_update():
                 action_type["cn"] = str(body["cn"]).strip()[:40]
             if "risk" in body and body["risk"] in ("low", "high"):
                 action_type["risk"] = body["risk"]
+            action_type.pop("preconditions", None)
+            if conditions:
+                action_type["preconditions"] = conditions
             if "object" in body:
                 action_type["object"] = str(body["object"]).strip()[:40]
             if "object_table" in body:
@@ -470,22 +527,80 @@ def action_invoke():
     body = request.get_json()
     if not isinstance(body, dict):
         return jsonify({"error": "请求体必须为 JSON 对象", "code": "invalid_body"}), 400
-    code, out = invoke(body.get("action_id"), body.get("params", {}), body.get("operator"))
+    code, out = invoke(body.get("action_id"), body.get("params", {}), body.get("operator"), objects=body.get("objects"))
     return jsonify(out), code
 
 
-def invoke(action_id, params, operator, simulate=False):
+def _examine(action_type, raw):
+    """核对动作所针对的对象 → (错误应答或 None, 核对结果)。有前置条件的动作必须指明对象。"""
+    conditions = action_type.get("preconditions") or []
+    if not raw:
+        return ((400, {"error": "这个动作有前置条件，须指明对哪些对象执行", "code": "object_required"}) if conditions else None), []
+    table = action_type.get("object_table") or ""
+    key = _objects.key(table) if table else ()
+    if not key:
+        return (409, {"error": "动作没有绑定业务表，或绑定的表没有主键，无法指明对象", "code": "object_not_supported"}), []
+    objects = action_objects.clean_objects(raw, key)
+    if objects is None:
+        return (400, {"error": f"objects 须为 1 到 {action_objects.MAX_OBJECTS} 个对象，每个给出主键 {'、'.join(key)}",
+                      "code": "invalid_object"}), []
+    checked = action_objects.examine(objects, conditions, lambda k: _objects.row(table, k))
+    if why := action_objects.problem(checked):
+        return (409, {"error": why, "code": "object_state", "objects": checked}), checked
+    return None, checked
+
+
+@bp_actions.post("/api/action/check")
+def action_check():
+    """试运行：核对对象当前状态，说明发起后会发生什么。不写记录，也不调用执行器。"""
+    body = request.get_json(silent=True) or {}
+    action_type = next((t for t in load_action_types() if t["id"] == body.get("action_id")), None)
+    if not action_type:
+        return jsonify({"error": "动作类型不存在", "code": "action_not_found"}), 404
+    if action_type.get("source_path_fp") and not _scope_matches(action_type):
+        return jsonify({"error": "动作类型属于另一数据库，请先切换数据源", "code": "source_mismatch"}), 409
+    refusal, checked = _examine(action_type, body.get("objects"))
+    if refusal and refusal[1]["code"] != "object_state":
+        return jsonify(refusal[1]), refusal[0]
+    why = "该动作类型已停用,不可发起" if action_type.get("enabled") is False else _quality_guard(action_type["id"])
+    spec = _executor_spec(action_type["id"])
+    return jsonify({"ok": not refusal and not why, "problem": why or (refusal[1]["error"] if refusal else ""), "objects": checked,
+                    "conditions": [action_objects.describe(c) for c in action_type.get("preconditions") or []],
+                    "next": "approval" if action_type.get("risk") == "high" else "execute" if spec and not spec["simulate_only"]
+                    else "simulate" if spec else "record",
+                    "effects": _recorded_effects(action_type)})
+
+
+@bp_actions.post("/api/action/targets")
+def action_targets():
+    """查询结果里能对哪些行发起哪些动作：结果须带有动作绑定表的主键，或已核实关系指向它的列。"""
+    body = request.get_json(silent=True) or {}
+    sql, columns = body.get("sql"), body.get("columns")
+    if not isinstance(sql, str) or not isinstance(columns, list):
+        return jsonify({"error": "须给出 sql 和 columns", "code": "invalid_param"}), 400
+    tables, references = _objects.tables_read(sql), _objects.references()
+    out = []
+    for t in load_action_types() if tables else []:
+        if t.get("enabled") is False or not t.get("object_table") or (t.get("source_path_fp") and not _scope_matches(t)):
+            continue
+        key = action_objects.key_columns(sql, columns, tables, t["object_table"], _objects.key, references)
+        if key:
+            out.append({"id": t["id"], "cn": t["cn"], "risk": t.get("risk"), "object": t.get("object"), "key": key})
+    return jsonify({"actions": out, "max_objects": action_objects.MAX_OBJECTS})
+
+
+def invoke(action_id, params, operator, simulate=False, objects=None):
     """发起动作(HTTP 接口与问数推演共用):返回 (状态码, 响应体)。
 
     simulate=True 是问数推演的调用方式:只允许低风险、且执行器标了 simulate_only 的动作,
     不满足时在调用任何东西、写任何记录之前就拒绝(DR-125)。"""
     try:
-        return _invoke(action_id, params, operator, simulate)
+        return _invoke(action_id, params, operator, simulate, objects)
     except ActionStoreError as exc:               # 问数推演不经过蓝图的错误处理,这里统一成同一个应答
         return 503, {"error": str(exc), "code": "action_store_unreadable"}
 
 
-def _invoke(action_id, params, operator, simulate):
+def _invoke(action_id, params, operator, simulate, objects):
     if not isinstance(params, dict):
         return 400, {"error": "params 必须为 JSON 对象", "code": "invalid_param"}
     action_type = next(
@@ -527,6 +642,9 @@ def _invoke(action_id, params, operator, simulate):
             if not math.isfinite(number):
                 return 400, {"error": f"参数「{param['cn']}」须为有限数字", "code": "invalid_param"}
         clean[param["name"]] = value[:500]
+    refusal, checked = _examine(action_type, objects)
+    if refusal:
+        return refusal
     item = {
         "id": _new_id(),
         "ts": time.strftime("%Y-%m-%d %H:%M"),
@@ -536,6 +654,7 @@ def _invoke(action_id, params, operator, simulate):
         "risk": action_type.get("risk", "low"),
         "operator": operator,
         "params": clean,
+        **({"objects": [{"key": c["key"], "state": c["state"]} for c in checked]} if checked else {}),
         "status": "pending" if action_type.get("risk") == "high" else "executed",
         "execution_mode": "decision_capture",
         "real_writeback": False,
@@ -634,6 +753,11 @@ def action_approve():
                 return jsonify(error="动作已停用或删除，请驳回原申请。", code="action_disabled"), 409
             if item.get("action_revision") != _action_revision(action_type):
                 return jsonify(error="无法核对原申请的动作版本，请按现行定义重新申请。", code="action_changed"), 409
+            if item.get("objects"):              # 等待审批期间状态可能已经变了:批准前按当前数据再核对一次
+                refusal, checked = _examine(action_type, [o["key"] for o in item["objects"]])
+                if refusal:
+                    return jsonify(refusal[1]), refusal[0]
+                item["objects"] = [{"key": c["key"], "state": c["state"]} for c in checked]
         item["approver"] = approver
         item["approve_comment"] = comment
         item["approve_ts"] = time.strftime("%Y-%m-%d %H:%M")

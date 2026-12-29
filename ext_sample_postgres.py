@@ -83,6 +83,22 @@ class PostgresCursor(ext_sample.ReadOnlyCursor):
         finally:
             self.con.rollback()
 
+    def rows(self, sql, args=None):
+        """执行由 source_query 生成的查询 → 元组列表。同样只读、限时、执行后回滚。"""
+        if not re.match(r"\s*(select|with)\b", sql, re.I) or self.deny.search(self.quoted.sub("", sql)):
+            raise PermissionError("只读查询拒绝了非查询语句")
+        cur = self.con.cursor()
+        try:
+            self._run(cur, sql, args)
+            return cur.fetchall()
+        finally:
+            cur.close()
+            self.con.rollback()
+
+    def row_filtered(self, tables):
+        """这些表里有没有受行级安全策略约束的:有的话,在源库查到的也不是全部行。"""
+        return any(self.rows("SELECT pg_catalog.row_security_active(%s::regclass)", (t,))[0][0] for t in tables)
+
     def quote(self, name):
         return ext_sample._qi(name)
 

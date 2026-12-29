@@ -132,7 +132,7 @@ def test_the_reference_values_in_the_question_set_match_the_bundled_database():
     root = Path(__file__).resolve().parents[2]
     items = json.load(open(root / "benchmark/qa_set.json"))["items"]
     con = sqlite3.connect(f"file:{root / 'examples/demo_metrics.db'}?mode=ro", uri=True)
-    for it in items:
+    for it in (i for i in items if not i.get("refuse")):
         got = con.execute(it["gold_sql"]).fetchone()[0]
         assert got == it.get("gold", it.get("gold_str")), (it["id"], got)
 

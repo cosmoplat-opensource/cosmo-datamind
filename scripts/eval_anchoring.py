@@ -35,6 +35,7 @@ def main():
     ir, _, note = server._anchor_ir([a.graph])
     profiles = CP.build(ir)
     items = json.load(open(os.path.join(ROOT, "benchmark", "qa_set.json"), encoding="utf-8"))["items"]
+    items = [it for it in items if not it.get("refuse")]          # 应当拒答的题没有参考表
     rows = []
     for it in items:
         trace = {}

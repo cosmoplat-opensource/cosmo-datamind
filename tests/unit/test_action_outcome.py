@@ -217,7 +217,7 @@ def test_transport_appends_a_well_formed_code(monkeypatch):
 
 # 只读这些文件里 MCP 会调用的接口;其它路由不在本次范围
 _CODED = {
-    "bp_actions.py": None, "bp_metrics.py": None, "bp_semantic.py": None, "bp_agents.py": None,
+    "bp_actions.py": None, "bp_metrics.py": None, "bp_semantic.py": None, "bp_qa_health.py": None, "bp_agents.py": None,
     "server.py": {"metric_quick", "_resolve_metric", "_execute_metric", "ont_check"},
 }
 

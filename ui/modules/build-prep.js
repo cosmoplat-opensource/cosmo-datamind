@@ -48,7 +48,7 @@
       ? `上传资料 ${doc.files} 份(${doc.chunks} 块)· 描述到本库 <b>${doc.described}/${doc.tables}</b> 张表`
         + (doc.doc_only_count ? ` · 资料里提到而库里没有的表 ${doc.doc_only_count} 张(如 ${doc.doc_only.slice(0, 3).map(esc).join('、')})` : '')
       : '尚未上传资料；中文语义将只来自库表注释' + (s.has_comments ? '' : '(本库也没有注释，建议上传数据字典或设计文档)');
-    // 只预填使用者自己写的诉求；输入框里的默认示例诉求属于示例主库，带到别的数据源会误导建模
+    // 只预填使用者自己写的诉求；输入框里的默认诉求只是示例，带到别的数据源会误导建模
     const typed = ($('#bc_q').value || '').trim();
     const goal = typed && typed !== ((BC.def && BC.def.build_query) || '').trim() ? typed : '';
     el.innerHTML = `<div class="bp-h">构建前检查 · <b>${esc(d.source.name)}</b></div>
@@ -107,7 +107,7 @@
         const q = `${goal}\n本轮范围(第 ${p.round} 轮,${p.count} 张表):${p.label}`;
         // 第一轮新建本体时给出明确名称：留空会由模型自拟，实测会照搬提示词里的示例名
         const first = i === 0 && !BC.base;
-        // 名称框的默认值(示例主库的默认名)不算使用者填写
+        // 名称框的默认值不算使用者填写
         const typedName = ($('#bc_name').value || '').trim();
         const userName = typedName && typedName !== ((BC.def && BC.def.build_name) || '').trim() ? typedName : '';
         const name = first ? (userName || goal.replace(/[,,。;;::\s].*$/, '').slice(0, 24) || `${d.source.name}本体`) : '';

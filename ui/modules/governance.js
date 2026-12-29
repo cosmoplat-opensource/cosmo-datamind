@@ -219,14 +219,14 @@ async function qualityLoad(loadCards=true){const d=await J('/api/quality');
 
 function govMetric(d){
  if(!d.upstream_fields?.length&&!d.source_fields?.length&&!d.unresolved_inputs?.length)return '';
- return `<div class="step"><b>依赖字段</b>　${(d.source_fields||[]).map(esc).join('、')||'由其他指标计算'}</div>`+
- (d.metric_paths||d.paths||[]).filter(p=>p.length>(d.metric_paths?2:1)).map(p=>'<div class="step">上游　'+p.map(esc).join(' ← ')+'</div>').join('')+
- (d.unresolved_inputs?.length?'<div class="step">待核对来源　'+d.unresolved_inputs.map(esc).join('、')+'</div>':'')+
+ return `<div class="step"><b>${tx('metric.g.fields')}</b>　${(d.source_fields||[]).map(esc).join(tx('metric.sep'))||tx('metric.g.from_metrics')}</div>`+
+ (d.metric_paths||d.paths||[]).filter(p=>p.length>(d.metric_paths?2:1)).map(p=>'<div class="step">'+tx('metric.g.upstream')+'　'+p.map(esc).join(' ← ')+'</div>').join('')+
+ (d.unresolved_inputs?.length?'<div class="step">'+tx('metric.g.unresolved')+'　'+d.unresolved_inputs.map(esc).join(tx('metric.sep'))+'</div>':'')+
  (d.suspension?'<div class="step" role="alert">'+esc(d.suspension)+'</div>':'')+
- (d.build_standards||[]).map(s=>'<div class="step"><b>建模依据</b>　'+[s.name,s.cde_code,s.version,s.unit,s.technical,s.source].filter(Boolean).map(esc).join(' · ')+'</div>').join('')+
- (d.standard_changes||[]).map(c=>'<div class="step" role="alert">暂停计算。数据元 '+esc(c.cde_code)+' 从版本 '+esc(c.before)+' 变更为 '+esc(c.after||'已停用')+'，请核对字段绑定、单位和适用范围。</div>').join('')+
- (d.standards||[]).map(s=>`<div class="step"><b>现行依据　${esc(s.name)}</b>　${[s.domain,s.cde_code,s.owner,s.reviewer,s.version,s.unit,s.source,s.effective,s.technical,s.check?.state!=='unchecked'?gvStates[s.check?.state]:''].filter(Boolean).map(esc).join(' · ')}
- ${s.expression?'<br>计算方式　'+esc(s.expression):''}${s.conditions_sql?.length?'<br>计算条件　'+s.conditions_sql.map(esc).join(' · '):''}${s.inputs?.length?'<br>加工来源　'+s.inputs.map(esc).join('、'):''}</div>`).join('');
+ (d.build_standards||[]).map(s=>'<div class="step"><b>'+tx('metric.g.basis')+'</b>　'+[s.name,s.cde_code,s.version,s.unit,s.technical,s.source].filter(Boolean).map(esc).join(' · ')+'</div>').join('')+
+ (d.standard_changes||[]).map(c=>'<div class="step" role="alert">'+tx('metric.g.changed',{code:esc(c.cde_code),before:esc(c.before),after:esc(c.after||tx('metric.status.deprecated'))})+'</div>').join('')+
+ (d.standards||[]).map(s=>`<div class="step"><b>${tx('metric.g.current')}　${esc(s.name)}</b>　${[s.domain,s.cde_code,s.owner,s.reviewer,s.version,s.unit,s.source,s.effective,s.technical,s.check?.state!=='unchecked'?(['passed','failed','error'].includes(s.check?.state)?tx('metric.g.check.'+s.check.state):gvStates[s.check?.state]):''].filter(Boolean).map(esc).join(' · ')}
+ ${s.expression?'<br>'+tx('metric.g.expression')+'　'+esc(s.expression):''}${s.conditions_sql?.length?'<br>'+tx('metric.g.conditions')+'　'+s.conditions_sql.map(esc).join(' · '):''}${s.inputs?.length?'<br>'+tx('metric.g.inputs')+'　'+s.inputs.map(esc).join(tx('metric.sep')):''}</div>`).join('');
 }
 function govCheckSummary(result){
  if(!Array.isArray(result.quality_checks))return '';

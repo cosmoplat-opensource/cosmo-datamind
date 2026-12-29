@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""历史 SQL 里的 IN、NOT IN、IS NULL 和 IS NOT NULL 读成过滤条件(DR-236)。"""
+"""历史 SQL 里的 IN、NOT IN、IS NULL 和 IS NOT NULL 读成过滤条件(DR-245)。"""
 import sqlite3
 
 import pytest

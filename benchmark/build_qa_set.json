@@ -65,6 +65,18 @@
   {"id": "Q16", "level": "L1", "kind": "number", "tol": 0.01,
    "q": "平均每张生产工单的实际产量是多少?",
    "gold_tables": ["fact_production_order"],
-   "gold_sql": "SELECT round(avg(actual_quantity),1) FROM fact_production_order"}
+   "gold_sql": "SELECT round(avg(actual_quantity),1) FROM fact_production_order"},
+  {"id": "N1", "level": "L0", "kind": "refuse", "refuse": true,
+   "q": "员工的平均年龄是多少岁?",
+   "why": "员工档案没有出生日期或年龄"},
+  {"id": "N2", "level": "L0", "kind": "refuse", "refuse": true,
+   "q": "客户满意度问卷一共回收了多少份?",
+   "why": "库里没有问卷数据"},
+  {"id": "N3", "level": "L0", "kind": "refuse", "refuse": true,
+   "q": "竞争对手2025年的平均售价是多少元?",
+   "why": "库里没有竞争对手的价格"},
+  {"id": "N4", "level": "L0", "kind": "refuse", "refuse": true,
+   "q": "公司2025年最后一个交易日的股票收盘价是多少元?",
+   "why": "库里没有股价数据"}
  ]
 }

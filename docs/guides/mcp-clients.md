@@ -13,6 +13,8 @@ DataMind 提供两个 MCP 服务，都在 PyPI 包 [`cosmo-datamind-mcp`](https:
 
 **先试用再部署**：从 1.2.0 起，没有设置地址、本机也没有运行工作台时，`datamind` 会用随包附带的 108 张表合成制造企业库回答，不需要 Docker 和模型密钥。每次回答都注明是示例数据，写入的内容放在临时目录，退出后删除。设置了 `DATAMIND_URL` 却连不上时照常报错，不会换成示例数据。`datamind-build` 需要正在运行的工作台。
 
+**英文输出**：设置 `DATAMIND_MCP_LANG=en` 后，工具说明和固定文字改为英文，业务名称、SQL、状态码和服务端报错保留原文。`datamind` 从 1.2.1 起支持，`datamind-build` 从 1.2.6 起支持。
+
 确认安装是否成功：
 
 ```bash

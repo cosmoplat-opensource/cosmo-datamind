@@ -10,7 +10,7 @@
 
 ## 数据治理与取数口径
 
-[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 219，历史版本的计数见下文。
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 225，历史版本的计数见下文。
 
 [DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
 
@@ -343,7 +343,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 219 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 225 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 
@@ -430,8 +430,44 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 
 [DR-233 人工确认前不参与问数](decisions/DR-233-unread-where-stays-unconfirmed.md)（proposed；implemented） ／ [MET-WHERE-01～03 验收映射](acceptance.json)。
 
-[DR-236 历史 SQL 里的 IN 和 IS NULL 读成过滤条件](decisions/DR-236-read-in-and-null.md)（proposed；implemented） ／ [MET-WHERE-04、05 验收映射](acceptance.json)。
+[DR-245 历史 SQL 里的 IN 和 IS NULL 读成过滤条件](decisions/DR-245-read-in-and-null.md)（proposed；implemented） ／ [MET-WHERE-04、05 验收映射](acceptance.json)。
 
 ## 浏览器试用与反馈入口
 
 [DR-234 在浏览器里试用，并提供接自己数据库的反馈入口](decisions/DR-234-trial-and-feedback-entry.md)（proposed；implemented） ／ [TRIAL-01～03 验收映射](acceptance.json)。
+
+## 英文运行日志与结果下载
+
+[DR-236 英文提问时运行日志用英文，问数结果可以下载](decisions/DR-236-english-run-log.md)（proposed；implemented） ／ [LOG-EN-01、QA-CSV-01、UI-I18N-02 验收映射](acceptance.json)。
+
+## 主库名称
+
+[DR-237 主库是使用者自己的文件时，名称写明文件名](decisions/DR-237-main-database-name.md)（proposed；implemented） ／ [SRC-NAME-01 验收映射](acceptance.json)。
+
+## 构建服务英文输出
+
+[DR-238 构建服务的 MCP 工具支持英文](decisions/DR-238-build-mcp-english.md)（proposed；implemented） ／ [MCP-LANG-02 验收映射](acceptance.json)。
+
+## Ossie 语义模型导入
+
+[DR-239 导入 Apache Ossie 语义模型](decisions/DR-239-ossie-import.md)（proposed；implemented） ／ [OSI-IMPORT-01 验收映射](acceptance.json)。
+
+## RDF/OWL 导出与图谱画布
+
+[DR-240 RDF/OWL 导出与图谱画布保持一致](decisions/DR-240-owl-graph-alignment.md)（proposed；implemented） ／ [OWL-VIEW-01 验收映射](acceptance.json)。
+
+## 评测中的拒答
+
+[DR-241 评测单独计算拒答，并支持自有题集](decisions/DR-241-eval-refusal.md)（proposed；implemented） ／ [EVAL-REFUSE-01 验收映射](acceptance.json)。
+
+## 问数质量
+
+[DR-242 问数质量页，以及从没答成的提问里找别名](decisions/DR-242-answer-quality.md)（proposed；implemented） ／ [QA-HEALTH-01 验收映射](acceptance.json)。
+
+## 从问数结果发起动作
+
+[DR-243 从问数结果选中对象发起动作，发起前核对状态](decisions/DR-243-result-actions.md)（proposed；implemented） ／ [RESULT-ACTION-01 验收映射](acceptance.json)。
+
+## 源库全表查询
+
+[DR-244 本地没有取全时，到 PostgreSQL 源库全表上查询和核对](decisions/DR-244-full-table-source.md)（proposed；implemented） ／ [SOURCE-FULL-01 验收映射](acceptance.json)。

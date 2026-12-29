@@ -70,6 +70,8 @@ For your own database, use an address that the DataMind container can reach. If 
 
 Sampling copies the table structure, comments, primary keys, foreign keys and data to a local file. Building and asking use that copy and no longer touch PostgreSQL. Tables of up to 50,000 rows are read in full; for larger ones the latest 20,000 rows are kept, and answers that use them say 基于部分数据 (based on partial data). Sample again to pick up changes in the source.
 
+When a source was sampled from a single PostgreSQL connection, you can click 开启全表查询 (query full tables) on the sampled source on the Build ontology page. From then on, a query that uses an incomplete table is checked locally first and then run on the full table in PostgreSQL, and the answer uses that result. When you build an ontology, relations that held on the sample are also checked on the full tables. These queries are read-only and limited to 15 seconds each. They add load to the source, so the option is off by default. Queries that may not mean the same in both databases, metric queries and monthly summaries still use the local data and are marked as based on partial data.
+
 Northwind declares 13 foreign keys. On the Ontology graph page you will see:
 
 - **11 verified**: every row has a matching record in the parent table.
@@ -162,4 +164,4 @@ The `datamind-workdir` volume holds the ontologies and the sampled copy. Delete 
 - **It reports no readable tables**: the account is missing `USAGE` or `SELECT`. Grant them as in step 2.
 - **A question returns 绑定的数据表尚未接入当前问数连接 (the tables are not connected)**: step 5 was run with version 1.2.1 or earlier. Upgrade and run that command again.
 
-Next, [connect an agent](mcp-clients.en.md) or read [how metrics are defined](ontology-contracts.md) (Chinese).
+Next, [connect an agent](mcp-clients.en.md) or read [how metrics are defined](ontology-contracts.en.md).

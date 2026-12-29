@@ -82,4 +82,41 @@ function dqScrollToAnswer(stream, card) {
   if (stream.scrollHeight <= stream.clientHeight + 1 && first.scrollIntoView) first.scrollIntoView({ block: 'start' });
 }
 
-Object.assign(window, { dqData, dqStepState, dqStepCounts, dqStepSummary, dqStepHTML, disposeCharts, copyText, dqScrollToAnswer });
+// ---- 结果下载为 CSV:内容就是页面已经拿到的列和行,不重新查询
+function dqCsvCell(value) {
+  // 小数常以文字返回(DECIMAL 列),负数保持原样;其余以 = + - @ 开头的文字与动作记录的导出同样处理。
+  if (typeof value === 'string' && /^-\d+(\.\d+)?$/.test(value)) return '"' + value + '"';
+  return acLogCsvCell(value !== null && typeof value === 'object' ? JSON.stringify(value) : value);
+}
+
+function dqCsv(result) {
+  const { columns, rows } = dqData(result);
+  const lines = [columns.map(c => dqCsvCell(dqColumn(c))), ...rows.map(row => columns.map(c => dqCsvCell(row[c])))];
+  return '\ufeff' + lines.map(line => line.join(',')).join('\r\n');      // 带 BOM,Excel 才会按 UTF-8 打开
+}
+
+// 结果不完整时说明下载到的是哪一部分,与「数据行数」一栏的依据相同。
+function dqCsvNote(data) {
+  const partial = data.truncated || (Number.isSafeInteger(data.total_rows) && data.total_rows > data.rows.length);
+  return [partial ? tx('qa.card.csv_part', { n: data.rows.length }) : '',
+    data.truncated_cells > 0 ? tx('qa.card.csv_cells', { n: data.truncated_cells }) : ''].filter(Boolean).join(' · ');
+}
+
+function dqCsvButton(data, index) {
+  if (!data.columns.length || !data.rows.length) return '';
+  const note = dqCsvNote(data);
+  return `<div class="dq-csv"><button type="button" class="ghost" onclick="dqDownloadCsv(this,${Number(index)})">${tx('qa.card.csv')}</button>` +
+    (note ? ` <span class="muted">${esc(note)}</span>` : '') + '</div>';
+}
+
+function dqDownloadCsv(button, index) {
+  const result = button.closest('.dq-card')._d.results[index];
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([dqCsv(result)], { type: 'text/csv;charset=utf-8' }));
+  const name = String(result.title || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60) || tx('qa.card.csv_file');
+  link.download = name + '_' + new Date().toISOString().slice(0, 10) + '.csv';
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+Object.assign(window, { dqCsv, dqCsvButton, dqDownloadCsv, dqData, dqStepState, dqStepCounts, dqStepSummary, dqStepHTML, disposeCharts, copyText, dqScrollToAnswer });

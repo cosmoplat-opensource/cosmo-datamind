@@ -125,7 +125,7 @@ a{color:var(--acc)}
 .dq-send{background:linear-gradient(135deg,#4A5FF3,#6B7BFF);color:#fff;border:0;border-radius:9999px;padding:8px 20px;font-size:13px;cursor:pointer;font-weight:600;white-space:nowrap;flex:0 0 auto}
 .dq-send:disabled{opacity:.5;cursor:default}
 .dq-usermsg{max-width:78%;margin:14px 0 14px auto;background:var(--acc);color:#fff;border-radius:16px 16px 4px 16px;padding:9px 14px;font-size:14px;width:fit-content}
-.dq-card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px}
+.dq-csv{margin-top:8px} .dq-card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px}
 .dq-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .dq-t{border-radius:9999px;font-size:12px;padding:2px 9px}
 .dq-t.def{background:#F4F4F5;color:#909399} .dq-t.idx{background:#F3F4FA;color:#4A5FF3} .dq-t.warn{background:#FCF1DE;color:#E89B1C} .dq-t.ok{background:#e8f7ee;color:#16a34a}
@@ -242,6 +242,7 @@ a{color:var(--acc)}
   <div class="nav" data-p="chat" data-i18n="nav.chat">深度问数</div>
   <div class="nav" data-p="robotics-task" data-i18n="nav.robotics_task">行为树生成</div>
   <div class="nav" data-p="qaeval" data-i18n="nav.qaeval">问数评测</div>
+  <div class="nav" data-p="qahealth" data-i18n="nav.qahealth">问数质量</div>
   <div class="nav" data-p="agentstudio" data-i18n="nav.agentstudio">智能体工坊</div></div>
 <div class="nav-group"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.actions">动作执行</span> <span class="ar">▾</span></div>
   <div class="nav" data-p="actioncenter" data-i18n="nav.actioncenter">动作中心</div></div>
@@ -359,6 +360,12 @@ a{color:var(--acc)}
   <div class="card scroll" id="qe_coverage" hidden aria-live="polite" style="margin-top:12px"></div>
   <div class="kpis" id="qe_kpis" style="grid-template-columns:repeat(3,1fr);margin-top:12px"></div>
   <div class="card scroll" id="qe_body" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
+ <div class="page" id="p_qahealth"><h2><span data-i18n="nav.qahealth">问数质量</span> <span class="muted" data-i18n="qa.health.subtitle">近期提问的回答情况、没答成的原因和本体里没有的说法；不保存问题原文</span></h2>
+  <div class="card"><div class="row" style="align-items:center;gap:10px"><label for="qh_days" data-i18n="qa.health.days">统计范围</label>
+    <select id="qh_days" onchange="qhLoad()" style="width:130px"><option value="7" data-i18n="qa.health.d7">最近 7 天</option><option value="14" selected data-i18n="qa.health.d14">最近 14 天</option><option value="30" data-i18n="qa.health.d30">最近 30 天</option><option value="90" data-i18n="qa.health.d90">最近 90 天</option></select>
+    <button type="button" class="ghost" onclick="qhLoad()" data-i18n="qa.health.refresh">刷新</button><span class="muted" role="status" id="qh_note"></span></div></div>
+  <div class="kpis" id="qh_kpis" style="margin-top:12px"></div><div class="card" id="qh_chart" style="height:260px" hidden></div>
+  <div class="card scroll" id="qh_reasons" style="margin-top:12px"></div><div class="card scroll" id="qh_terms" style="margin-top:12px"></div></div>
  <div class="page" id="p_agentstudio"><h2><span data-i18n="nav.agentstudio">智能体工坊</span> <span class="muted" data-i18n="studio.subtitle">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
   <div class="as-layout"><div class="card scroll" id="as_list"><div class="muted" data-i18n="common.loading">加载中…</div></div>
    <div><div class="card" id="as_form"></div><div class="card" id="as_harness" style="margin-top:12px"></div>
@@ -412,6 +419,7 @@ a{color:var(--acc)}
   <textarea id="actm_desc" rows="2" data-i18n-placeholder="action.desc_hint" placeholder="动作说明(何时用/作用是什么)" style="width:100%;margin-bottom:10px;resize:vertical"></textarea>
   <div style="margin-bottom:6px;font-size:13px"><span data-i18n="action.schema">参数 schema</span> <span class="muted" style="font-size:12px" data-i18n="action.schema_help">name 用小写英文下划线；下拉型填选项</span></div>
   <div id="actm_rows" style="margin-bottom:10px"></div>
+  <div style="margin-bottom:6px;font-size:13px"><span data-i18n="action.cond.title">前置条件</span> <span class="muted" style="font-size:12px" data-i18n="action.cond.help">对象当前满足这些条件才能发起；须先填写有主键的绑定业务表</span></div><div id="actm_conditions" style="margin-bottom:10px"></div>
   <input id="actm_eff" data-i18n-placeholder="action.effect_hint" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" style="width:100%;margin-bottom:14px">
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="$('#act_modal').style.display='none'" data-i18n="action.cancel">取消</button><button onclick="actmSubmit()" data-i18n="action.save">保存</button></div>
  </div></div>
@@ -423,9 +431,9 @@ a{color:var(--acc)}
   <div style="margin-bottom:14px"><label for="rvm_comment"><span id="rvm_clabel">评审意见</span></label><br><textarea id="rvm_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="填写评审意见 / 原因"></textarea></div>
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="rvmClose()">取消</button><button id="rvm_ok" onclick="rvmSubmit()">提交评审</button></div>
  </div></div>
- <div class="page" id="p_metrics"><h2>指标中心 <span class="muted">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
- <div class="row" style="gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">图谱 <select id="m_sel" aria-label="图谱" style="width:300px" onchange="metrics()"></select>
-  <button class="ghost" onclick="metricReadjudicate()" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><span id="m_kpi"></span></div>
+ <div class="page" id="p_metrics"><h2><span data-i18n="metric.title">指标中心</span> <span class="muted" data-i18n="metric.intro">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
+ <div class="row" style="gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" style="width:300px" onchange="metrics()"></select>
+  <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><span id="m_kpi"></span></div>
  <div id="m_body"></div></div>
  <div class="page" id="p_ontquality"><h2>元数据覆盖 <span class="muted">统计定义、反例、开发状态、BFO/IOF 上层类别和标准关系映射；不代表本体完备性或业务正确性</span></h2>
   <div class="row" style="margin-bottom:10px"><select id="oq_sel" aria-label="图谱" style="width:340px"></select>
@@ -562,7 +570,7 @@ a{color:var(--acc)}
      <div class="bc-inrow">
       <textarea id="bc_q" oninput="bcScopeChanged()" aria-label="本轮建模诉求" placeholder="描述你要构建的本体，例：从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();bcInquire()}"></textarea>
       <button id="bc_send" onclick="bcInquire()">构建 ▸</button></div>
-     <div class="muted bc-hint">Enter 发送 · Shift+Enter 换行 · 当前数据源 <b id="bc_cur_src">示例主库</b> · 技能 <b id="bc_cur_sk">0</b> 个 · 参照 <b id="bc_cur_ref">BFO 2020 + IOF Core（参照）</b> · <span id="bc_cur_dest">产出：新建本体</span></div>
+     <div class="muted bc-hint">Enter 发送 · Shift+Enter 换行 · 当前数据源 <b id="bc_cur_src">主库</b> · 技能 <b id="bc_cur_sk">0</b> 个 · 参照 <b id="bc_cur_ref">BFO 2020 + IOF Core（参照）</b> · <span id="bc_cur_dest">产出：新建本体</span></div>
     </div>
    </div>
   </div>
@@ -621,7 +629,7 @@ a{color:var(--acc)}
 
  <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
   <div class="card"><div class="row" style="margin-bottom:8px;align-items:center"><span class="muted" style="font-size:12px">数据源</span>
-    <select id="sd_src" style="width:240px"><option value="demo">示例主库(含 up.* 上传表)</option></select></div>
+    <select id="sd_src" style="width:240px"><option value="demo">主库(含 up.* 上传表)</option></select></div>
    <textarea id="sd_q" style="height:120px;font-family:monospace">SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入万元, round(sum(gross_profit_actual)/10000,1) 毛利万元
 FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
    <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
@@ -645,7 +653,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=3"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=7"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>
@@ -658,28 +666,30 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
 <script src="/assets/modules/catalog.js?v=3"></script>
-<script src="/assets/modules/database-scope.js?v=4"></script>
+<script src="/assets/modules/database-scope.js?v=5"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
 <script src="/assets/modules/review.js?v=6"></script>
-<script src="/assets/modules/build-prep.js?v=5"></script>
+<script src="/assets/modules/build-prep.js?v=6"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=9"></script>
-<script src="/assets/modules/qa-result.js?v=1"></script>
+<script src="/assets/modules/qa-result.js?v=2"></script>
 <script src="/assets/modules/qa-history.js?v=6"></script>
-<script src="/assets/modules/qa-anchor.js?v=11"></script>
+<script src="/assets/modules/qa-anchor.js?v=12"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
 <script src="/assets/modules/governance-views.js?v=2"></script>
 <script src="/assets/modules/governance-register.js"></script>
-<script src="/assets/modules/governance.js?v=4"></script>
+<script src="/assets/modules/governance.js?v=5"></script>
 <script src="/assets/modules/qa-evaluation.js?v=4"></script>
+<script src="/assets/modules/qa-health.js?v=1"></script>
+<script src="/assets/modules/action-objects.js?v=1"></script>
 <script src="/assets/modules/graph-render.js?v=9"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=1"></script>
 <script src="/assets/modules/agent-studio.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=4"></script>
-<script src="/assets/modules/action-log.js?v=1"></script>
-<script src="/assets/modules/metrics.js?v=5"></script>
+<script src="/assets/modules/action-log.js?v=2"></script>
+<script src="/assets/modules/metrics.js?v=6"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
 let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){CLICKED=b;CLICKED_AT=Date.now();}},true);
@@ -728,6 +738,7 @@ function goPage(p){const nav=document.querySelector('[data-p="'+p+'"]');if(!nav)
   if(p==='actioncenter')acLogLoad();
   if(p==='ontquality')ontQualityLoad();
   if(p==='qaeval')qeLoad();
+  if(p==='qahealth')qhLoad();
   if(p==='agentstudio')asInit();
  }catch(e){}}
  return true;}
@@ -738,7 +749,7 @@ async function load(p){if(loaded[p])return;loaded[p]=1;
  if(p==='metrics')metrics();if(p==='library')library();
  if(p==='claw'){await clawGraphs();clawSessions();clawEdits();clawAudit();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
  if(p==='build')bcInit();if(p==='conn')cnInit();if(p==='viz')vzInit();if(p==='review')reviewInit();if(p==='actioncenter')acCenter();if(p==='enginecfg')egLoad();
- if(p==='qaeval')qeLoad();if(p==='sqldev')sdInit();if(p==='agentstudio')asInit();
+ if(p==='qaeval')qeLoad();if(p==='qahealth')qhLoad();if(p==='sqldev')sdInit();if(p==='agentstudio')asInit();
  if(p==='glossary')glossaryLoad();
  if(p==='quality')qualityLoad();
  if(p==='ontquality')ontQualityLoad();}
@@ -769,7 +780,7 @@ async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=b
  }catch(e){(window.toast||alert)('升级失败:'+e);}finally{btn.disabled=false;btn.textContent=t0;}}
 // SQL 工作台(C7：可选外部库实连数据源)
 async function sdInit(){try{const d=await J('/api/build/sources');const ss=(d.sources||[]).filter(s=>s.kind!=='api');
- $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">示例主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;}catch(_){}}
+ $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;}catch(_){}}
 async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#sd_info').textContent='执行中…';
  const src=($('#sd_src')&&$('#sd_src').value)||'demo',srcName=($('#sd_src')?.selectedOptions[0]?.textContent||src).trim();   // 结果注明出自哪个库:切换数据源后旧结果不会被误认成新库的
  const d=await J('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,src})});
@@ -1092,7 +1103,7 @@ function actmRender(t){$('#actm_title').textContent=ACTM.mode==='create'?tx('act
  $('#actm_cn').value=t.cn||'';$('#actm_obj').value=t.object_table||'';$('#actm_risk').value=t.risk||'high';
  $('#actm_desc').value=t.desc||'';$('#actm_eff').value=(t.effects&&t.effects[0]&&t.effects[0].event)||'';
  $('#actm_creator').value=localStorage.getItem('rv_reviewer')||'';
- ACTM.params=(t.params||[]).map(p=>({...p}));actmRows();$('#act_modal').style.display='flex';}
+ ACTM.params=(t.params||[]).map(p=>({...p}));actmRows();aoConditions(t.preconditions);$('#act_modal').style.display='flex';}
 function actmRows(){$('#actm_rows').innerHTML=ACTM.params.map((p,i)=>`<div class="row" style="gap:6px;margin-bottom:6px;align-items:center">
   <input placeholder="${esc(tx('action.param_key'))}" value="${esc(p.name||'')}" style="width:110px" oninput="ACTM.params[${i}].name=this.value">
   <input placeholder="${esc(tx('action.param_name'))}" value="${esc(p.cn||'')}" style="width:100px" oninput="ACTM.params[${i}].cn=this.value">
@@ -1103,7 +1114,7 @@ function actmRows(){$('#actm_rows').innerHTML=ACTM.params.map((p,i)=>`<div class
  +`<button class="ghost" style="font-size:12px" onclick="ACTM.params.push({name:'',cn:'',type:'text',required:false});actmRows()">+ ${esc(tx('action.add_param'))}</button>`;}
 async function actmSubmit(){const body={cn:$('#actm_cn').value.trim(),object_table:$('#actm_obj').value.trim(),
   risk:$('#actm_risk').value,desc:$('#actm_desc').value.trim(),effects_note:$('#actm_eff').value.trim(),
-  creator:$('#actm_creator').value.trim(),params:ACTM.params.filter(p=>p.name&&p.name.trim())};
+  creator:$('#actm_creator').value.trim(),params:ACTM.params.filter(p=>p.name&&p.name.trim()),preconditions:ACTM.conditions.filter(c=>c.col&&c.col.trim())};
  if(!body.cn){toast(tx('action.need_name'),false);return;}
  if(!body.creator){toast(tx('action.need_creator'),false);return;}
  try{localStorage.setItem('rv_reviewer',body.creator);}catch(_){}
@@ -1132,7 +1143,7 @@ async function acLogLoad(){const d=await J('/api/action/log').catch(e=>({error:'
  if(pend.length){pd.style.display='block';
   pd.innerHTML=`<h3 style="margin:0 0 8px">${esc(tx('action.pending_title'))}</h3><table><tr><th>${esc(tx('action.time'))}</th><th>${esc(tx('action.action'))}</th><th>${esc(tx('action.params'))}</th><th>${esc(tx('action.operator'))}</th><th>${esc(tx('action.approval'))}</th></tr>`
    +pend.map(x=>`<tr style="background:#FFFBEB"><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td><b>${esc(x.action_cn)}</b></td>
-    <td class="muted" style="font-size:12px">${esc(Object.entries(x.params||{}).map(([k,v])=>k+':'+v).join(' · ').slice(0,300))}</td>
+    <td class="muted" style="font-size:12px">${esc(Object.entries(x.params||{}).map(([k,v])=>k+':'+v).join(' · ').slice(0,300))}${acObjectText(x)}</td>
     <td>${esc(x.operator)}</td>
      <td><button class="ghost" onclick="acApprove(${jsAttr(x.id)},'approve')">${esc(tx('action.approve'))}</button> <button class="ghost" style="color:#b91c1c" onclick="acApprove(${jsAttr(x.id)},'deny')">${esc(tx('action.deny'))}</button></td></tr>`).join('')+'</table>';}
  else pd.style.display='none';
@@ -1186,7 +1197,7 @@ async function acmSubmit(){if(!ACM)return;
   if(p.required&&!v){toast(tx('action.need_field',{name:p.cn}),false);el&&el.focus();return;}params[p.name]=v;}
  const operator=$('#acm_op').value.trim();if(!operator){toast(tx('action.need_operator'),false);$('#acm_op').focus();return;}
  try{localStorage.setItem('rv_reviewer',operator);}catch(e){}
- const d=await J('/api/action/invoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action_id:t.id,params,operator})}).catch(e=>({error:''+e}));
+ const d=await J('/api/action/invoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action_id:t.id,params,operator,...(ACM.objects?{objects:ACM.objects}:{})})}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return;}
  acmClose();acToast(d);
  if($('#p_actioncenter').classList.contains('on'))acLogLoad();}
@@ -1440,7 +1451,7 @@ async function instantQ(){const n=$('#iq_sel').value;if(!n)return;
  const version=$('#iq_sel').selectedOptions[0].dataset.version;
  const d=await J('/api/metric/quick?name='+encodeURIComponent(n)+'&version='+encodeURIComponent(version));
  if(d.error){$('#iq_chart').style.display='none';$('#iq_info').textContent=d.error;return}
- $('#iq_info').textContent=`${d.source} · ${d.agg}${d.unit?' · '+d.unit:''}${d.agg_note?' · '+d.agg_note:''}${d.status?' · '+((MST[d.status]||[0,d.status])[1]):''}`;  // 一并展示聚合方式说明(如比率取月均为近似)，透明不误导
+ $('#iq_info').textContent=`${d.source} · ${d.agg}${d.unit?' · '+d.unit:''}${d.agg_note?' · '+d.agg_note:''}${d.status?' · '+mstLabel(d.status):''}`;  // 一并展示聚合方式说明(如比率取月均为近似)，透明不误导
  const el=$('#iq_chart');el.style.display='block';
  appMetricChart(el,d);}
 let DQ_CONV=null, DQ_UID=0, DQ_ATTS=[];
@@ -1635,7 +1646,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
  if((d.metric_cards||[]).length)   // A3 计算规则卡：命中指标的计算规则与出处，随答案可见
   html+=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">`+d.metric_cards.map(m=>
    `<div style="border:1px solid #E5E9F2;border-left:3px solid #4A5FF3;border-radius:6px;padding:8px 12px;font-size:12px;background:#FAFBFF;max-width:min(340px,100%);min-width:0;overflow-wrap:anywhere">
-    <b>${esc(m.name)}</b> <span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(dqLayer(LAYER_CN[m.layer]||m.layer))}</span>${m.status?mstTag(m.status,dqMetricStatus(m.status)):''}
+    <b>${esc(m.name)}</b> <span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(dqLayer(m.layer))}</span>${m.status?mstTag(m.status,dqMetricStatus(m.status)):''}
     ${m.caliber?`<div style="margin-top:3px">${tx('qa.anc.rule')}<code style="font-size:12px">${esc(m.caliber)}</code></div>`:''}
     ${m.desc?`<div class="muted" style="margin-top:3px">${tx('qa.anc.desc')}${esc(m.desc)}</div>`:''}
     ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">${tx('qa.anc.rule_unverified')}</div>`:''}
@@ -1648,14 +1659,14 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
-   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details></div>`;});
+   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
  html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
    ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
    <span style="flex:1"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">${tx('qa.card.save_skill')}</a>`:''}
    <span class="dq-react"><button type="button" title="${tx('qa.card.copy_title')}" onclick="dqCopyInsight(this)">${tx('qa.card.copy')}</button><span title="${tx('qa.card.useful_title')}" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">${tx('qa.card.useful')}</span><span title="${tx('qa.card.needs_work')}" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">${tx('qa.card.needs_work')}</span></span></div>`;
- card.innerHTML=html;card._d=d;
+ card.innerHTML=html;card._d=d;aoAttach(card,d.results);
  (d.results||[]).forEach((r,i)=>{const el=card.querySelector('#dqc_'+uid+'_'+i);if(el)dqChart(el,r);});
  // DR-020 问数→动作：若答案使用的表关联动作类型，则提供发起入口。
  (async()=>{try{await acTypes();const tset=new Set();
@@ -1691,7 +1702,7 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
  if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}
 // ══════ 本体构建·问询台 ══════
-const BC={src:'demo',srcName:'示例主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};
+const BC={src:'demo',srcName:'主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};
 function bcNew(){if(BC_BUSY){toast('构建进行中，请稍候再新建');return;}
  bcSaveConv();                                             // 先把当前对话存入历史
  bcResetScope();
@@ -1852,7 +1863,7 @@ async function bcDelBuilt(key,el){if(BC_BUSY&&BC.base===key){toast('该本体正
  loaded.graph=0;bcBuilt();}
 function bcWelcome(){if(BC.welcomed)return;BC.welcomed=true;
  const egs=[['从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体','uploads'],
-  ['基于示例主库自动识别核心对象、事件与关系，建一张企业数据本体','demo'],
+  ['基于主库自动识别核心对象、事件与关系，建一张企业数据本体','demo'],
   ['分析上传的表格与文档，抽取实体并推断主外键关系，给出候选语义待确认','uploads']];
  $('#bc_log').innerHTML=`<div class="bc-welcome">
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.4" style="margin:0 auto;display:block"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
@@ -1863,6 +1874,8 @@ function bcPick(q,src){if(src){const s=(BC._sources||[]).find(x=>x.id===src);
   if(s&&s.ready)bcSelectSrc(src);                       // 仅切到就绪源；空的上传库不切，提示先上传
   else if(src==='uploads')toast('上传数据库暂无数据，示例保留当前数据源；如需按上传数据构建请先在左侧上传');}
  $('#bc_q').value=q;$('#bc_q').focus();}
+async function bcFullTable(id,enabled){const d=await J('/api/build/connect/full_table',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,enabled})}).catch(()=>({error:'设置没有保存，请重试'}));
+ toast(d.error||(enabled?'已开启：没有取全的表会到源库全表上查询':'已关闭：只用本地数据'),!d.error);if(!d.error)bcSources();}
 async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sources:[],assets:[]}));
  if(!d||d.error||!Array.isArray(d.sources)){$('#bc_sources').innerHTML='<div class="muted" role="alert">'+esc(d&&d.error||'数据源加载失败')+'</div><button class="ghost" onclick="bcSources()">重新加载</button>';return;}
  BC._sources=d.sources||[];
@@ -1873,7 +1886,7 @@ async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sou
   const on=s.id===BC.src?' on':'';const dot=s.ready?'ok':(s.builtin?'':'off');
   const del=s.builtin?'':`<span class="x" title="移除" onclick="event.stopPropagation();bcDelConn(${jsAttr(s.id)})">✕</span>`;
   // meta 一律是已转义的 HTML：只有抽样入口是固定标记，数据源自身的字段都经 esc
-  const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)
+  const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)+(s.can_full_table?` · <a href="#" title="本地没有取全的表，到源库全表上核对关系和执行查询；会给源库增加只读查询" onclick="event.stopPropagation();event.preventDefault();bcFullTable(${jsAttr(s.id)},${!s.full_table})">${s.full_table?'全表查询已开启':'开启全表查询'}</a>`:'')
    :s.kind==='api'?esc(`API 数据源 · ${s.ready?'已取数':'未取数'}`)
    :(window.bcSampleable&&bcSampleable(s))?`外部库 · 已登记 · <a href="#" onclick="event.stopPropagation();event.preventDefault();bcSampleDlg(${jsAttr(s.id)})">只读抽样</a>后可构建`
    :esc('外部库 · 已登记 · 只读抽样目前支持 MySQL/Doris/PostgreSQL');
@@ -1965,7 +1978,7 @@ async function skDel(){const name=SKM&&SKM.orig;if(!name)return;
  bcSkills();}
 // ── 技能对比实验(DR-022 #1)：两组技能 × 同一目标，真实构建对比 ──
 let SKC_TIMER=null;
-async function skcOpen(){$('#skc_q').value=(BC.def&&BC.def.build_query)||'从示例主库自动识别核心对象、事件与关系，构建一张可审计的制造企业本体';
+async function skcOpen(){$('#skc_q').value=(BC.def&&BC.def.build_query)||'从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体';
  const sel=[...BC.skills];
  $('#skc_a').value='ontology-semi-auto';
  $('#skc_b').value=sel.length?sel.join(','):'ontology-agentic';
@@ -2146,7 +2159,7 @@ let VZ_DATA=null,VZ_QUICK={},VZ_REQUEST=0,VZ_OPTIONS_SEQ=0,VZ_PICK_SEQ=0;
 async function vzInit(){
  const d=await J('/api/build/sources').catch(()=>({sources:[]}));
  const ready=(d.sources||[]).filter(s=>(s.ready&&s.kind==='sqlite')||(!s.builtin&&s.kind!=='sqlite'&&s.kind!=='api'));   // 外部实连库与 SQL 工作台一致可选
- $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">示例主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
+ $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
  await vzQuickOpts();vzBoardsLoad();if(VZ_BOARD.length)vzGridRender();}
 async function vzQuickOpts(){
  const seq=++VZ_OPTIONS_SEQ,items={},src=$('#vz_src').value||'demo';
@@ -2215,7 +2228,7 @@ function vzGridRender(){const g=$('#vz_grid');$('#vz_board_n').textContent='（'
  g.querySelectorAll('.vc').forEach(el=>{const i=echarts.getInstanceByDom(el);if(i)i.dispose();});  // 释放旧实例，防重渲染泄漏
  const gen=++VZ_GEN;
  if(!VZ_BOARD.length){g.innerHTML='<div class="muted" style="padding:20px;text-align:center;grid-column:1/-1">运行取数后点「添加到看板」，可拼装多图看板并保存</div>';return}
- g.innerHTML=VZ_BOARD.map((c,i)=>`<div class="vz-card"><div class="hd"><span>${esc(c.title)} <small class="muted">· ${esc((APP_DATA.sources||[]).find(s=>s.id===c.src)?.name||c.src||"示例主库")}</small></span><span class="x" title="移除" onclick="VZ_BOARD.splice(${i},1);vzGridRender()">✕</span></div><div class="vc" id="vzc_${i}"><div class="muted" style="padding:20px;text-align:center">加载中…</div></div></div>`).join('');
+ g.innerHTML=VZ_BOARD.map((c,i)=>`<div class="vz-card"><div class="hd"><span>${esc(c.title)} <small class="muted">· ${esc((APP_DATA.sources||[]).find(s=>s.id===c.src)?.name||c.src||"主库")}</small></span><span class="x" title="移除" onclick="VZ_BOARD.splice(${i},1);vzGridRender()">✕</span></div><div class="vc" id="vzc_${i}"><div class="muted" style="padding:20px;text-align:center">加载中…</div></div></div>`).join('');
  VZ_BOARD.forEach((c,i)=>vzCardRender(c,i,gen));}
 async function vzCardRender(c,i,gen){const d=await J('/api/viz/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({src:c.src,sql:c.sql})}).catch(e=>({error:''+e}));
  if(gen!==VZ_GEN)return;                     // 该渲染已被更新的取代，丢弃陈旧结果(防串卡)
@@ -2376,7 +2389,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.actioncenter)acCenter();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>

@@ -1,5 +1,7 @@
 # 本体术语、指标计算与数据交换
 
+[English](ontology-contracts.en.md)
+
 ## 从业务概念到源字段
 
 “订单”可以指销售订单或采购订单。建模时先确定业务域和业务定义，再登记首选词、别名与概念标识。名称便于检索，标识用于区分同名概念。术语的名称与概念的区别可参照 [SKOS 词汇标签](https://www.w3.org/TR/skos-reference/#labels)。
@@ -153,6 +155,20 @@
 
 要找出已知状态为非运行的设备，可设置 `status != "运行"`。数据为“维护”时命中。未提供状态、值为 `NULL` 或空字符串时，普通比较不触发。需要排查缺值时另设 `missing` 条件。零和布尔值假均视为已提供的值。若整张表缺少规则引用的列，应先核对字段映射。
 
+## 导入其他工具的语义模型
+
+`osi_import.py` 读取 [Apache Ossie](https://github.com/apache/ossie) 语义模型，转成 DataMind 的图谱文件。在源码目录运行：
+
+```bash
+python osi_import.py model.json -o graph.json
+```
+
+数据集转成对象，字段转成属性，关系和单张表上的聚合指标按候选导入。文件里即使写着已核验或已确认，也要在本库重新核验。停用的指标和被否决的关系保持原状态。
+
+文件不符合 Ossie 格式、名称重复或引用了不存在的数据集时，命令逐条列出错误，不写图谱。按表达式计算的字段、跨表指标和多列主键没有对应的写法，会列在命令输出和图谱的 `import_notes` 里。
+
+输入可以是 JSON，也可以是 DataMind 自己导出的 YAML。其他工具的 YAML 请先转成 JSON。DataMind 导出的文件再导入时，对象、属性、连接键和指标计算规则保持一致。界面上还没有导入入口。
+
 ## 核对导出与校验结果
 
 | 项目 | 读取位置 | 核对方法 |
@@ -164,6 +180,8 @@
 | RDF | `owl:versionIRI`、`dm:sourceTable`、`dm:sourceColumn`、`dm:sourceDatatype` | 通过版本标识与源字段核对归档。按 [OWL 2 数据类型映射](https://www.w3.org/TR/owl2-syntax/#Time_Instants)处理时间值。数据库 DATE 保留源类型，值域采用 `rdfs:Literal`（字面量），避免补入未经记录的时刻 |
 
 示例模型 `demo` 沿用原命名空间。其余模型的资源命名空间包含模型键。旧文件可原样查阅。接入方升级时先按源模型、对象和字段核对资源标识，再更新依赖旧 IRI 的查询。模型副本沿用原模型键，版本由保存的内容决定。
+
+画布和 RDF/OWL 文件都由同一份图谱生成。对象对应 `owl:Class`，字段对应 `owl:DatatypeProperty`，可用关系对应 `owl:ObjectProperty`，并用 `dm:childKey`、`dm:parentKey`、`dm:cardinality` 和 `dm:businessRole` 记录连接键、基数和角色。画布也显示候选关系，文件中只把它们写进 `dm:relationEvidence`，所以两边的关系数可以不同。候选对象带有 `dm:candidate`。
 
 固定版本的页面只统计显式记录，不包含推理结果。名称和定义单独展示，未展开的匿名类表达式和其他注释可在原始 OWL 文件中核对。
 

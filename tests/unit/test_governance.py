@@ -122,13 +122,15 @@ def test_relation_needs_evidence_and_trace_needs_business_key(shop, monkeypatch)
 
 def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(monkeypatch, tmp_path):
     golds = server._eval_items()
-    for it in golds:
+    for it in (i for i in golds if not i.get("refuse")):
         assert all(t.lower() in server._ctx_graph(it["q"]).lower() for t in it["gold_tables"]), it["id"]
     monkeypatch.setattr(server, "_EVAL_RES_F", str(tmp_path / "run.json"))
     monkeypatch.setattr(server, "EVAL_JOB", {})
 
     def gen(question, ctx, model=None):
         it = next(i for i in golds if i["q"] == question)
+        if it.get("refuse"):
+            return "", it["why"]
         sql = it["gold_sql"]
         if it["id"] in ("Q1", "Q5"):
             sql += " WHERE status <> 'returned'"
@@ -140,7 +142,7 @@ def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(m
     server._run_eval_thread("offline")
     out = json.loads((tmp_path / "run.json").read_text())
     c = out["arms"]["C"]
-    assert c["correct"] == 8 and c["strict"] == 5 and c["scope_match"] == 4
+    assert c["correct"] == 12 and c["strict"] == 5 and c["scope_match"] == 4
     assert out["items"][1]["arms"]["C"]["scope_match"] is False
     assert c["coverage"] == 8
 

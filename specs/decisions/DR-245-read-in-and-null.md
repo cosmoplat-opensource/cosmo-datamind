@@ -1,4 +1,4 @@
-# DR-236 · 历史 SQL 里的 IN 和 IS NULL 读成过滤条件
+# DR-245 · 历史 SQL 里的 IN 和 IS NULL 读成过滤条件
 
 状态：proposed。日期：2026-12-28。
 实现交付状态：implemented。

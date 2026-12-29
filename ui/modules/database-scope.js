@@ -127,7 +127,7 @@ async function appSourceInit() {
     window.APP_DATA.ready = true;
     APP_SOURCE_VIEW = {ready, replaced: !!(wanted && wanted !== source.id), error: ''};
     appSourceStatus();
-    select.value = source.id; select.disabled = false; select.title = source.name;
+    select.value = source.id; select.disabled = false; select.title = sourceName(source);
     if (wanted && wanted !== source.id) {
       toast('原数据源已不可用，当前已切换至「' + source.name + '」', false);
     }
@@ -201,9 +201,11 @@ function appMetricChart(el, data) {
 }
 /* 数据源下拉项的显示名:与列表里其他数据源重名时附上文件名(仍相同则附连接编号),
    否则两个同名数据库在下拉框里无法区分,选中的未必是想要的那个(DR-161)。 */
+// 主库是使用者自己的文件时,服务端另给 file,名称按界面语言拼(DR-237)
+function sourceName(s) { return s.file ? tx('side.source_main', {file: s.file}) : String(s.name || s.id || ''); }
 function sourceLabel(s, all) {
-  const name = String(s.name || s.id || '');
-  const peers = (all || []).filter(x => x !== s && String(x.name || x.id || '') === name);
+  const name = sourceName(s);
+  const peers = (all || []).filter(x => x !== s && sourceName(x) === name);
   if (!peers.length) return name;
   const base = x => String(x.path || '').split(/[\\/]/).pop();
   const hint = base(s) && !peers.some(x => base(x) === base(s)) ? base(s) : s.id;

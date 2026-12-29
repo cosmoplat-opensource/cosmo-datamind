@@ -6588,7 +6588,7 @@
     },
     {
       "id": "MET-WHERE-04",
-      "decision": "DR-236",
+      "decision": "DR-245",
       "status": "implemented",
       "criterion": "取值为字符串或数字的 IN、NOT IN，以及 IS NULL、IS NOT NULL 写入过滤条件，核验数值与原语句一致；引号里的逗号、括号和 AND 不会被拆开；取值的先后和重复不产生新的指标",
       "tests": [
@@ -6599,7 +6599,7 @@
     },
     {
       "id": "MET-WHERE-05",
-      "decision": "DR-236",
+      "decision": "DR-245",
       "status": "implemented",
       "criterion": "子查询、函数、OR、超过 50 个取值或取值里有 NULL 时仍按未读入处理；重新构建已保存的图谱后，新条目可以使用，旧条目仍需确认",
       "tests": [
@@ -6636,6 +6636,168 @@
       "tests": [
         "tests/unit/test_trial_and_feedback.py::test_every_feedback_link_opens_the_database_form",
         "tests/unit/test_trial_and_feedback.py::test_the_form_asks_for_the_step_and_warns_about_private_data"
+      ]
+    },
+    {
+      "id": "LOG-EN-01",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "问题里没有中文时，同步和流式回答的运行说明用英文，步骤名、成功与否、跳过标记和数值与中文提问一致；中文提问的日志不变；没有译文的说明和数据保持原文，缓存和统计所用的步骤不改",
+      "tests": [
+        "tests/unit/test_step_text.py::test_only_the_wording_follows_the_language_of_the_question",
+        "tests/unit/test_step_text.py::test_data_and_unknown_text_are_kept",
+        "tests/unit/test_step_text.py::test_every_verdict_of_the_question_check_has_an_english_line",
+        "tests/unit/test_step_text.py::test_the_original_steps_are_not_changed"
+      ]
+    },
+    {
+      "id": "QA-CSV-01",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "有数据的结果可以下载 CSV，内容是页面已取得的列和行，Excel 打开时中文正常；以 =、+、-、@ 开头的文字不会成为公式，负数仍是数字；结果不完整时在按钮旁说明，没有数据时不显示按钮",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour"
+      ]
+    },
+    {
+      "id": "UI-I18N-02",
+      "decision": "DR-236",
+      "status": "implemented",
+      "criterion": "指标中心可以切换中英文，切换时用已有数据重画，只重新读取打开的指标的计算规则说明，已填写的确认人和意见保留；指标名、字段名和 SQL 保持原样",
+      "tests": [
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
+        "tests/unit/test_metrics_ui.py::test_lineage_shows_evidence_and_dimension_reachability"
+      ]
+    },
+    {
+      "id": "SRC-NAME-01",
+      "decision": "DR-237",
+      "status": "implemented",
+      "criterion": "主库是随附的示例库或其副本时名称不变，否则显示为“主库（文件名）”，英文界面显示对应英文；数据源清单、按标识取库和构建清单用同一个名称，标识 demo 不变",
+      "tests": [
+        "tests/unit/test_database_scope.py::test_the_main_database_is_named_after_the_users_file",
+        "tests/unit/test_database_scope.py::test_copies_of_the_sample_keep_its_name",
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour"
+      ]
+    },
+    {
+      "id": "MCP-LANG-02",
+      "decision": "DR-238",
+      "status": "implemented",
+      "criterion": "DATAMIND_MCP_LANG=en 时构建服务的工具说明和固定文字为英文，参数结构与中文一致，业务名称和服务端报错保留；等待构建按作业状态判断，与语言无关",
+      "tests": [
+        "tests/unit/test_mcp_english.py::test_build_server_schemas_match_in_both_languages",
+        "tests/unit/test_mcp_english.py::test_build_server_messages_in_english_keep_business_names",
+        "tests/unit/test_mcp_english.py::test_build_status_and_waiting_do_not_depend_on_the_language"
+      ]
+    },
+    {
+      "id": "OSI-IMPORT-01",
+      "decision": "DR-239",
+      "status": "implemented",
+      "criterion": "导入 Ossie 语义模型：示例图谱导出再导入后对象、属性、关系的键和指标计算规则一致；关系和指标状态为 candidate，否决与停用保留；文件不合法时逐条报错且不生成图谱；转不了的内容列在 import_notes",
+      "tests": [
+        "tests/unit/test_osi_import.py::test_sample_graphs_survive_a_round_trip",
+        "tests/unit/test_osi_import.py::test_own_export_keeps_evidence_but_no_granted_status",
+        "tests/unit/test_osi_import.py::test_external_model_becomes_candidates_bound_to_physical_columns",
+        "tests/unit/test_osi_import.py::test_external_aggregates_become_metric_rules",
+        "tests/unit/test_osi_import.py::test_metrics_that_cannot_be_represented_are_kept_as_text_and_reported",
+        "tests/unit/test_osi_import.py::test_invalid_files_list_every_error_and_build_nothing"
+      ]
+    },
+    {
+      "id": "OWL-VIEW-01",
+      "decision": "DR-240",
+      "status": "implemented",
+      "criterion": "RDF/OWL 导出与图谱画布的对象、字段、可用关系和连接键一致；候选对象与候选关系保留标记；重名、数字标识、数据库类型和控制字符不会造成内容错误或丢失",
+      "tests": [
+        "tests/unit/test_owl_graph_alignment.py::test_shipped_graph_has_the_same_objects_fields_and_keys_in_both_views",
+        "tests/unit/test_owl_graph_alignment.py::test_relations_carry_keys_cardinality_and_role",
+        "tests/unit/test_owl_graph_alignment.py::test_unconfirmed_items_stay_marked",
+        "tests/unit/test_owl_graph_alignment.py::test_an_object_named_like_another_identifier_keeps_its_own_table_and_columns",
+        "tests/unit/test_owl_graph_alignment.py::test_a_column_never_shares_an_identifier_with_an_object",
+        "tests/unit/test_owl_graph_alignment.py::test_numeric_or_missing_identifiers_lose_nothing",
+        "tests/unit/test_owl_graph_alignment.py::test_database_types_become_standard_types",
+        "tests/unit/test_owl_graph_alignment.py::test_only_chinese_text_is_tagged_as_chinese",
+        "tests/unit/test_owl_graph_alignment.py::test_control_characters_do_not_break_the_xml_file"
+      ]
+    },
+    {
+      "id": "EVAL-REFUSE-01",
+      "decision": "DR-241",
+      "status": "implemented",
+      "criterion": "问数评测区分答错、拒答和执行失败；缺少数据的题只有拒答才算答对；各组列出答错、能答却拒答、应拒答时拒答的比例；可用 DATAMIND_EVAL_SET 指定自有题集",
+      "tests": [
+        "tests/unit/test_eval_refusal.py::test_refusing_everything_shows_up_as_refused_answerable_questions",
+        "tests/unit/test_eval_refusal.py::test_answering_without_data_counts_as_wrong",
+        "tests/unit/test_eval_refusal.py::test_failed_queries_are_neither_wrong_nor_refused",
+        "tests/unit/test_eval_refusal.py::test_outcome_of_one_run",
+        "tests/unit/test_eval_refusal.py::test_rates_without_matching_questions_are_empty",
+        "tests/unit/test_eval_refusal.py::test_the_model_can_say_that_data_is_missing",
+        "tests/unit/test_eval_refusal.py::test_shipped_questions_to_refuse_have_no_matching_columns",
+        "tests/unit/test_eval_refusal.py::test_own_question_file_replaces_the_generated_questions",
+        "tests/unit/test_verify_build_qa.py::test_questions_without_data_are_right_only_when_refused"
+      ]
+    },
+    {
+      "id": "QA-HEALTH-01",
+      "decision": "DR-242",
+      "status": "implemented",
+      "criterion": "问数质量页按天汇总当前数据源的回答状态、未答成的原因、耗时和反馈，重启后不丢失；未答成的提问里本体没有的词只存词不存问题，由人确认后才登记为别名",
+      "tests": [
+        "tests/unit/test_qa_health.py::test_only_words_missing_from_the_ontology_are_picked",
+        "tests/unit/test_qa_health.py::test_terms_are_counted_per_graph_and_source_and_trimmed",
+        "tests/unit/test_qa_health.py::test_summary_reads_several_days_and_survives_damaged_lines",
+        "tests/unit/test_qa_health.py::test_an_unanswered_question_is_counted_without_storing_it",
+        "tests/unit/test_qa_health.py::test_answered_questions_and_the_off_switch_leave_no_terms",
+        "tests/unit/test_qa_health.py::test_a_failing_term_store_does_not_break_the_answer",
+        "tests/unit/test_qa_health.py::test_outcome_written_to_the_run_record",
+        "tests/unit/test_qa_health.py::test_period_is_checked",
+        "tests/unit/test_qa_health.py::test_an_alias_is_added_next_to_the_existing_ones",
+        "tests/unit/test_qa_health.py::test_events_go_where_the_summary_reads"
+      ]
+    },
+    {
+      "id": "RESULT-ACTION-01",
+      "decision": "DR-243",
+      "status": "implemented",
+      "criterion": "带有主键的问数结果可以选中对象发起动作；发起和批准时按数据库当前内容核对前置条件，不满足则拒绝；试运行不写记录也不调用执行器",
+      "tests": [
+        "tests/unit/test_action_objects.py::test_which_results_carry_an_object_key",
+        "tests/unit/test_action_objects.py::test_conditions",
+        "tests/unit/test_action_objects.py::test_invalid_conditions",
+        "tests/unit/test_action_objects.py::test_conditions_are_normalised",
+        "tests/unit/test_action_objects.py::test_invalid_objects",
+        "tests/unit/test_action_objects.py::test_objects_keep_only_the_key_and_drop_repeats",
+        "tests/unit/test_action_objects.py::test_problem_lists_at_most_five_objects",
+        "tests/unit/test_action_objects.py::test_only_objects_in_the_required_state_can_be_acted_on",
+        "tests/unit/test_action_objects.py::test_trying_an_action_writes_nothing",
+        "tests/unit/test_action_objects.py::test_state_is_checked_again_before_approval",
+        "tests/unit/test_action_objects.py::test_the_executor_receives_the_objects",
+        "tests/unit/test_action_objects.py::test_actions_offered_for_a_result",
+        "tests/unit/test_action_objects.py::test_conditions_need_a_table_with_a_key_and_changes_are_signed",
+        "tests/unit/test_action_objects.py::test_objects_cannot_be_named_without_a_bound_table",
+        "tests/unit/test_action_objects.py::test_reading_defaults_to_nothing",
+        "tests/unit/test_action_objects.py::test_agents_see_the_conditions_and_pass_the_objects"
+      ]
+    },
+    {
+      "id": "SOURCE-FULL-01",
+      "decision": "DR-244",
+      "status": "implemented",
+      "criterion": "从单个 PostgreSQL 抽样的数据源开启后，用到没有取全的表时在源库全表上执行同一条查询，含义不能保证相同时仍用本地结果并注明；抽样上成立的关系经源库全表核对后才恢复为已验证",
+      "tests": [
+        "tests/unit/test_source_query.py::test_translation",
+        "tests/unit/test_source_query.py::test_anything_that_may_mean_something_else_is_left_alone",
+        "tests/unit/test_source_query.py::test_results_keep_the_local_column_names_and_plain_values",
+        "tests/unit/test_source_query.py::test_relations_are_restored_only_when_every_row_matches",
+        "tests/unit/test_source_query.py::test_a_database_without_sampling_records_has_no_catalog",
+        "tests/unit/test_source_query.py::test_generated_queries_still_pass_the_read_only_check",
+        "tests/unit/test_source_query.py::test_answers_use_the_whole_table_when_the_local_copy_is_partial",
+        "tests/unit/test_source_query.py::test_the_switch_is_off_by_default_and_only_for_one_postgres_source",
+        "tests/unit/test_source_query.py::test_build_rechecks_relations_on_the_source",
+        "tests/unit/test_source_query.py::test_both_databases_give_the_same_answer",
+        "tests/unit/test_source_query.py::test_relations_and_row_filters_on_a_real_source"
       ]
     }
   ],

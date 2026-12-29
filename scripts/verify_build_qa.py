@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT))
 
 import qa_eval_stats  # noqa: E402
 
-LEVELS = {"L1": "单表汇总", "L2": "带过滤条件", "L3": "多表关联"}
+LEVELS = {"L0": "库里没有数据、应当拒答", "L1": "单表汇总", "L2": "带过滤条件", "L3": "多表关联"}
 
 
 # ── scoring helpers (pure, unit tested) ───────────────────────────────────────
@@ -102,7 +102,9 @@ def classify(rec):
     if rec["error"]:
         return "error"
     if not rec["has_rows"] and rec.get("status") == "unanswered":
-        return "refused"
+        return "right_refusal" if rec.get("refuse") else "refused"
+    if rec.get("refuse"):
+        return "answered_without_data" if rec["has_rows"] else "empty" if rec["sql"] else "no_sql"
     if not rec["anchored"]:
         return "off_graph"
     if rec["correct"]:
@@ -115,7 +117,7 @@ def classify(rec):
 
 
 OUTCOME_CN = {"correct": "答对", "wrong_value": "结果不对", "empty": "结果为空", "no_sql": "未生成查询",
-              "refused": "拒答(核对未通过)",
+              "refused": "拒答(能回答的题)", "right_refusal": "正确拒答", "answered_without_data": "缺少数据仍给出结果",
               "off_graph": "未锚定所选图谱", "error": "请求失败"}
 
 
@@ -203,7 +205,7 @@ def graph_profile(svc, key, items):
     review = svc.get("/api/ont/review?graph=" + quote(key))
     edits = svc.get("/api/ont/edits?graph=" + quote(key))
     ops = edits.get("ops") or []
-    coverage = {it["id"]: all(t in bound for t in it["gold_tables"]) for it in items}
+    coverage = {it["id"]: all(t in bound for t in it["gold_tables"]) for it in items if not it.get("refuse")}
     cq = (quality or {}).get("cq") or {}
     verdicts = {c.get("question"): c.get("verdict") for c in cq.get("items") or []}
     return {"key": key, "objects": len(nodes), "relations": len(edges), "relation_status": status,
@@ -222,6 +224,7 @@ def run_question(svc, item, gold, graph, arm, timeout):
     rec = {"arm": arm, "graph": graph, "id": item["id"], "q": item["q"], "gold": gold, "error": "", "sql": "",
            "value": None, "correct": False, "anchored": False, "has_rows": False, "joins": [], "tables": [],
            "check_ok": None, "status": None, "narrative": "", "seconds": None, "strict": None}
+    rec["refuse"] = bool(item.get("refuse"))
     try:
         events, secs = svc.ask(item["q"], graph, timeout)
     except Exception as e:  # noqa: BLE001 — record and keep going
@@ -245,7 +248,7 @@ def run_question(svc, item, gold, graph, arm, timeout):
         rec["has_rows"] = True
         values = first_row_values(prim.get("data"))
         rec["value"] = values[0] if len(values) == 1 else values[:4]
-        rec["correct"] = judge(item, gold, values)
+        rec["correct"] = not item.get("refuse") and judge(item, gold, values)
     elif done.get("results"):
         rec["sql"] = done["results"][0].get("sql") or ""
     if rec["sql"]:
@@ -256,6 +259,8 @@ def run_question(svc, item, gold, graph, arm, timeout):
             rec["joins"] = [{"left": j["left"], "right": j["right"],
                              "relation": (j.get("relation") or None) and str(j["relation"])} for j in chk.get("joins") or []]
     rec["outcome"] = classify(rec)
+    if item.get("refuse"):
+        rec["correct"] = rec["outcome"] == "right_refusal"
     return rec
 
 
@@ -264,6 +269,9 @@ def reference_answers(db, items):
     try:
         out = {}
         for it in items:
+            if it.get("refuse"):
+                out[it["id"]] = "应拒答"
+                continue
             row = con.execute(it["gold_sql"]).fetchone()
             out[it["id"]] = row[0] if row else None
         return out
@@ -326,7 +334,7 @@ def render_html(report):
                             f"{e(str(x['target']).replace('rel:', ''))}：{e(str(x['reason']))}（{e(str(x['reviewer']))}）</li>"
                             for x in g["human_edits"])
                   + "</ul></td></tr>"
-                  f"<tr><td>题目所需的表已绑定</td><td>{sum(g['question_tables_bound'].values())}/{len(items)}</td></tr>"
+                  f"<tr><td>题目所需的表已绑定</td><td>{sum(g['question_tables_bound'].values())}/{len(g['question_tables_bound'])}</td></tr>"
                   f"<tr><td>题集作为验收问题的结构核验</td><td>"
                   + e(" · ".join(f"{CQ_CN.get(k, k)} {v}" for k, v in (acc['cq_counts'] or {}).items()))
                   + "</td></tr>")
@@ -373,7 +381,7 @@ td.ok b{{color:#1a7f37}} td.bad b{{color:#c9302c}} td.mid b{{color:#b26a00}} pre
 <h2>验证流程</h2><div class="flow">{flow}</div>
 <h2>一、被验证的图谱</h2><table class="kv">{graph_rows}</table>
 <h2>二、问数正确率</h2><div class="cards">{cards}</div>{paired}
-<p class="note">判分：参考答案由题集中的 SQL 在只读库上当场计算，不取自被测服务；回答的首个结果首行与参考一致（数值按相对容差，文本按等值或包含）记为答对。系统核对未通过而拒答的记为拒答，不算答错也不算答对。题目少，正确率只用于本次比较，不代表一般水平。</p>
+<p class="note">判分：参考答案由题集中的 SQL 在只读库上当场计算，不取自被测服务；回答的首个结果首行与参考一致（数值按相对容差，文本按等值或包含）记为答对。能回答的题被拒答时单独计数，不算答错也不算答对。库里没有数据的题，拒答算答对，给出结果算答错。题目少，正确率只用于本次比较，不代表一般水平。</p>
 {('<h2>三、发现</h2><ul>' + findings + '</ul>') if findings else ''}
 <h2>{'四' if findings else '三'}、逐题结果</h2><table class="qt"><colgroup><col style="width:64px"><col style="width:220px"><col style="width:130px"><col style="width:86px"></colgroup><tr><th>题号</th><th>问题</th><th>参考答案</th><th>结构核验</th>{head}</tr>{body}</table>
 </body></html>"""
@@ -401,6 +409,9 @@ def findings_of(report):
             ids = sorted({r["id"] for r in report["records"] if r["arm"] == a and r["outcome"] == "refused"})
             out.append(f"{report['arm_names'][a]} 有 {ref} 次拒答（{', '.join(ids)}）：系统生成的查询未通过口径核对，"
                        "按设计不给出数值，而不是给出错误答案。")
+        invented = sorted({r["id"] for r in report["records"] if r["arm"] == a and r["outcome"] == "answered_without_data"})
+        if invented:
+            out.append(f"{report['arm_names'][a]} 在库里没有数据的题上仍给出了结果（{', '.join(invented)}），需要检查用了哪些列代替。")
         wrong = s[a]["outcomes"].get("wrong_value", 0)
         if wrong:
             ids = sorted({r["id"] for r in report["records"] if r["arm"] == a and r["outcome"] == "wrong_value"})
@@ -448,7 +459,7 @@ def main(argv=None):
     profile = graph_profile(svc, args.graph, items)
     runtime = svc.get("/api/sysinfo").get("current_driver")
     print(f"      对象 {profile['objects']} · 关系 {profile['relations']} {profile['relation_status']} · "
-          f"题目表已绑定 {sum(profile['question_tables_bound'].values())}/{len(items)}", flush=True)
+          f"题目表已绑定 {sum(profile['question_tables_bound'].values())}/{len(profile['question_tables_bound'])}", flush=True)
     records = []
     repeats = max(1, min(args.repeats, 5))
     print(f"[2/3] 深度问数 {len(items)} 题 × {len(arms)} 组 × {repeats} 次", flush=True)

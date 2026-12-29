@@ -187,7 +187,7 @@ function dqAnchorHTML(a,bare){
 }
 
 // 指标分层与状态的显示名;没有登记的取值原样显示
-function dqLayer(layer){return ({'原子指标':tx('qa.anc.l.atomic'),'派生指标':tx('qa.anc.l.derived'),'复合指标':tx('qa.anc.l.composite')})[layer]||layer;}
+function dqLayer(layer){return ({atomic:tx('qa.anc.l.atomic'),derived:tx('qa.anc.l.derived'),composite:tx('qa.anc.l.composite'),'原子指标':tx('qa.anc.l.atomic'),'派生指标':tx('qa.anc.l.derived'),'复合指标':tx('qa.anc.l.composite')})[layer]||layer;}
 function dqMetricStatus(status){return ({candidate:tx('qa.anc.m.candidate'),verified:tx('qa.anc.m.verified'),certified:tx('qa.anc.m.certified'),deprecated:tx('qa.anc.m.deprecated')})[status];}
 
 function dqAncBar(a){

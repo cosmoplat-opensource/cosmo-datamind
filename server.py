@@ -24,6 +24,7 @@ import ir_shape
 import ontology_release
 import skill_registry
 import ontology_grounding
+import osi_export
 import content_quality
 import contextvars
 from contextlib import closing, contextmanager
@@ -36,6 +37,7 @@ import metric_choice
 import qa_measure
 import question_text
 import sample_locale
+import step_text
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
@@ -48,6 +50,8 @@ import code_contracts   # DR-065:代码契约(代码包 / docx 读取,连接与�
 import concept_hints    # DR-064:概念层线索(表族 / 类别拆分 / 版本重复)
 import key_links        # DR-069:按键名补提关系候选(跨轮、关联表、多态引用)
 import feedback_replay  # DR-137:反馈的回放验证
+import qa_health      # DR-242:问数质量汇总与本体没有的说法
+import store
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
 import answer_basis
 import output_columns
@@ -63,6 +67,7 @@ import text_numbers  # DR-224:存成文本的数值
 import qa_submit_checks  # DR-214:问题写明的要求、常量答案、空结果逐个核对过滤条件、最接近的名称
 import build_cleaning   # DR-063:构建后自动复核、问数时套用清洗规则
 import ext_sample
+import source_query   # DR-244:到源库全表上核对和查询
 import fanout_proof
 import join_facts
 import sql_identifiers
@@ -688,6 +693,12 @@ def _graph_uses_object_names(ir):
     return "relations" in ir and "links" not in ir
 
 
+def _key_text(relation, side):
+    """连接键的文字写法，复合键按顺序用逗号分隔。"""
+    value = (relation.get("evidence") or {}).get(side)
+    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value or "")
+
+
 def ir_to_graph(key, ir):
     """统一示例图谱和构建产物的节点、关系及语义注释。"""
     nodes, edges = [], []
@@ -721,7 +732,7 @@ def ir_to_graph(key, ir):
         if left is None or right is None or link.get("status") == "rejected":
             continue
         left, right = aliases.get(left, left), aliases.get(right, right)
-        verb = link.get("verb", "关联")
+        verb = link.get("verb") or "关联"
         edges.append({
             "s": left, "t": right, "verb": verb, "status": link.get("status", ""),
             **({"role": ir_shape.rel_role(link)} if ir_shape.rel_role(link) else {}),
@@ -729,6 +740,9 @@ def ir_to_graph(key, ir):
             "human_review": link.get("human_review", ""),
             "usable": cq_check.relation_is_strong(link),
             "relation_id": link.get("relation_id") or link.get("id") or "",
+            **{name: value for name, value in (
+                ("child_key", _key_text(link, "child_key")), ("parent_key", _key_text(link, "parent_key")),
+                ("card", link.get("card"))) if value},
             **_iof_edge_ann(link, verb, categories.get(left), categories.get(right), bfo_enabled),
         })
     return {"nodes": nodes, "edges": edges}
@@ -890,7 +904,7 @@ def table_list(db=None):
 
 # IR-011/DR-043 第二个路由簇：动作 API 依赖主应用的数据目录函数，以显式注入代替
 # blueprint 反向导入 server，避免循环依赖；动作文件存储与 schema 原语在 srv_actions。
-from bp_actions import bp_actions as _bp_actions, configure_actions as _configure_actions  # noqa: E402
+from bp_actions import ObjectAccess as _ObjectAccess, bp_actions as _bp_actions, configure_actions as _configure_actions  # noqa: E402
 class _ReadProblem(Exception):
     def __init__(self,message,code):
         super().__init__(message)
@@ -970,7 +984,39 @@ def _governance(db=None):
 def governance():
     return bp_governance.governance(_governance, _active_ir, _concept_ask)
 
-_configure_actions(table_list, quality_guard=lambda aid: _governance().blocking(action=aid), scope_fields=lambda: _source_record_fields() if _active_source() else {},
+class _ActionObjects(_ObjectAccess):
+    """动作按当前问数数据源读取对象(DR-243)。"""
+
+    def key(self, table):
+        return _primary_key(table)
+
+    def columns(self, table):
+        return _table_cols(table)
+
+    def row(self, table, key):
+        where = " AND ".join(f'"{k}" = ?' for k in key)          # 列名来自表结构,不来自请求
+        with closing(ro_connect(_qa_db())) as con:
+            con.row_factory = sqlite3.Row
+            found = con.execute(f'SELECT * FROM "{table}" WHERE {where} LIMIT 1', list(key.values())).fetchone()
+        return {k: found[k] for k in found.keys() if not isinstance(found[k], bytes)} if found else None
+
+    def tables_read(self, sql):
+        import qa_query_status
+        return qa_query_status.tables_read(sql, lambda: ro_connect(_qa_db()))
+
+    def references(self):
+        ir = _active_ir() or {}
+        rels, sk, tk = _rels(ir)
+        tables = {_obj_key(o, i): o.get("table") for i, o in enumerate(ir.get("objects", []))}
+        out = []
+        for r in rels:
+            child, parent, (ck, pk, _basis) = tables.get(r.get(sk)), tables.get(r.get(tk)), _rel_keys(r)
+            if cq_check.relation_is_strong(r) and child and parent and ck and pk and "," not in ck + pk:
+                out.append((child, ck, parent, pk))
+        return out
+
+
+_configure_actions(table_list, objects=_ActionObjects(), quality_guard=lambda aid: _governance().blocking(action=aid), scope_fields=lambda: _source_record_fields() if _active_source() else {},
                    scope_matches=lambda record: not _active_source() or _source_record_matches(record))
 app.register_blueprint(_bp_actions)
 
@@ -1889,12 +1935,61 @@ def _checked_partial_tables(queries, path=None):
         return None
 
 
+def _full_table_source(path):
+    """这个抽样库是否允许到源库全表上查询(DR-244)→ 源库连接的登记,不允许或不支持时返回 None。"""
+    local = next((c for c in _load_conns() if c.get("kind") == "sqlite" and c.get("path")
+                  and os.path.realpath(c["path"]) == os.path.realpath(path)), None)
+    if not local or not local.get("full_table"):
+        return None
+    return _single_postgres(local)
+
+
+def _single_postgres(local):
+    """抽样库只来自一个 PostgreSQL 连接时返回该连接。"""
+    ids = local.get("sampled_from") or []
+    source = _find_conn(ids[0]) if len(ids) == 1 else None
+    return source if source and _ext_kind(source) == "postgres" else None
+
+
+@contextmanager
+def _source_reader(conn):
+    con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
+    try:
+        yield ext_sample.open_readonly(con, kind="postgres")
+    finally:
+        con.close()
+
+
+def _at_source(sql, data):
+    """用到没有取全的表时,改到源库全表上执行同一条查询 → (结果, 步骤或 None)。做不到时原样返回本地结果。"""
+    path = _qa_db()
+    conn = _full_table_source(path)
+    if not conn or data.get("cleaning") or not _checked_partial_tables([sql], path):
+        return data, None
+    try:
+        with _source_reader(conn) as reader:
+            out = source_query.run(reader, sql, source_query.readable(lambda: ro_connect(path)), data["columns"])
+    except source_query.NotPortable:
+        why = "这条查询在两种数据库里的写法不能保证含义相同"
+    except Exception as exc:                                    # noqa: BLE001 —— 源库不可用时仍用本地结果,并照常注明部分数据
+        why = "源库没有执行成功(" + type(exc).__name__ + ")"
+    else:
+        observability.count("qa.source_query", ok=True)
+        return {**{k: v for k, v in data.items() if k not in ("rows", "columns", "truncated", "truncated_cells")}, **out,
+                "source_rows": True}, {"step": "source_query", "ok": True, "info": f"已在源库全表上执行 → {len(out['rows'])} 行"}
+    observability.count("qa.source_query", ok=False)
+    return data, {"step": "source_query", "ok": True, "status": "skipped", "info": "仍用本地数据:" + why}
+
+
 def _answer_coverage(results, card=None, tables=()):
     """答案用到的、没有取全的表;核对不了时返回 None。tables 是不在结果 SQL 里、但作答时读过的表。"""
+    # 已在源库全表上执行过的查询不再受本地取数范围限制(DR-244)
+    full = {str(r.get("sql")) for r in results if isinstance(r, dict) and r.get("sql") and (r.get("data") or {}).get("source_rows")}
     queries = [str(r.get("sql") or json.dumps((r.get("data") or {}).get("rows") or [], ensure_ascii=False, default=str))
                for r in results if isinstance(r, dict)]
     queries += [str(b.get("text") or "") for b in (card or {}).get("basis") or [] if isinstance(b, dict) and b.get("kind") == "sql"]
     queries += [str(t) for t in tables]
+    queries = [text for text in queries if text not in full]
     return _checked_partial_tables(queries) if queries else []
 
 
@@ -2476,7 +2571,7 @@ def data_context():
 
 
 def _graph_source_db(ir):
-    """本体构建时的数据源:登记为 SQLite 且文件仍在时返回路径;示例主库、上传库与外部库返回 None。"""
+    """本体构建时的数据源:登记为 SQLite 且文件仍在时返回路径;主库、上传库与外部库返回 None。"""
     src = ((ir or {}).get("build_manifest") or {}).get("source") or {}
     sid = str(src.get("id") or "")
     if sid in ("", "demo", "uploads"):
@@ -5538,7 +5633,7 @@ REVIEW_OPS = ("confirm_relation", "reject_relation", "confirm_semantic", "reject
 # 引擎离线时这些必须照常放行 —— 曾经只列了 set_alias,导致本地已实现的改动词/改基数/
 # 增删关系被 503 挡回「编辑引擎未就绪」,而它们根本不需要引擎。test_all.py 的
 # QS11 用 AST 核对本表与 apply_any 的实际分支一致,防止再次漂移。
-LOCAL_OPS = ("set_alias", "confirm", "remove_object", "verb", "set_card",
+LOCAL_OPS = ("set_alias", "add_alias", "confirm", "remove_object", "verb", "set_card",
              "remove_relation", "add_relation")
 
 def _rels(ir):
@@ -5653,6 +5748,20 @@ def apply_any(ir, op):
                 continue
             seen.add(a); out.append(a)
         o["aliases"] = out
+        _stamp_review(o, op)
+        return
+    if kind == "add_alias":                    # DR-242 在已有别名后追加一个,不改动其他别名
+        o = _find_obj_any(ir, t.replace("obj:", "", 1))
+        if not o: raise ValueError(f"对象不存在: {t}")
+        alias = str(params.get("alias") or "").strip()[:40]
+        if not alias: raise ValueError("params.alias 不能为空")
+        owner = next((x for x in ir.get("objects") or [] if x is not o and alias in ir_shape.obj_names(x)), None)
+        if owner: raise ValueError(f"「{alias}」已经是对象「{owner.get('cn') or owner.get('name')}」的名称")
+        existing = o.get("aliases") or []
+        existing = [existing] if isinstance(existing, str) else list(existing)
+        if alias not in ir_shape.obj_names(o):
+            if len(existing) >= 20: raise ValueError("别名过多(上限 20)")
+            o["aliases"] = [*existing, alias]
         _stamp_review(o, op)
         return
     if kind == "remove_object":                # 删对象(两种形状),级联删其关系
@@ -6275,9 +6384,10 @@ dm:ClassShape a sh:NodeShape ;
 
 # BFO 2020 / IOF Core 上层类 IRI(供 rdfs:subClassOf 归类;借鉴 Industrial Ontology Foundry)
 _BFO_UP = ontology_grounding.UPPER_CLASS_IRIS
-_TTL_XSD = {"int": "integer", "integer": "integer", "bigint": "integer", "smallint": "integer", "tinyint": "integer",
-            "decimal": "decimal", "numeric": "decimal", "double": "decimal", "float": "decimal", "real": "decimal",
-            "datetime": "dateTime", "timestamp": "dateTime", "bool": "boolean", "boolean": "boolean"}
+_TTL_XSD = {"Integer": "integer", "Float": "decimal", "Decimal": "decimal", "DateTime": "dateTime", "Boolean": "boolean"}
+# XML 1.0 不允许的控制字符，留着会使 RDF/XML 文件无法解析。
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+_CJK = re.compile(r"[\u3400-\u9fff]")
 
 _PN_RANGES = ((0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x2FF), (0x370, 0x37D), (0x37F, 0x1FFF), (0x2070, 0x218F),
               (0x2C00, 0x2FEF), (0x3001, 0xD7FF), (0xF900, 0xFDCF), (0xFDF0, 0xFFFD), (0x10000, 0xEFFFF))
@@ -6295,10 +6405,8 @@ def _ir_to_turtle(key, ir):
     自包含、确定性纯函数;所有图谱(示例/应用/quick_build/forged)统一走此路径,ttl/jsonld/owl 三格式一致且带注释。"""
     g = ir_to_graph(key, ir)
     bfo_enabled = _bfo_enabled_for_ir(ir)
-    raw = {}                                              # 原始对象索引:取 attrs 补字段级数据类型属性,不丢信息
-    for o in (ir.get("objects") or []):
-        for kk in (o.get("id"), o.get("name")):
-            if kk: raw[str(kk)] = o
+    # 图节点与原始对象逐个对应。按名称查找会在一个对象的名称等于另一个对象的标识时取错表和字段。
+    raw = {n["id"]: o for n, o in zip(g["nodes"], ir.get("objects") or [])}
     _loc_of, _loc_used = {}, set()
     def loc(x):
         """本地名:保留 Turtle 允许的字母数字(含中文),其余换成下划线;不同的原名不共用一个本地名(DR-100)。
@@ -6317,13 +6425,15 @@ def _ir_to_turtle(key, ir):
             s = s + "_" + hashlib.sha1(rx.encode("utf-8")).hexdigest()[6:16]
         _loc_used.add(s); _loc_of[rx] = s
         return s
-    def esc(x):                                           # 转义 + C0 控制字符→\uXXXX,兼容严格 TTL 解析器(Jena 等)
-        s = str(x).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-        return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", lambda m: "\\u%04X" % ord(m.group(0)), s)
+    def esc(x):
+        s = _XML_ILLEGAL.sub("", str(x)).replace("\\", "\\\\").replace('"', '\\"')
+        return s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    def text(x):                                          # 含汉字才标 @zh，英文和技术名不加语言标签
+        return f'"{esc(x)}"' + ("@zh" if _CJK.search(str(x)) else "")
     def xsd(t):
-        kind = str(t or "").split("(")[0].strip().lower()
+        kind = osi_export._datatype(t)
         # DATE 无时分秒，保留源类型，避免补造午夜时间。
-        return "rdfs:Literal" if kind == "date" else "xsd:" + _TTL_XSD.get(kind, "string")
+        return "rdfs:Literal" if kind == "Date" else "xsd:" + _TTL_XSD.get(kind, "string")
     scen = ir_shape.scenario(ir).get("name") or key
     # 示例模型保留已有的资源标识。副本继承原模型标识，版本标识取决于保存内容。
     identity = str(ir.get("ontology_key") or key)
@@ -6353,11 +6463,12 @@ def _ir_to_turtle(key, ir):
               ":usageNote a owl:AnnotationProperty ; rdfs:label \"使用说明\"@zh .",
               ":industryConcept a owl:AnnotationProperty ; rdfs:label \"行业参照概念\"@zh .",
               ":standardCandidate a owl:AnnotationProperty ; rdfs:label \"本体标准候选对齐\"@zh ."])
-    L.append((f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh ; iof-av:maturity iof-ind:Provisional .'
-              if bfo_enabled else f':  a owl:Ontology ; rdfs:label "{esc(scen)}"@zh .'))
+    L.append((f':  a owl:Ontology ; rdfs:label {text(scen)} ; iof-av:maturity iof-ind:Provisional .'
+              if bfo_enabled else f':  a owl:Ontology ; rdfs:label {text(scen)} .'))
     L.append(f': owl:versionIRI <{base}/versions/{version}> .')
     for prop in ("sourceTable", "sourceColumn", "sourceDatatype", "expectedFieldCount", "relationEvidence",
-                 "naturalLanguageDefinition", "isPrimitive"):
+                 "naturalLanguageDefinition", "isPrimitive", "candidate", "childKey", "parentKey", "cardinality",
+                 "businessRole"):
         L.append(f"dm:{prop} a owl:AnnotationProperty .")
     if bfo_enabled:
         for prop in ("maturity", "naturalLanguageDefinition", "directSource", "adaptedFrom", "isPrimitive",
@@ -6369,25 +6480,28 @@ def _ir_to_turtle(key, ir):
     used_iris = set()
     _field_names = collections.Counter(
         loc(n["id"]) + "_" + str(a.get("col")) for n in g["nodes"]
-        for a in ((raw.get(str(n["id"])) or {}).get("attrs") or []) if a.get("col"))
+        for a in ((raw.get(n["id"]) or {}).get("attrs") or []) if a.get("col"))
+    _object_ids = {str(n["id"]) for n in g["nodes"]} | {loc(n["id"]) for n in g["nodes"]}
     for n in g["nodes"]:
         cid = loc(n["id"]); up = _BFO_UP.get(n.get("bfo") or "", "")
         parts = [f':{cid} a owl:Class']
         if up: parts.append(f'rdfs:subClassOf {up}')     # BFO/IOF 上层归类
-        parts.append(f'rdfs:label "{esc(n["name"])}"@zh')
+        parts.append(f'rdfs:label {text(n["name"])}')
         defn = (n.get("definition") or "").strip()
-        original = raw.get(str(n["id"])) or {}
+        original = raw.get(n["id"]) or {}
         for table in ir_shape.table_bindings(original):
             parts.append(f'dm:sourceTable "{esc(table)}"')
+        if n["candidate"]:
+            parts.append('dm:candidate true')
         count = original.get("field_count", original.get("attr_count", len(original.get("attrs") or [])))
         if isinstance(count, int) and count >= 0:
             parts.append(f'dm:expectedFieldCount {count}')
         ann = "iof-av:" if bfo_enabled else "dm:"
-        if defn: parts.append(f'{ann}naturalLanguageDefinition "{esc(defn)}"@zh')
+        if defn: parts.append(f'{ann}naturalLanguageDefinition {text(defn)}')
         if n.get("isPrimitive") is not None:
             parts.append(f'{ann}isPrimitive "{str(bool(n["isPrimitive"])).lower()}"^^xsd:boolean')
-        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example "{esc(n["example"])}"@zh')
-        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample "{esc(n["counterExample"])}"@zh')
+        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example {text(n["example"])}')
+        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample {text(n["counterExample"])}')
         mat = (n.get("maturity") or "").strip() or "Provisional"
         if bfo_enabled and mat in ("Provisional", "Released"):
             parts.append(f'iof-av:maturity iof-ind:{mat}')
@@ -6405,14 +6519,15 @@ def _ir_to_turtle(key, ir):
         if standard_ref.get("candidate"):
             parts.append(f':standardCandidate "{esc(standard_ref.get("standard"))}::{esc(standard_ref.get("candidate"))}"')
         L.append(" ;\n    ".join(parts) + " .")
-        for a in ((raw.get(str(n["id"])) or {}).get("attrs") or []):   # 字段级数据类型属性,全部导出不截断
+        for a in ((raw.get(n["id"]) or {}).get("attrs") or []):   # 字段级数据类型属性,全部导出不截断
             col = a.get("col")
             if not col: continue
-            # 「对象_列」在全图唯一时沿用;与别的对象/列拼成同一名字(plant+line_code 与 plant_line+code)时改用双下划线
+            # 「对象_列」在全图唯一时沿用;与别的对象/列拼成同一名字(plant+line_code 与 plant_line+code)时改用双下划线;
+            # 与某个对象同名(plant+line 与对象 plant_line)时也改用,避免一个标识既是类又是字段
             joined = cid + "_" + col
-            field = joined if _field_names[joined] <= 1 else cid + "__" + col
+            field = joined if _field_names[joined] <= 1 and joined not in _object_ids else cid + "__" + col
             L.append(f':{loc(field)} a owl:DatatypeProperty ; rdfs:domain :{cid} ; '
-                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label "{esc(a.get("cn") or col)}"@zh .')
+                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label {text(a.get("cn") or col)} .')
     concepts = {}
     for layer in (ir.get("metric_layers") or {}).values():
         for m in layer or []:
@@ -6422,11 +6537,12 @@ def _ir_to_turtle(key, ir):
     if concepts:
         L.extend(["skos:Concept a owl:Class .", "skos:prefLabel a owl:AnnotationProperty ."])
         for mid, title in sorted(concepts.items()):
-            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel "{esc(title)}"@zh .')
+            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel {text(title)} .')
     _rel_seen: dict = {}
     for e2 in g["edges"]:
         if not e2["usable"] or e2["s"] not in raw or e2["t"] not in raw:
             note = {k:e2.get(k) for k in ("s", "t", "verb", "role", "relation_id", "status", "grounding_status")}
+            note.update({k: e2[k] for k in ("child_key", "parent_key", "card") if e2.get(k)})
             L.append(f': dm:relationEvidence "{esc(json.dumps(note, ensure_ascii=False, sort_keys=True))}" ; '
                      f':groundingStatus "{esc(e2.get("grounding_status") or "unmapped")}" .')
             continue
@@ -6439,7 +6555,11 @@ def _ir_to_turtle(key, ir):
         i2 = _rel_seen.get(base, 0); _rel_seen[base] = i2 + 1
         rid = f'{base}_{i2}'
         seg = [f':{rid} a owl:ObjectProperty', f'rdfs:domain :{loc(e2["s"])}',
-               f'rdfs:range :{loc(e2["t"])}', f'rdfs:label "{esc(e2.get("verb",""))}"@zh']
+               f'rdfs:range :{loc(e2["t"])}', f'rdfs:label {text(e2.get("verb",""))}']
+        for prop, value in (("childKey", e2.get("child_key")), ("parentKey", e2.get("parent_key")),
+                            ("cardinality", e2.get("card")), ("businessRole", e2.get("role"))):
+            if value:
+                seg.append(f'dm:{prop} "{esc(value)}"')
         grounding_iri = e2.get("grounding_iri") or ""
         grounding_status = e2.get("grounding_status") or "unmapped"
         if bfo_enabled:
@@ -6448,7 +6568,7 @@ def _ir_to_turtle(key, ir):
                 used_iris.add(grounding_iri)
             seg.append(f':groundingStatus "{esc(grounding_status)}"')
             if e2.get("grounding_reason"):
-                seg.append(f':groundingNote "{esc(e2["grounding_reason"])}"@zh')
+                seg.append(f':groundingNote {text(e2["grounding_reason"])}')
             if e2.get("temporal"):
                 seg.append(f':temporal "{esc(e2["temporal"])}"')
         if e2.get("status"): seg.append(f'{"iof-av:" if bfo_enabled else ":"}usageNote "{esc("status=" + str(e2["status"]))}"')
@@ -7542,6 +7662,11 @@ def _qa_cache_begin(question, history, focus_tables, graph_keys, bypass=False, c
         return key, _QA_CACHE.get(key)
 
 
+def _from_source(results):
+    """有结果来自源库全表:源库随时在变,这样的答案不缓存(DR-244)。"""
+    return any((r.get("data") or {}).get("source_rows") for r in results)
+
+
 def _qa_cache_store(key, response):
     with _QA_CACHE_LOCK:
         if key not in _QA_CACHE and len(_QA_CACHE) >= 200:
@@ -7825,11 +7950,39 @@ def _requested_chat(body):
         _ANSWER_STYLE.reset(style)
 
 
+_TERMS_STORE = store.JsonStore(os.path.join(WORK, "qa_terms.json"), default=[], mode=0o600)
+
+
+def _qa_outcome(data, gates):
+    """问数结束时写进运行记录的结论:回答状态、没答成的原因、是否基于部分数据。不含问题和 SQL(DR-242)。"""
+    data = data if isinstance(data, dict) else {}
+    state = (data.get("answer_status") or {}).get("state") or "unrecorded"
+    return {"state": state, "partial_data": bool(data.get("data_coverage")), "cached": bool(data.get("cached")),
+            "reasons": (sorted(set(gates)) or ["no_result"]) if state in ("partial", "unanswered") else None}
+
+
+def _qa_note_terms(question, data, source):
+    """没答成的提问里,记下本体没有的说法,只存词不存问题。DATAMIND_QA_TERMS=0 时不记录。出错不影响答案。"""
+    if os.environ.get("DATAMIND_QA_TERMS", "1") == "0" or not isinstance(data, dict):
+        return
+    if (data.get("answer_status") or {}).get("state") not in ("partial", "unanswered"):
+        return
+    try:
+        keys = ((data.get("anchor") or {}).get("ontology") or {}).get("keys") or []
+        ir = load_ir_edited(keys[0]) if keys else None
+        terms = qa_health.unknown_terms(question, qa_health.vocabulary(ir)) if ir else []
+        if terms:
+            _TERMS_STORE.update(lambda rows: qa_health.note_terms(rows, terms, graph=keys[0], source=source))
+    except Exception as exc:                                    # noqa: BLE001
+        app.logger.warning("未能记录本体没有的说法:%s", type(exc).__name__)
+
+
 @app.post("/api/chat")
 def chat():
     body = request.json or {}
     token = _with_qa_source(_qa_scope(body)[1])
-    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None, q=body.get("q", ""))
+    source, gates = _source_record_fields()["source_id"], []
+    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None, q=body.get("q", ""), source=source)
     try:
         resp = _requested_chat(body)
         if resp.status_code >= 400:
@@ -7839,11 +7992,15 @@ def chat():
         for st in (data or {}).get("steps", []) if isinstance(data, dict) else []:
             run.step(st.get("step"), st.get("ok", True), timed=False, status=st.get("status", ""))   # 同步接口事后补记:不记耗时
             if st.get("step") == "ontology_gate" and st.get("ok") is False:
-                observability.count("qa.gate_block", reason=_gate_category(st.get("info")))
+                gates.append(_gate_category(st.get("info")))
+                observability.count("qa.gate_block", reason=gates[-1])
             if st.get("step") == "data_clean" and "清洗规则生效" in str(st.get("info")):
                 observability.count("qa.cleaning_applied")
         results = (data or {}).get("results") if isinstance(data, dict) else None
-        run.finish("ok" if results else "empty", results=len(results or []), cached=bool((data or {}).get("cached")))
+        run.finish("ok" if results else "empty", results=len(results or []), **_qa_outcome(data, gates))
+        _qa_note_terms(body.get("q"), data, source)
+        if isinstance(data, dict) and question_text.is_english(str(body.get("q") or "")):
+            resp.set_data(json.dumps(step_text.localized(data), ensure_ascii=False))       # 英文提问:运行日志用英文
         return resp
     except QAContractError as exc:
         run.finish("error", error=exc.code)
@@ -8196,6 +8353,8 @@ def _chat_impl():
                 swapped += [x for x in replaced if x not in swapped]
             for _st in _clean_steps(data):
                 steps.append(_st)
+            data, _st = _at_source(sql, data)
+            if _st: steps.append(_st)
             results.append({"title": a.get("title", "分析"), "sql": sql, "chart": a.get("chart") or {}, "data": _label_columns(data, sql, ir_gate), "quality_checks": audit.get(sql, []),
                             **_compiled_from(a, sql)})
     if results:
@@ -8229,7 +8388,7 @@ def _chat_impl():
     resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
     _qa_attach_record(resp, question, gate_keys)
     if degraded: resp["degraded"] = True
-    if results and confirmed and not bypass_cache and not degraded:   # 强制刷新请求既不读缓存，也不回写缓存;降级答案不缓存
+    if results and confirmed and not bypass_cache and not degraded and not _from_source(results):   # 强制刷新请求既不读缓存，也不回写缓存;降级答案不缓存
         _qa_cache_store(cache_key, resp)
     return jsonify(resp)
 
@@ -8415,6 +8574,9 @@ def chat_stream():
                         yield push("filter_probe", False, f"[{idx}] " + " ".join(found)[:400])
                 for _st in _clean_steps(data):
                     yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"])
+                data, _st = _at_source(sql, data)
+                if _st:
+                    yield push(_st["step"], _st["ok"], f"[{idx}] " + _st["info"], _st.get("status", ""))
                 checks = audit.get(sql, [])
                 note = f"{len(checks)} 条适用规则通过" if checks else "未检查"
                 yield push("data_check", bool(checks), f"[{idx}] 字段质量 · {note}", "" if checks else "skipped")
@@ -8475,13 +8637,14 @@ def chat_stream():
         resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
         _qa_attach_record(resp, question, _gate_keys)
         if degraded: resp["degraded"] = True
-        if results and confirmed and not bypass_cache and not degraded:
+        if results and confirmed and not bypass_cache and not degraded and not _from_source(results):
             _qa_cache_store(cache_key, resp)
         yield {"type": "done", **resp, "cached": False, "elapsed": round(_t.time() - t0, 1), "session": session}
     from flask import Response, stream_with_context
     def gen_on_source():
         token = _with_qa_source(_qa_scope(body)[1])
-        run = observability.Run("qa", mode="stream", on_source_db=_QA_DB.get() is not None, q=question)
+        source, gates, outcome = _source_record_fields()["source_id"], [], {}
+        run = observability.Run("qa", mode="stream", on_source_db=_QA_DB.get() is not None, q=question, source=source)
         results = 0
         error = False
         try:
@@ -8491,15 +8654,18 @@ def chat_stream():
                 elif ev.get("type") == "step":
                     run.step(ev.get("step"), ev.get("ok", True), status=ev.get("status", ""))
                     if ev.get("step") == "ontology_gate" and ev.get("ok") is False:
-                        observability.count("qa.gate_block", reason=_gate_category(ev.get("info")))
+                        gates.append(_gate_category(ev.get("info")))
+                        observability.count("qa.gate_block", reason=gates[-1])
                     if ev.get("step") == "data_clean" and "清洗规则生效" in str(ev.get("info")):
                         observability.count("qa.cleaning_applied")
                 elif ev.get("type") in ("result", "chart"):
                     results += 1
                 elif ev.get("type") == "done":
                     results = max(results, len(ev.get("results") or []))
-                yield _sse_event(ev)
-            run.finish("error" if error else "ok" if results else "empty", results=results)
+                    outcome = _qa_outcome(ev, gates)
+                    _qa_note_terms(question, ev, source)
+                yield _sse_event(step_text.localized(ev) if question_text.is_english(question) else ev)
+            run.finish("error" if error else "ok" if results else "empty", results=results, **outcome)
         except QAContractError as exc:
             run.finish("error", error=exc.code)
             yield _sse_event({"type":"error", **qa_contract_failure(exc)})
@@ -8672,8 +8838,20 @@ def diagnose_stream():
 
 # ── C9 问数评测(P20):参考问题集 × 三组对照(A朴素 / B图谱 / C本体全量),自动判分 ──
 _EVAL_SET_F = os.path.join(HERE, "benchmark", "qa_set.json")
+
+
+def _eval_custom_set():
+    """DATAMIND_EVAL_SET 指定的自有题集,用于当前数据源;未设置时为空。"""
+    return (os.environ.get("DATAMIND_EVAL_SET") or "").strip()
+
+
+def _eval_generated():
+    """自己的库又没有自有题集时,题目按表自动生成。"""
+    return bool(not _eval_custom_set() and _active_source() and not database_scope.same_path(_active_db(), DB))
+
+
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
-EVAL_SCORING_VERSION = 2          # 2:未运行的题不进分母、容许少量未运行仍出分;结果文件据此区分不可直接比较的旧成绩
+EVAL_SCORING_VERSION = 3          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);结果文件据此区分不可直接比较的旧成绩
 EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
@@ -8696,20 +8874,23 @@ def _eval_result_file():
     return os.path.join(WORK, "eval_" + _source_record_fields()["source_path_fp"][:16] + ".json")
 
 def _eval_items():
-    if _active_source() and not database_scope.same_path(_active_db(), DB):
+    if _eval_generated():
         # Source-specific smoke questions, not a replacement for a business benchmark.
         rows = [t for t in table_list() if t['name'].lower() in _qa_table_inventory()[0]][:5]
         return [{'id': f'count_{i}', 'q': f'表 {t["name"]} 共有多少条记录？',
                  'gold': t['rows'], 'gold_tables': [t['name']], 'tol': 0, 'exact': True,
                  'dataset_type': 'source_count_smoke'} for i,t in enumerate(rows,1)]
-    data = _read_record(_EVAL_SET_F, "评测题集")
+    custom = _eval_custom_set()
+    if custom and not os.path.isfile(custom):
+        raise _ReadProblem("找不到 DATAMIND_EVAL_SET 指定的评测题集", 422)
+    data = _read_record(custom or _EVAL_SET_F, "评测题集")
     if data is None:
         return []
     if not isinstance(data, dict) or not isinstance(data.get("items"), list) or any(
         not isinstance(it, dict) or not isinstance(it.get("q"), str) or not isinstance(it.get("id", ""), (str, int))
         or not isinstance(it.get("gold_tables", []), list)
         or not all(isinstance(t, str) for t in it.get("gold_tables", []))
-        or not isinstance(it.get("gold_sql", ""), str) for it in data["items"]
+        or not isinstance(it.get("gold_sql", ""), str) or not isinstance(it.get("refuse", False), bool) for it in data["items"]
     ):
         raise _ReadProblem("评测题集格式错误，请检查题号、题目、参考表和参考 SQL", 422)
     # 旧版题集只有问题文本，按原始题序补充标识，避免重复题号复用参考答案。
@@ -8723,10 +8904,10 @@ def _eval_items():
 
 def _eval_set_sha256():
     """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
-    if _active_source() and not database_scope.same_path(_active_db(), DB):
+    if _eval_generated():
         return None
     try:
-        return hashlib.sha256(Path(_EVAL_SET_F).read_bytes()).hexdigest()
+        return hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes()).hexdigest()
     except OSError:
         return None
 
@@ -8759,7 +8940,8 @@ def _eval_model_id(rt, asked):
 
 
 def _eval_sql_gen(question, ctx, model=None):
-    """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql or None, err)"""
+    """单题出 SQL(单分析,只要一个 JSON {\"sql\":...});→ (sql, err)。
+    sql 为空串表示模型说明缺少数据、没有作答,err 是它给出的理由;为 None 表示没有拿到回复。"""
     try:
         from agent_runtime import get_runtime
     except Exception as e:
@@ -8767,6 +8949,7 @@ def _eval_sql_gen(question, ctx, model=None):
     prompt = (f"你是数据分析引擎。基于 SQLite 库(日期是 TEXT 'YYYY-MM-DD')写一条 SQL 回答问题。\n"
               f"问题: {question}\n可用表结构:\n{ctx}\n"
               f'只输出一个 JSON(不要其它文字): {{"sql": "SELECT ..."}}\n'
+              f'表里没有回答所需的数据时不要用含义相近的列代替,改为输出 {{"refuse": "缺少什么数据"}}\n'
               f"要求: 只用上面列出的表列;单条 SELECT;若问「万元」记得除以 10000;「⋈/⋈⋈」是可信 JOIN 键(⋈⋈ 沿链经中间表),不要自造 JOIN;『月均』分母用 count(DISTINCT 月),不得除以固定常数;『最…的』问题:聚合排序 LIMIT 1。")
     reason = "没有可用的评测引擎"
     for drv in _eval_drivers(model):
@@ -8792,6 +8975,10 @@ def _eval_sql_gen(question, ctx, model=None):
             if isinstance(sql, str) and sql.strip():
                 _EVAL_ANSWERED.add(_eval_model_id(rt, asked))
                 return sql.strip(), ""
+            refusal = result.get("refuse") if isinstance(result, dict) else None
+            if isinstance(refusal, str) and refusal.strip():
+                _EVAL_ANSWERED.add(_eval_model_id(rt, asked))
+                return "", refusal.strip()[:200]
     return None, reason
 
 def _eval_value(data):
@@ -8866,7 +9053,7 @@ def _eval_covered(item, context):
 def eval_coverage():
     """核对每题的参考表列是否出现在检索结果中，无需调用模型或执行参考 SQL。"""
     groups = _eval_groups()
-    items = _eval_items()
+    items = [item for item in _eval_items() if not item.get("refuse")]
     rows = [
         {"id": item["id"], "q": item["q"],
          "covered": {key: _eval_covered(item, context(item)) for key, _, context, _ in groups}}
@@ -8890,8 +9077,9 @@ def _run_eval(model=None, limit=None, repeats=1):
            "rules": {"correct": "题集声明的判定:数值按容差,字符串按等值或包含",
                      "strict": "按参考 SQL 的结果:行作为集合相等,列序有意义",
                      "columns": "列容忍:可多带列、列序可不同,参考的每一列都能对上",
-                     "ceiling": "参考答案所需的表和列都出现在给模型的上下文里"},
-           "dataset_type": "business_reference" if database_scope.same_path(_active_db(), DB) else "source_count_smoke",
+                     "ceiling": "参考答案所需的表和列都出现在给模型的上下文里",
+                     "refuse": "标为 refuse 的题库里没有所需数据,拒答算答对,给出结果算答错"},
+           "dataset_type": "source_count_smoke" if _eval_generated() else "business_reference",
            **_source_record_fields(),
            "arms": {k: {"name": nm, "exec": 0, "correct": 0, "cite": 0, "gate_block": 0} for k, nm, _f, _g in arms}}
     # 输入台账(DR-232):只记标识和摘要,不记密钥、问题原文或 SQL
@@ -8909,18 +9097,19 @@ def _run_eval(model=None, limit=None, repeats=1):
             v = _eval_value({"rows": ref["rows"]})
             if v is not None:
                 it = {**{k: x for k, x in it.items() if k not in ("gold", "gold_str")}, **({"gold_str": v} if isinstance(v, str) else {"gold": v})}
-        row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {}}
+        row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {},
+               **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
-            arm = {"ceiling": _eval_covered(it, ctx), "runs": []}
+            arm = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
                 EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
                 sql, err = _eval_sql_gen(it["q"], ctx, model=model)
-                if not sql:                 # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
+                if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
                     sql, err = _eval_sql_gen(it["q"], ctx, model=model)
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
-                       "gate_block": False, "strict": None, "columns": None}
+                       "gate_block": False, "strict": None, "columns": None, "refused": sql == ""}
                 gold_sql = it.get("gold_sql") or ""
                 rec["coverage"] = arm["ceiling"]
                 rec["scope_match"] = bool(sql) and query_evidence.score_scope(sql, gold_sql) if ref and gold_sql else None
@@ -8936,19 +9125,21 @@ def _run_eval(model=None, limit=None, repeats=1):
                         try:
                             data = q(sql, attach_uploads=True)
                             rec["exec"] = True; rec["value"] = _eval_value(data)
-                            rec["correct"] = _eval_judge(it, rec["value"])
+                            rec["correct"] = not it.get("refuse") and _eval_judge(it, rec["value"])
                             if ref:
                                 rec.update(qa_eval_stats.compare((ref["columns"], ref["rows"]), (data["columns"], data["rows"])))
                         except Exception as e:
                             rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
-                    rec["cite"] = all(t.lower() in sql_l for t in it.get("gold_tables") or [])
-                if not sql:
+                    rec["cite"] = not it.get("refuse") and all(t.lower() in sql_l for t in it.get("gold_tables") or [])
+                if it.get("refuse") and sql is not None:
+                    rec["correct"] = rec["refused"] or rec["gate_block"]
+                if sql is None:
                     missing += 1
                     rec.update(correct=None, state="not_run", scope_match=None, err=err or "未生成 SQL")
                 elif ref and rec["strict"] is None:
                     rec["strict"] = rec["columns"] = False
-                rec["accepted"] = bool(rec["correct"] and rec["scope_match"] is True) if sql else None
+                rec["accepted"] = None if sql is None else bool(rec["correct"] and (it.get("refuse") or rec["scope_match"] is True))
                 rec["reference"] = rec["scope_match"] is not None
                 arm["runs"].append(rec)
                 EVAL_JOB["done"] += 1
@@ -8994,6 +9185,7 @@ def _eval_summarize(out, keys):
         for field in ("strict", "columns"):
             judged = [r for r in runs if r.get(field) is not None]
             s[field] = (sum(1 for r in judged if r[field]) / len(judged)) if judged else None
+        s.update(qa_eval_stats.refusal_summary(rows, k))
         summary["arms"][k] = s
         per_q[k] = qa_eval_stats.question_means({row["id"]: [r.get("correct") for r in (row["arms"].get(k) or {}).get("runs") or []]
                                                  for row in rows})
@@ -9896,7 +10088,7 @@ def _sqlite_tables(path):
 @app.get("/api/build/sources")
 def build_sources():
     """构建数据源清单:内置库 + 已连接库 + 已上传多源资产"""
-    srcs = [{"id": "demo", "name": sample_locale.name("示例主库"), "kind": "sqlite", "builtin": True,
+    srcs = [{"id": "demo", **database_scope.main_source(DB), "kind": "sqlite", "builtin": True,
              "tables": len(_sqlite_tables(DB)), "desc": "配置的只读 SQLite 数据源", "ready": os.path.exists(DB)}]
     utabs = _sqlite_tables(UPLOAD_DB) if os.path.exists(UPLOAD_DB) else []
     srcs.append({"id": "uploads", "name": "上传数据库", "kind": "sqlite", "builtin": True,
@@ -9914,7 +10106,7 @@ def build_sources():
             ready = bool(table and table in utabs and table.casefold() not in file_tables
                          and bindings[table.casefold()] == 1)
             tabs = int(ready)
-        srcs.append({**_mask_conn(c), "tables": tabs, "ready": ready})   # DSN 里的残留凭据不回显
+        srcs.append({**_mask_conn(c), "tables": tabs, "ready": ready, "can_full_table": bool(_single_postgres(c))})   # DSN 里的残留凭据不回显
     assets = []
     for p in upload_files:
         fn = os.path.basename(p)[8:]
@@ -10212,6 +10404,23 @@ def build_connect_sample():
                            "foreign_keys_unread": total["foreign_keys_unread"]})
                 return
     return Response(stream_with_context(gen()), mimetype="text/event-stream")
+
+@app.post("/api/build/connect/full_table")
+def build_connect_full_table():
+    """开启或关闭「在源库全表上核对和查询」(DR-244)。默认关闭:开启后会给源库增加只读查询。"""
+    body = request.json or {}
+    if not isinstance(body.get("enabled"), bool):
+        return jsonify({"error": "enabled 须为 true 或 false"}), 400
+    with _WRITE_LOCK:
+        conns = _conns_for_write()
+        cur = next((c for c in conns if c.get("id") == body.get("id")), None)
+        if not cur or not _single_postgres(cur):
+            return jsonify({"error": "只有从单个 PostgreSQL 连接抽样得到的数据源可以开启"}), 400
+        cur["full_table"] = body["enabled"]
+        _atomic_json(_BUILD_CONN_F, conns)
+    _QA_CACHE.clear()
+    return jsonify({"ok": True, "enabled": body["enabled"]})
+
 
 @app.post("/api/build/connect/delete")
 def build_connect_del():
@@ -10583,7 +10792,7 @@ def _skill_compare(query, arms):
         if extracted and extracted.get("objects"):
             key = "built_" + uuid.uuid4().hex[:6]
             ir = _adjudicate_ir(_active_db(), f"技能对比-{label}组", extracted, ev)
-            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or sample_locale.name("示例主库")}}
+            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or database_scope.main_source(DB)["name"]}}
             _atomic_json(os.path.join(WORK, key + ".json"), ir)
             arm.update(ok=True, key=key, stats=_build_stats(ir))
         else:
@@ -10603,7 +10812,7 @@ def skill_compare_run():
         for group in arms
     ):
         return jsonify({"error": "查询须为文字，每组最多选择五项技能"}), 400
-    query = query.strip() or "从示例主库自动识别核心对象、事件与关系，构建一张可审计的制造企业本体"
+    query = query.strip() or "从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体"
     known = (_builtin_skill_names() | _custom_skill_names()) - _skill_tombs()
     bad = [s for group in arms for s in group if s not in known]
     if bad:
@@ -10652,7 +10861,7 @@ def build_defaults():
     return jsonify({
         "sqlite_path": os.path.abspath(_active_db()),                       # 示例库绝对路径(填入即可校验通过)
         "conn_name": "示例制造数据库",
-        "build_name": "示例企业本体",
+        "build_name": "示例企业本体" if sample_locale.is_sample(_active_db()) else f"{Path(_active_db()).stem}本体",
         "build_query": "从当前数据库识别对象、事件与关系，构建附有数据证据且可人工复核的本体",
         "default_skill": "ontology-semi-auto",                      # 本仓自带,无上游引擎也真实可用
         "ext": {"kind": "hive", "host": "<hive-host>", "port": "10000", "db": "default"},
@@ -11549,6 +11758,27 @@ def _mark_sample_limited(ir, db):
                     ("子表" if k == "child" else "父表") + v for k, v in sides.items()) + ",须在全量数据上核对后才能认定)"
         n += 1
     return n
+
+
+def _recheck_at_source(ir, db):
+    """因取数不全降为候选的关系,允许时到源库全表核对(DR-244)→ 各结果的条数,没有可核对的返回 None。"""
+    conn = _full_table_source(db)
+    o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
+    pending = []
+    for r in _rels(ir)[0]:
+        ev = r.get("evidence") or {}
+        ends = o2t.get(r.get("source_concept")), o2t.get(r.get("target_concept"))
+        if ev.get("verified_on_sample") and all(ends) and ev.get("child_key") and ev.get("parent_key") \
+                and not (ev.get("condition") or ev.get("scope") or ev.get("value_pattern")):
+            pending.append((r, *ends))
+    if not conn or not pending:
+        return None
+    try:
+        with _source_reader(conn) as reader:
+            return source_query.recheck(reader, source_query.readable(lambda: ro_connect(db)), pending)
+    except Exception as exc:                                    # noqa: BLE001 —— 连不上源库时保持候选
+        app.logger.warning("未能到源库核对关系:%s", type(exc).__name__)
+        return {"verified": 0, "refuted": 0, "failed": len(pending)}
 
 
 def _dedupe_parents(ir):
@@ -13540,6 +13770,9 @@ def build_inquire():
         _nsl = _mark_sample_limited(ir, db)
         if _nsl:
             yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端在本地没有取全,证据标为不完整;其中在抽样上成立的转为候选,须由人在源库核对后确认")
+            if (_src := _recheck_at_source(ir, db)):
+                yield push("relation_triage", True, f"源库全表核对 · {_src['verified']} 条恢复为已验证,{_src['refuted']} 条在全表上不成立,"
+                                                    f"{_src['failed']} 条未能核对,后两类保持候选")
         _niso = build_quality.isolate_contradictions(ir)
         if _niso:
             yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
@@ -14126,7 +14359,7 @@ def _find_conn(src):
 
 def _resolve_src(src):
     """数据源 id → (sqlite 路径, 名称);外部库/离线返回 (None, 名称)"""
-    if src == "demo": return DB, sample_locale.name("示例主库")
+    if src == "demo": return DB, database_scope.main_source(DB)["name"]
     if src == "uploads": return UPLOAD_DB, "上传数据库"
     for c in _load_conns():
         if c.get("id") == src:
@@ -14281,6 +14514,11 @@ app.register_blueprint(_bp_decision)
 from bp_semantic import bp_semantic as _bp_semantic, configure_semantic as _configure_semantic  # noqa: E402
 _configure_semantic(load_graph=_read_blueprint_graph, default_graph=_active_graph_key)
 app.register_blueprint(_bp_semantic)
+from bp_qa_health import bp_qa_health as _bp_qa_health, configure_qa_health as _configure_qa_health  # noqa: E402
+_configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_record_fields()["source_id"], load_graph=_read_blueprint_graph,
+                     graph_name=_graph_name, terms=_TERMS_STORE,
+                     feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
+app.register_blueprint(_bp_qa_health)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402
