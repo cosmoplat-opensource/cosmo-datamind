@@ -2,6 +2,7 @@
 """Apache Ossie 导出(DR-055):形状对齐官方 schema、状态只走扩展、确定性发射。"""
 import copy
 import json
+import sys
 
 import pytest
 
@@ -131,3 +132,15 @@ def test_unbound_nodes_and_duplicate_field_names():
     )["semantic_model"][0]
     assert len(doc["datasets"]) == 1
     assert [f["name"] for f in doc["datasets"][0]["fields"]] == ["cost", "cost_2"]
+
+
+@pytest.mark.parametrize("source,expected", [
+    ("NVARCHAR(20)", "String"), ("CHARACTER VARYING(9)", "String"), ("LONGTEXT", "String"), ("MEDIUMINT", "Integer"), ("UINT32", "Integer"),
+    ("TIMESTAMPTZ", "DateTime"), ("SMALLDATETIME", "DateTime"), ("FLOAT8", "Float"), ("DATETIME", "DateTime"), ("POINT", None), (None, None)])
+def test_database_type_variants_map_to_standard_types(source, expected):
+    assert OE._datatype(source) == expected
+
+
+def test_validation_without_the_validator_is_not_reported_as_a_pass(monkeypatch):
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    assert OE.validate({}) is None

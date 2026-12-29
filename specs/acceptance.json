@@ -6668,6 +6668,20 @@
         "tests/unit/test_mcp_english.py::test_build_server_messages_in_english_keep_business_names",
         "tests/unit/test_mcp_english.py::test_build_status_and_waiting_do_not_depend_on_the_language"
       ]
+    },
+    {
+      "id": "OSI-IMPORT-01",
+      "decision": "DR-239",
+      "status": "implemented",
+      "criterion": "导入 Ossie 语义模型：示例图谱导出再导入后对象、属性、关系的键和指标计算规则一致；关系和指标状态为 candidate，否决与停用保留；文件不合法时逐条报错且不生成图谱；转不了的内容列在 import_notes",
+      "tests": [
+        "tests/unit/test_osi_import.py::test_sample_graphs_survive_a_round_trip",
+        "tests/unit/test_osi_import.py::test_own_export_keeps_evidence_but_no_granted_status",
+        "tests/unit/test_osi_import.py::test_external_model_becomes_candidates_bound_to_physical_columns",
+        "tests/unit/test_osi_import.py::test_external_aggregates_become_metric_rules",
+        "tests/unit/test_osi_import.py::test_metrics_that_cannot_be_represented_are_kept_as_text_and_reported",
+        "tests/unit/test_osi_import.py::test_invalid_files_list_every_error_and_build_nothing"
+      ]
     }
   ],
   "planned_requirements": []

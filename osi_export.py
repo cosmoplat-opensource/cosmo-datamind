@@ -170,6 +170,12 @@ def _cond(table, f):
     return f"{c} {op} {_sql_lit(v)}"
 
 
+def _definition(m):
+    """指标的计算规则与说明,供导回时原样恢复;状态和核验结果另列。"""
+    return {k: m[k] for k in ("id", "name", "synonyms", "type", "desc", "unit", "entity", "table", "value_col", "measure", "filters",
+                              "time", "dimensions", "inputs", "formula", "decimals", "unread_where") if m.get(k) not in (None, "", [], {})}
+
+
 def _metric_expression(m):
     """契约 → 单条 ANSI SQL 聚合表达式(过滤条件折进 CASE WHEN,不依赖 WHERE 子句)。"""
     table, ms = m["table"], m["measure"]
@@ -223,7 +229,12 @@ def semantic_model(ir, model_name=None):
             "description": o.get("definition") or o.get("cn") or None,
             "ai_context": {"synonyms": [x for x in [o.get("cn")] + list(o.get("aliases") or []) if x]},
             "fields": fields,
-            "custom_extensions": _ext({"object": _key(o, i), "kind": o.get("kind"), "bfo": o.get("bfo"),
+            "custom_extensions": _ext({"object": _key(o, i), "name": o.get("name"), "cn": o.get("cn"),
+                                       "definition": o.get("definition"),
+                                       # 导回时恢复列名、中文名和源库类型:字段名可能因重名加了后缀,标准类型不含长度(DR-239)
+                                       "attrs": [{k: a[k] for k in ("col", "cn", "type") if a.get(k)}
+                                                 for a in (o.get("attrs") or []) if a.get("col")],
+                                       "kind": o.get("kind"), "bfo": o.get("bfo"),
                                        "maturity": o.get("maturity"), "candidate": bool(o.get("candidate"))}),
         }))
     rels = list(ir_shape.bound_relations(ir))
@@ -235,7 +246,8 @@ def semantic_model(ir, model_name=None):
         ev = r.get("evidence") or {}
         ck, pk = ev.get("child_key"), ev.get("parent_key")
         rec = {"id": ir_shape.relation_key(r), "semantic_status": r.get("semantic_status"), "source": s, "target": t, "verb": r.get("verb"), "status": r.get("status") or "candidate",
-               "child_key": ck, "parent_key": pk, "overlap": ev.get("overlap")}
+               "child_key": ck, "parent_key": pk, "overlap": ev.get("overlap"),
+               "role": ir_shape.rel_role(r), "note": r.get("note"), "evidence": ev}
         if (cq_check.relation_is_strong(r) and ck and pk and s in ds_of_key and t in ds_of_key
                 and len(str(ck).split(",")) == len(str(pk).split(","))
                 and all(c.strip() for key in (ck,pk) for c in str(key).split(","))):
@@ -259,6 +271,8 @@ def semantic_model(ir, model_name=None):
             if MC.is_contract(m) and not reason:
                 try:
                     m = MC.normalize(m)
+                    if m["measure"]["agg"] == "formula":
+                        reason = "组合指标由多个指标算出，不能导出为单层聚合表达式"
                     if m["measure"]["agg"] == "period_end":
                         reason = "月末快照需要先按对象分组，不能导出为单层聚合表达式"
                 except ValueError as exc:
@@ -266,7 +280,7 @@ def semantic_model(ir, model_name=None):
             if reason or not (MC.is_contract(m) and m.get("table")):
                 unbound.append({"reason": reason, "name": m.get("name"), "layer": layer, "status": status,
                                 "table": m.get("table"), "value_col": m.get("value_col"),
-                                "desc": m.get("desc"), "formula": m.get("formula")})
+                                "desc": m.get("desc"), "formula": m.get("formula"), "definition": _definition(m)})
                 continue
             ev = m.get("evidence") or {}
             coltype = None
@@ -283,7 +297,7 @@ def semantic_model(ir, model_name=None):
                 "ai_context": {"synonyms": list(m.get("synonyms") or []) or None,
                                "instructions": f"状态 {status}" + (f";单位 {m['unit']}" if m.get("unit") else "")
                                                + (f";按时间列 {m['time']['col']}" if (m.get("time") or {}).get("col") else "")},
-                "custom_extensions": _ext({"id": m.get("id"), "measure": m.get("measure"), "status": status, "layer": layer, "entity": m.get("entity"),
+                "custom_extensions": _ext({"id": m.get("id"), "definition": _definition(m), "measure": m.get("measure"), "status": status, "layer": layer, "entity": m.get("entity"),
                                            "time": m.get("time"), "filters": m.get("filters"),
                                            "dimensions": m.get("dimensions"), "unit": m.get("unit"),
                                            "compiled_sql": ev.get("compiled_sql"),
@@ -302,6 +316,10 @@ def semantic_model(ir, model_name=None):
             "ir_digest": hashlib.sha256(json.dumps(ir, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16],
             "multi_table_bindings": {_key(o,i): ir_shape.table_bindings(o) for i,o in enumerate(objs)
                                      if len(ir_shape.table_bindings(o)) > 1},
+            # 没有唯一来源表的对象不能成为 dataset,在这里保留,导回时不丢
+            "unbound_objects": [{"id": _key(o, i), "tables": ir_shape.table_bindings(o),
+                                 **{k: o[k] for k in ("name", "cn", "kind", "bfo", "definition", "attrs") if o.get(k)}}
+                                for i, o in enumerate(objs) if not _table(o)],
             "candidate_relations": weak, "unbound_metrics": unbound}),
     })
     return {"version": SPEC_VERSION, "semantic_model": [model]}
@@ -360,4 +378,4 @@ def validate(doc, kind="semantic_model"):
         return None
     with open(schema_paths()[kind], encoding="utf-8") as f:
         schema = json.load(f)
-    return [e.message for e in jsonschema.Draft202012Validator(schema).iter_errors(doc)]
+    return [f"{e.json_path}: {e.message}" for e in jsonschema.Draft202012Validator(schema).iter_errors(doc)]
