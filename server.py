@@ -50,6 +50,8 @@ import code_contracts   # DR-065:代码契约(代码包 / docx 读取,连接与�
 import concept_hints    # DR-064:概念层线索(表族 / 类别拆分 / 版本重复)
 import key_links        # DR-069:按键名补提关系候选(跨轮、关联表、多态引用)
 import feedback_replay  # DR-137:反馈的回放验证
+import qa_health      # DR-242:问数质量汇总与本体没有的说法
+import store
 import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间与候选上限
 import answer_basis
 import output_columns
@@ -5549,7 +5551,7 @@ REVIEW_OPS = ("confirm_relation", "reject_relation", "confirm_semantic", "reject
 # 引擎离线时这些必须照常放行 —— 曾经只列了 set_alias,导致本地已实现的改动词/改基数/
 # 增删关系被 503 挡回「编辑引擎未就绪」,而它们根本不需要引擎。test_all.py 的
 # QS11 用 AST 核对本表与 apply_any 的实际分支一致,防止再次漂移。
-LOCAL_OPS = ("set_alias", "confirm", "remove_object", "verb", "set_card",
+LOCAL_OPS = ("set_alias", "add_alias", "confirm", "remove_object", "verb", "set_card",
              "remove_relation", "add_relation")
 
 def _rels(ir):
@@ -5664,6 +5666,20 @@ def apply_any(ir, op):
                 continue
             seen.add(a); out.append(a)
         o["aliases"] = out
+        _stamp_review(o, op)
+        return
+    if kind == "add_alias":                    # DR-242 在已有别名后追加一个,不改动其他别名
+        o = _find_obj_any(ir, t.replace("obj:", "", 1))
+        if not o: raise ValueError(f"对象不存在: {t}")
+        alias = str(params.get("alias") or "").strip()[:40]
+        if not alias: raise ValueError("params.alias 不能为空")
+        owner = next((x for x in ir.get("objects") or [] if x is not o and alias in ir_shape.obj_names(x)), None)
+        if owner: raise ValueError(f"「{alias}」已经是对象「{owner.get('cn') or owner.get('name')}」的名称")
+        existing = o.get("aliases") or []
+        existing = [existing] if isinstance(existing, str) else list(existing)
+        if alias not in ir_shape.obj_names(o):
+            if len(existing) >= 20: raise ValueError("别名过多(上限 20)")
+            o["aliases"] = [*existing, alias]
         _stamp_review(o, op)
         return
     if kind == "remove_object":                # 删对象(两种形状),级联删其关系
@@ -7847,11 +7863,39 @@ def _requested_chat(body):
         _ANSWER_STYLE.reset(style)
 
 
+_TERMS_STORE = store.JsonStore(os.path.join(WORK, "qa_terms.json"), default=[], mode=0o600)
+
+
+def _qa_outcome(data, gates):
+    """问数结束时写进运行记录的结论:回答状态、没答成的原因、是否基于部分数据。不含问题和 SQL(DR-242)。"""
+    data = data if isinstance(data, dict) else {}
+    state = (data.get("answer_status") or {}).get("state") or "unrecorded"
+    return {"state": state, "partial_data": bool(data.get("data_coverage")), "cached": bool(data.get("cached")),
+            "reasons": (sorted(set(gates)) or ["no_result"]) if state in ("partial", "unanswered") else None}
+
+
+def _qa_note_terms(question, data, source):
+    """没答成的提问里,记下本体没有的说法,只存词不存问题。DATAMIND_QA_TERMS=0 时不记录。出错不影响答案。"""
+    if os.environ.get("DATAMIND_QA_TERMS", "1") == "0" or not isinstance(data, dict):
+        return
+    if (data.get("answer_status") or {}).get("state") not in ("partial", "unanswered"):
+        return
+    try:
+        keys = ((data.get("anchor") or {}).get("ontology") or {}).get("keys") or []
+        ir = load_ir_edited(keys[0]) if keys else None
+        terms = qa_health.unknown_terms(question, qa_health.vocabulary(ir)) if ir else []
+        if terms:
+            _TERMS_STORE.update(lambda rows: qa_health.note_terms(rows, terms, graph=keys[0], source=source))
+    except Exception as exc:                                    # noqa: BLE001
+        app.logger.warning("未能记录本体没有的说法:%s", type(exc).__name__)
+
+
 @app.post("/api/chat")
 def chat():
     body = request.json or {}
     token = _with_qa_source(_qa_scope(body)[1])
-    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None, q=body.get("q", ""))
+    source, gates = _source_record_fields()["source_id"], []
+    run = observability.Run("qa", mode="sync", on_source_db=_QA_DB.get() is not None, q=body.get("q", ""), source=source)
     try:
         resp = _requested_chat(body)
         if resp.status_code >= 400:
@@ -7861,11 +7905,13 @@ def chat():
         for st in (data or {}).get("steps", []) if isinstance(data, dict) else []:
             run.step(st.get("step"), st.get("ok", True), timed=False, status=st.get("status", ""))   # 同步接口事后补记:不记耗时
             if st.get("step") == "ontology_gate" and st.get("ok") is False:
-                observability.count("qa.gate_block", reason=_gate_category(st.get("info")))
+                gates.append(_gate_category(st.get("info")))
+                observability.count("qa.gate_block", reason=gates[-1])
             if st.get("step") == "data_clean" and "清洗规则生效" in str(st.get("info")):
                 observability.count("qa.cleaning_applied")
         results = (data or {}).get("results") if isinstance(data, dict) else None
-        run.finish("ok" if results else "empty", results=len(results or []), cached=bool((data or {}).get("cached")))
+        run.finish("ok" if results else "empty", results=len(results or []), **_qa_outcome(data, gates))
+        _qa_note_terms(body.get("q"), data, source)
         if isinstance(data, dict) and question_text.is_english(str(body.get("q") or "")):
             resp.set_data(json.dumps(step_text.localized(data), ensure_ascii=False))       # 英文提问:运行日志用英文
         return resp
@@ -8505,7 +8551,8 @@ def chat_stream():
     from flask import Response, stream_with_context
     def gen_on_source():
         token = _with_qa_source(_qa_scope(body)[1])
-        run = observability.Run("qa", mode="stream", on_source_db=_QA_DB.get() is not None, q=question)
+        source, gates, outcome = _source_record_fields()["source_id"], [], {}
+        run = observability.Run("qa", mode="stream", on_source_db=_QA_DB.get() is not None, q=question, source=source)
         results = 0
         error = False
         try:
@@ -8515,15 +8562,18 @@ def chat_stream():
                 elif ev.get("type") == "step":
                     run.step(ev.get("step"), ev.get("ok", True), status=ev.get("status", ""))
                     if ev.get("step") == "ontology_gate" and ev.get("ok") is False:
-                        observability.count("qa.gate_block", reason=_gate_category(ev.get("info")))
+                        gates.append(_gate_category(ev.get("info")))
+                        observability.count("qa.gate_block", reason=gates[-1])
                     if ev.get("step") == "data_clean" and "清洗规则生效" in str(ev.get("info")):
                         observability.count("qa.cleaning_applied")
                 elif ev.get("type") in ("result", "chart"):
                     results += 1
                 elif ev.get("type") == "done":
                     results = max(results, len(ev.get("results") or []))
+                    outcome = _qa_outcome(ev, gates)
+                    _qa_note_terms(question, ev, source)
                 yield _sse_event(step_text.localized(ev) if question_text.is_english(question) else ev)
-            run.finish("error" if error else "ok" if results else "empty", results=results)
+            run.finish("error" if error else "ok" if results else "empty", results=results, **outcome)
         except QAContractError as exc:
             run.finish("error", error=exc.code)
             yield _sse_event({"type":"error", **qa_contract_failure(exc)})
@@ -14331,6 +14381,11 @@ app.register_blueprint(_bp_decision)
 from bp_semantic import bp_semantic as _bp_semantic, configure_semantic as _configure_semantic  # noqa: E402
 _configure_semantic(load_graph=_read_blueprint_graph, default_graph=_active_graph_key)
 app.register_blueprint(_bp_semantic)
+from bp_qa_health import bp_qa_health as _bp_qa_health, configure_qa_health as _configure_qa_health  # noqa: E402
+_configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_record_fields()["source_id"], load_graph=_read_blueprint_graph,
+                     graph_name=_graph_name, terms=_TERMS_STORE,
+                     feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
+app.register_blueprint(_bp_qa_health)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402
