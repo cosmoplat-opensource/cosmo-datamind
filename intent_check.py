@@ -294,7 +294,7 @@ def step_of(res):
 
 
 _SQL_WORDS = {"on", "where", "join", "left", "right", "inner", "outer", "full", "cross", "group", "order",
-              "limit", "union", "having", "as", "using", "natural"}
+              "limit", "union", "having", "as", "using", "natural", "end", "null"}   # END 结束 CASE,不是列名
 
 
 def dimension_check(question, sql, ir):
