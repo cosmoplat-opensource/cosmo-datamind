@@ -21,6 +21,10 @@ _AGG_RE = re.compile(
     r"\b(SUM|COUNT|AVG|MIN|MAX)\s*\(\s*(DISTINCT\s+)?(\*|`?\"?[A-Za-z_][A-Za-z0-9_]*\"?`?)\s*\)"
     r"(?:\s+AS\s+(\"[^\"]+\"|`[^`]+`|[A-Za-z_一-鿿][A-Za-z0-9_一-鿿]*))?",
     re.I)
+# SELECT 列表里含有聚合或窗口函数的列是指标,其余是分组列;上面的规则读不懂的写法(如 SUM(a * b))也算
+_MEASURE_RE = re.compile(r"\b(?:SUM|COUNT|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(|\bOVER\b", re.I)
+# 别名只在这一列就是聚合本身(或乘以 1、1.0)时才是该聚合的名称;100 * SUM(a) AS x 里的 x 不是 SUM(a)
+_BARE_RE = re.compile(r"(?:,|\bSELECT(?:\s+(?:DISTINCT|ALL))?)\s*(?:1(?:\.0*)?\s*\*\s*)?$", re.I)
 _FROM_RE = re.compile(r"\bFROM\s+(`?\"?[A-Za-z_][A-Za-z0-9_.]*\"?`?)(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?", re.I)
 _JOIN_RE = re.compile(r"\bJOIN\b", re.I)
 _GROUP_RE = re.compile(r"\bGROUP\s+BY\s+(.+?)(?:\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
@@ -102,6 +106,36 @@ def _where_text(rest):
     return rest[:end]
 
 
+def _select_items(st):
+    """SELECT 列表里每一列的起止位置。语句含子查询、CTE 或 UNION,或者有 ``*`` 列时,位置对不上结果列,返回空。"""
+    words = [(t.group().upper(), t.start(), t.end()) for t in _TOKEN_RE.finditer(st)]
+    at = [i for i, w in enumerate(words) if w[0] == "SELECT"]
+    if len(at) != 1:
+        return []
+    items, depth, start, before = [], 0, words[at[0]][2], ","
+    for word, begin, end in words[at[0] + 1:]:
+        if depth == 0 and word in (",", "FROM"):
+            items.append((start, begin))
+            if word == "FROM":
+                return items
+            start = end
+        elif depth == 0 and word == "*" and before in (",", "."):
+            return []
+        depth += (word == "(") - (word == ")")
+        before = word
+    return []
+
+
+def _own_columns(st, items, own):
+    """第 ``own`` 列的聚合要与来源结果的哪几列比较:各分组列,加上它自己那一列(DR-248)。
+
+    一条语句算出多项指标时,每项只与自己的那一列比较。只有一项时不需要,返回空。"""
+    measures = [i for i, (a, b) in enumerate(items) if _MEASURE_RE.search(st, a, b)]
+    if own is None or len(measures) < 2:
+        return []
+    return [i for i in range(len(items)) if i not in measures] + [own]
+
+
 def _where_key(where):
     """条件的比较形式:忽略空白和引号外的大小写,引号内的取值原样保留。"""
     return " ".join(t if t[0] in "'\"`" else t.lower() for t in _TOKEN_RE.findall(where or ""))
@@ -148,8 +182,19 @@ def parse_sql(text, source, tab_cols=None):
         if wm and _in_brackets(st[:wm.start()]):      # 条件写在子查询里,外层还有别的计算,不猜
             filters, unparsed = [], True
         unread = where if unparsed else ""
+        items = _select_items(st)
+        owner = {am: next((i for i, (a, b) in enumerate(items) if a <= am.start() < b), None) for am in aggs}
+        inside = list(owner.values())
+        mixed = {i for i in inside if i is not None and inside.count(i) > 1}
+        for i in sorted(mixed):
+            skipped.append({"source": stmt_src, "reason": "由多个聚合算出的列,尚不能自动登记为指标,留待人工登记:"
+                                                          + st[slice(*items[i])].strip()[:120]})
         for am in aggs:
-            fn, distinct, col, alias = am.group(1).lower(), bool(am.group(2)), _strip(am.group(3)), am.group(4)
+            own = owner[am]
+            if own in mixed:                          # 比率等的一部分,不单独成为指标,也不占用这一列的名称
+                continue
+            fn, distinct, col = am.group(1).lower(), bool(am.group(2)), _strip(am.group(3))
+            alias = am.group(4) if _BARE_RE.search(st[:am.start()]) else None
             if distinct and (fn != "count" or col == "*"):
                 skipped.append({"source": stmt_src, "reason": "仅支持对指定列执行 COUNT(DISTINCT ...)"})
                 continue
@@ -174,6 +219,8 @@ def parse_sql(text, source, tab_cols=None):
                 "references": [{"kind": "sql", "sql": st, "source": stmt_src,
                                 "dimensions": dims, "grain": grain}],
             }
+            if columns := _own_columns(st, items, own):
+                cand["references"][0]["columns"] = columns
             if unparsed:
                 cand["provenance"][0]["note"] = "WHERE 含无法确定性解析的条件,未作为过滤写入契约"
                 cand["references"] = []           # 过滤条件不完整时,原 SQL 不能作为该契约的参照
