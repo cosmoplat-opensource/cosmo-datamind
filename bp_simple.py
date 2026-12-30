@@ -138,7 +138,7 @@ def add_metric():
         try:
             metric = simple_mode.definition(source["path"], ir, _body(), _english())
         except simple_mode.Refused as exc:
-            return _refuse(str(exc), "invalid_metric")
+            return _refuse(exc.message, "invalid_metric")
         ir.setdefault("metric_layers", {}).setdefault("atomic", []).append(metric)
         _deps["write_json"](path, ir)
     return jsonify({"ok": True, "id": metric["id"], "name": metric["name"]})
@@ -182,7 +182,7 @@ def ask():
     try:
         plan = simple_mode.query(db, ir, pick, english)
     except simple_mode.Refused as exc:
-        return _refuse(str(exc), "cannot_compute", 422)
+        return _refuse(exc.message, "cannot_compute", 422)
     picked = {k: pick.get(k) for k in ("metric", "by", "period", "rank", "top", "where", "scope")}
     if plan["needs_scope"]:
         return jsonify({"state": "choose", "why": "scope", "scopes": plan["scopes"], "pick": picked})

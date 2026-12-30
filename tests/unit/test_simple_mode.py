@@ -128,7 +128,8 @@ def test_scopes(shop):
 @pytest.mark.parametrize("pick", [
     {"metric": "gone"}, {"metric": "m.fee", "by": "col:nothing"}, {"metric": "m.fee", "scope": "x"}, {"metric": "m.fee", "period": ["2026-03", "2026-01"]},
     {"metric": "m.fee", "period": ["2026'--", "2026"]}, {"metric": "m.fee", "top": 0}, {"metric": "m.fee", "top": True}, {"metric": "m.fee", "rank": "up"},
-    {"metric": "count:crm_client", "period": ["2026", "2026"]}, {"metric": "m.fee", "where": [{"col": "a b", "value": 1}]}])
+    {"metric": "count:crm_client", "period": ["2026", "2026"]}, {"metric": "m.fee", "where": [{"col": "a b", "value": 1}]},
+    {"metric": "m.fee", "where": [{"col": "state", "value": "x' OR 1=1"}]}, {"metric": "m.fee", "where": ["open"]}, {"metric": "m.fee", "period": "2026"}])
 def test_choices_that_cannot_be_computed_are_refused(shop, pick):
     with pytest.raises(simple_mode.Refused):
         simple_mode.query(*shop, pick)
@@ -234,9 +235,9 @@ def test_definition_that_the_contract_rejects(shop, monkeypatch):
 
 def test_compile_errors_reach_the_user(shop, monkeypatch):
     def fail(*a, **k):
-        raise ValueError("原因")
+        raise ValueError("内部原因")
     monkeypatch.setattr(metric_contract, "compile_sql", fail)
-    with pytest.raises(simple_mode.Refused, match="原因"):
+    with pytest.raises(simple_mode.Refused, match="换一种"):
         simple_mode.query(*shop, {"metric": "m.fee"})
 
 

@@ -412,7 +412,11 @@ def understand(db, ir, text, english=False, today=None):
 
 # ── 选项 → 结果 ──────────────────────────────────────────────────────
 class Refused(ValueError):
-    """选择不能计算,原因直接给使用者看。"""
+    """选择不能计算,``message`` 直接给使用者看。"""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = message
 
 
 def _next(period):
@@ -421,6 +425,27 @@ def _next(period):
         return str(int(period) + 1)
     y, m = map(int, period.split("-"))
     return f"{y + m // 12}-{m % 12 + 1:02d}"
+
+
+def _month(text):
+    """请求里的年或年月,写法不对时返回 None。"""
+    hit = re.fullmatch(r"(\d{4})(?:-(0[1-9]|1[0-2]))?", text, re.A) if isinstance(text, str) else None
+    return None if not hit else f"{int(hit[1]):04d}-{int(hit[2]):02d}" if hit[2] else f"{int(hit[1]):04d}"
+
+
+def _where(db, contract, names, keys, asked):
+    """请求里的条件 → 过滤条件。列和取值都从数据里取,对不上时返回 None。"""
+    out = []
+    with closing(ro_connect(db)) as con:
+        groups = _own_kinds(con, db, contract["table"], keys)[0]
+        for w in asked:
+            w = w if isinstance(w, dict) else {}
+            col = next((g for g in groups if g == w.get("col")), None)
+            value = next((v for v in _profile(con, db, contract["table"], col)["values"] if v == w.get("value")), None) if col else None
+            if value is None:
+                return None
+            out.append({"col": col, "op": "=", "value": value})
+    return out
 
 
 def query(db, ir, pick, english=False):
@@ -437,24 +462,24 @@ def query(db, ir, pick, english=False):
     if pick.get("scope") and (not chosen or chosen["name"] != pick["scope"]):
         raise Refused(say("没有这个统计范围。", "That scope is not available."))
     filters = [*(contract.get("filters") or []), *((chosen or {}).get("filters") or [])]
-    for w in pick.get("where") or []:
-        filters.append({"col": w.get("col"), "op": "=", "value": w.get("value")})
+    where = _where(db, contract, names, keys, pick.get("where") or [])
+    if where is None:
+        raise Refused(say("条件不能用于计算，请重新选择。", "That condition cannot be used. Please choose again."))
+    filters += where
     shown = {**contract, "filters": filters}
     span, time_col = pick.get("period"), (contract.get("time") or {}).get("col")
     title = [contract["name"]]
     if span:
-        if not (isinstance(span, list) and len(span) == 2 and all(isinstance(p, str) and re.fullmatch(r"\d{4}(?:-(?:0[1-9]|1[0-2]))?", p) for p in span)
-                and span[0] <= span[1]):
+        span = [_month(p) for p in span] if isinstance(span, list) and len(span) == 2 else [None]
+        if None in span or span[0] > span[1]:
             raise Refused(say("起止时间写反了或格式不对，请重新选择。", "The dates are reversed or not valid. Please choose again."))
         if not time_col:
             raise Refused(say(f"“{contract['name']}”没有对应的日期列，不能限定时间。", f"“{contract['name']}” has no date column, so it cannot be limited by date."))
         filters = [*filters, {"col": time_col, "op": ">=", "value": span[0]}, {"col": time_col, "op": "<", "value": _next(span[1])}]
-    try:
-        ready = metric_contract.normalize({**raw, "filters": filters}, ir)
-    except ValueError as exc:
-        raise Refused(say("条件不能用于计算，请重新选择。", "That condition cannot be used. Please choose again.")) from exc
-    by, grain, dims, rank, limit, label = pick.get("by") or "", None, [], pick.get("rank"), pick.get("top"), ""
-    if rank not in (None, "asc", "desc") or limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= ROW_LIMIT):
+    ready = metric_contract.normalize({**raw, "filters": filters}, ir)
+    by, grain, dims, limit, label = pick.get("by") or "", None, [], pick.get("top"), ""
+    rank = {"asc": "asc", "desc": "desc"}.get(str(pick.get("rank")))
+    if pick.get("rank") and not rank or limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= ROW_LIMIT):
         raise Refused(say(f"最多看前 {ROW_LIMIT} 个。", f"You can list at most {ROW_LIMIT}."))
     with closing(ro_connect(db)) as con:
         if by:
@@ -463,7 +488,7 @@ def query(db, ir, pick, english=False):
                 raise Refused(say(f"“{contract['name']}”不能这样分，请换一种。", f"“{contract['name']}” cannot be split that way. Please choose another."))
             label = d["label"]
             if by.startswith("time:"):
-                grain = by[5:]
+                grain = d["id"][5:]
             elif by.startswith("col:"):
                 dims = [d["col"]]
             else:
@@ -481,11 +506,11 @@ def query(db, ir, pick, english=False):
     try:
         sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit)
     except ValueError as exc:
-        raise Refused(str(exc)) from exc
+        raise Refused(say("这样选不能计算，请换一种。", "That choice cannot be calculated. Please try another.")) from exc
     period = "" if not span else span[0] if span[0] == span[1] else say("至", " to ").join(span)
     if label:
         title.append(say(f"按{' ' if label[:1].isascii() else ''}{label}", f"by {label}"))
-    title += [str(w["value"]) for w in pick.get("where") or []] + ([period] if period else [])
+    title += [str(w["value"]) for w in where] + ([period] if period else [])
     if limit:
         title.append(say(f"{'后' if rank == 'asc' else '前'} {limit} 个", f"{'bottom' if rank == 'asc' else 'top'} {limit}"))
     unit = contract.get("unit") or ""
