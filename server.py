@@ -56,6 +56,7 @@ import qa_eval_stats  # DR-134:问数评测的统一比对规则、配对区间�
 import answer_basis
 import output_columns
 import join_lineage
+import upload_excel  # DR-247:Excel 工作表建表
 import runtime_join  # DR-217:连接键运行时核验
 from data_catalog import qi
 import sql_stats
@@ -9786,9 +9787,26 @@ def _api_bound_tables(conns):
     return {c["table"].casefold() for c in conns if c.get("kind") == "api" and c.get("table")}
 
 
+def _excel_tables_file():
+    return os.path.join(WORK, "upload_excel.json")
+
+
+def _excel_tables():
+    """Excel 文件名 → 由它建的表。工作表可能不建表(说明资料、空表),升级前传的文件也没有建过表,所以要记下来。"""
+    got = _load_json(_excel_tables_file())
+    return got if isinstance(got, dict) else {}
+
+
+def _file_tables(path):
+    """一份已上传的文件建了哪些表。"""
+    fn = os.path.basename(path)[8:]
+    if fn.lower().endswith((".csv", ".tsv")):
+        return [_upload_table_name(fn)]
+    return list(_excel_tables().get(fn) or [])
+
+
 def _uploaded_tables(files):
-    return {_upload_table_name(os.path.basename(p)[8:]).casefold()
-            for p in files if p.lower().endswith((".csv", ".tsv"))}
+    return {t.casefold() for p in files for t in _file_tables(p)}
 
 
 def _decode_upload(raw):
@@ -9851,6 +9869,32 @@ def _parse_upload_table(fn, raw):
     rows = list(_csv.reader(io.StringIO(txt), delimiter=delimiter))
     if len(rows) < 2 or not rows[0]:
         raise ValueError("CSV/TSV 需要表头和至少一行数据")
+    info = {"encoding": encoding} if encoding != "utf-8" else {}
+    if delimiter not in (",", "\t") or (delimiter == "\t" and not fn.lower().endswith(".tsv")):
+        info["delimiter"] = delimiter
+    return _table_from_rows(_upload_table_name(fn), rows, info)
+
+
+def _parse_upload_excel(fn, raw):
+    """一份 Excel → (各工作表解析成的表, 没有建表的说明, 出错的工作表)。"""
+    tables, notes, failed = [], [], []
+    for item in upload_excel.read_sheets(fn, raw, lambda header: {"name", "desc"} <= set(_glossary_columns(header))
+                                         or {"name", "formula"} <= set(_glossary_columns(header))):
+        label = f"{fn} · {item['sheet']}"
+        if item.get("skip"):
+            notes.append({"file": fn, "sheet": item["sheet"], "note": f"工作表“{item['sheet']}”没有建表：{item['skip']}"})
+            continue
+        info = {"sheet": item["sheet"]}
+        if item["title_rows"]: info["title_rows"] = item["title_rows"]
+        if item["errors"]: info["error_cells"] = item["errors"]
+        try:
+            tables.append(_table_from_rows(item["table"], item["rows"], info))
+        except ValueError as e:
+            failed.append({"table": label, "error": _upload_error(e)})
+    return tables, notes, failed
+
+
+def _table_from_rows(table, rows, info):
     # DR-135 多级表头:合并单元格导出的两三行表头展开成一行列名;上层是期间时另存一张长表
     import header_parse
     _hp = header_parse.parse(rows)
@@ -9858,11 +9902,11 @@ def _parse_upload_table(fn, raw):
         rows = [_hp["columns"]] + _hp["data"]
     hdr = [re.sub(r"[^A-Za-z0-9_一-鿿]", "_", h) or f"c{i}" for i, h in enumerate(rows[0])]
     if len({h.casefold() for h in hdr}) != len(hdr):
-        raise ValueError("CSV 列名重复或清洗后冲突，请修改表头")
+        raise ValueError("列名重复或清洗后冲突，请修改表头")
     if len(hdr) > 1000:
         raise ValueError(f"列数过多({len(hdr)} 列),单表最多 1000 列,请拆分后上传")
     if any(len(row) != len(hdr) for row in rows[1:]):
-        raise ValueError("CSV 数据行列数与表头不一致，请检查文件")
+        raise ValueError("数据行列数与表头不一致，请检查文件")
     types = _column_types(rows[1:], len(hdr))
     # 数值列里的空串存成 NULL(否则一格空值就让整列按文本比较);文本列原样保留
     data = [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(row, types)] for row in rows[1:]]
@@ -9873,13 +9917,32 @@ def _parse_upload_table(fn, raw):
         lrows = _hp["long"]["rows"]
         ltypes = _column_types(lrows, len(lhdr)) if lrows else ["TEXT"] * len(lhdr)
         long = (lhdr, ltypes, [[(v.strip() or None) if ty != "TEXT" else v for v, ty in zip(r, ltypes)] for r in lrows])
-    return {"table": _upload_table_name(fn), "hdr": hdr, "types": types, "data": data, "long": long,
-            "header_rows": _hp["header_rows"], "encoding": encoding, "delimiter": delimiter}
+    return {"table": table, "hdr": hdr, "types": types, "data": data, "long": long,
+            "header_rows": _hp["header_rows"], "info": info}
+
+
+def _write_upload_table(con, parsed, claimed):
+    """在调用方的事务里重建一张上传表(及长表),返回给界面的说明。claimed 是其他资料和 API 源占用的表名。"""
+    def create(name, hdr, types, rows):
+        con.execute(f"CREATE TABLE {_quote_ident(name)} ({', '.join(_quote_ident(h) + ' ' + ty for h, ty in zip(hdr, types))})")
+        con.executemany(f"INSERT INTO {_quote_ident(name)} VALUES ({','.join('?' * len(hdr))})", rows)
+    t = parsed["table"]
+    con.execute(f"DROP TABLE IF EXISTS {_quote_ident(t)}")
+    create(t, parsed["hdr"], parsed["types"], parsed["data"])
+    info = {"table": t, "rows": len(parsed["data"])}
+    if parsed["header_rows"] > 1:
+        info["header_rows"] = parsed["header_rows"]
+    if (t + "_long").casefold() not in claimed:           # 重新上传后不再是多级表头时,旧的长表一并删除
+        con.execute(f"DROP TABLE IF EXISTS {_quote_ident(t + '_long')}")
+        if parsed["long"]:
+            create(t + "_long", *parsed["long"])
+            info["long_table"] = t + "_long"
+    return {**info, **parsed["info"]}
 
 
 @app.post("/api/build/upload")
 def build_upload():
-    """上传 CSV/TSV → 入 uploads.db 成表(多源里结构化部分;其余文件存档供技能读取)"""
+    """上传 CSV/TSV/Excel → 入 uploads.db 成表(Excel 每个工作表一张);其余文件存档供技能读取"""
     os.makedirs(os.path.dirname(UPLOAD_DB), exist_ok=True)
     saved, tables, notes = [], [], []
     # 先在锁外把文件读完、解析并判好列类型:一个 25 MB 的 CSV 要算好几秒,
@@ -9888,77 +9951,66 @@ def build_upload():
     for f in request.files.getlist("files"):
         fn = _safe_fname(f.filename or "file"); raw = f.read()
         path = _confined(WORK, "uploads_" + fn)           # 落盘前再裁一次:上传文件名永远不可信
-        parsed = failure = None
-        if fn.lower().endswith((".csv", ".tsv")):
-            try:
-                parsed = _parse_upload_table(fn, raw)
-            except Exception as e:                              # noqa: BLE001
-                failure = e
-        pending.append((fn, raw, path, parsed, failure))
+        excel = fn.lower().endswith(upload_excel.EXTENSIONS)
+        parsed, said, failed = [], [], []
+        try:
+            if excel:
+                parsed, said, failed = _parse_upload_excel(fn, raw)
+            elif fn.lower().endswith((".csv", ".tsv")):
+                parsed = [_parse_upload_table(fn, raw)]
+            else:
+                hint = "请另存为 .xlsx 后重传" if fn.lower().endswith(".xls") else "只有 CSV、TSV 和 Excel 会建表"
+                said = [{"file": fn, "note": f"已存档，未解析为表（{hint}）"}]
+        except Exception as e:                              # noqa: BLE001
+            failed = [{"table": fn, "error": _upload_error(e)}]
+        notes += said
+        pending.append((fn, raw, path, parsed, failed, bool(parsed or excel or not failed)))   # 读不出的 CSV 不留档;Excel 另作资料使用,照常存档
     with _WRITE_LOCK:                                     # 只在写库、落盘和登记时持锁,避免 uploads.db "database is locked"
         api_tables = _api_bound_tables(_load_conns())
         con = sqlite3.connect(UPLOAD_DB)                  # 置于 with 内:connect 抛错也由上下文管理器释放锁
         try:
-            for fn, raw, path, parsed, failure in pending:
-                if failure is not None:
-                    tables.append({"table": fn, "error": _upload_error(failure)})
-                elif parsed is not None:
-                    previous = None
-                    wrote_file = False
-                    try:
-                        t, hdr, types = parsed["table"], parsed["hdr"], parsed["types"]
-                        for other in glob.glob(os.path.join(WORK, "uploads_*")):
-                            other_name = os.path.basename(other)[8:]
-                            if (os.path.abspath(other) != path and other_name.lower().endswith((".csv", ".tsv"))
-                                    and _upload_table_name(other_name).casefold() == t.casefold()):
-                                raise ValueError("文件名与另一资料的表名冲突，请更换文件名")
-                        exists = con.execute("SELECT 1 FROM sqlite_master WHERE lower(name)=lower(?)", (t,)).fetchone()
-                        if t.casefold() in api_tables or (exists and not os.path.isfile(path)):
+            for fn, raw, path, parsed, failed, keep in pending:
+                tables += failed
+                if not keep:
+                    continue
+                previous, wrote_file, made, registry = None, False, [], _excel_tables()
+                try:
+                    others = _uploaded_tables(p for p in glob.glob(os.path.join(WORK, "uploads_*")) if os.path.abspath(p) != path)
+                    claimed = others | api_tables
+                    old = {t.casefold() for t in _file_tables(path)} if os.path.isfile(path) else set()
+                    existing = {n.casefold(): n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    for one in parsed:
+                        key = one["table"].casefold()
+                        if key in others:
+                            raise ValueError("文件名与另一资料的表名冲突，请更换文件名")
+                        if key in api_tables or (key in existing and key not in old):
                             raise ValueError("目标表已存在且不属于同名上传资料，请更换文件名")
-                        if os.path.exists(path):
-                            with open(path, "rb") as old:
-                                previous = old.read()
-                        # Explicit BEGIN keeps DROP/CREATE transactional too.
-                        con.execute("BEGIN")
-                        con.execute(f'DROP TABLE IF EXISTS "{t}"')
-                        con.execute(f'CREATE TABLE "{t}" ({", ".join(chr(34)+h+chr(34)+" "+ty for h, ty in zip(hdr, types))})')
-                        con.executemany(f'INSERT INTO "{t}" VALUES ({",".join("?"*len(hdr))})', parsed["data"])
-                        long_t = None
-                        _long_free = not any(_upload_table_name(os.path.basename(o)[8:]).casefold() == (t + "_long").casefold()
-                                             for o in glob.glob(os.path.join(WORK, "uploads_*")) if os.path.abspath(o) != path)
-                        _long_free = _long_free and (t + "_long").casefold() not in api_tables
-                        if _long_free:                   # 重新上传后不再是多级表头时,旧的长表一并删除
-                            con.execute(f'DROP TABLE IF EXISTS "{t}_long"')
-                        if parsed["long"] and _long_free:
-                            long_t = t + "_long"
-                            lhdr, ltypes, lrows = parsed["long"]
-                            con.execute(f'CREATE TABLE "{long_t}" ({", ".join(chr(34)+h+chr(34)+" "+ty for h, ty in zip(lhdr, ltypes))})')
-                            con.executemany(f'INSERT INTO "{long_t}" VALUES ({",".join("?"*len(lhdr))})', lrows)
-                        _atomic_bytes(path, raw)
-                        wrote_file = True
-                        con.commit()
-                        saved.append(fn)
-                        info = {"table": t, "rows": len(parsed["data"])}
-                        if parsed["header_rows"] > 1:
-                            info["header_rows"] = parsed["header_rows"]
-                            if long_t: info["long_table"] = long_t
-                        if parsed["encoding"] != "utf-8": info["encoding"] = parsed["encoding"]
-                        delimiter = parsed["delimiter"]
-                        if delimiter not in (",", "\t") or (delimiter == "\t" and not fn.lower().endswith(".tsv")):
-                            info["delimiter"] = delimiter
-                        tables.append(info)
-                    except Exception as e:
-                        con.rollback()
-                        if wrote_file:
-                            if previous is None:
-                                os.remove(path)
-                            else:
-                                _atomic_bytes(path, previous)
-                        tables.append({"table": fn, "error": _upload_error(e)})
-                else:
+                    if os.path.exists(path):
+                        with open(path, "rb") as fh:
+                            previous = fh.read()
+                    # Explicit BEGIN keeps DROP/CREATE transactional too.
+                    con.execute("BEGIN")
+                    for gone in {n for t in old for n in (t, t + "_long")} - claimed:      # 上一版有、这一版没有的工作表
+                        if gone in existing:
+                            con.execute(f"DROP TABLE {_quote_ident(existing[gone])}")
+                    made = [_write_upload_table(con, one, claimed) for one in parsed]
                     _atomic_bytes(path, raw)
+                    wrote_file = True
+                    if parsed and fn.lower().endswith(upload_excel.EXTENSIONS) or fn in registry:
+                        _atomic_json(_excel_tables_file(), {**registry, fn: [one["table"] for one in parsed]})
+                    con.commit()
                     saved.append(fn)
-                    notes.append({"file": fn, "note": "已存档,未解析为表(只有 CSV/TSV 会建表)"})
+                    tables += made
+                except Exception as e:                       # noqa: BLE001
+                    con.rollback()
+                    if wrote_file:
+                        if previous is None:
+                            os.remove(path)
+                        else:
+                            _atomic_bytes(path, previous)
+                        if _excel_tables() != registry:
+                            _atomic_json(_excel_tables_file(), registry)
+                    tables.append({"table": fn, "error": _upload_error(e)})
         finally:
             con.close()
     out = {"saved": saved, "tables": tables}
@@ -9982,15 +10034,19 @@ def build_asset_delete():
         return jsonify({"error": "文件不存在或已删除"}), 404
     dropped = ""
     with _WRITE_LOCK:
+        own, registry = _file_tables(path), _excel_tables()
         os.remove(path)
-        if fn.lower().endswith((".csv", ".tsv")) and os.path.exists(UPLOAD_DB):
-            t = _upload_table_name(fn)
+        if registry.pop(fn, None) is not None:
+            _atomic_json(_excel_tables_file(), registry)
+        if own and os.path.exists(UPLOAD_DB):
             try:
                 con = sqlite3.connect(UPLOAD_DB)
                 try:
                     api_tables = _api_bound_tables(_load_conns())
                     file_tables = _uploaded_tables(glob.glob(os.path.join(WORK, "uploads_*")))
-                    candidates = (t, t + "_long", _upload_table_name_legacy(fn))
+                    candidates = [n for t in own for n in (t, t + "_long")]
+                    if not fn.lower().endswith(upload_excel.EXTENSIONS):
+                        candidates.append(_upload_table_name_legacy(fn))
                     removable = {name.casefold() for name in candidates} - api_tables - file_tables
                     # DDL 标识符取自库内目录。文件名只决定哪些既有表属于要删除的资料。
                     names = con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
@@ -9998,7 +10054,7 @@ def build_asset_delete():
                         if name.casefold() in removable:
                             con.execute(f"DROP TABLE {_quote_ident(name)}")
                     con.commit()
-                    dropped = t if t.casefold() in removable else ""
+                    dropped = "、".join(t for t in own if t.casefold() in removable)
                 finally:
                     con.close()
             except Exception:
@@ -10093,7 +10149,7 @@ def build_sources():
              "tables": len(_sqlite_tables(DB)), "desc": "配置的只读 SQLite 数据源", "ready": os.path.exists(DB)}]
     utabs = _sqlite_tables(UPLOAD_DB) if os.path.exists(UPLOAD_DB) else []
     srcs.append({"id": "uploads", "name": "上传数据库", "kind": "sqlite", "builtin": True,
-                 "tables": len(utabs), "desc": "CSV/TSV 上传自动建表", "ready": bool(utabs), "table_names": utabs[:50]})
+                 "tables": len(utabs), "desc": "CSV、TSV 和 Excel 上传自动建表", "ready": bool(utabs), "table_names": utabs[:50]})
     all_conns = _load_conns()
     upload_files = sorted(glob.glob(os.path.join(WORK, "uploads_*")))
     file_tables = _uploaded_tables(upload_files)
@@ -11205,6 +11261,15 @@ def _read_asset_text(fname, cap=3500):
 _GLOSSARY_HEADERS = {"name": ("指标名称", "指标"), "desc": ("指标说明", "说明"), "formula": ("计算逻辑", "口径"),
                      "dimension": ("业务维度", "分类"), "source": ("来源",)}
 
+def _glossary_columns(hdr):
+    """表头 → {字段: 列号};按包含匹配。"""
+    idx = {}
+    for key, cands in _GLOSSARY_HEADERS.items():
+        for i, h in enumerate(hdr):
+            if any(k in h for k in cands): idx[key] = i; break
+    return idx
+
+
 def _glossary_rows(path, cap=400):
     """Excel 指标定义表 → 行字典(指标名称/说明/计算逻辑/维度/来源);表头按包含匹配,容忍不同企业的列名差异。
     openpyxl 缺失或文件损坏时返回空:反解拿不到看板证据只是少一个入口,不能让构建失败。"""
@@ -11220,11 +11285,7 @@ def _glossary_rows(path, cap=400):
             rows = ws.iter_rows(values_only=True)
             hdr = next(rows, None)
             if not hdr: continue
-            hdr = [str(c).strip() if c else "" for c in hdr]
-            idx = {}
-            for key, cands in _GLOSSARY_HEADERS.items():
-                for i, h in enumerate(hdr):
-                    if any(k in h for k in cands): idx[key] = i; break
+            idx = _glossary_columns([str(c).strip() if c else "" for c in hdr])
             if "name" not in idx: continue
             for r in rows:
                 if not r or not any(r): continue

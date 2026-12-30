@@ -66,6 +66,7 @@ nav:
   - 常见问题: docs/guides/faq.md
   - 使用指南:
       - 接上自己的数据库: docs/guides/own-database.md
+      - 用 Excel 或 CSV 表格提问: docs/guides/excel-csv.md
       - 用 PostgreSQL 从头走一遍: docs/guides/postgres.md
       - 从问数结果发起动作: docs/guides/result-actions.md
       - 在各个 MCP 客户端里接入: docs/guides/mcp-clients.md
@@ -86,6 +87,7 @@ nav:
       - Overview: en.md
       - Quick start: QUICKSTART.en.md
       - Connect your own database: docs/guides/own-database.en.md
+      - Ask about Excel or CSV files: docs/guides/excel-csv.en.md
       - PostgreSQL from start to finish: docs/guides/postgres.en.md
       - Start actions from results: docs/guides/result-actions.en.md
       - Connect your MCP client: docs/guides/mcp-clients.en.md

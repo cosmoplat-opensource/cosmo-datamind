@@ -6820,6 +6820,31 @@
         "tests/unit/test_ui_i18n.py::test_the_graph_page_follows_the_language",
         "tests/unit/test_ui_i18n.py::test_every_key_used_in_markup_and_scripts_exists_in_both_languages"
       ]
+    },
+    {
+      "id": "UPLOAD-EXCEL-01",
+      "decision": "DR-247",
+      "status": "implemented",
+      "criterion": "上传 Excel 后每个可见工作表建成一张表，类型、日期和多级表头与 CSV 规则一致；说明资料不建表；重传替换、删除清理，失败时恢复原表；对上传库登记的指标从上传库取数。",
+      "tests": [
+        "tests/unit/test_upload_excel.py::test_each_sheet_becomes_a_table_with_the_right_types",
+        "tests/unit/test_upload_excel.py::test_a_single_sheet_uses_the_file_name_and_hidden_sheets_are_left_out",
+        "tests/unit/test_upload_excel.py::test_titles_blank_cells_and_errors_do_not_disturb_the_table",
+        "tests/unit/test_upload_excel.py::test_merged_headers_use_the_same_rule_as_csv",
+        "tests/unit/test_upload_excel.py::test_metric_definitions_and_dictionaries_stay_documents",
+        "tests/unit/test_upload_excel.py::test_uploading_again_replaces_the_tables_and_deleting_removes_them",
+        "tests/unit/test_upload_excel.py::test_names_taken_by_another_file_are_refused",
+        "tests/unit/test_upload_excel.py::test_an_excel_file_kept_from_an_earlier_version_does_not_block_a_csv",
+        "tests/unit/test_upload_excel.py::test_a_failed_write_restores_the_previous_version",
+        "tests/unit/test_upload_excel.py::test_bad_columns_in_one_sheet_do_not_block_the_others",
+        "tests/unit/test_upload_excel.py::test_formulas_without_saved_results_are_refused",
+        "tests/unit/test_upload_excel.py::test_unreadable_and_oversized_files_are_explained",
+        "tests/unit/test_upload_excel.py::test_sheets_whose_table_names_collide_are_reported",
+        "tests/unit/test_upload_excel.py::test_text_forms_of_values",
+        "tests/unit/test_upload_excel.py::test_chart_sheets_are_ignored",
+        "tests/unit/test_upload_excel.py::test_a_missing_reader_or_a_damaged_sheet_is_explained",
+        "tests/unit/test_upload_excel.py::test_metrics_registered_from_the_command_line_are_asked_on_the_uploaded_tables"
+      ]
     }
   ],
   "planned_requirements": []

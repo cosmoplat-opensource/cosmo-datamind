@@ -129,7 +129,9 @@ def test_numeric_columns_get_numeric_types_and_codes_stay_text(upload):
 def test_unparsed_files_and_bad_files_say_what_happened(upload):
     send, _rows = upload
     d = send(b"PK\x03\x04not-a-table", "book.xlsx")
-    assert d["saved"] == ["book.xlsx"] and d["notes"] == [{"file": "book.xlsx", "note": "已存档,未解析为表(只有 CSV/TSV 会建表)"}]
+    assert d["saved"] == ["book.xlsx"] and "无法读取这个 Excel 文件" in d["tables"][0]["error"]
+    d = send(b"-- notes", "notes.sql")
+    assert d["saved"] == ["notes.sql"] and d["notes"] == [{"file": "notes.sql", "note": "已存档，未解析为表（只有 CSV、TSV 和 Excel 会建表）"}]
     wide = (",".join(f"c{i}" for i in range(3000)) + "\n" + ",".join("1" for _ in range(3000)) + "\n").encode()
     err = send(wide, "wide.csv")["tables"][0]["error"]
     assert "列" in err and "too many" not in err

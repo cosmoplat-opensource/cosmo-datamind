@@ -389,9 +389,11 @@ def _declared_links(table, primary_keys):
 
 
 def registered_source(db, workdir):
-    """这个库文件在工作目录的连接清单里登记过(如外部库的只读抽样)时,返回它的 {id, name},否则返回 None。
+    """这个库文件是工作目录里的上传库,或在连接清单里登记过(如外部库的只读抽样)时,返回它的 {id, name},否则返回 None。
 
     图谱要写明来自哪个数据源,问数才会到那个库里取数;命令行没有给出时从清单里认,不按主库处理。"""
+    if os.path.realpath(db) == os.path.realpath(os.path.join(workdir, "uploads.db")):
+        return {"id": "uploads", "name": "上传数据库"}
     try:
         with open(os.path.join(workdir, "build_connections.json"), encoding="utf-8") as fp:
             conns = json.load(fp)

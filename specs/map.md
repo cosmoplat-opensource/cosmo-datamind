@@ -475,3 +475,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 英文快速入门与图谱页
 
 [DR-246 英文快速入门与图谱页](decisions/DR-246-english-quickstart.md)（proposed；implemented） ／ [EN-START-01、UI-I18N-03 验收映射](acceptance.json)。
+
+## Excel 建表
+
+[DR-247 上传的 Excel 按工作表建表](decisions/DR-247-excel-tables.md)（proposed；implemented） ／ [UPLOAD-EXCEL-01 验收映射](acceptance.json)。

@@ -525,7 +525,7 @@ a{color:var(--acc)}
     <div class="card bc-sec"><h3>辅助资料 <span class="muted" id="bc_asset_n"></span></h3>
      <div id="bc_assets" class="bc-assets"><span class="muted">尚无上传</span></div>
      <input type="file" id="bc_files" multiple hidden onchange="bcUpload()">
-     <button class="ghost bc-add" onclick="$('#bc_files').click()">+ 上传资料(表格/文档/代码；未解析文件仅登记来源)</button></div>
+     <button class="ghost bc-add" onclick="$('#bc_files').click()">+ 上传资料(CSV/Excel 建表；文档、代码作资料)</button></div>
     <div class="card bc-sec"><h3>行业与本体标准 <span class="muted">可选</span></h3>
      <div class="bc-ref-row"><select id="bc_ref_industry" aria-label="行业参照" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_industry_mode').disabled=this.value==='none'"><option value="none">不选择行业参照</option><option value="manufacturing">制造业 · 内置参照 1.0</option><option value="chemical">化工行业 · 内置参照 1.0</option><option value="pcba">PCBA / SMT · 内置参照 1.0</option><option value="energy_management">能源管理 · 内置参照 1.0</option><option value="carbon_accounting">碳排放核算 · 内置参照 1.0</option></select>
       <select id="bc_ref_industry_mode" aria-label="行业参照模式" onchange="window.bcRefsSync&&bcRefsSync()" disabled><option value="reference">参照</option><option value="constraint">强约束</option></select></div>
@@ -2013,8 +2013,8 @@ async function bcUpload(){const fs=$('#bc_files').files;if(!fs.length)return;
  toast('上传中…');const d=await J('/api/build/upload',{method:'POST',body:fd}).catch(e=>({error:''+e}));
  $('#bc_files').value='';if(d.error){toast(d.error);return}
  const failed=(d.tables||[]).filter(t=>t.error),made=(d.tables||[]).filter(t=>!t.error);
- if(failed.length){toast('上传失败：'+failed.map(t=>t.table+' · '+t.error).join('；')+((d.saved||[]).length?'；其余 '+d.saved.length+' 个文件已保存':''),false);bcSources();return;}
- toast('已上传 '+(d.saved||[]).length+' 个文件'+(made.length?(' · 建表 '+made.map(t=>t.table).join('/')):'')+((d.notes||[]).length?' · '+d.notes.length+' 个文件仅存档未建表':''));bcSources();}
+ if(failed.length){toast('上传失败：'+failed.map(t=>t.table+' · '+t.error).join('；')+(made.length?'；已建表 '+made.map(t=>t.table).join('/'):'')+((d.saved||[]).length?'；已保存 '+d.saved.length+' 个文件':''),false);bcSources();return;}
+ toast('已上传 '+(d.saved||[]).length+' 个文件'+(made.length?(' · 建表 '+made.map(t=>t.table).join('/')):'')+((d.notes||[]).length?' · '+d.notes.map(n=>(n.sheet?'':n.file+' ')+n.note).join('；'):''));bcSources();}
 async function bcSkillUpload(){const fs=$('#bc_skfile').files;if(!fs.length)return;
  const fd=new FormData();for(const f of fs)fd.append('files',f);
  const d=await J('/api/build/skill/upload',{method:'POST',body:fd}).catch(e=>({error:''+e}));
