@@ -64,6 +64,7 @@ nav:
   - 安装部署: INSTALL.md
   - 模型配置与问数教程: docs/TUTORIAL-llm-build-qa.md
   - 常见问题: docs/guides/faq.md
+  - 已发布的版本: docs/releases/index.md
   - 使用指南:
       - 接上自己的数据库: docs/guides/own-database.md
       - 用 Excel 或 CSV 表格提问: docs/guides/excel-csv.md
@@ -86,6 +87,7 @@ nav:
   - English:
       - Overview: en.md
       - Quick start: QUICKSTART.en.md
+      - Published versions: docs/releases/en.md
       - Connect your own database: docs/guides/own-database.en.md
       - Ask about Excel or CSV files: docs/guides/excel-csv.en.md
       - PostgreSQL from start to finish: docs/guides/postgres.en.md

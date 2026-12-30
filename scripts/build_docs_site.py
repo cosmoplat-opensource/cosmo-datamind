@@ -73,6 +73,8 @@ PAGES = {
     "docs/guides/governance-review.en.md": "docs/guides/governance-review.en.md",
     "docs/guides/build-qa-verification.md": "docs/guides/build-qa-verification.md",
     "docs/awards/README.md": "docs/awards/index.md",
+    "docs/releases/README.md": "docs/releases/index.md",
+    "docs/releases/README.en.md": "docs/releases/en.md",
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 

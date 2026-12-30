@@ -13,6 +13,8 @@ The servers speak MCP over stdio and call a running DataMind instance over HTTP.
 | `cosmo-datamind-mcp` | `check_readiness`, `search_concept`, `describe_metric`, `query_metric`, `check_sql`, `search_docs`, `list_actions`, `invoke_action`, `get_action_status` |
 | `cosmo-datamind-build-mcp` | `list_build_sources`, `list_build_skills`, `list_built_graphs`, `start_build`, `get_build`, `wait_build`, `get_quality`, `review_queue` |
 
+Published versions, what changed in each, and known issues: [Published versions](https://github.com/cosmoplat-opensource/cosmo-datamind/blob/master/docs/releases/README.en.md).
+
 What the agent gets:
 
 - Check first whether the deployment can answer anything: the service, the data source, the ontology and the certified metrics (`check_readiness`).
