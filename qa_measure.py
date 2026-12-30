@@ -54,6 +54,9 @@ _UNIT_ASKED = re.compile(rf"单位[为是]?\s*{_UNIT_WORD}\s*(?:吗|么|[?？])|
 _RECORD_COUNT = re.compile(r"记录的?(?:总数|条数|数量|数)|条数|笔数|次数|多少[条笔次]|几[条笔次]")
 # 差值、占比由多个合计再运算得到，合计不一定直接出现在结果列。
 _RATIO = re.compile(r"占比|比例|比重|同比|环比|对比|相比|比较|增长|增速|增幅|差")
+# 问的是同一指标两期(两组)之间的变化:可以只给出差额。
+_CHANGE = re.compile(r"变化|下降|下滑|上升|增长|增加|减少|增减|涨|跌|降幅|增幅|差|(?:比|较|相比).{0,12}(?:多|少|高|低|大|小)"
+                     r"|\b(?:change|grow|grew|growth|declin|drop|decreas|increas|differen)", re.I)
 # 问的是条数、笔数这类计数时，可以用计数回答，不要求对度量列求和(与具体业务无关的通用问法)。
 _COUNT_ASKED = re.compile(r"多少[笔单条个件次人]|几[笔单条个件次人]|[单户人笔条次]数")
 # 问题由几个并列部分组成(「销售额和毛利分别是多少」):其中一条查询可以只回答另一部分
@@ -355,6 +358,8 @@ def _trace(node, scope, src, summed=False):
             node = node.expression
         else:
             break
+    if summed and isinstance(node, exp.Case):
+        return _trace_case(node, scope, src, factor)
     if isinstance(node, exp.Sum):
         inner = _trace(node.this, scope, src, True)
         return (True, inner[1] * factor) if inner else None
@@ -388,19 +393,41 @@ def _trace(node, scope, src, summed=False):
     return None
 
 
+def _trace_case(node, scope, src, factor):
+    """SUM 里的条件取数(CASE WHEN 某一期 THEN 度量列 ELSE 0 END)与写在 WHERE 里的筛选等价(DR-252):
+    每个分支要么是登记的度量列,要么是 0 或空值,且各分支的换算系数相同。"""
+    branches = [branch.args.get("true") for branch in node.args.get("ifs") or []] + [node.args.get("default")]
+    found = [_trace(b, scope, src, True) for b in branches
+             if not (b is None or isinstance(b, exp.Null) or (isinstance(b, exp.Literal) and b.is_number and float(b.this) == 0))]
+    if not found or any(f is None for f in found) or len({f[1] for f in found if f}) != 1:
+        return None
+    first = found[0]
+    return (first[0], first[1] * factor) if first else None
+
+
+def _difference(field, scope, src, divisor=None):
+    """结果列是同一指标两个合计的差(本期减上期)。"""
+    node = evidence._main_measure(field)
+    while isinstance(node, exp.Paren):
+        node = node.this
+    return isinstance(node, exp.Sub) and all(_total_column(side, scope, src, divisor) for side in (node.this, node.expression))
+
+
 def _total_column(field, scope, src, divisor=None):
     """结果列是明细数值字段的合计，且换算系数与问题要求的金额单位一致。"""
     found = _trace(field, scope, src)
     return bool(found and found[0] and abs(found[1] * (divisor or 1) - 1) < 1e-9)
 
 
-def _sums(block, src, divisor=None, *, rank_only=False, anywhere=False):
-    """登记的度量列须在结果中求和。"""
+def _sums(block, src, divisor=None, *, rank_only=False, anywhere=False, change=False):
+    """登记的度量列须在结果中求和。change:问的是两期变化,结果列也可以是两个合计的差。"""
     node = block.expression
     if isinstance(node, exp.SetOperation):
-        parts = (_sums(part, src, divisor, rank_only=rank_only, anywhere=anywhere) for part in block.union_scopes)
+        parts = (_sums(part, src, divisor, rank_only=rank_only, anywhere=anywhere, change=change)
+                 for part in block.union_scopes)
         return any(parts) if anywhere else all(parts)
-    if any(_total_column(field, block, src, divisor) for field in node.expressions):
+    if any(_total_column(field, block, src, divisor) or (change and _difference(field, block, src, divisor))
+           for field in node.expressions):
         return True
     # 只问排名第一的产线名称时，求和可以只出现在排序条件中。
     if rank_only and node.args.get("group") and not any(field.find(exp.AggFunc) for field in node.expressions):
@@ -564,10 +591,12 @@ def problem(question, sql, src, first, *, date_only=True, siblings=()):
         scales = (divisor,) if divisor else (None, 10000, 100000000)
         rank_only = bool(re.search(r"最高|最多|最大", question))
         anywhere = bool(_RATIO.search(question))
+        change = bool(_CHANGE.search(question))
 
         def computed(target):
             if target.agg == "sum":
-                return any(_sums(block, target, d, rank_only=rank_only, anywhere=anywhere) for d in scales)
+                return any(_sums(block, target, d, rank_only=rank_only, anywhere=anywhere, change=change)
+                           for d in scales)
             return _aggregates(block, target)
         # 求和类指标:以指标名命名的结果列须确实是登记度量列的合计(不能把别的量冒充成「销售额」)
         claimed = [f for f in _claims(block, src)
