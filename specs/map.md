@@ -484,6 +484,8 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 
 [DR-248 各项与自己的那一列比较](decisions/DR-248-own-column.md)（proposed；implemented） ／ [MET-COLUMN-01、02 验收映射](acceptance.json)。
 
+[DR-251 历史 SQL 里的比率和差额读成组合指标](decisions/DR-251-mined-ratios.md)（proposed；implemented） ／ [MET-RATIO-01、02 验收映射](acceptance.json)。
+
 ## 简易版
 
 [DR-249 简易版与专业版](decisions/DR-249-simple-mode.md)（proposed；implemented） ／ [SIMPLE-01 验收映射](acceptance.json)。
