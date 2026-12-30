@@ -63,3 +63,8 @@ ul.list{list-style:none}
 ul.list li{padding:7px 0;border-bottom:1px solid var(--line);display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
 .link{background:none;border:0;color:var(--acc);cursor:pointer;font-size:14px;padding:0}
 @media (max-width:640px){header{padding:10px 14px}main{padding:16px 12px 40px}.ask,.card{padding:16px}form#s_form{flex-direction:column}.big{font-size:32px}select,.fill input[type=text]{max-width:100%}}
+.line{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center}
+.line input[type=text]{flex:1;min-width:220px;border:1px solid #c4cbdb;border-radius:8px;padding:9px 12px;margin:8px 0}
+.graph{height:360px;margin:10px 0;border:1px solid var(--line);border-radius:8px}
+ul.steps{list-style:none;color:var(--sub);font-size:14px;margin:8px 0}
+.said{margin-top:12px;white-space:pre-wrap}

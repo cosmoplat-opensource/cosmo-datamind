@@ -1,10 +1,11 @@
-/* 简易版(DR-249):选数据、提问或点选、看结果。选项都由后端按本体和数据给出,这里不含任何表名或指标名。
+/* 简易版(DR-249):选数据、建本体、提问。只是另一套界面,构建、指标和问数都调用与专业版相同的接口,
+   事件流用 build-stream.js 和 qa-stream.js 里的函数读取。选项由后端按本体和数据给出,这里不含任何表名或指标名。
    页面内容用 h() 逐个创建节点,数据只作为文本放进去,不拼 HTML。 */
 (function () {
   const $ = id => document.getElementById(id);
-  const S = {id: '', sources: [], state: null, pick: {}, last: null, busy: 0};
+  const S = {id: '', sources: [], graphs: [], graph: '', state: null, pick: {}, last: null, busy: 0, building: false, abort: null};
   const STORE = 'datamind_source';       // 与专业版相同:切换版本后仍是同一份数据
-  const saved = {get() { try { return localStorage.getItem(STORE) || ''; } catch (_) { return ''; } }, set(v) { try { localStorage.setItem(STORE, v); } catch (_) {} }};
+  const saved = {get(k = STORE) { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, set(v, k = STORE) { try { localStorage.setItem(k, v); } catch (_) {} }};
 
   function h(tag, props, ...kids) {
     const el = document.createElement(tag);
@@ -48,30 +49,105 @@
       sourceName(s) + ' · ' + tx('simple.tables', {n: s.tables}))));
   }
   async function choose(id) {
-    S.id = id; S.pick = {}; S.last = null; saved.set(id); $('s_q').value = ''; $('s_out').replaceChildren();
+    if (S.building) { say(tx('simple.build_busy'), true); return; }
+    S.id = id; S.graph = ''; S.pick = {}; S.last = null; saved.set(id); $('s_q').value = ''; $('s_out').replaceChildren();
     drawSources(); await refresh();
   }
+  // 这份数据已有的本体和可以统计的内容
   async function refresh() {
     const at = ++S.busy;
-    say(''); 
-    let st = await call('/api/simple/state');
+    say('');
+    const graphs = await call('/api/graphs');
     if (at !== S.busy) return;
-    if (!st.error && !st.ready && st.tables && !st.too_large) {
-      say(tx('simple.reading'));
-      const done = await call('/api/simple/prepare', {});
+    if (graphs.error) say(graphs.error, true);
+    S.graphs = Array.isArray(graphs) ? graphs.filter(g => g.queryable) : [];
+    const wanted = S.graph || saved.get('datamind_simple_graph_' + S.id);
+    S.graph = (S.graphs.find(g => g.id === wanted) || S.graphs[0] || {id: ''}).id;
+    S.state = null;
+    if (S.graph) {
+      const st = await call('/api/metric/options?graph=' + encodeURIComponent(S.graph));
       if (at !== S.busy) return;
-      if (!done.error) st = await call('/api/simple/state');
-      if (at !== S.busy) return;
-      say(done.error || ((done.dropped || []).length ? tx('simple.dropped', {names: done.dropped.join('、')}) : ''), true);
+      if (st.error) say(st.error, true); else S.state = st;
+      if ((st.unavailable || []).length) say(tx('simple.dropped', {names: st.unavailable.join(', ')}), true);
     }
-    if (st.error) say(st.error, true);
-    if (st.too_large && !st.ready) say(tx('simple.too_large', {n: st.tables}), true);
-    S.state = st.ready ? st : null;
+    draw();
+  }
+  function draw() {
     $('s_ask').hidden = !S.state;
-    drawPick(); drawExamples(); drawMine();
+    drawOntology(); drawPick(); drawExamples(); drawMine();
+  }
+  async function useGraph(id) {
+    S.graph = id; saved.set(id, 'datamind_simple_graph_' + S.id); S.pick = {}; S.last = null; $('s_out').replaceChildren();
+    await refresh();
+  }
+
+  // ── 本体:先认出对象和它们之间核对过的关系,问数只用这些关系 ──
+  const editable = () => S.graph.startsWith('built_');
+  const tableCount = () => (S.sources.find(s => s.id === S.id) || {}).tables || 0;
+  function drawOntology() {
+    const box = $('s_onto'), st = S.state;
+    box.hidden = !S.id || !tableCount();
+    if (box.hidden || S.building) return;
+    if (!st) {
+      const note = h('input', {type: 'text', maxlength: 300, placeholder: tx('simple.onto_note_hint'), 'aria-label': tx('simple.onto_note')});
+      box.replaceChildren(h('h2', {}, tx('simple.onto_first')), h('p', {class: 'sub'}, tx('simple.onto_why')),
+        h('div', {class: 'line'}, note, h('button', {type: 'button', class: 'main', onclick: () => build(note.value)}, tx('simple.onto_build'))));
+      return;
+    }
+    const sure = st.links.filter(l => l.checked), unsure = st.links.filter(l => !l.checked), fresh = tableCount() > st.tables.length;
+    const more = h('details', {ontoggle: () => more.open && graph(more.querySelector('.graph'))}, h('summary', {}, tx('simple.onto_see')), h('div', {class: 'graph'}),
+      st.links.length ? h('ul', {class: 'list'}, st.links.slice(0, 200).map(l => h('li', {}, h('span', {}, tx('simple.link', {a: l.from, b: l.to, x: l.child === l.parent ? l.child : l.child + ' = ' + l.parent})),
+        h('span', {class: 'sub'}, l.checked ? tx('simple.link_ok') + (l.overlap == null ? '' : ' · ' + tx('simple.match', {n: num(l.overlap)})) : tx('simple.link_maybe'))))) : null);
+    box.replaceChildren(h('div', {class: 'line'}, h('b', {}, tx('simple.onto')),
+      S.graphs.length > 1 ? select(tx('simple.onto'), S.graphs.map(g => [g.id, g.name]), S.graph, useGraph) : h('span', {}, (S.graphs[0] || {}).name || ''),
+      h('span', {class: 'sub'}, tx('simple.onto_sum', {n: st.tables.length, m: sure.length}) + (unsure.length ? tx('simple.onto_unsure', {n: unsure.length}) : '')),
+      h('button', {type: 'button', class: 'link', onclick: () => again.hidden = !again.hidden}, (editable() ? tx('simple.onto_more') : tx('simple.onto_new')))));
+    const note = h('input', {type: 'text', maxlength: 300, placeholder: tx('simple.onto_note_hint'), 'aria-label': tx('simple.onto_note')});
+    const again = h('div', {class: 'line'}, note, h('button', {type: 'button', class: 'main', onclick: () => build(note.value)}, (editable() ? tx('simple.onto_update') : tx('simple.onto_build'))));
+    again.hidden = !(fresh && editable());
+    if (!again.hidden) box.append(h('p', {class: 'sub'}, tx('simple.onto_changed')));
+    box.append(again, more);
+  }
+  async function graph(box) {
+    if (!box || box.dataset.done || typeof echarts === 'undefined') return;
+    box.dataset.done = '1';
+    const g = await call('/api/graph/' + encodeURIComponent(S.graph));
+    if (g.error || !box.isConnected) { box.hidden = true; return; }
+    const label = Object.fromEntries((S.state ? S.state.tables : []).map(t => [t.table.toLowerCase(), t.label]));
+    const name = n => label[((n.tables || [])[0] || '').toLowerCase()] || n.name || n.id, few = g.nodes.length <= 40;
+    const chart = echarts.init(box);
+    chart.setOption({tooltip: {formatter: x => echarts.format.encodeHTML(x.data.tip || '')}, series: [{type: 'graph', layout: 'force', roam: true, draggable: true,
+      force: {repulsion: few ? 420 : 140, edgeLength: few ? 130 : 60}, label: {show: few, position: 'right', color: '#1f2d3d', fontSize: 14}, symbolSize: few ? 26 : 12, itemStyle: {color: '#4A5FF3'},
+      emphasis: {label: {show: true}}, data: g.nodes.map(n => ({id: n.id, name: name(n), tip: name(n)})),
+      links: g.edges.map(e => ({source: e.s, target: e.t, tip: (e.child_key || '') + ' = ' + (e.parent_key || ''), lineStyle: e.usable ? {color: '#8b97b1', width: 2} : {color: '#d97706', type: 'dashed'}}))}]});
+  }
+  async function build(note) {
+    if (S.building) return;
+    const keep = editable() ? S.graph : '', box = $('s_onto'), line = h('p', {class: 'sub', role: 'status'}, tx('simple.onto_start')), bar = h('ul', {class: 'steps'});
+    S.building = true; S.busy++;
+    const body = {q: note.trim() || tx('simple.onto_ask'), source: S.id, name: keep ? '' : sourceName(S.sources.find(s => s.id === S.id)), ...(keep ? {base_graph: keep} : {})};
+    const job = await call('/api/build/jobs', body);
+    if (job.error) { S.building = false; say(job.error, true); drawOntology(); return; }
+    BC_JOB = job.job_id;
+    box.replaceChildren(h('h2', {}, tx('simple.onto_building')), line, bar, h('p', {}, h('button', {type: 'button', class: 'link', onclick: () => call('/api/build/jobs/' + job.job_id + '/cancel', {})}, tx('simple.onto_cancel'))));
+    let steps = 0;
+    try {
+      const done = await bcFollowJob(job.job_id, ev => {
+        if (ev.type === 'step') steps++;
+        line.textContent = ev.type === 'tick' ? tx('simple.onto_tick', {n: steps, s: Math.round(ev.elapsed)}) : tx('simple.onto_step', {n: steps});
+        // 构建过程的说明只有中文,英文界面只显示进度
+        if (ev.type === 'step' && I18N.lang === 'zh') { bar.append(h('li', {}, ev.info || ev.step)); while (bar.children.length > 4) bar.firstChild.remove(); }
+      });
+      S.building = false; BC_JOB = ''; $('s_out').replaceChildren();
+      await useGraph(done.graph_key);
+    } catch (e) {
+      S.building = false; BC_JOB = '';
+      await refresh(); say(String(e && e.message || e), true);
+    }
   }
   async function upload(files) {
     if (!files.length) return;
+    if (S.building) { say(tx('simple.build_busy'), true); return; }
     const form = new FormData();
     for (const f of files) form.append('files', f);
     say(tx('simple.uploading'));
@@ -80,7 +156,7 @@
     const bad = [...(d.tables || []).filter(t => t.error).map(t => t.table + '：' + t.error), ...(d.notes || []).map(n => n.note)];
     const good = (d.tables || []).filter(t => !t.error);
     if (d.error || !good.length) { say(d.error || bad.join('；') || tx('simple.no_table'), true); return; }
-    S.id = 'uploads'; saved.set('uploads'); S.pick = {}; S.last = null; $('s_q').value = ''; $('s_out').replaceChildren();
+    S.id = 'uploads'; S.graph = ''; saved.set('uploads'); S.pick = {}; S.last = null; $('s_q').value = ''; $('s_out').replaceChildren();
     await loadSources(); await refresh();
     if (bad.length) say(bad.join('；'), true);
   }
@@ -138,70 +214,100 @@
   // ── 提问和结果 ──
   const num = v => typeof v !== 'number' ? (v == null ? tx('simple.blank') : String(v))
     : v.toLocaleString(I18N.lang === 'en' ? 'en-US' : 'zh-CN', Math.abs(v) >= 1 || v === 0 ? {maximumFractionDigits: 2} : {maximumSignificantDigits: 3});
-  async function ask(body) {
-    const at = ++S.busy, out = $('s_out');
-    out.replaceChildren(h('div', {class: 'card sub'}, tx('simple.working')));
-    S.last = body;
-    const d = await call('/api/simple/ask', body);
-    if (at !== S.busy) return;
-    const card = d.state === 'answer' ? answer(d) : d.state === 'choose' ? choices(d, body) : h('div', {class: 'card'}, d.error || tx('simple.failed'));
-    out.replaceChildren(card);
-    if (d.state === 'answer') { S.pick = d.pick; drawPick(); draw(card, d); }
-    card.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  // 点选的内容写成一句话:显示在记录里,也让取数依据按同样的词找到对象
+  function phrase(p) {
+    const m = metric(p.metric), d = m && m.dims.find(x => x.id === p.by);
+    return [m ? m.name : '', p.scope, d ? byText(d.label) : '', ...(p.where || []).map(w => w.value), periodText(p.period), p.top ? (p.rank === 'asc' ? tx('simple.bottom', {n: p.top}) : tx('simple.top', {n: p.top})) : ''].filter(Boolean).join(' ');
   }
-  const retry = change => { const {text, unknown, choices: _c, ...pick} = S.pick; const next = {...pick, ...change}; ask(next); };
-
-  function answer(d) {
-    const m = metric(d.pick.metric) || {dims: [], scopes: []}, card = h('div', {class: 'card'}, h('h2', {}, d.title));
-    S.pick = d.pick;
-    if (d.empty) {
-      const last = d.range && d.range[1].slice(0, 7);
-      card.append(h('p', {}, d.range ? tx('simple.empty_range', {from: d.range[0], to: d.range[1]}) : tx('simple.empty')),
-        h('div', {class: 'chips'}, last && d.pick.period ? chip(tx('simple.see', {x: last}), () => retry({period: [last, last]}), true) : null,
-          d.pick.period ? chip(tx('simple.all_time'), () => retry({period: null})) : null));
-    } else if (d.columns.length === 1) {
-      card.append(h('div', {class: 'big'}, num(d.rows[0][0]), m.unit ? h('small', {}, m.unit) : null));
-    } else {
-      if (d.rows.length > 1) card.append(h('div', {class: 'chart'}));
-      card.append(h('div', {class: 'scroll'}, h('table', {}, h('thead', {}, h('tr', {}, d.columns.map((c, i) => h('th', {class: i ? 'n' : ''}, c)))),
-        h('tbody', {}, d.rows.map(r => h('tr', {}, r.map((v, i) => h('td', {class: i ? 'n' : ''}, i ? num(v) : v == null || v === '' ? tx('simple.blank') : String(v)))))))));
-      if (d.truncated) card.append(h('p', {class: 'sub'}, tx('simple.truncated', {n: d.rows.length})));
-    }
-    const how = [d.how, d.scope ? tx('simple.scope_used', {x: d.scope}) : '', d.range ? tx('simple.covers', {from: d.range[0], to: d.range[1]}) : '', d.note].filter(Boolean);
-    card.append(h('div', {class: 'how'}, h('b', {}, tx('simple.how')), ...how.map(x => h('div', {}, x))));
-    const next = [];
-    if (!d.empty) {
-      if (d.pick.by && !d.time) for (const x of m.dims.filter(x => x.id === 'time:month')) next.push(x);
-      const kinds = m.dims.filter(x => x.id !== d.pick.by && !x.id.startsWith('time:'));
-      if (!d.pick.by) next.push(...m.dims.filter(x => x.id === 'time:month'));
-      next.push(...kinds.filter(x => /^obj:[^:]+$/.test(x.id)).slice(0, 3), ...kinds.filter(x => x.id.startsWith('col:')).slice(0, 1));
-    }
-    if (next.length) card.append(h('h3', {}, tx('simple.next')), h('div', {class: 'chips'}, next.map(x => chip(byText(x.label), () => retry({by: x.id, rank: null, top: null})))));
-    card.append(h('details', {}, h('summary', {}, tx('simple.sql')), h('pre', {}, d.sql)));
-    if (d.columns.length > 1 && !d.empty) card.append(h('p', {style: 'margin-top:10px'}, h('button', {type: 'button', class: 'link', onclick: () => csv(d)}, tx('simple.csv'))));
+  // 与专业版的提问用同一个接口:带上所选本体,查询先过本体校验再执行
+  async function ask(body, skipped) {
+    if (S.abort) S.abort.abort();
+    const ac = S.abort = new AbortController(), out = $('s_out'), line = h('div', {class: 'card sub', role: 'status'}, tx('simple.working'));
+    out.replaceChildren(line);
+    S.last = body;
+    const q = body.text || phrase(body) || tx('simple.title');
+    let d = null;
+    try {
+      const r = await fetch('/api/chat/stream', {method: 'POST', cache: 'no-store', signal: ac.signal, headers: {'Content-Type': 'application/json', 'X-DataMind-Source': S.id},
+        body: JSON.stringify({q, graphs: [S.graph], history: [], cache_policy: 'bypass', nocache: 1, ...(body.text ? {} : {pick: body})})});
+      if (!r.ok) d = await r.json().catch(() => ({error: tx('simple.failed')}));
+      else for await (const ev of dqStreamEvents(r, ac.signal)) {
+        if (ev.type === 'status') line.textContent = I18N.lang === 'zh' ? ev.text : tx('simple.working');
+        else if (ev.type === 'done' || ev.type === 'error') d = ev;
+      }
+    } catch (_) { d = {error: tx('simple.offline')}; }
+    if (ac.signal.aborted) return;
+    d = d || {error: tx('simple.failed')};
+    const cards = (d.results || []).map(x => ({...x, columns: dqData(x).columns, rows: dqData(x).rows.map(row => dqData(x).columns.map(c => row[c]))}));
+    const list = cards.length ? cards.map((x, i) => answer(x, d, skipped, i === cards.length - 1)) : [d.clarify ? choices(d, body) : refused(d)];
+    out.replaceChildren(...list);
+    if (cards.length) { const p = (cards[0].explain || {}).pick; if (p) { S.pick = p; drawPick(); } cards.forEach((x, i) => chartIn(list[i], x)); }
+    out.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
+  const strip = p => { const {text, unknown, choices: _c, ...pick} = p; return pick; };
+  const retry = (change, skipped) => ask({...strip(S.pick), ...change}, skipped);
+  function refused(d) {
+    const card = h('div', {class: 'card'}, h('h2', {}, tx('simple.cannot')), h('p', {}, d.error || d.narrative || tx('simple.failed')));
     return card;
   }
-  function draw(card, d) {
+
+  function answer(x, d, skipped, last) {
+    const e = x.explain || {}, used = (d.metric_cards || []).filter(c => (x.contracts || []).includes(c.id)), p = e.pick || {};
+    const m = metric(p.metric) || metric((used[0] || {}).id), range = e.range || (m && m.range), blank = !x.rows.length || x.rows.every(r => r[r.length - 1] == null);
+    const head = c => m && c === m.name + '_' + m.unit ? m.name + (I18N.lang === 'en' ? ' (' + m.unit + ')' : '（' + m.unit + '）') : c;
+    x.heads = e.pick && x.columns.length === 2 ? [((x.chart || {}).x || x.columns[0]), head(x.columns[1])] : x.columns.map(head);
+    const card = h('div', {class: 'card'}, h('h2', {}, x.title));
+    if (blank) {
+      const end = range && range[1].slice(0, 7);
+      card.append(h('p', {}, range ? tx('simple.empty_range', {from: range[0], to: range[1]}) : tx('simple.empty')),
+        h('div', {class: 'chips'}, end && p.period ? chip(tx('simple.see', {x: end}), () => retry({period: [end, end]}), true) : null, p.period ? chip(tx('simple.all_time'), () => retry({period: null})) : null));
+    } else if (x.columns.length === 1 && x.rows.length === 1) {
+      card.append(h('div', {class: 'big'}, num(x.rows[0][0]), m && m.unit ? h('small', {}, m.unit) : null));
+    } else {
+      if (x.rows.length > 1 && x.columns.length === 2 && typeof x.rows[0][1] === 'number') card.append(h('div', {class: 'chart'}));
+      const n = x.columns.map((_, i) => x.rows.some(r => typeof r[i] === 'number'));
+      card.append(h('div', {class: 'scroll'}, h('table', {}, h('thead', {}, h('tr', {}, x.heads.map((c, i) => h('th', {class: n[i] ? 'n' : ''}, c)))),
+        h('tbody', {}, x.rows.slice(0, 500).map(r => h('tr', {}, r.map((v, i) => h('td', {class: n[i] ? 'n' : ''}, n[i] ? num(v) : v == null || v === '' ? tx('simple.blank') : String(v)))))))));
+      if (x.rows.length > 500 || (x.data || {}).truncated) card.append(h('p', {class: 'sub'}, tx('simple.truncated', {n: Math.min(500, x.rows.length)})));
+    }
+    // 依据:指标口径、用到的对象,以及是否通过本体校验
+    const label = Object.fromEntries(S.state.tables.map(t => [t.table.toLowerCase(), t.label])), tables = ((d.anchor || {}).used || []).map(t => label[t.toLowerCase()] || t);
+    const how = [skipped && skipped.length ? tx('simple.skipped', {x: skipped.join(' ')}) : '', e.how || (m ? m.how : ''), ...(e.how || m ? [] : used.map(c => c.caliber)), e.scope || x.scope ? tx('simple.scope_used', {x: e.scope || x.scope}) : '', range ? tx('simple.covers', {from: range[0], to: range[1]}) : '',
+      tables.length ? tx('simple.used', {x: tables.join(', ')}) : '', (d.steps || []).some(s => s.step === 'ontology_gate' && s.ok) ? tx('simple.gate_ok') : '',
+      !(x.contracts || []).length && !e.pick ? tx('simple.model_note') : ''].filter(Boolean);
+    card.append(h('div', {class: 'how'}, h('b', {}, tx('simple.how')), ...how.map(t => h('div', {}, t))));
+    if (last && d.narrative && (!e.pick || (d.data_coverage || []).length || (d.evidence_issues || []).length)) card.append(h('p', {class: 'said'}, d.narrative));
+    const next = [];
+    if (m && last && !blank) {
+      const kinds = m.dims.filter(k => k.id !== p.by && !k.id.startsWith('time:'));
+      if (!/^time:/.test(p.by || '')) next.push(...m.dims.filter(k => k.id === 'time:month'));
+      next.push(...kinds.filter(k => /^obj:[^:]+$/.test(k.id)).slice(0, 3), ...kinds.filter(k => k.id.startsWith('col:')).slice(0, 1));
+    }
+    if (next.length) card.append(h('h3', {}, tx('simple.next')), h('div', {class: 'chips'}, next.map(k => chip(byText(k.label), () => ask({...strip(p), metric: m.id, scope: p.scope || null, by: k.id, rank: null, top: null})))));
+    card.append(h('details', {}, h('summary', {}, tx('simple.sql')), h('pre', {}, x.sql)));
+    if (x.columns.length > 1 && !blank) card.append(h('p', {style: 'margin-top:10px'}, h('button', {type: 'button', class: 'link', onclick: () => csv(x)}, tx('simple.csv'))));
+    return card;
+  }
+  function chartIn(card, d) {
     const box = card.querySelector('.chart');
     if (!box || typeof echarts === 'undefined') return;
-    const rows = d.time ? d.rows : d.rows.slice(0, 20), cats = rows.map(r => r[0] == null || r[0] === '' ? tx('simple.blank') : String(r[0])), flat = !d.time;
-    const chart = echarts.init(box), cat = {type: 'category', data: cats, inverse: flat, axisLabel: flat ? {width: 150, overflow: 'truncate'} : {}}, val = {type: 'value', scale: false};
+    const time = d.explain ? d.explain.time : /^\d{4}(-|$)/.test(String(d.rows[0][0])), rows = time ? d.rows : d.rows.slice(0, 20), cats = rows.map(r => r[0] == null || r[0] === '' ? tx('simple.blank') : String(r[0])), flat = !time;
     if (flat) box.style.height = Math.max(180, rows.length * 30 + 60) + 'px';
+    const chart = echarts.init(box), cat = {type: 'category', data: cats, inverse: flat, axisLabel: flat ? {width: 150, overflow: 'truncate'} : {}}, val = {type: 'value', scale: false};
     chart.setOption({color: ['#4A5FF3'], tooltip: {trigger: 'axis', valueFormatter: num}, grid: {left: 12, right: 52, top: 16, bottom: 12, containLabel: true},
-      xAxis: flat ? val : cat, yAxis: flat ? cat : val, series: [{type: d.time && rows.length > 12 && !d.pick.rank ? 'line' : 'bar', name: d.columns[1], data: rows.map(r => r[1]), barMaxWidth: 36}]});
-    chart.resize();
+      xAxis: flat ? val : cat, yAxis: flat ? cat : val, series: [{type: time && rows.length > 12 ? 'line' : 'bar', name: d.heads[1], data: rows.map(r => r[1]), barMaxWidth: 36}]});
     addEventListener('resize', () => box.isConnected && chart.resize());
   }
   function csv(d) {
     // 以 = + - @ 开头的文字在表格软件里会被当成公式执行,前面加一个单引号
     const cell = v => { let s = v == null ? '' : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const url = URL.createObjectURL(new Blob(['\ufeff' + [d.columns, ...d.rows].map(r => r.map(cell).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + [d.heads, ...d.rows].map(r => r.map(cell).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}));
     const a = h('a', {href: url, download: d.title.replace(/[\\/:*?"<>|]/g, '_') + '.csv'});
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function choices(d, body) {
-    const p = d.pick, m = metric(p.metric), card = h('div', {class: 'card'}), known = [];
+    const why = d.clarify.why, p = d.clarify.pick, m = metric(p.metric), card = h('div', {class: 'card'}), known = [];
     S.pick = p;
     if (m) known.push(m.name);
     const dim = (m ? [m] : metrics()).flatMap(x => x.dims).find(x => x.id === p.by);
@@ -209,57 +315,40 @@
     if (p.period) known.push(periodText(p.period));
     if (p.top) known.push(p.rank === 'asc' ? tx('simple.bottom', {n: p.top}) : tx('simple.top', {n: p.top}));
     const unknown = p.unknown || [];
-    card.append(h('h2', {}, tx('simple.ask_' + (['scope', 'period', 'by', 'words'].includes(d.why) ? d.why : 'metric'))));
+    const range = why === 'range' ? d.clarify.range : null, end = range && range[1].slice(0, 7);
+    card.append(h('h2', {}, tx('simple.ask_' + (range ? 'period' : ['scope', 'period', 'by', 'words'].includes(why) ? why : 'metric'))));
     if (known.length) card.append(h('p', {class: 'sub'}, tx('simple.understood', {x: known.join(' · ')})));
     if (unknown.length) card.append(h('p', {class: 'sub'}, tx('simple.not_found', {x: unknown.map(w => '“' + w + '”').join(' ')})));
     const chips = [];
-    if (d.why === 'scope') for (const s of d.scopes) chips.push(chip(s, () => retry({scope: s}), true));
-    else if (d.why === 'metric') {
+    if (range) {
+      card.append(h('p', {}, tx('simple.empty_range', {from: range[0], to: range[1]})));
+      chips.push(chip(tx('simple.see', {x: end}), () => retry({period: [end, end]}), true), chip(tx('simple.all_time'), () => retry({period: null}), true));
+    } else if (why === 'scope') for (const s of d.clarify.scopes || (m ? m.scopes.map(x => x.name) : [])) chips.push(chip(s, () => retry({scope: s}, unknown), true));
+    else if (why === 'metric') {
       const pool = (p.choices || []).length ? p.choices.map(metric).filter(Boolean) : p.by ? listed().filter(x => !x.count && x.dims.some(k => k.id === p.by)) : listed();
-      for (const x of pool.slice(0, 14)) chips.push(chip(x.name, () => retry({metric: x.id}), true));
-    } else if (d.why === 'period') chips.push(chip(tx('simple.all_time'), () => retry({period: null}), true));
+      for (const x of pool.slice(0, 14)) chips.push(chip(x.name, () => retry({metric: x.id}, unknown), true));
+    } else if (why === 'period') chips.push(chip(tx('simple.all_time'), () => retry({period: null}, unknown), true));
     else if (m) {
-      for (const x of m.dims.filter(x => x.id !== p.by).slice(0, 14)) chips.push(chip(byText(x.label), () => retry({by: x.id}), true));
-      if (unknown.length) chips.push(chip(tx('simple.ignore', {x: unknown.join(' ')}), () => retry({})));
+      for (const x of m.dims.filter(x => x.id !== p.by).slice(0, 14)) chips.push(chip(byText(x.label), () => retry({by: x.id}, unknown), true));
+      if (unknown.length) chips.push(chip(tx('simple.ignore', {x: unknown.join(' ')}), () => retry({}, unknown)));
     }
     card.append(h('div', {class: 'chips'}, chips));
-    if (S.state.has_model && body.text) card.append(h('p', {style: 'margin-top:14px'}, h('button', {type: 'button', class: 'main', onclick: () => model(body.text)}, tx('simple.model'))));
-    if (S.state.editable) card.append(h('p', {class: 'sub', style: 'margin-top:12px'}, tx('simple.missing') + ' ', h('button', {type: 'button', class: 'link', onclick: () => { $('s_mine').scrollIntoView({behavior: 'smooth'}); }}, tx('simple.add'))));
+    if (editable()) card.append(h('p', {class: 'sub', style: 'margin-top:12px'}, tx('simple.missing') + ' ', h('button', {type: 'button', class: 'link', onclick: () => $('s_mine').scrollIntoView({behavior: 'smooth'})}, tx('simple.add'))));
     return card;
   }
-  async function model(text) {
-    const at = ++S.busy, out = $('s_out');
-    out.replaceChildren(h('div', {class: 'card sub'}, tx('simple.model_working')));
-    const d = await call('/api/chat', {q: text, graphs: [S.state.graph]});
-    if (at !== S.busy) return;
-    const card = h('div', {class: 'card'}, h('h2', {}, text), h('p', {}, d.error || d.narrative || d.summary || tx('simple.failed')));
-    for (const r of d.results || []) {
-      const cols = (r.data || {}).columns || [], rows = (r.data || {}).rows || [];
-      card.append(h('h3', {}, r.title || ''), h('div', {class: 'scroll'}, h('table', {}, h('thead', {}, h('tr', {}, cols.map(c => h('th', {}, c)))),
-        h('tbody', {}, rows.slice(0, 200).map(row => h('tr', {}, cols.map(c => h('td', {}, num(row[c])))))))),
-        h('details', {}, h('summary', {}, tx('simple.sql')), h('pre', {}, r.sql || '')));
-    }
-    card.append(h('p', {class: 'sub'}, tx('simple.model_note')));
-    out.replaceChildren(card);
-  }
-
   // ── 自己的数据 ──
   function drawMine() {
     const box = $('s_mine'), st = S.state;
-    box.hidden = !(st && st.editable);
+    box.hidden = !(st && editable());
     if (box.hidden) return;
-    const f = st.found, own = metrics().filter(m => !m.count);
+    const f = st, own = metrics().filter(m => !m.count);
     box.replaceChildren(h('h2', {}, own.length ? tx('simple.own_title') : tx('simple.own_first')),
       own.length ? h('ul', {class: 'list'}, own.map(m => h('li', {}, h('span', {}, h('b', {}, m.name), ' ', h('span', {class: 'sub'}, m.how)),
         m.own ? h('button', {type: 'button', class: 'link', 'aria-label': tx('simple.remove') + ' ' + m.name, onclick: () => remove(m)}, tx('simple.remove')) : null))) : h('p', {class: 'sub'}, tx('simple.own_hint')),
-      h('h3', {}, tx('simple.add')), f.numbers.length ? form(f.numbers) : h('p', {class: 'sub'}, tx('simple.no_numbers')),
-      h('details', {}, h('summary', {}, tx('simple.found', {n: f.tables.length, m: f.links.length})),
-        h('ul', {class: 'list'}, f.tables.map(t => h('li', {}, h('span', {}, t.label), h('span', {class: 'sub'}, tx('simple.rows', {n: num(t.rows)})))),
-          f.links.map(l => h('li', {}, h('span', {}, tx('simple.link', {a: l.from, b: l.to, x: l.child === l.parent ? l.child : l.child + ' = ' + l.parent})),
-            h('span', {class: 'sub'}, l.overlap == null ? '' : tx('simple.match', {n: num(l.overlap)})))))));
+      h('h3', {}, tx('simple.add')), f.numbers.length ? form(f.numbers) : h('p', {class: 'sub'}, tx('simple.no_numbers')));
   }
   async function remove(m) {
-    const d = await call('/api/simple/metric/delete', {id: m.id});
+    const d = await call('/api/metric/status', {graph: S.graph, metric: m.id, status: 'deprecated', reason: tx('simple.removed_reason')});
     if (d.error) { say(d.error, true); return; }
     S.pick = {}; $('s_out').replaceChildren(); await refresh();
   }
@@ -284,7 +373,7 @@
     async function save(e) {
       e.preventDefault();
       if (v.only && !v.values.length) { say(tx('simple.f_need_part'), true); return; }
-      const d = await call('/api/simple/metric', {name: name.value, unit: unit.value, table: v.table, col: v.col, agg: v.agg, time: v.time || null, only: v.only ? {col: v.only, values: v.values} : null});
+      const d = await call('/api/metric/define', {graph: S.graph, lang: I18N.lang, name: name.value, unit: unit.value, table: v.table, col: v.col, agg: v.agg, time: v.time || null, only: v.only ? {col: v.only, values: v.values} : null});
       if (d.error) { say(d.error, true); $('s_msg').scrollIntoView({block: 'nearest'}); return; }
       await refresh(); S.pick = {metric: d.id}; drawPick();
       const m = metric(d.id);
@@ -297,6 +386,6 @@
   $('s_form').addEventListener('submit', e => { e.preventDefault(); const q = $('s_q').value.trim(); if (q) ask({text: q}); });
   $('s_file').addEventListener('change', e => upload(e.target.files));
   for (const n of ['dragover', 'dragleave', 'drop']) addEventListener(n, e => { if (n !== 'dragleave') e.preventDefault(); document.body.classList.toggle('drop', n === 'dragover'); if (n === 'drop' && e.dataTransfer) upload(e.dataTransfer.files); });
-  addEventListener('datamind:langchange', async () => { drawSources(); await refresh(); if (S.last && $('s_out').children.length) ask(S.last); });
+  addEventListener('datamind:langchange', async () => { drawSources(); if (S.building) return; await refresh(); if (S.last && S.state && $('s_out').children.length) ask(S.last); });
   (async () => { await loadSources(); if (S.sources.length) await refresh(); else say(tx('simple.none')); })();
 })();

@@ -18,6 +18,7 @@
   <label class="upload"><input type="file" id="s_file" multiple accept=".xlsx,.xlsm,.csv,.tsv"><span data-i18n="simple.upload">上传 Excel 或 CSV</span></label>
  </section>
  <p id="s_msg" class="msg" role="status" hidden></p>
+ <section id="s_onto" class="card" hidden></section>
  <section class="ask" id="s_ask" hidden>
   <h1 data-i18n="simple.title">想知道什么？</h1>
   <form id="s_form"><input id="s_q" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="simple.placeholder" placeholder="直接输入，或点下面的例子" data-i18n-aria-label="simple.title" aria-label="想知道什么？"><button type="submit" data-i18n="simple.go">提问</button></form>
@@ -30,5 +31,8 @@
 <script src="/assets/modules/i18n.js?v=9"></script>
 <script>I18N.apply()</script>
 <script src="/vendor/echarts.min.js"></script>
+<script src="/assets/modules/qa-result.js?v=2"></script>
+<script src="/assets/modules/qa-stream.js?v=4"></script>
+<script src="/assets/modules/build-stream.js?v=8"></script>
 <script src="/assets/modules/simple.js?v=1"></script>
 </body></html>

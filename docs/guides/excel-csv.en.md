@@ -16,9 +16,15 @@ docker run -d --pull always --name datamind -p 127.0.0.1:8092:8092 \
 
 Open the simple version at http://127.0.0.1:8092/simple?lang=en. Your file goes only to the server you just started and is stored in the `datamind-workdir` volume.
 
-## 2. Upload, then choose what to calculate
+## 2. Upload and build the ontology
 
-Click **Upload Excel or CSV** and choose `shop.xlsx`, or drop the file on the page. The page then shows **First, add a number to calculate**. Choose:
+Click **Upload Excel or CSV** and choose `shop.xlsx`, or drop the file on the page. Then click **Build ontology**. DataMind works out what each table stands for and which columns connect them, and checks this against the data.
+
+Click **View objects and connections** to see the graph and the two checked connections: `orders` to `customers` through `customer_id`, and `orders` to `products` through `product_id`. Later answers only use checked connections.
+
+## 3. Choose what to calculate
+
+Under **First, add a number to calculate**, choose:
 
 - In `orders`, take `amount` and add it up
 - Date column: `order_date`
@@ -38,19 +44,18 @@ Click **Save and show** to see sales by month:
 
 To recheck a figure in Excel, filter the `orders` sheet to `status` = `paid` and `order_date` in January 2026. The `amount` column adds up to 82,874.
 
-## 3. Ask
+## 4. Ask
 
-Type `Top 5 customers by Sales`, or choose from the lists. Every answer says how it was calculated and which dates the data covers. You can view the SQL and download the table as CSV.
+Type `Top 5 customers by Sales`, or choose from the lists. Every answer says how it was calculated, which dates the data covers and which tables it used. You can view the SQL and download the table as CSV.
 
 ![An answer in the simple version: a bar chart and table of sales by customer, with the calculation below](../img/en-simple-mode.png)
 
 - If a word is not in your data, the page says which one and lists what you can choose.
-- Click **Found 3 tables and 2 connections** at the bottom to see which column connects `orders` to `customers` and `products`. Connections are inferred from the values and verified.
-- When you upload the file again, numbers that still work are kept and the others are listed by name.
+- When you upload the file again, the ontology and your numbers are kept. Numbers that no longer work, for example because a column was renamed, are listed by name. If there are new tables, click **Update** to add them to the ontology.
 
 ## The same steps in the full version
 
-**Full version** at the top right opens the complete workbench, with the ontology graph, relationship review, composite metrics and data governance. Numbers you add in the simple version are listed there too. To do everything in the full version, follow the steps below. Its Build ontology page is still in Chinese, so the labels are given with a translation.
+**Full version** at the top right opens the complete workbench, with the ontology graph, relationship review, composite metrics and data governance. Both versions use the same data, ontology and metrics, so work done in one shows up in the other. To do everything in the full version, follow the steps below. Its Build ontology page is still in Chinese, so the labels are given with a translation.
 
 ### Upload
 

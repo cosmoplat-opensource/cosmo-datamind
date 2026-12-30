@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""简易版(DR-249):把登记的指标和可用的分组变成可以点选的选项,把一句话对应到这些选项,再按选择编译 SQL。
+"""指标选项(DR-249):把本体登记的指标和可用的分组变成可以点选的选项,把一句话对应到这些选项,再按选择编译 SQL。
 
 - 选项全部来自本体、登记的指标和数据本身,这里不认识任何具体的表名、指标名或业务词。
 - 不调用模型。一句话里有对不上的词,或者缺了要统计的数,就返回可以点选的内容,不猜、不丢掉条件。
-- 计算仍由 ``metric_contract.compile_sql`` 编译,和专业版用同一份口径。
+- 分组只用本体里已验证的关系,计算由 ``metric_contract.compile_sql`` 编译。本模块不执行查询,
+  编译结果交给问数流程,同样要过本体校验、数据质量规则和取数依据记录。专业版与简易版共用。
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ MAX_GROUPS = 50            # 取值更多的列不当作分组
 MAX_SPLIT = 12             # 登记指标时,取值不超过这么多的列才提供“只算其中一部分”
 ROW_LIMIT = 1000
 CACHE_SIZE = 4000
-PREFIX = "simple."
+PREFIX = "custom."
 _KEY = re.compile(r"(?:^|_)(?:id|code|no|key|sn|uuid)$|(?:[a-z])Id$|(?:编号|编码|代码|序号|单号|号)$", re.I)
 _DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2}(?:[ T].*)?)?\Z")
 _NOTE = re.compile(r"\s*[（(][^（）()]*[）)]$")          # 字段说明末尾括号里的取值列表,不放进叫法
@@ -208,7 +209,8 @@ def contracts(db, ir, names):
     """可以统计的数:登记的指标在前,各表的数量在后。来源列已不存在的不列出。"""
     with closing(ro_connect(db)) as con:
         tables = {r[0].lower() for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
-        pairs = [(raw, c) for raw, c in metric_contract.registered(ir) if not metric_contract.schema_missing(db, c, connection=con)]
+        pairs = [(raw, c) for raw, c in metric_contract.registered(ir)
+                 if not metric_contract.suspension(raw) and not metric_contract.schema_missing(db, c, connection=con)]
         for raw in _counts(con, db, ir, names):
             if raw["table"].lower() in tables:
                 pairs.append((raw, metric_contract.normalize(raw)))
@@ -420,10 +422,8 @@ class Refused(ValueError):
 
 
 def _next(period):
-    """期间之后的第一个值,与起点同样写法:2026 → 2027,2026-12 → 2027-01。"""
-    if len(period) == 4:
-        return str(int(period) + 1)
-    y, m = map(int, period.split("-"))
+    """期间之后的第一个月:2026 → 2027-01,2026-12 → 2027-01。只写年份时 DATE 类型的列会按数字比较,所以总是写到月。"""
+    y, m = map(int, period.split("-")) if "-" in period else (int(period), 12)
     return f"{y + m // 12}-{m % 12 + 1:02d}"
 
 
@@ -449,7 +449,7 @@ def _where(db, contract, names, keys, asked):
 
 
 def query(db, ir, pick, english=False):
-    """按选择编译一条 SQL。返回 {"sql","contract","how","columns","span","by","title"}。"""
+    """按选择编译一条 SQL。返回 {"analysis": 问数计划中的一项, "needs_scope","scopes","pick","contract"}。"""
     def say(zh, en):
         return en if english else zh
     names, keys = Names(ir, english), _keys(ir)
@@ -475,8 +475,8 @@ def query(db, ir, pick, english=False):
             raise Refused(say("起止时间写反了或格式不对，请重新选择。", "The dates are reversed or not valid. Please choose again."))
         if not time_col:
             raise Refused(say(f"“{contract['name']}”没有对应的日期列，不能限定时间。", f"“{contract['name']}” has no date column, so it cannot be limited by date."))
-        filters = [*filters, {"col": time_col, "op": ">=", "value": span[0]}, {"col": time_col, "op": "<", "value": _next(span[1])}]
-    ready = metric_contract.normalize({**raw, "filters": filters}, ir)
+        filters = [*filters, {"col": time_col, "op": ">=", "value": span[0] if len(span[0]) > 4 else span[0] + "-01"}, {"col": time_col, "op": "<", "value": _next(span[1])}]
+    ready = metric_contract.normalize({**contract, "filters": filters})      # 组合指标的输入已经解析好,条件对各项输入同样生效
     by, grain, dims, limit, label = pick.get("by") or "", None, [], pick.get("top"), ""
     rank = {"asc": "asc", "desc": "desc"}.get(str(pick.get("rank")))
     if pick.get("rank") and not rank or limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= ROW_LIMIT):
@@ -504,7 +504,7 @@ def query(db, ir, pick, english=False):
     elif dims and not rank:
         rank = "desc"                                    # 分类默认从大到小,时间默认按先后
     try:
-        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit)
+        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit, units=True, period=label if grain else "期间")
     except ValueError as exc:
         raise Refused(say("这样选不能计算，请换一种。", "That choice cannot be calculated. Please try another.")) from exc
     period = "" if not span else span[0] if span[0] == span[1] else say("至", " to ").join(span)
@@ -513,11 +513,15 @@ def query(db, ir, pick, english=False):
     title += [str(w["value"]) for w in where] + ([period] if period else [])
     if limit:
         title.append(say(f"{'后' if rank == 'asc' else '前'} {limit} 个", f"{'bottom' if rank == 'asc' else 'top'} {limit}"))
-    unit = contract.get("unit") or ""
-    name = contract["name"] + (f" ({unit})" if unit and english else f"（{unit}）" if unit else "")
-    return {"sql": sql, "table": contract["table"], "how": explain(shown, names), "columns": ([label] if label else []) + [name],
-            "time": bool(grain), "range": covered, "title": " · ".join(title), "scope": (chosen or {}).get("name") or "",
-            "scopes": [s["name"] for s in scopes], "needs_scope": bool(scopes) and not chosen, "metric": contract["name"]}
+    column = metric_contract.labelled(contract["name"], contract.get("unit"))
+    scope = (chosen or {}).get("name") or ""
+    picked = {"metric": contract["id"], "by": by or None, "period": span, "rank": rank if limit or pick.get("rank") else None, "top": limit,
+              "where": [{"col": w["col"], "value": w["value"]} for w in where], "scope": scope or None}
+    return {"needs_scope": bool(scopes) and not chosen, "scopes": [s["name"] for s in scopes], "pick": picked, "contract": raw,
+            "analysis": {"title": " · ".join(title), "sql": sql, "measures": {contract["name"]: column}, "scope": scope,
+                         "contracts": [] if contract["id"].startswith("count:") else [contract["id"]],
+                         "chart": {"type": "line" if grain and not rank else "bar", "x": label, "y": [column]} if label else {},
+                         "explain": {"how": explain(shown, names), "range": covered, "scope": scope, "time": bool(grain), "pick": picked}}}
 
 
 # ── 自己的表格:看懂了什么、可以统计什么 ─────────────────────────────
@@ -558,7 +562,10 @@ def definition(db, ir, body, english=False):
     if not 2 <= len(name) <= 40:
         raise Refused(say("请给它起个 2 到 40 个字的名字。", "Please give it a name of 2 to 40 characters."))
     if any(question_text.squeeze(name).casefold() == question_text.squeeze(w).casefold()
-           for _raw, c in contracts(db, ir, names) for w in [c["name"], *(c.get("synonyms") or [])]):
+           for m in [*(c for _raw, c in contracts(db, ir, names)),
+                     *(m for layer in (ir.get("metric_layers") or {}).values() for m in layer or [] if isinstance(m, dict)
+                       and not (metric_contract.suspension(m) and str(m.get("id") or "").startswith(PREFIX)))]
+           for w in [m.get("name") or "", *(m.get("synonyms") or [])]):
         raise Refused(say(f"已经有叫“{name}”的数了，请换个名字。", f"There is already a number called “{name}”. Please use another name."))
     table = next((t for _k, _o, t in names.objects.values() if t == body.get("table")), None)
     if not table or body.get("agg") not in AGGS:
@@ -582,7 +589,7 @@ def definition(db, ir, body, english=False):
             **({"time": {"col": body["time"], "grain": "month"}} if body.get("time") else {})}
     digest = hashlib.sha256(json.dumps([name, rule], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
     metric = {"id": PREFIX + digest, "name": name, "layer": "atomic", "status": "candidate", "unit": str(body.get("unit") or "").strip()[:20],
-              **rule, "provenance": [{"source": "simple_mode", "note": "在简易版里点选登记"}]}
+              **rule, "provenance": [{"kind": "user", "source": "metric_define", "note": "在页面上点选登记"}]}
     try:
         metric_contract.normalize(metric, ir)
     except ValueError as exc:

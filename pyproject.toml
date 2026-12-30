@@ -87,7 +87,7 @@ module = [
     "database_scope", "relation_triage", "key_links", "code_contracts", "compat_check", "content_quality",
     "upload_excel", "definition_eval", "hallucination_eval", "intent_check", "observability", "qa_health", "action_objects", "source_query", "ontology_grounding",
     "openai_runtime", "skill_registry", "action_ontology", "mcp_transport", "mcp_action_server", "metric_pipeline",
-    "srv_actions", "srv_engine", "bp_actions", "bp_engine", "bp_metrics", "bp_semantic", "bp_qa_health", "bp_simple", "simple_mode", "bp_decision", "ontology_decision", "wsgi",
+    "srv_actions", "srv_engine", "bp_actions", "bp_engine", "bp_metrics", "bp_semantic", "bp_qa_health", "metric_options", "bp_decision", "ontology_decision", "wsgi",
     "ath_adapter.provider", "cq_check", "data_catalog", "drift_check", "metric_mining", "module_split",
     "translate_cn", "llm_json", "rule_engine", "concept_profile", "osi_import", "usage_stat",
     "agent_studio", "bp_agents", "doc_chunks", "mcp_build_server", "runtime_settings", "bp_governance", "qa_submit_checks",

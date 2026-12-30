@@ -109,7 +109,7 @@ To keep what you build when the container is recreated, use the repository's [do
 
 `DATAMIND_SAMPLE_LANG=en` loads the English version of the sample database, with the same rows and figures (from 1.2.1; earlier versions ignore it and show the Chinese sample). It does not affect your own database.
 
-New here? Start with the simple version at http://127.0.0.1:8092/simple?lang=en (from 1.2.8): choose the sample data or upload an Excel file, ask by typing or choosing from lists, and see the result and how it was calculated.
+New here? Start with the simple version at http://127.0.0.1:8092/simple?lang=en (from 1.2.8): choose the sample data or upload an Excel file, build the ontology with one click, ask by typing or choosing from lists, and see the result and how it was calculated.
 
 The full workbench is at http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page. To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
 

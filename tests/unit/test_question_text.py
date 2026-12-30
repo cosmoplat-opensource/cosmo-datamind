@@ -68,10 +68,15 @@ def test_the_figures_match_the_chinese_question(ask):
 
 @pytest.mark.parametrize("question", [
     "Sales by product line excluding returns", "Sales not from Automotive by product line", "sales over 1000 by customer",
-    "last month sales", "Actual gross margin by shipping month, all orders", "sales in 2025 except East China", "sales by weekday", "How many records are in the customer table since 2025?"])
+    "Actual gross margin by shipping month, all orders", "sales in 2025 except East China", "sales by weekday", "How many records are in the customer table since 2025?"])
 def test_conditions_the_templates_cannot_apply_are_refused_in_english(ask, question):
     plan, _results = ask(question)
     assert not plan["analyses"] and plan["unavailable"].startswith("The built-in queries do not cover")
+
+
+def test_a_period_outside_the_data_says_what_the_data_covers(ask):
+    plan, _results = ask("last month sales")
+    assert not plan["analyses"] and plan["unavailable"].startswith("The data does not cover") and "2026-06-30" in plan["unavailable"]
 
 
 def test_reversed_periods_are_refused(ask):
