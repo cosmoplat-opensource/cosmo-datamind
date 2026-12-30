@@ -11,7 +11,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Quick Start**](QUICKSTART.en.md) · [**Your Own Database**](docs/guides/own-database.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Quick Start**](QUICKSTART.en.md) · [**Your Own Database**](docs/guides/own-database.en.md) · [**Excel Files**](docs/guides/excel-csv.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
 
 </div>
 
@@ -28,7 +28,7 @@ It comes as a web app, a Docker image, and an MCP server for agents such as Clau
 **Model**
 
 - Browse the data catalog and infer relationships between objects from the schema and the values in it; each relationship carries the evidence that verified it, and people review candidates, names and definitions
-- Connect SQLite, MySQL, Doris or PostgreSQL, or upload CSV and Excel files. External databases are sampled to a local copy in a read-only session; the source is never written to
+- Connect SQLite, MySQL, Doris or PostgreSQL, or upload [CSV and Excel files](docs/guides/excel-csv.en.md). External databases are sampled to a local copy in a read-only session; the source is never written to
 - Business documents and industry standards can inform the model; export RDF and JSON-LD, and query the graph with SPARQL
 
 **Ask**

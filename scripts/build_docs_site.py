@@ -53,6 +53,8 @@ PAGES = {
     "docs/guides/mcp-claude-code.en.md": "docs/guides/mcp-claude-code.en.md",
     "docs/guides/own-database.md": "docs/guides/own-database.md",
     "docs/guides/own-database.en.md": "docs/guides/own-database.en.md",
+    "docs/guides/excel-csv.md": "docs/guides/excel-csv.md",
+    "docs/guides/excel-csv.en.md": "docs/guides/excel-csv.en.md",
     "docs/guides/postgres.md": "docs/guides/postgres.md",
     "docs/guides/postgres.en.md": "docs/guides/postgres.en.md",
     "docs/guides/result-actions.md": "docs/guides/result-actions.md",

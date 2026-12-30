@@ -114,6 +114,7 @@ Press Ctrl+C to stop the server. The database and the ontology are in the tempor
 ## Next
 
 - [Connect your own database](docs/guides/own-database.en.md)
+- [Ask questions about Excel or CSV files](docs/guides/excel-csv.en.md)
 - [PostgreSQL from start to finish](docs/guides/postgres.en.md)
 - [Use DataMind from your MCP client](docs/guides/mcp-clients.en.md)
 - Stuck? [Tell us where](https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml)

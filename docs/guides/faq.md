@@ -16,7 +16,7 @@
 ## 数据
 
 **能接哪些数据库？**
-SQLite（默认，示例库就是 SQLite）、MySQL 和 Doris、PostgreSQL；装好 JDK 和 Hive JDBC 驱动后也能连 Hive 和 Spark Thrift Server，见[安装部署](../../INSTALL.md)。CSV、TSV 和 Excel 文件可以在界面上传，解析成表后使用。
+SQLite（默认，示例库就是 SQLite）、MySQL 和 Doris、PostgreSQL；装好 JDK 和 Hive JDBC 驱动后也能连 Hive 和 Spark Thrift Server，见[安装部署](../../INSTALL.md)。CSV、TSV 和 Excel 文件可以在界面上传，解析成表后使用（Excel 从 1.2.8 起），见[用 Excel 或 CSV 表格提问](excel-csv.md)。
 
 **外部库的问数结果是全量数据吗？**
 不一定。MySQL、Doris 和 PostgreSQL 要先只读抽样到本地，构建和问数都在这份本地数据上进行：不超过 5 万行的表全部取回，更大的表只取最新 2 万行。用到没有取全的表时，答案开头会注明「基于部分数据」以及本地和源库的大致行数，这时的合计、计数和排名不代表全量。表之间的关系也在这份本地数据上验证：涉及没有取全的表时，除源库声明了外键的以外，关系只作为候选，需要人工在源库核对后确认。旧版本生成的抽样库请重新抽样，并重新构建本体。

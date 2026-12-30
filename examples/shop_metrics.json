@@ -1,0 +1,12 @@
+[
+  {
+    "id": "shop.sales",
+    "name": "Sales",
+    "synonyms": ["销售额"],
+    "desc": "Amount of paid orders, by order date.",
+    "table": "shop_orders",
+    "measure": {"col": "amount", "agg": "sum"},
+    "filters": [{"col": "status", "op": "=", "value": "paid"}],
+    "time": {"col": "order_date", "grain": "month"}
+  }
+]
