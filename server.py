@@ -4600,25 +4600,7 @@ def fallback_plan(question, ir=None, focus_tables=None):
     return {"analyses": p, "note": note, "unavailable": ""}
 
 
-_PERIOD_TEXT = r"(\d{4})\s*(?:年|-)\s*(1[0-2]|0?[1-9])(?:月)?"
-
-
-def _period_span(text, years=False):
-    """问题里写明的年月或年月区间 → (('2026-04', '2026-05'), 去掉后的文字)。
-    years=True 时也认整年(「2025年」「2024年至2025年」→ ('2025', '2025'))。
-    没写返回 (None, 原文);起点晚于终点返回 (False, 去掉后的文字)。"""
-    hit = re.search(_PERIOD_TEXT + r"(?:(?:至|到|~|～)" + _PERIOD_TEXT + r")?", text)
-    if not hit and years:
-        whole = re.search(r"(\d{4})\s*年(?:度)?(?:(?:至|到|~|～)(\d{4})\s*年(?:度)?)?", text)
-        if not whole:
-            return None, text
-        span = (whole[1], whole[2] or whole[1])
-        return (span if span[0] <= span[1] else False), text[:whole.start()] + text[whole.end():]
-    if not hit:
-        return None, text
-    y1, m1, y2, m2 = hit.groups()
-    span = (f"{y1}-{int(m1):02d}", f"{y2 or y1}-{int(m2 or m1):02d}")
-    return (span if span[0] <= span[1] else False), text[:hit.start()] + text[hit.end():]
+_period_span = question_text.period_span
 
 
 def _metric_terms(question, contracts):
@@ -14581,6 +14563,42 @@ _configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_recor
                      graph_name=_graph_name, terms=_TERMS_STORE,
                      feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
 app.register_blueprint(_bp_qa_health)
+# ── 简易版 blueprint(DR-249):选数据、点选要统计的数、提问,与专业版共用数据源、本体和指标 ──
+from bp_simple import bp_simple as _bp_simple, configure_simple as _configure_simple  # noqa: E402
+
+
+def _simple_guard(db, sql):
+    """→ (不能计算的原因, 附注)。与专业版相同:已发布的质量规则照常拦截,只取了部分数据时写明范围。"""
+    problem = _governance(db).blocking(sql=sql)
+    if problem:
+        return problem, ""
+    partial = _checked_partial_tables([sql], db)
+    if partial is None:
+        return "", "未能核对所查的表是否取全，可能不代表全量"
+    return "", "；".join(f"基于部分数据：{p['table']} {ext_sample.coverage_text(p)}" for p in partial)
+
+
+def _simple_deleted(key):
+    import asset_lifecycle
+    return asset_lifecycle.deleted(_QA_HOST, key)
+
+
+def _simple_has_model():
+    try:
+        from agent_runtime import available
+        engines = available()
+    except Exception:                                # noqa: BLE001 —— 引擎检查失败时按没有模型处理
+        return False
+    return any(d in engines for d in _drv_order())
+
+
+_configure_simple(page=lambda: _uncached_ui(send_from_directory(os.path.join(HERE, "ui"), "simple.html")),
+                  source=lambda: _active_source() or database_scope.resolve("demo", DB, UPLOAD_DB, _load_conns()),
+                  tables=lambda path: _sqlite_tables(path), keys=_source_graph_keys, active_key=_active_graph_key, load_graph=_read_blueprint_graph,
+                  open_writable=lambda k: _open_writable(k), build_path=lambda k: _confined(WORK, k + ".json"),
+                  write_json=lambda path, value: _atomic_json(path, value), write_lock=_WRITE_LOCK, is_sample=sample_locale.is_sample,
+                  deleted=_simple_deleted, guard=_simple_guard, has_model=_simple_has_model)
+app.register_blueprint(_bp_simple)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402

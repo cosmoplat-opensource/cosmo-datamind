@@ -28,9 +28,9 @@ CASES = ["main_database_is_named_after_its_file_in_both_languages",
 SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
            UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js",
            UI / "modules/catalog.js", UI / "modules/metrics.js", UI / "modules/review.js",
-           UI / "modules/governance-views.js"]
+           UI / "modules/governance-views.js", UI / "modules/simple.js"]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph|simple)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 
@@ -62,8 +62,11 @@ def test_every_key_used_in_markup_and_scripts_exists_in_both_languages(dictionar
     used = set()
     index = (UI / "index.html").read_text(encoding="utf-8")
     used |= set(re.findall(r'data-i18n(?:-placeholder|-title|-aria-label)?="([^"$]+)"', index))
+    simple = (UI / "simple.html").read_text(encoding="utf-8")                  # 简易版页面(DR-249)
+    used |= set(re.findall(r'data-i18n(?:-placeholder|-title|-aria-label)?="([^"$]+)"', simple))
+    used |= {f"simple.agg_{a}" for a in ("sum", "avg", "max", "min")} | {f"simple.ask_{w}" for w in ("metric", "scope", "period", "by", "words")}
     for path in SCRIPTS:
-        used |= set(KEY_LITERAL.findall(path.read_text(encoding="utf-8")))
+        used |= {k for k in KEY_LITERAL.findall(path.read_text(encoding="utf-8")) if not k.endswith("_")}
     # 拼接出来的 key(如 'home.kpi.'+l)单独列出
     used |= {f"home.kpi.{k}" for k in ("tables", "rows", "metrics", "objects", "links")}
     used |= {f"qa.state.{k}" for k in ("answered", "partial", "unanswered", "unconfirmed", "awaiting_choice")}
@@ -84,7 +87,7 @@ def test_english_copy_is_plain(dictionaries):
 
 def test_chinese_copy_matches_the_original_markup(dictionaries):
     # 中文界面保持原样:静态标记里的中文就是词典里的中文
-    index = (UI / "index.html").read_text(encoding="utf-8")
+    index = (UI / "index.html").read_text(encoding="utf-8") + (UI / "simple.html").read_text(encoding="utf-8")
     for key, text in re.findall(r'data-i18n="([^"$]+)"[^>]*>([^<$]+)<', index):
         assert dictionaries["zh"][key] == text, key
 

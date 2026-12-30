@@ -6868,6 +6868,41 @@
         "tests/unit/test_upload_excel.py::test_a_missing_reader_or_a_damaged_sheet_is_explained",
         "tests/unit/test_upload_excel.py::test_metrics_registered_from_the_command_line_are_asked_on_the_uploaded_tables"
       ]
+    },
+    {
+      "id": "SIMPLE-01",
+      "decision": "DR-249",
+      "status": "implemented",
+      "criterion": "在简易版里不配置模型即可完成上传表格、登记指标和提问，结果与直接写 SQL 一致；没有对上的词和有多种口径的问题列出可点选的内容，不猜测",
+      "tests": [
+        "tests/unit/test_simple_mode.py::test_catalog_lists_metrics_then_counts_with_their_dimensions",
+        "tests/unit/test_simple_mode.py::test_understood_questions_match_direct_sql",
+        "tests/unit/test_simple_mode.py::test_english_questions",
+        "tests/unit/test_simple_mode.py::test_words_that_do_not_match_are_reported",
+        "tests/unit/test_simple_mode.py::test_how_much_is_left_is_not_a_row_count",
+        "tests/unit/test_simple_mode.py::test_two_metrics_or_a_family_offer_choices",
+        "tests/unit/test_simple_mode.py::test_reversed_period_is_not_answered",
+        "tests/unit/test_simple_mode.py::test_scopes",
+        "tests/unit/test_simple_mode.py::test_choices_that_cannot_be_computed_are_refused",
+        "tests/unit/test_simple_mode.py::test_period_can_span_years",
+        "tests/unit/test_simple_mode.py::test_columns_with_exceptions_are_not_dates_or_numbers",
+        "tests/unit/test_simple_mode.py::test_composite_measures_are_explained_in_words",
+        "tests/unit/test_simple_mode.py::test_definition_is_checked_against_the_data",
+        "tests/unit/test_simple_mode.py::test_month_end_balance",
+        "tests/unit/test_simple_mode.py::test_overview_and_tables_that_are_gone",
+        "tests/unit/test_simple_mode.py::test_split_that_would_repeat_rows_is_refused",
+        "tests/unit/test_simple_mode.py::test_unusual_columns_are_left_out",
+        "tests/unit/test_simple_mode.py::test_dropped_parent_table_is_not_offered",
+        "tests/unit/test_simple_mode.py::test_definition_that_the_contract_rejects",
+        "tests/unit/test_simple_mode.py::test_compile_errors_reach_the_user",
+        "tests/unit/test_simple_mode.py::test_page_is_served",
+        "tests/unit/test_simple_mode.py::test_uploaded_file_from_start_to_answer",
+        "tests/unit/test_simple_mode.py::test_new_upload_keeps_metrics_that_still_work",
+        "tests/unit/test_simple_mode.py::test_requests_that_cannot_be_served",
+        "tests/unit/test_simple_mode.py::test_unreadable_data_and_deleted_ontology",
+        "tests/unit/test_simple_mode.py::test_only_metrics_added_here_can_be_deleted",
+        "tests/unit/test_simple_mode.py::test_sample_scope_is_asked_when_there_is_no_default"
+      ]
     }
   ],
   "planned_requirements": []

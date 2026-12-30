@@ -209,6 +209,7 @@ a{color:var(--acc)}
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">数据智脑 · 治理 × 本体 × 问数</small></div>
  <div class="tools">
   <button type="button" class="pill nav-toggle" aria-controls="app_sidebar" aria-expanded="false" onclick="toggleMobileMenu()" data-i18n="top.menu">菜单</button>
+  <a class="pill" href="/simple" style="text-decoration:none" data-i18n="simple.edition">简易版</a>
   <span class="pill" onclick="location.hash='chat'" data-i18n="top.ask">深度问数</span>
   <span class="pill rt-status" id="rt_pill" role="status" title="当前模型运行时" data-i18n-title="top.runtime_title" data-i18n="top.loading">读取中…</span>
   <button type="button" class="pill lang-toggle" id="lang_toggle" onclick="I18N.toggle()" title="切换界面语言" data-i18n-title="lang.switch" data-i18n-aria-label="lang.switch" aria-label="切换界面语言"><span data-lang-option="zh">中文</span> / <span data-lang-option="en">EN</span></button>
@@ -653,7 +654,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=8"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=9"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=17"></script>

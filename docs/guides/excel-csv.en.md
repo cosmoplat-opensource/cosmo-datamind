@@ -2,9 +2,9 @@
 
 [中文](excel-csv.md)
 
-You do not need a database to start. Upload an Excel workbook and DataMind makes one table per sheet, finds how the tables relate, and answers questions about the metrics you register. No model key is needed.
+You do not need a database to start. Upload an Excel workbook and DataMind makes one table per sheet and finds how the tables relate. Choose which column to calculate, then ask. You do not need a model key or a configuration file.
 
-This guide uses [shop.xlsx](https://github.com/cosmoplat-opensource/cosmo-datamind/raw/master/examples/shop.xlsx) from the repository, a synthetic shop with three sheets: customers, products and orders. Excel files become tables from version 1.2.8. In 1.2.7 and earlier, save each sheet as CSV and upload those.
+This guide uses [shop.xlsx](https://github.com/cosmoplat-opensource/cosmo-datamind/raw/master/examples/shop.xlsx) from the repository, a synthetic shop with three sheets: customers, products and orders. Excel tables and the simple version are available from version 1.2.8.
 
 ## 1. Start
 
@@ -14,9 +14,45 @@ docker run -d --pull always --name datamind -p 127.0.0.1:8092:8092 \
   ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
-Open http://127.0.0.1:8092/?lang=en. Your file goes only to the server you just started and is stored in the `datamind-workdir` volume. The Build ontology page is still in Chinese, so its labels are given below with a translation.
+Open the simple version at http://127.0.0.1:8092/simple?lang=en. Your file goes only to the server you just started and is stored in the `datamind-workdir` volume.
 
-## 2. Upload
+## 2. Upload, then choose what to calculate
+
+Click **Upload Excel or CSV** and choose `shop.xlsx`, or drop the file on the page. The page then shows **First, add a number to calculate**. Choose:
+
+- In `orders`, take `amount` and add it up
+- Date column: `order_date`
+- Only some rows (by `status`): tick `paid`, so refunds are left out
+- Call it `Sales`
+
+Click **Save and show** to see sales by month:
+
+| Month | Sales |
+| --- | ---: |
+| 2026-01 | 82,874 |
+| 2026-02 | 56,554.5 |
+| 2026-03 | 67,639 |
+| 2026-04 | 32,327.5 |
+| 2026-05 | 38,962.5 |
+| 2026-06 | 36,624.5 |
+
+To recheck a figure in Excel, filter the `orders` sheet to `status` = `paid` and `order_date` in January 2026. The `amount` column adds up to 82,874.
+
+## 3. Ask
+
+Type `Top 5 customers by Sales`, or choose from the lists. Every answer says how it was calculated and which dates the data covers. You can view the SQL and download the table as CSV.
+
+![An answer in the simple version: a bar chart and table of sales by customer, with the calculation below](../img/en-simple-mode.png)
+
+- If a word is not in your data, the page says which one and lists what you can choose.
+- Click **Found 3 tables and 2 connections** at the bottom to see which column connects `orders` to `customers` and `products`. Connections are inferred from the values and verified.
+- When you upload the file again, numbers that still work are kept and the others are listed by name.
+
+## The same steps in the full version
+
+**Full version** at the top right opens the complete workbench, with the ontology graph, relationship review, composite metrics and data governance. Numbers you add in the simple version are listed there too. To do everything in the full version, follow the steps below. Its Build ontology page is still in Chinese, so the labels are given with a translation.
+
+### Upload
 
 Open Ontology > Build ontology, click **+ 上传资料** (upload files) and choose `shop.xlsx`. The source **上传数据库** (uploads) then shows 3 tables:
 
@@ -28,7 +64,7 @@ Open Ontology > Build ontology, click **+ 上传资料** (upload files) and choo
 
 Tables are named `file_sheet`. A workbook with one sheet uses the file name alone, and so does a CSV file.
 
-## 3. Build the ontology and check the relationships
+### Build the ontology and check the relationships
 
 1. Choose **上传数据库** (uploads) as the data source.
 2. Name it `My shop`, describe the scope as "customers, products and orders", and click **构建** (build).
@@ -41,7 +77,7 @@ A workbook does not say how its sheets relate. These two relationships are infer
 | `shop_orders` | `shop_customers` | `customer_id` |
 | `shop_orders` | `shop_products` | `product_id` |
 
-## 4. Register a metric and ask
+### Register a metric from a file
 
 [shop_metrics.json](../../examples/shop_metrics.json) registers one metric: the total amount of paid orders by order date. Refunded orders are left out.
 
@@ -50,18 +86,7 @@ docker exec datamind python quick_build.py /app/workdir/uploads.db /app/workdir/
   "My shop with metrics" --metrics examples/shop_metrics.json
 ```
 
-Reload the page and choose the uploads database in the selector at the top left. On the Ontology graph page select `My shop with metrics`, click **Ask about this ontology** and type `Sales by month`:
-
-| Month | Sales |
-| --- | ---: |
-| 2026-01 | 82,874.0 |
-| 2026-02 | 56,554.5 |
-| 2026-03 | 67,639.0 |
-| 2026-04 | 32,327.5 |
-| 2026-05 | 38,962.5 |
-| 2026-06 | 36,624.5 |
-
-To recheck a figure in Excel, filter the `orders` sheet to `status` = `paid` and `order_date` in January 2026. The `amount` column adds up to 82,874.
+Reload the page and choose the uploads database in the selector at the top left. On the Ontology graph page select `My shop with metrics`, click **Ask about this ontology** and type `Sales by month`. The result is the same as above.
 
 For your own workbook, change the table, columns and filters in the metrics file and copy it into the container with `docker cp`. If a table or column name is wrong, the build stops and names the metric. To ask free-form questions without registering metrics, [add a model](own-database.en.md#2-add-a-model-optional).
 

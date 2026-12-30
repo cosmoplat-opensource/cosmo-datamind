@@ -729,7 +729,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     - between=(起, 止):只取这段期间(按 grain 的期间写法,如 2026-04);
     - inputs:组合指标同时列出各输入的合计;units:结果列名带单位后缀;
     - dimensions 中的字典项是跨表维度(joined_dimension 生成):先在子查询里沿多对一关系 LEFT JOIN
-      取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;
+      取来展示列与父键,外层再按「父键 + 展示列」分组,重名的维度成员不会被合并;带 merge 时只按展示列分组;
     - rank="desc"/"asc":按指标值排序(多个指标时按第一个);limit:只取前若干行(1-1000);
     - also:同表、同过滤条件、同时间列的其他指标,作为附加列放进同一条查询;
     - period:时间分桶列的列名;
@@ -761,10 +761,10 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
             raise ValueError("指标未声明时间列,不能按时间分桶")
         select.append(f"{_time_bucket(tcol, grain)} AS {_alias(period)}")
         group.append("1")
-    joins, carried, keys = [], [], []
+    joins, carried, keys, carried_n = [], [], [], 0
     for d in (dimensions or []):
         if isinstance(d, dict):
-            n = len(keys)
+            n = carried_n
             prev = "t0"
             for k, step in enumerate(d["path"]):
                 alias = f"j{n}_{k}"
@@ -774,7 +774,9 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
             carried += [f"{prev}.{_q(d['col'])} AS {_q(f'__d{n}')}",
                         f"{prev}.{_q(d['path'][-1]['parent_key'])} AS {_q(f'__k{n}')}"]
             select.append(f"{_q(f'__d{n}')} AS {_alias(d['as'])}")
-            keys.append(_q(f"__k{n}"))
+            carried_n += 1
+            if not d.get("merge"):                       # DR-249 按维表的分类列(如产品类别)汇总时,同一取值合成一行
+                keys.append(_q(f"__k{n}"))
             group.append(str(len(select)))
             continue
         di = _ident(d)
