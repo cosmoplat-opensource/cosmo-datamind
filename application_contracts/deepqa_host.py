@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 import sqlite3
 
 from . import evaluate
@@ -119,18 +120,22 @@ def _identities(host, keys, body):
     return {key: state['graphs'].get(key, {'deleted': False, 'revision': 0}) for key in keys}
 
 
+# 上传库随附在执行库上,表名带 up. 前缀
+_UPLOAD_TABLE = re.compile(r'\bup["`\]]?\s*\.', re.I)
+
 # 每个执行库最近一次看到的表结构摘要;只有摘要变化才清空进程内的表/列缓存。
 _SEEN_CATALOGS: dict = {}
 
 
-def _catalog(host):
+def _catalog(host, uploads=True):
     """Read schema, never business rows; schema changes matter even if stat is preserved.
+    uploads=False 时只看问数所用的库,不看随附的上传库(DR-251)。
 
     只绑定表结构,不绑定文件 mtime/大小:业务数据写入不应让进行中的问数失效(DR-158)。
     """
     schemas = []
     database = host._qa_db() if hasattr(host, "_qa_db") else host.DB
-    for filename in (database, host.UPLOAD_DB):
+    for filename in (database, host.UPLOAD_DB) if uploads else (database,):
         path = Path(filename)
         if not path.exists():
             schemas.append(None)
@@ -187,6 +192,8 @@ class RequestGate:
         if self.mode not in ('enforce', 'shadow', 'off'):
             self.mode = 'enforce'
         self.adapter = HostAdapter(host)
+        self.reads_uploads = False
+        self._own_catalog = _catalog(host, uploads=False)       # 先于 _resolve 取:其间有变化时按过期处理
         self.data, self.legacy_error = self._resolve()
         self.report = self._evaluate(self.data)
         self.basis = digest(self.report['basis'])
@@ -261,11 +268,21 @@ class RequestGate:
     def fresh(self):
         data, _ = self._resolve()
         current = self._evaluate(data)
-        if digest(current['basis']) != self.basis:
+        if digest(current['basis']) != self.basis and not self._only_unread_uploads_changed(data):
             raise _qa_error('stale_result')
         return data
 
+    def _only_unread_uploads_changed(self, data):
+        """变化只来自随附的上传库,而本次的本体绑定和查询都没有读它:答案不受影响(DR-251)。
+        上传库由所有人共用,别人上传一份表格不应让正在进行的提问作废。"""
+        if self.reads_uploads or any(_UPLOAD_TABLE.search(str(t)) for t in self.info['profile'].get('bound_tables') or []):
+            return False
+        environment = {**data['environment'], 'connections': self.data['environment']['connections']}
+        same = self._evaluate({**data, 'environment': environment})
+        return digest(same['basis']) == self.basis and _catalog(self.host, uploads=False) == self._own_catalog
+
     def validate_sql(self, sql):
+        self.reads_uploads = self.reads_uploads or bool(_UPLOAD_TABLE.search(sql or ''))
         data = self.fresh()
         data['task']['content']['plan'] = {'analyses': [{'sql': sql}]}
         self.report = self._evaluate(data)
