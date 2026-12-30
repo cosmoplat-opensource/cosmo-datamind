@@ -191,3 +191,13 @@ def test_sql_keyword_in_an_english_question_does_not_name_a_table():
                                    "SELECT district_id, COUNT(*) FROM client GROUP BY 1", ir)
     assert [o["key"] for o in res["declared"]["objects"]] == ["client"]
     assert res["verdict"] == "aligned"
+
+
+def test_the_end_of_a_case_expression_is_not_taken_for_a_column():
+    ir = {"objects": [{"name": "orders", "cn": "订单", "table": "orders", "attrs": [{"col": "kind"}]}]}
+    case = "SELECT CASE WHEN COUNT(*) > 0 THEN SUM(a) / SUM(b) END AS {q}毛利率{q} FROM orders"
+    for quote in ('"', ""):
+        assert intent_check.dimension_check("统计毛利率", case.format(q=quote), ir) == []
+    assert intent_check.dimension_check("统计毛利率", "SELECT NULL AS 毛利率 FROM orders", ir) == []
+    # 真正的列照常提示
+    assert intent_check.dimension_check("按渠道统计", 'SELECT kind AS "渠道" FROM orders', ir)[0]["column"] == "kind"
