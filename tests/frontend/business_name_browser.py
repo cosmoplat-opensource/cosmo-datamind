@@ -181,7 +181,7 @@ def test_metric_read_timeout_can_retry_current_view(browser, site, named_graph, 
                                "status": "candidate", "measure": {"col": "units", "agg": "sum"}}])
     list_endpoint = operation in ("graphs", "metrics")
     endpoint = {"graphs": "/api/graphs", "metrics": "/api/metrics?graph=demo"}
-    url = site + (endpoint[operation] if list_endpoint else f"/api/metric/{operation}?graph={key}&name=westUnits")
+    url = site + (endpoint[operation] if list_endpoint else f"/api/metric/{operation}?graph={key}&name=westUnits" + ("&lang=zh" if operation == "contract" else ""))
     with browser.new_context() as context:
         page = context.new_page()
         if not list_endpoint:
