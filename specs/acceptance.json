@@ -6928,6 +6928,20 @@
         "tests/unit/test_agent_context.py::test_a_dropped_analysis_does_not_contradict_the_answer_given",
         "tests/unit/test_agent_context.py::test_a_long_reading_is_cut_between_clauses"
       ]
+    },
+    {
+      "id": "WAIT-SCOPE-01",
+      "decision": "DR-251",
+      "status": "implemented",
+      "criterion": "等待构建时，没有新事件不重复请求，途中到达的事件保留；连不上服务时不说成作业不存在；上传库的变化只让读上传库的提问作废，所用库和本体的变化仍让提问作废。",
+      "tests": [
+        "tests/unit/test_wait_and_upload_scope.py::test_waiting_does_not_poll_in_a_loop",
+        "tests/unit/test_wait_and_upload_scope.py::test_events_that_arrive_while_waiting_are_kept_with_the_earlier_ones",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_lost_connection_is_not_reported_as_a_missing_job",
+        "tests/unit/test_wait_and_upload_scope.py::test_someone_elses_upload_does_not_discard_an_unrelated_question",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_change_in_the_questions_own_database_still_discards_it",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_question_that_reads_an_uploaded_table_is_still_discarded"
+      ]
     }
   ],
   "planned_requirements": []

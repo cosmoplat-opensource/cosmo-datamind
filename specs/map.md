@@ -491,3 +491,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 智能体的本体上下文
 
 [DR-250 智能体拿到问题涉及的本体内容](decisions/DR-250-agent-context.md)（proposed；implemented） ／ [AGENT-CTX-01 验收映射](acceptance.json)。
+
+## 等待构建与上传库范围（DR-251）
+
+[DR-251 等待构建不空转，别人上传表格不让提问作废](decisions/DR-251-wait-and-upload-scope.md)（proposed；implemented） ／ [WAIT-SCOPE-01 验收映射](acceptance.json)。
