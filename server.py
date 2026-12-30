@@ -34,6 +34,7 @@ import governance_model
 import data_governance
 import query_evidence
 import metric_choice
+import metric_options
 import qa_measure
 import question_text
 import sample_locale
@@ -3901,9 +3902,10 @@ def _metric_cards(question, ir):
 
 def _compiled_from(analysis, sql):
     """由登记指标编译、且执行的正是编译出的那条 SQL 时,结果记下用到的指标与统计范围。"""
-    if not analysis.get("contracts") or sql != analysis.get("sql"):
+    if sql != analysis.get("sql"):
         return {}
-    return {"contracts": list(analysis["contracts"]), "scope": analysis.get("scope") or ""}
+    explain = {"explain": analysis["explain"]} if analysis.get("explain") else {}
+    return {**({"contracts": list(analysis["contracts"]), "scope": analysis.get("scope") or ""} if analysis.get("contracts") else {}), **explain}
 
 
 def _compiled_cards(ir, results, question=""):
@@ -4404,7 +4406,7 @@ def _direct_plan(question,ir,focus_tables=None):
     if pending:
         observability.count("governance.clarification")
         return {"analyses": [], "unavailable": metric_choice.prompt(pending, question),
-                "choices": [o for item in pending for o in item["options"]]}
+                "choices": [o for item in pending for o in item["options"]], "ask_options": True}
     # 问题能完全由登记的指标与本体关系编译(按关联对象分组或排名)时直接作答,不交给引擎重写口径(DR-203/204)
     grouped = _grouped_plan(_plan_text(question), ir,
                             {t.lower() for t in (focus_tables or [])})
@@ -4478,8 +4480,59 @@ def _term_listing(question, resolution):
             "note": "按已发布的业务术语查询字段取值"}
 
 
+def _picked_plan(pick, ir, english=False):
+    """点选的指标、分组、期间和范围 → 一项分析。口径和关系都取自本体,后面照常过本体校验(DR-249)。"""
+    if not isinstance(pick, dict):
+        return {"analyses": [], "unavailable": "选择的内容格式不对，请重新选择。"}
+    try:
+        made = metric_options.query(_qa_db(), ir or {}, pick, english)
+    except metric_options.Refused as exc:
+        return {"analyses": [], "unavailable": exc.message}
+    raw = [made["contract"]]
+    problem = "" if raw[0]["id"].startswith("count:") else query_evidence.metric_problem(raw) or _standard_problem(ir, raw)
+    if problem:
+        return {"analyses": [], "unavailable": problem}
+    if made["needs_scope"]:
+        scopes = made["scopes"]
+        return {"analyses": [], "clarify": {"why": "scope", "pick": made["pick"], "scopes": scopes},
+                "unavailable": ("Please choose a scope: " + ", ".join(scopes)) if english else "请选择统计范围：" + "、".join(scopes)}
+    return {"analyses": [made["analysis"]], "note": "Compiled from registered metrics and ontology relationships" if english
+            else "按登记指标与本体关系编译"}
+
+
+def _option_plan(question, ir, plan):
+    """内置查询没有覆盖的问题:每个词都能对上本体或数据时直接计算;否则写明哪些词没有对上,并给出可以点选的内容。"""
+    english = question_text.is_english(question)
+    found = metric_options.understand(_qa_db(), ir or {}, question, english)
+    if not (found["metric"] or found["choices"] or found["by"]):
+        return {**plan, "clarify": {"why": "metric", "pick": found}}
+    if found["metric"] and not found["unknown"] and found["period"] is not False and (found["by"] or not found["rank"]):
+        made = _picked_plan(found, ir, english)
+        if made.get("clarify"):
+            return made
+        if not made["analyses"]:
+            return {**plan, "unavailable": plan["unavailable"] + (" " if english else "") + made["unavailable"]}
+        held, asked = made["analyses"][0]["explain"]["range"], found["period"]
+        if held and asked and (asked[0] > held[1][:len(asked[0])] or asked[1] < held[0][:len(asked[1])]):
+            when = asked[0] if asked[0] == asked[1] else (" to " if english else "至").join(asked)
+            return {"analyses": [], "clarify": {"why": "range", "range": held, "pick": found},
+                    "unavailable": f"The data does not cover {when}. It runs from {held[0]} to {held[1]}." if english
+                    else f"数据未覆盖 {when}，现有数据从 {held[0]} 到 {held[1]}。"}
+        return made
+    why = "period" if found["period"] is False else "metric" if not found["metric"] else "words" if found["unknown"] else "by"
+    missing = question_text.joined([f"“{w}”" for w in found["unknown"]], english)
+    said = (f" Not found in this ontology or its data: {missing}." if english else f"本体和数据里没有对上：{missing}。") if missing else ""
+    return {**plan, "unavailable": plan["unavailable"] + said, "clarify": {"why": why, "pick": {**found, "period": found["period"] or None}}}
+
+
 def fallback_plan(question, ir=None, focus_tables=None):
     """Offline plans use actual ontology bindings; uncovered questions stay unanswered."""
+    plan = _builtin_plan(question, ir, focus_tables)
+    return _option_plan(question, ir, plan) if plan.pop("uncovered", False) and not focus_tables else plan
+
+
+def _builtin_plan(question, ir=None, focus_tables=None):
+    """内置模板。没有覆盖所问条件时带 ``uncovered``,由 ``_option_plan`` 再对一遍可选项。"""
     p = []
     note = "内置模板(问数引擎离线降级)"
     direct = _direct_plan(question, ir, focus_tables)
@@ -4537,7 +4590,7 @@ def fallback_plan(question, ir=None, focus_tables=None):
                                       "sql": f'SELECT COUNT(*) AS "{counted}" FROM {quoted}', "chart": {}}],
                         "note": note}
     if count_question:
-        return {"analyses": [], "note": note,
+        return {"analyses": [], "note": note, "uncovered": True,
                 "unavailable": _say(question, "当前内置查询未覆盖该计数条件，或无法唯一确定目标表；请明确表和统计条件后重试。",
                                     "The built-in queries do not cover this count, or the table is not clear. Please name one table and try again.")}
     compact, english = _plan_text(question), question_text.is_english(question)
@@ -4571,7 +4624,7 @@ def fallback_plan(question, ir=None, focus_tables=None):
     if span is False:
         return {"analyses": [], "note": note, "unavailable": _say(question, *_SPAN_REVERSED)}
     if remaining or not named:
-        return {"analyses": [], "note": note,
+        return {"analyses": [], "note": note, "uncovered": True,
                 "unavailable": _say(question, "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。",
                                     "The built-in queries do not cover this metric, period or grouping. "
                                     "You can ask for a registered metric by month or by a related object.")}
@@ -4600,25 +4653,7 @@ def fallback_plan(question, ir=None, focus_tables=None):
     return {"analyses": p, "note": note, "unavailable": ""}
 
 
-_PERIOD_TEXT = r"(\d{4})\s*(?:年|-)\s*(1[0-2]|0?[1-9])(?:月)?"
-
-
-def _period_span(text, years=False):
-    """问题里写明的年月或年月区间 → (('2026-04', '2026-05'), 去掉后的文字)。
-    years=True 时也认整年(「2025年」「2024年至2025年」→ ('2025', '2025'))。
-    没写返回 (None, 原文);起点晚于终点返回 (False, 去掉后的文字)。"""
-    hit = re.search(_PERIOD_TEXT + r"(?:(?:至|到|~|～)" + _PERIOD_TEXT + r")?", text)
-    if not hit and years:
-        whole = re.search(r"(\d{4})\s*年(?:度)?(?:(?:至|到|~|～)(\d{4})\s*年(?:度)?)?", text)
-        if not whole:
-            return None, text
-        span = (whole[1], whole[2] or whole[1])
-        return (span if span[0] <= span[1] else False), text[:whole.start()] + text[whole.end():]
-    if not hit:
-        return None, text
-    y1, m1, y2, m2 = hit.groups()
-    span = (f"{y1}-{int(m1):02d}", f"{y2 or y1}-{int(m2 or m1):02d}")
-    return (span if span[0] <= span[1] else False), text[:hit.start()] + text[hit.end():]
+_period_span = question_text.period_span
 
 
 def _metric_terms(question, contracts):
@@ -4747,12 +4782,13 @@ def _grouped_plan(question, ir, focused):
     span, rest = _period_span(rest, years=True)
     if span is False:
         return {"analyses": [], "unavailable": _SPAN_REVERSED[english]}
-    limit = int(ranked.group(1)) if ranked and ranked.group(1) else 50 if ranked else None
+    # 「最高的前5个」有两处排名说法,数字可能在后一处
+    limit = next((int(m.group(1)) for m in _RANK_ASKED.finditer(rest) if m.group(1)), 50) if ranked else None
     rest = re.sub(rf"{_FILLER}|{question_text.FILLER_EN}|\s", "", _RANK_ASKED.sub("", rest), flags=re.I)
     if ranked:                                        # 「top 5 customers by sales」:by 后面是已经识别的指标
         rest = re.sub("by", "", rest, count=1, flags=re.I)
     if rest or (limit is not None and not 1 <= limit <= 1000):
-        return {"analyses": [], "unavailable": (
+        return {"analyses": [], "uncovered": True, "unavailable": (
             "The built-in queries do not cover this filter. When you group or rank by a related object, you can only limit the year, "
             "the month and the registered scope." if english else
             "当前内置查询未覆盖所问的筛选条件：按关联对象汇总或排名时，只能限定年份、年月和登记的统计范围。")}
@@ -5118,6 +5154,12 @@ def index():
     # 浏览器拿到新版 HTML 后却请求了旧进程尚未注册的模块路由，最终只剩一个不能
     # 正常新建问数的半渲染页面。入口和自研模块都禁止中间缓存，重启后立即收敛。
     return _uncached_ui(response)
+
+
+@app.get("/simple")
+def simple_index():
+    """简易版页面(DR-249):只换界面,构建、指标和问数都调用与专业版相同的接口。"""
+    return _uncached_ui(send_from_directory(os.path.join(HERE, "ui"), "simple.html"))
 
 
 @app.get("/api/uiver")
@@ -7645,6 +7687,8 @@ def _qa_bypass_cache(body):
     bypass 不只是“不读”：还会清除同键旧值，且本次结果不再写入缓存。否则用户
     点过一次示例后，下一次虽真实执行，完成结果仍会重新污染缓存，造成行为反复。
     """
+    if body.get("pick") is not None:                       # 缓存按问句取,点选的内容不在问句里
+        return True
     policy = str(body.get("cache_policy") or "").strip().lower()
     if policy in {"bypass", "no-store", "reload"}:
         return True
@@ -8196,9 +8240,14 @@ def _qa_context(question, effective, ir, body, focus, graphs, resolved_graphs):
     return anchor, context, rules, decision, steps
 
 
-def _known_plan(question, effective, ir, focus):
+def _known_plan(question, effective, ir, focus, body=None):
+    if body and body.get("pick") is not None:                       # 点选的内容已经写明口径,不再解析文字,也不交给引擎
+        return _picked_plan(body["pick"], ir, question_text.is_english(question)), None
     direct = _direct_plan(effective, ir, focus)
     if direct:
+        if direct.pop("ask_options", False):               # 口径待选:除了文字说明,也给出可以点选的内容
+            found = metric_options.understand(_qa_db(), ir or {}, effective, question_text.is_english(question))
+            direct["clarify"] = {"why": "scope" if found["metric"] else "metric", "pick": {**found, "period": found["period"] or None}}
         return direct, None
     saved = _match_qa_skill(question)
     if saved:
@@ -8258,7 +8307,7 @@ def _chat_impl():
         ctx = f"[对话历史,供追问理解指代]\n{hist_txt}\n\n[库结构]\n{ctx}"
         steps.append({"step": "load_history", "ok": True, "info": f"带入 {len(history[-2:])} 轮上下文"})
     steps.append({"step": "build_context", "ok": True, "info": f"{len(ctx)}字符 schema"})
-    plan, reused = _known_plan(question, q_eff, ir_gate, focus_tables)
+    plan, reused = _known_plan(question, q_eff, ir_gate, focus_tables, body)
     if reused:
         steps.append({"step": "skill_reuse", "ok": True, "info": reused})
     if plan is None:
@@ -8386,6 +8435,7 @@ def _chat_impl():
     if plan.get("unavailable"):
         review.blocked.append("证据核验 · " + plan["unavailable"])
         resp["choices"] = plan.get("choices", [])
+        if plan.get("clarify"): resp["clarify"] = plan["clarify"]
     confirmed = _record_answer_status(resp, q_eff, plan, review.blocked, ir_gate)
     resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
     _qa_attach_record(resp, question, gate_keys)
@@ -8523,7 +8573,7 @@ def chat_stream():
         yield push("ontology_relations", True,
                    f"沿本体关系召回 · 提供 {_nrel} 条候选 JOIN 依据(是否采用以最终 SQL 为准)" if _nrel else "选中表间暂无已验证关系,JOIN 由引擎按列名推断")
         yield push("build_context", True, f"组装库结构上下文 · {len(ctx)} 字符")
-        plan, reused = _known_plan(question, q_eff, ir_gate, focus_tables)
+        plan, reused = _known_plan(question, q_eff, ir_gate, focus_tables, body)
         if reused:
             yield push("skill_reuse", True, reused)
         if plan is None:
@@ -8635,6 +8685,7 @@ def chat_stream():
         if plan.get("unavailable"):
             review.blocked.append("证据核验 · " + plan["unavailable"])
             resp["choices"] = plan.get("choices", [])
+            if plan.get("clarify"): resp["clarify"] = plan["clarify"]
         confirmed = _record_answer_status(resp, q_eff, plan, review.blocked, ir_gate)
         resp["evidence_card"] = _qa_lookup_card(question, results, ir_gate, _dq, resp["metric_cards"], text)
         _qa_attach_record(resp, question, _gate_keys)

@@ -83,3 +83,24 @@ def joined(names, english):
     if not english or not names:
         return "、".join(names)
     return names[0] if len(names) < 2 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+_PERIOD_TEXT = r"(\d{4})\s*(?:年|-)\s*(1[0-2]|0?[1-9])(?:月)?"
+
+
+def period_span(text, years=False):
+    """问题里写明的年月或年月区间 → (('2026-04', '2026-05'), 去掉后的文字)。
+    years=True 时也认整年(「2025年」「2024年至2025年」→ ('2025', '2025'))。
+    没写返回 (None, 原文);起点晚于终点返回 (False, 去掉后的文字)。"""
+    hit = re.search(_PERIOD_TEXT + r"(?:(?:至|到|~|～)" + _PERIOD_TEXT + r")?", text)
+    if not hit and years:
+        whole = re.search(r"(\d{4})\s*年(?:度)?(?:(?:至|到|~|～)(\d{4})\s*年(?:度)?)?", text)
+        if not whole:
+            return None, text
+        span = (whole[1], whole[2] or whole[1])
+        return (span if span[0] <= span[1] else False), text[:whole.start()] + text[whole.end():]
+    if not hit:
+        return None, text
+    y1, m1, y2, m2 = hit.groups()
+    span = (f"{y1}-{int(m1):02d}", f"{y2 or y1}-{int(m2 or m1):02d}")
+    return (span if span[0] <= span[1] else False), text[:hit.start()] + text[hit.end():]

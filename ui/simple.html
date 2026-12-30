@@ -1,0 +1,38 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
+<title>COSMO DataMind</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/styles/simple.css?v=1">
+</head><body>
+<header>
+ <div class="brand">◈ COSMO DataMind <span class="tag" data-i18n="simple.edition">简易版</span></div>
+ <div class="tools">
+  <button type="button" class="plain" id="lang_toggle" onclick="I18N.toggle()" data-i18n-aria-label="lang.switch" aria-label="切换界面语言"><span data-lang-option="zh">中文</span> / <span data-lang-option="en">EN</span></button>
+  <a class="plain" href="/#home" id="s_full" data-i18n="simple.full" data-i18n-title="simple.full_title" title="图谱、指标评审、数据治理等全部功能">专业版</a>
+ </div>
+</header>
+<main>
+ <section class="bar" data-i18n-aria-label="simple.data" aria-label="选择数据">
+  <span class="cap" data-i18n="simple.data">选择数据</span>
+  <div id="s_sources" class="seg" role="group"></div>
+  <label class="upload"><input type="file" id="s_file" multiple accept=".xlsx,.xlsm,.csv,.tsv"><span data-i18n="simple.upload">上传 Excel 或 CSV</span></label>
+ </section>
+ <p id="s_msg" class="msg" role="status" hidden></p>
+ <section id="s_onto" class="card" hidden></section>
+ <section class="ask" id="s_ask" hidden>
+  <h1 data-i18n="simple.title">想知道什么？</h1>
+  <form id="s_form"><input id="s_q" type="text" maxlength="500" autocomplete="off" data-i18n-placeholder="simple.placeholder" placeholder="直接输入，或点下面的例子" data-i18n-aria-label="simple.title" aria-label="想知道什么？"><button type="submit" data-i18n="simple.go">提问</button></form>
+  <div id="s_examples" class="chips"></div>
+  <div class="pick"><span class="cap" data-i18n="simple.or_pick">也可以点选</span><div id="s_pick"></div></div>
+ </section>
+ <section id="s_out" aria-live="polite"></section>
+ <section id="s_mine" class="card" hidden></section>
+</main>
+<script src="/assets/modules/i18n.js?v=9"></script>
+<script>I18N.apply()</script>
+<script src="/vendor/echarts.min.js"></script>
+<script src="/assets/modules/qa-result.js?v=2"></script>
+<script src="/assets/modules/qa-stream.js?v=4"></script>
+<script src="/assets/modules/build-stream.js?v=8"></script>
+<script src="/assets/modules/simple.js?v=1"></script>
+</body></html>

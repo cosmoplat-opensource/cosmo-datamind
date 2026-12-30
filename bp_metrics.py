@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """指标契约 blueprint(DR-054)。
 
-路由(3):GET /api/metric/contract(含可用维度)、POST /api/metric/status、POST /api/metric/adjudicate。
+路由(5):GET /api/metric/contract(含可用维度)、GET /api/metric/options、POST /api/metric/define、
+POST /api/metric/status、POST /api/metric/adjudicate。
 人工只能授予 certified / deprecated;verified 只能由核验产生,
 本 blueprint 不提供把指标直接置为 verified 的途径。
 """
@@ -12,6 +13,7 @@ from copy import deepcopy
 from flask import Blueprint, jsonify, request
 
 import metric_contract
+import metric_options
 import metric_pipeline
 
 bp_metrics = Blueprint("metrics", __name__)
@@ -55,6 +57,49 @@ def metric_contract_view():
         out["caliber"] = metric_contract.describe_en(m) if request.args.get("lang") == "en" else metric_contract.describe(m)
         out["allowed_dimensions"] = metric_contract.allowed_dimensions(m, ir)
     return jsonify(out)
+
+
+def _source_db(ir):
+    """图谱构建时使用的数据源;没有记录时是主库。"""
+    return _deps["db_for_source"](((ir.get("build_manifest") or {}).get("source") or {}).get("id") or "demo")
+
+
+@bp_metrics.get("/api/metric/options")
+def metric_option_list():
+    """一张本体里可以统计的数、各自能按什么分,以及可以登记成指标的列(DR-249)。"""
+    key = (request.args.get("graph") or _deps["default_graph"]()).strip()
+    ir = _deps["load_graph"](key)
+    if ir is None: return jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400
+    if not ir: return jsonify({"error": "图谱不存在", "code": "graph_not_found"}), 404
+    db, english = _source_db(ir), request.args.get("lang") == "en"
+    if not db: return jsonify({"error": "数据源不可用(外部库或不存在)", "code": "source_unavailable"}), 400
+    return jsonify({"graph": key, "metrics": metric_options.catalog(db, ir, english),
+                    "unavailable": [c["name"] for raw, c in metric_contract.registered(ir) if c["id"].startswith(metric_options.PREFIX)
+                                    and not metric_contract.suspension(raw) and metric_contract.schema_missing(db, c)], **metric_options.overview(db, ir, english)})
+
+
+@bp_metrics.post("/api/metric/define")
+def metric_define():
+    """按点选的列、算法、日期和范围登记一个指标,状态为候选(DR-249)。同名的已停用指标由新登记替换,保留状态记录。"""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    with _deps["write_lock"]:
+        ir, wp, err = _deps["open_writable"](str(body.get("graph") or "").strip())
+        if err:
+            return err
+        db = _source_db(ir)
+        if not db: return jsonify({"error": "数据源不可用(外部库或不存在)", "code": "source_unavailable"}), 400
+        try:
+            metric = metric_options.definition(db, ir, body, body.get("lang") == "en")
+        except metric_options.Refused as exc:
+            return jsonify({"error": exc.message, "code": "invalid_metric"}), 400
+        layer = ir.setdefault("metric_layers", {}).setdefault("atomic", [])
+        for old in [m for m in layer if m.get("name") == metric["name"] and str(m.get("id") or "").startswith(metric_options.PREFIX)]:
+            metric["status_history"] = [*(old.get("status_history") or []), *metric.get("status_history", [])]
+            layer.remove(old)
+        layer.append(metric)
+        _deps["write_json"](wp, ir)
+    return jsonify({"ok": True, "id": metric["id"], "name": metric["name"]})
 
 
 @bp_metrics.post("/api/metric/status")
