@@ -6609,6 +6609,29 @@
       ]
     },
     {
+      "id": "MET-COLUMN-01",
+      "decision": "DR-248",
+      "status": "implemented",
+      "criterion": "一条历史 SQL 算出多项指标时，每项只与自己的那一列和各分组列比较，一致才算已核验；自己那一列不同、位置对不上或位置不合法时不算一致",
+      "tests": [
+        "tests/unit/test_several_measures_per_statement.py::test_each_metric_is_checked_against_its_own_column",
+        "tests/unit/test_several_measures_per_statement.py::test_a_different_value_in_its_own_column_still_fails",
+        "tests/unit/test_several_measures_per_statement.py::test_nothing_is_verified_when_the_columns_cannot_be_matched",
+        "tests/unit/test_several_measures_per_statement.py::test_unusable_positions_are_a_mismatch_and_not_an_error",
+        "tests/unit/test_several_measures_per_statement.py::test_the_check_can_be_repeated_from_the_saved_graph"
+      ]
+    },
+    {
+      "id": "MET-COLUMN-02",
+      "decision": "DR-248",
+      "status": "implemented",
+      "criterion": "由多个聚合算出的列在跳过项里写明，它的名称不会用于其中的某个聚合",
+      "tests": [
+        "tests/unit/test_several_measures_per_statement.py::test_the_name_of_a_ratio_never_goes_to_one_of_its_parts",
+        "tests/unit/test_several_measures_per_statement.py::test_the_name_of_a_scaled_total_does_not_go_to_the_total"
+      ]
+    },
+    {
       "id": "TRIAL-01",
       "decision": "DR-234",
       "status": "implemented",

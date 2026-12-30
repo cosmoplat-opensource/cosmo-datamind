@@ -1035,6 +1035,15 @@ def compare_results(mine, ref, tol=DEFAULT_TOLERANCE, allow_text=False):
     return True, "一致"
 
 
+def _own_part(res, columns):
+    """来源语句算出多项指标时,只取分组列和本指标那一列(DR-248)。位置与结果对不上时原样返回,按形状不同处理。"""
+    rows = res.get("rows") or []
+    if not (rows and columns and isinstance(columns, list)
+            and all(type(i) is int and 0 <= i < len(rows[0]) for i in columns)):
+        return res
+    return {**res, "rows": [[row[i] for i in columns] for row in rows]}
+
+
 def adjudicate(db_path, contract, ir=None, references=None, tol=DEFAULT_TOLERANCE):
     """执行核验:列存在 → 编译 → 只读执行 → 与参照比对。返回带 evidence/status 的契约副本。
 
@@ -1103,6 +1112,7 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
                 best = best or {**ref, "source": ref.get("source", ""), "kind": "sql",
                                 "note": "参照 SQL 无法执行:" + rres["error"], "match": None}
                 continue
+            rres = _own_part(rres, ref.get("columns"))
             # 参照带分组时,按参照的形状重新编译本指标再比;分组列取参照的非数值列
             mine = res
             if len(rres.get("rows") or []) != 1 or len(rres["rows"][0]) != 1:
@@ -1125,7 +1135,7 @@ def _adjudicate_snapshot(db_path, c, ev, con, references, tol):
             continue
         ok, why = compare_results(mine, rres, ref.get("tol", tol),
                                   allow_text=(c.get("measure") or {}).get("agg") in ("min", "max"))
-        rec = {k: ref[k] for k in ("sql", "value", "dimensions", "grain", "tol") if k in ref}
+        rec = {k: ref[k] for k in ("sql", "value", "dimensions", "grain", "columns", "tol") if k in ref}
         rec.update({"source": str(ref.get("source") or "")[:160], "kind": ref.get("kind"),
                     "tol": ref.get("tol", tol), "match": ok, "note": why})
         if ok:

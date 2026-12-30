@@ -479,3 +479,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## Excel 建表
 
 [DR-247 上传的 Excel 按工作表建表](decisions/DR-247-excel-tables.md)（proposed；implemented） ／ [UPLOAD-EXCEL-01 验收映射](acceptance.json)。
+
+## 一条 SQL 算出多项指标
+
+[DR-248 各项与自己的那一列比较](decisions/DR-248-own-column.md)（proposed；implemented） ／ [MET-COLUMN-01、02 验收映射](acceptance.json)。
