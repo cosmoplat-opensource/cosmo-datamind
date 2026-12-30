@@ -3790,13 +3790,18 @@ def _aggregate_units(sql, columns, ir, tables):
                 col = str(attr.get("col") or attr.get("name") or "").lower()
                 if col:
                     attrs.setdefault(col, {}).setdefault(table, set()).add(_attr_unit(attr))
+    # 字段说明里没写单位时,用登记在这一列上的指标的单位;几个指标写的单位不同就不标
+    metric_units: dict = {}
+    for _raw, m in metric_contract.registered(ir or {}):
+        if m.get("unit") and (m.get("measure") or {}).get("col"):
+            metric_units.setdefault((str(m.get("table")).lower(), m["measure"]["col"].lower()), set()).add(m["unit"])
     wanted = {c.lower(): c for c in columns}
     out = {}
     for qual, col, alias in _AGG_ALIAS.findall(sql or ""):
         found = attrs.get(col.lower(), {})
         table = aliases.get(qual.lower(), qual.lower()) if qual else (next(iter(found)) if len(found) == 1 else None)
-        units = found.get(table or "", set())
-        if alias.lower() in wanted and len(units) == 1 and None not in units:
+        units = found.get(table or "", set()) - {None} or metric_units.get((table or "", col.lower()), set())
+        if alias.lower() in wanted and len(units) == 1:
             out[wanted[alias.lower()]] = next(iter(units))
     return out
 
@@ -5101,7 +5106,9 @@ def narrative_llm(question, results, steps, emit=None):
                     "所查的数据表在本地只取到了一部分，数值只反映已取到的数据。不要写成全部、总计或全量，不要据此推断整体规模、趋势或占比，"
                     "也不要自行估算全量。数据范围由系统另行注明，不必重复。")
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
-              "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
+              + ("用简洁的英文直接回答所问指标（整段用英文，数值写完整数字，不用 million 等缩写），" if question_text.is_english(question)
+                 else "用简洁的中文直接回答所问指标，") +
+              "写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
               "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
               + ("每项查询结果都是完整的" if whole else "每项查询返回的行都已列全") + "，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
               "否则样本只摘录了其中几行，各数值列在全部行上的合计、最大、最小、首行和末行已算好列在「全部行的统计」里，"
@@ -5129,7 +5136,7 @@ def narrative_llm(question, results, steps, emit=None):
             if results and (len(text) > 1500 or _NARRATIVE_DRAFT.search(text)
                             or answer_record.check_narrative(text, results, question)["unverified"]):
                 steps.append({"step": "narrative_check", "ok": False, "info": "摘要未通过内容核对，改为展示查询记录。"})
-                text = _result_excerpt(results)
+                text = _rule_summary(results, question) if question_text.is_english(question) else _result_excerpt(results)
             else:
                 steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": True, "info": f"{len(text)}字符"})
             if emit is not None:
@@ -6154,6 +6161,33 @@ def ont_chat():
     return _ontology_reply(cid, msg, key)
 
 
+_CHAT_OBJECTS = 60
+
+
+def _chat_scope(ir, text):
+    """本体对话给模型看的对象和关系。对话里提到的对象排在最前,并附上它们的关系;放不下时写明总数,
+    否则模型会把没列出的对象当成不存在。"""
+    objects = [o for o in ir.get("objects", []) if isinstance(o, dict)]
+    said, names = question_text.squeeze(question_text.canonical(text)), metric_options.Names(ir, question_text.is_english(text))
+    def _mentioned(o):
+        table = ir_shape.single_table(o)
+        words = [*ir_shape.name_variants(o), o.get("id"), *(names.table_words(table) if table else [])]
+        return any(question_text.term(question_text.squeeze(str(w))).search(said) for w in words if w and len(str(w)) >= 2)
+    hit = [o for o in objects if _mentioned(o)]
+    keys = {str(o.get("id") or o.get("name")) for o in hit}
+    label = {str(o.get("id") or o.get("name")): o.get("cn") or o.get("name") or o.get("id") for o in objects}
+    rels, a, b = _rels(ir)
+    lines = [f'{label.get(str(r.get(a)), r.get(a))} --{r.get("verb") or "关联"}({r.get("status") or "candidate"})--> {label.get(str(r.get(b)), r.get(b))}'
+             for r in rels if {str(r.get(a)), str(r.get(b))} & keys]
+    def _line(o):
+        al = "、".join(o.get("aliases") or [])
+        return f'{o.get("cn") or o.get("name")}({o.get("id")}{"|别称:" + al if al else ""})'
+    shown = [*hit, *(o for o in objects if o not in hit)][:_CHAT_OBJECTS]
+    rest = len(objects) - len(shown)
+    note = f"\n(共 {len(objects)} 个对象,另有 {rest} 个没有列出。问到没有列出的对象时说明清单不完整,不要说它不存在。)" if rest else ""
+    return "; ".join(map(_line, shown)) + note, lines[:40]
+
+
 def _ontology_reply(cid, msg, key):
     if not msg: return jsonify({"error": "empty"}), 400
     if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
@@ -6166,12 +6200,10 @@ def _ontology_reply(cid, msg, key):
     existed = sid in d                     # 本轮开始时会话已存在:期间被删除就不再写回
     sess = d.setdefault(sid, {"title": "", "messages": [], "graph": key})
     sess["graph"] = key
-    def _od(o):
-        al = "、".join(o.get("aliases") or [])
-        return f'{o.get("cn") or o.get("name")}({o.get("id")}{"|别称:" + al if al else ""})'
-    objs = "; ".join(_od(o) for o in ir.get("objects", [])[:60])
+    objs, rels = _chat_scope(ir, " ".join([msg, *(str(m.get("text") or "")[:400] for m in sess["messages"][-2:])]))
     prompt = f"""你是本体治理助手。当前图谱[{key}]对象: {objs}
-历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[:800]}
+相关关系(括号内为状态): {"; ".join(rels) or "无"}
+历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[-800:]}
 用户: {msg}
 
 可用编辑算子(仅这些,不得杜撰):
@@ -6186,7 +6218,7 @@ def _ontology_reply(cid, msg, key):
 若业务用语与对象中文名不同(如业务说「产量」而对象叫「生产日汇总」),优先建议 set_alias。
 
 若用户要求修改本体,回答末尾附一行 EDIT_OP:{{"op":"...","target":"obj:<id>","params":{{...}},"reason":"改动依据"}} 供人确认后执行;
-否则直接中文回答(基于给出的对象,不编造)。"""
+否则直接中文回答(只依据上面给出的对象和关系,不编造,不需要访问其他服务)。"""
     reply = None
     try:
         from agent_runtime import available
@@ -8410,7 +8442,7 @@ def _chat_impl():
                             **_compiled_from(a, sql)})
     if results:
         text = (qa_measure.unit_summary(results, review.output_unit, review.output_source) if review.output_unit is not None
-                else _rule_summary(results, question) if exact
+                else _rule_summary(results, question) if exact or body.get("pick") is not None
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results, question))
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
@@ -8653,6 +8685,8 @@ def chat_stream():
             def summarize(emit):
                 if review.output_unit is not None:
                     return qa_measure.unit_summary(results, review.output_unit, review.output_source)
+                if body.get("pick") is not None:            # 点选的内容按契约计算,不需要模型解读
+                    return ""
                 return narrative_llm(question, results, steps, emit=emit)
 
             for event in _worker_events(summarize, 55, 55):
@@ -11520,11 +11554,13 @@ def _dg_bounds(causes, allow_set, verified=None):
         if not isinstance(c, dict) or not isinstance(c.get("cause"), str) or not c["cause"].strip():
             continue
         path = str(c.get("path") or "")
-        toks = [t for t in re.split(r"[→\->,、\s]+", path) if t]
-        inb = all(t in allow_set for t in toks) if toks else False
+        # 一个原因可以引用几段路径,只在同一段内核对相邻关系;名称里的空格和连字符保留
+        parts = [[t.strip() for t in re.split(r"→|-+>", part) if t.strip()] for part in re.split(r"[;；,，、\n]", path)]
+        parts = [p for p in parts if p]
+        inb = bool(parts) and all(t in allow_set for p in parts for t in p)
         conf = c.get("confidence") if c.get("confidence") in ("verified", "candidate") else "candidate"
-        if (not inb or len(toks) < 2 or
-                (verified is not None and any(frozenset(pair) not in verified for pair in zip(toks, toks[1:])))):
+        if (not inb or any(len(p) < 2 for p in parts) or
+                (verified is not None and any(frozenset(pair) not in verified for p in parts for pair in zip(p, p[1:])))):
             conf = "candidate"
         out.append({"cause": str(c.get("cause") or "")[:80], "path": path[:120],
                     "evidence": str(c.get("evidence") or "")[:120], "confidence": conf, "in_bounds": inb})

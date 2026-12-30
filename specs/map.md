@@ -487,3 +487,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 简易版
 
 [DR-249 简易版与专业版](decisions/DR-249-simple-mode.md)（proposed；implemented） ／ [SIMPLE-01 验收映射](acceptance.json)。
+
+## 智能体的本体上下文
+
+[DR-250 智能体拿到问题涉及的本体内容](decisions/DR-250-agent-context.md)（proposed；implemented） ／ [AGENT-CTX-01 验收映射](acceptance.json)。

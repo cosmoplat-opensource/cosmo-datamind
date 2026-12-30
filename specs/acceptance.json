@@ -6911,6 +6911,21 @@
         "tests/unit/test_metric_options.py::test_derived_metrics_accept_periods_and_conditions",
         "tests/unit/test_metric_options.py::test_a_whole_year_works_on_date_columns"
       ]
+    },
+    {
+      "id": "AGENT-CTX-01",
+      "decision": "DR-250",
+      "status": "implemented",
+      "criterion": "本体对话能看到问题提到的对象及其关系，没有列全时写明总数；诊断路径按段核对；文字说明与问题同一种语言并带上登记的单位；点选的问题不调用模型",
+      "tests": [
+        "tests/unit/test_agent_context.py::test_objects_in_the_question_and_their_relations_come_first",
+        "tests/unit/test_agent_context.py::test_small_graphs_are_listed_in_full",
+        "tests/unit/test_agent_context.py::test_the_prompt_carries_the_objects_asked_about",
+        "tests/unit/test_agent_context.py::test_diagnosis_paths_are_checked_segment_by_segment",
+        "tests/unit/test_agent_context.py::test_a_choice_is_answered_without_the_model",
+        "tests/unit/test_agent_context.py::test_units_come_from_the_registered_metric_when_the_column_has_none",
+        "tests/unit/test_agent_context.py::test_the_summary_uses_the_language_of_the_question"
+      ]
     }
   ],
   "planned_requirements": []
