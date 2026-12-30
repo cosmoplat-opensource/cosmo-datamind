@@ -3817,11 +3817,12 @@ class _GateReason(str):
         return reason
 
 
+_NO_ANSWER = "这个问题暂时没有可靠的答案："
 _HOW_TO_REASK = "请换一种更具体的问法（写明指标、时间范围和统计方式），或在数据源中选定要统计的表后再问。"
-_MEASURE_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
-_CONTRACT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
-_CONSTANT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有读取任何数据，结果不能当作统计值。"
-_ANALYSIS_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
+_MEASURE_PUBLIC = _NO_ANSWER + "系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONTRACT_PUBLIC = _NO_ANSWER + "系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONSTANT_PUBLIC = _NO_ANSWER + "系统生成的查询没有读取任何数据，结果不能当作统计值。"
+_ANALYSIS_PUBLIC = _NO_ANSWER + "系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
 
 
 def _public_reasons(blocked):
@@ -4384,6 +4385,8 @@ def _record_answer_status(resp, question, plan, blocked=(), ir=None):
     if issues:
         # 各条说明多以句号结尾,直接用句号相连会出现「。。」
         reason = "。".join(issue.rstrip("。") for issue in issues) + ("。" if issues[-1].endswith("。") else "")
+        if resp["results"]:                                # 其余分析已经给出结果,不能再说整个问题没有答案
+            reason = reason.replace(_NO_ANSWER, "另有一项分析没有列出：").replace(_HOW_TO_REASK, "")
         status.update(state="partial" if resp["results"] else "unanswered",reason=reason)
         resp["narrative"]=(resp["narrative"]+"\n\n" if resp["results"] else "")+status["reason"]
         resp["evidence_issues"]=issues

@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+import answer_basis
 import server
 
 
@@ -78,3 +79,21 @@ def test_the_summary_uses_the_language_of_the_question(monkeypatch, runtime_queu
     text = server.narrative_llm(question, results, [])
     assert f"用简洁的{language}" in calls[0][0]
     assert server.question_text.is_english(text) == (language == "英文")          # 数值没有通过核对时,替代说明也用同一种语言
+
+
+def test_a_dropped_analysis_does_not_contradict_the_answer_given():
+    blocked = ["证据核验 · " + server._MEASURE_PUBLIC]
+    result = {"title": "销售额", "sql": "SELECT 1", "data": {"columns": ["n"], "rows": [{"n": 1}]}}
+    resp = {"results": [result], "narrative": "销售额为 1。"}
+    server._record_answer_status(resp, "销售额", {}, blocked)
+    assert resp["answer_status"]["state"] == "partial" and "暂时没有可靠" not in resp["narrative"]
+    assert resp["narrative"].startswith("销售额为 1。\n\n另有一项分析没有列出：") and resp["narrative"].endswith("未通过核对。")
+    empty = {"results": [], "narrative": ""}
+    server._record_answer_status(empty, "销售额", {}, blocked)
+    assert empty["narrative"] == server._MEASURE_PUBLIC
+
+
+def test_a_long_reading_is_cut_between_clauses():
+    assert answer_basis._whole("甲列；乙列", 10) == "甲列；乙列"
+    assert answer_basis._whole("按 a.b 汇总；行业指 dim_customer.industry", 20) == "按 a.b 汇总"
+    assert answer_basis._whole("abcdef", 3) == "abc"

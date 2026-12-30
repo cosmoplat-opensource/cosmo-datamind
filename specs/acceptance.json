@@ -6924,7 +6924,9 @@
         "tests/unit/test_agent_context.py::test_diagnosis_paths_are_checked_segment_by_segment",
         "tests/unit/test_agent_context.py::test_a_choice_is_answered_without_the_model",
         "tests/unit/test_agent_context.py::test_units_come_from_the_registered_metric_when_the_column_has_none",
-        "tests/unit/test_agent_context.py::test_the_summary_uses_the_language_of_the_question"
+        "tests/unit/test_agent_context.py::test_the_summary_uses_the_language_of_the_question",
+        "tests/unit/test_agent_context.py::test_a_dropped_analysis_does_not_contradict_the_answer_given",
+        "tests/unit/test_agent_context.py::test_a_long_reading_is_cut_between_clauses"
       ]
     }
   ],
