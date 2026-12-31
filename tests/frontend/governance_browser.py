@@ -12,10 +12,11 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
-import bp_eval
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+
+import bp_eval  # noqa: E402
 
 
 @contextmanager
