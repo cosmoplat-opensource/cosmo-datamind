@@ -379,13 +379,16 @@ const cases = {
     assert.equal(f.ctx.starterSql([], {}, 'sqlite'), '');
   },
   async a_starting_query_never_replaces_what_was_typed() {
-    const box = new El('sd_q'), f = fixture(['ui/modules/query-starters.js'], {document: {getElementById: () => box}});
+    const box = new El('sd_q'), doc = {getElementById: () => box, activeElement: null}, f = fixture(['ui/modules/query-starters.js'], {document: doc});
     f.state.replies['/api/conn/tables'] = {tables: [{name: 'small', rows: 1}, {name: 'big', rows: 9}, {name: 'none', rows: 0}]};
     f.state.replies['/api/conn/preview'] = {columns: ['id'], rows: [{id: 1}]};
     await f.ctx.starterFill('sd_q', 'demo');
     assert.equal(box.value, 'SELECT * FROM "big" LIMIT 50');
     f.state.replies['/api/conn/tables'] = {tables: [{name: 'other', rows: 1}]};
     await f.ctx.starterFill('sd_q', 'conn_a');                                       // 没有改过,随数据源更新
+    assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
+    const typing = f.ctx.starterFill('sd_q', 'demo');
+    doc.activeElement = box; await typing; doc.activeElement = null;                 // 刚点进输入框
     assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
     const pending = f.ctx.starterFill('sd_q', 'demo');
     box.value = 'SELECT 7';

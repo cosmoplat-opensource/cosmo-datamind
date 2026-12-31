@@ -14,11 +14,13 @@ function starterSql(tables,previews,kind){
 }
 async function starterFill(id,src){
  const box=document.getElementById(id),seq=STARTER_SEQ[id]=(STARTER_SEQ[id]||0)+1;
- if(!box||(box.value.trim()&&box.value!==box.dataset.starter))return;                 // 使用者写过的内容保留
+ // 使用者写过的内容保留;光标已在框里时也不填,避免和正在输入的内容拼在一起
+ const busy=()=>document.activeElement===box||(box.value.trim()&&box.value!==box.dataset.starter);
+ if(!box||busy())return;
  const d=await J('/api/conn/tables?src='+encodeURIComponent(src||'demo')).catch(()=>({}));
  const tables=(d.tables||[]).filter(t=>t.rows!==0).sort((a,b)=>(b.rows||0)-(a.rows||0)).slice(0,5),previews={},kind=d.live?String(d.kind||'live'):'sqlite';
  if(kind==='sqlite')await Promise.all(tables.map(async t=>{previews[t.name]=await J(`/api/conn/preview?src=${encodeURIComponent(src||'demo')}&table=${encodeURIComponent(t.name)}`).catch(()=>null);}));
- if(seq!==STARTER_SEQ[id]||(box.value.trim()&&box.value!==box.dataset.starter))return;
+ if(seq!==STARTER_SEQ[id]||busy())return;
  box.value=box.dataset.starter=starterSql(tables,previews,kind);
 }
 const SPARQL_PREFIX='PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n';
