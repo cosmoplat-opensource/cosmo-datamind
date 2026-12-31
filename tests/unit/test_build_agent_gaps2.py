@@ -15,6 +15,8 @@ import os
 import build_quality
 import content_quality
 import relation_triage
+import key_values
+import relation_adjudication
 import server
 from tests.patching import patch_everywhere
 
@@ -495,7 +497,7 @@ def test_scope_with_same_named_category_and_no_tenant_base(make_sqlite, monkeypa
                      {"meta_metric": ["id", "obj_code", "metric_code", "metric_name"], "inst_metric": ["id", "obj_code", "meta_metric_code"]},
                      monkeypatch)
     assert ir["relations"][0]["status"] == "verified" and ir["relations"][0]["evidence"]["parent_key"] == "obj_code,metric_code"
-    assert server._scoped_key(None, {}, "rec", "ent_no", "biz__patrol_point", "ent_no", ["ent_no"], ["ent_no"]) is None
+    assert key_values._scoped_key(None, {}, "rec", "ent_no", "biz__patrol_point", "ent_no", ["ent_no"], ["ent_no"]) is None
 
 
 # ── 候选分流(DR-073) ────────────────────────────────────────────
@@ -706,9 +708,9 @@ def test_sample_statistics_and_unknown_columns(make_sqlite):
     assert server._mark_sample_limited({}, db) == 0
     with closing(sqlite3.connect(db)) as con:
         for table, col in (("bad table", "code"), ("missing", "id"), ("sales", "unknown")):
-            assert not server._distinct_values(con, {}, table, col)
+            assert not key_values._distinct_values(con, {}, table, col)
         for table in ("missing", "bad table", "sales"):
-            assert server._poly_condition(con, table, "code", "sales", "code", "name") is None
+            assert key_values._poly_condition(con, table, "code", "sales", "code", "name") is None
     ir = {"objects": [None, {"table": "sales"}, {"cn": "销售", "tables": ["sales"], "attrs": [{"col": "code"}]}]}
     assert server._bind_fallback_objects(ir, _ev({"sales": ["code"]}))["objects"][-1]["cn"] == "销售"
 
@@ -744,7 +746,7 @@ def test_scoped_keys_reject_ambiguous_versions_and_sparse_children(make_sqlite):
     with closing(sqlite3.connect(db)) as con:
 
         def check(*extra, table="meta_index", child="inst_index"):
-            return server._scoped_key(
+            return key_values._scoped_key(
                 con,
                 {},
                 child,
@@ -803,13 +805,12 @@ def test_codebook_rechecks_real_values_before_upgrading_a_candidate(make_sqlite)
 
 
 def test_exhausted_relation_evidence_is_never_verified(make_sqlite, monkeypatch):
-    import sqlite_evidence
     import sqlite3
 
     def fail(*args):
         raise sqlite3.OperationalError("unavailable")
 
-    monkeypatch.setattr(sqlite_evidence, "relation_signals", fail)
+    monkeypatch.setattr(relation_adjudication, "relation_signals", fail)
     db = _orphan_db(make_sqlite)
     out = _adjudicate(
         db,
@@ -854,13 +855,13 @@ def test_budget_expired_or_invalid_table_never_establishes_a_join(make_sqlite, m
     from types import SimpleNamespace
 
     clock = Mock(side_effect=[0] + [61] * 100)
-    monkeypatch.setattr(server, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(relation_adjudication, "time", SimpleNamespace(monotonic=clock))
     out = _adjudicate(db, objects + objects, keys, tables, monkeypatch)
     assert len(out["objects"]) == 2 and any(
         e["operation"] == "evidence_budget" for e in out["scenario"]["query_errors"]
     )
     assert not any(r["status"] == "verified" for r in out["relations"])
-    monkeypatch.setattr(server, "_safe_ident", lambda name: "")
+    monkeypatch.setattr(relation_adjudication, "_safe_ident", lambda name: "")
     out = _adjudicate(db, objects, [], tables, monkeypatch)
     assert all(e["operation"] == "table_info" for e in out["scenario"]["query_errors"])
 
@@ -884,7 +885,7 @@ def test_scoped_keys_preserve_embedded_delimiters_and_reject_unavailable_fields(
     with closing(sqlite3.connect(db)) as con:
 
         def check(child="index_code", parent="index_code"):
-            return server._scoped_key(
+            return key_values._scoped_key(
                 con,
                 {},
                 "inst_index",
@@ -918,7 +919,7 @@ def test_duplicate_index_instances_are_not_versions(make_sqlite):
     )
     with closing(sqlite3.connect(db)) as con:
         assert (
-            server._scoped_key(
+            key_values._scoped_key(
                 con,
                 {},
                 "inst_index",

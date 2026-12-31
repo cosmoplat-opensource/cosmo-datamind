@@ -6,6 +6,8 @@ import build_quality
 import dao_core
 import declared_fk
 import key_links
+import key_values
+import relation_adjudication
 import relation_triage
 import server
 
@@ -155,7 +157,7 @@ def test_scoped_key_evidence_does_not_inherit_the_failed_single_key_trial(make_s
     assert r["status"] == "verified" and r["evidence"]["source"] == "scoped_key", r
     assert r["evidence"]["direction"] == "child_to_parent"
     assert build_quality.audit_verified_evidence({"relations": [r]})["valid"]
-    ev = server._scoped_evidence({"scope": {}, "child_key": "a,b"})
+    ev = key_values._scoped_evidence({"scope": {}, "child_key": "a,b"})
     assert ev == {"scope": {}, "child_key": "a,b", "theta": dao_core.MIN_OVERLAP, "direction": "child_to_parent"}
 
 
@@ -201,7 +203,7 @@ def test_failed_ownership_check_is_reported_and_proves_nothing(make_sqlite, monk
 
 def test_interrupted_count_leaves_the_owner_unknown(make_sqlite, monkeypatch):
     """登记表的去重计数本身失败时,同样只记错误、不核实。"""
-    monkeypatch.setattr(server, "qi", lambda name: '"missing' + str(name) + '"')
+    monkeypatch.setattr(relation_adjudication, "qi", lambda name: '"missing' + str(name) + '"')
     extracted = {"objects": [{"name": t, "table": t} for t in FUND],
                  "relations": [{"source": "dividend", "target": "archives", "verb": "属于",
                                 "child_key": "inner_code", "parent_key": "inner_code"}]}
