@@ -68,7 +68,7 @@ async function copyText(text, label) {
       box.remove();
     }
   }
-  toast(ok ? '已复制' + (label || '') : '复制失败，请手动选中文本复制。', ok);
+  toast(ok ? tx('qa.copied', {s: label || ''}) : tx('qa.copy_failed'), ok);
   return ok;
 }
 

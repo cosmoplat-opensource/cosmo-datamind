@@ -162,7 +162,7 @@
     function render(state) {
       const robotOption = select.querySelector('[value="robotics"]');
       if (state.enabled && !robotOption) {
-        const option = doc.createElement('option'); option.value = 'robotics'; option.textContent = '行为树 XML → 机器人本体'; select.append(option);
+        const option = doc.createElement('option'); option.value = 'robotics'; option.dataset.i18n = 'build.recipe_robot'; option.textContent = '行为树 XML → 机器人本体'; if (window.I18N && I18N.lang === 'en') option.textContent = tx('build.recipe_robot'); select.append(option);
       } else if (!state.enabled && robotOption) robotOption.remove();
       select.value = robotic && state.enabled ? 'robotics' : 'data';
       form.querySelector('button').disabled = !state.enabled || state.busy || state.build_ready===false;

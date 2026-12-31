@@ -276,7 +276,7 @@ r=g("/api/glossary"); j=r.json(); chk("术语词典", r.status_code==200 and j.g
 r=g("/api/agents"); j=r.json(); chk("智能体列表", r.status_code==200 and j.get("count",0)>0)
 r=g("/api/routes"); j=r.json(); chk("API目录", r.status_code==200 and j.get("count",0)>10)
 r=g("/assets/modules/catalog.js"); chk("前端目录模块可加载", r.status_code==200 and "function catalog" in r.text)
-r=g("/assets/modules/build-references.js"); chk("构建参照模块含离线降级", r.status_code==200 and "fallbackCatalog" in r.text and "重新加载目录" in r.text)
+r=g("/assets/modules/build-references.js"); chk("构建参照模块含离线降级", r.status_code==200 and "fallbackCatalog" in r.text and "build.ref.reload" in r.text)
 r=g("/assets/styles/responsive.css"); chk("前端响应式样式可加载", r.status_code==200 and "@media" in r.text)
 _stream_response = g("/assets/modules/qa-stream.js")
 _qa_stream = _stream_response.text
@@ -1020,7 +1020,7 @@ chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in 
 # 将实际加载的技能内容与 SKILL.md 正文比对，避免只有摘要时也通过测试。
 _sk_md = open("skills_seed/ontology-semi-auto/SKILL.md", encoding="utf-8").read()
 _sk_probe = [ln.strip() for ln in _sk_md.split("\n")
-             if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description:"))][:1]
+             if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description"))][:1]
 _sk_inj = _sv2._skill_method_text(["ontology-semi-auto"])
 chk("X8f 恢复后重新注入", _sk_inj.strip() != "")
 chk("X8f2 ★内置技能注入的是真正的 SKILL.md 正文(非一行摘要)",
@@ -1058,7 +1058,7 @@ r=po("/api/build/skill_compare",json={"skills_a":["no-such-skill"],"skills_b":[]
 chk("Y9 对比:未知技能→400(或运行中 409)", r.status_code in (400,409))
 chk("Y10 对比:状态/结果端点", g("/api/build/skill_compare/status").status_code==200 and g("/api/build/skill_compare/results").status_code==200)
 r=g("/")
-chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "保存为技能" in r.text)
+chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "tx('build.distill')" in _ui_mod("build-page.js") and "'build.distill': '保存为技能'" in _i18n)
 r=g("/api/quality")
 chk("Y12 分层对账检查上线(评测发现固化)", any("分层对账" in c["rule"] for c in r.json()["checks"]))
 _rc=[c for c in r.json()["checks"] if "分层对账" in c["rule"]]

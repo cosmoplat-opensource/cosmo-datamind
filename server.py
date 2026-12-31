@@ -10864,11 +10864,14 @@ def build_skills():
         if n in tombs: continue                       # 用户已删除:列表里不再出现
         ov = _custom_skill_path(n)                    # 被改写则以覆盖件的描述为准
         desc = _BUILD_SKILL_DESC.get(n) or item["description"]
+        desc_en = (item.get("meta") or {}).get("description-en", "")
         if ov:
             txt = _read_skill_text(ov)
-            fm = skill_registry.front_matter(txt).get("description")
+            meta = skill_registry.front_matter(txt)
+            fm = meta.get("description")
             if fm: desc = fm[:140]
-        out.append({"name": n, "desc": desc, "builtin": True, "runnable": item["runnable"],
+            desc_en = meta.get("description-en", "")
+        out.append({"name": n, "desc": desc, "desc_en": desc_en[:300], "builtin": True, "runnable": item["runnable"],
                     "editable": True, "overridden": bool(ov)})
     for nm in sorted(_custom_skill_names() - builtin_names - tombs):
         f = _custom_skill_path(nm)
@@ -13883,7 +13886,8 @@ def build_inquire():
                 try:
                     for line in iter(proc.stdout.readline, ""):
                         line = line.strip()
-                        if line: yield push("construct", True, line[:120])
+                        if line and _bp not in line:      # 临时文件的路径不发给页面
+                            yield push("construct", True, line[:120])
                     if proc.wait(timeout=10) == 0:
                         ir = _load_json(_bp)
                 finally:

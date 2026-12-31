@@ -1,6 +1,7 @@
 ---
 name: ontology-build-method
 description: 适用于不同场景数据的本体半自动构建方法。先做场景画像，确定表与概念的对应关系（表族合并、类别拆分）和有效行，再依次构建概念层、映射层和数据层；领域知识由领域技能补充（如能碳、电子制造）。与 ontology-semi-auto、ontology-cross-check 配合使用。
+description-en: A general method for any dataset. Profiles the data, maps tables to concepts, finds the valid rows, then builds the concept, mapping and data layers. Domain skills add domain knowledge.
 license: Apache-2.0
 version: 1.0
 ---

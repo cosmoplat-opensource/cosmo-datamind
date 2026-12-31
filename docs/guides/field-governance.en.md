@@ -30,9 +30,9 @@ Ask "2025 年各产品线的销售额和毛利率是多少？" (What are the sal
 
 ## Limit the scope of a modeling round
 
-On the Build ontology page, select the data source. Open "建模表清单与注册动作" (tables to model and registered actions) and enter physical table names, separated by commas or line breaks. You can also write in the request "仅使用 fact_sales_order、dim_product、dim_product_line 这三张表" (use only these three tables). The page lists the table names it recognized. Check the list before you submit. If a table does not exist, the number of tables does not match or the two lists disagree, correct the request or the list first.
+On the Build ontology page, select the data source. Open "More settings" and enter physical table names, separated by commas or line breaks. You can also write in the request "仅使用 fact_sales_order、dim_product、dim_product_line 这三张表" (use only these three tables). The page lists the table names it recognized. Check the list before you submit. If a table does not exist, the number of tables does not match or the two lists disagree, correct the request or the list first.
 
-The list limits only the tables added in this round. When you continue a build, the objects and relations of the base ontology are kept, and new relations to those objects are allowed. Registered actions are not added by default. If you tick "加入已绑定本轮对象的注册动作" (add registered actions bound to the objects of this round), only actions that are enabled and have a matching object are added. An action in the graph describes configuration. It does not mean that an external business system ran it.
+The list limits only the tables added in this round. When you continue a build, the objects and relations of the base ontology are kept, and new relations to those objects are allowed. Registered actions are not added by default. If you tick "Include registered actions linked to these objects", only actions that are enabled and have a matching object are added. An action in the graph describes configuration. It does not mean that an external business system ran it.
 
 If you select the manufacturing references and ISA-95, the system matches candidate categories by object name, identifier and physical table name. "生产工单" (production work order) in the sample database matches the candidate category `WorkOrder`. A batch number or a yield column in a table does not prove that a production batch or a performance object was modeled. "产品线" (product line) is a group of products and is not a production line on the shop floor. Even if you select the action that starts a quality inspection, the industry reference still requires a separate quality inspection object.
 
@@ -40,25 +40,25 @@ Comments in the database and uploaded CSV or TSV dictionaries can provide names 
 
 ## Register field rules
 
-1. Open Governance > Data quality, select `fact_sales_order` and `gross_profit_actual`, and click "查看字段画像" (show column profile). Check the total rows, missing rows, distinct values and value range. Null values, empty strings and text that contains only spaces, tabs or line breaks count as missing and are left out of the distinct values and the range. Candidates are produced locally by default. If you tick the model option, only statistics such as row count, distinct count and completeness are sent to the configured model.
-2. Open "新建标准与规则" (new standard and rule) and enter the business name "实际毛利" (actual gross profit) and the owner. By default only the definition is registered. Choose "完整性" (completeness) to check for missing values. To limit the rule to some records, enter the scope column and its values, such as `status` equal to `delivered`. In the action list, select the actions that must respect this rule.
+1. Open Metrics and governance > Data quality, select `fact_sales_order` and `gross_profit_actual`, and click "Profile column". Check the total rows, missing rows, distinct values and value range. Null values, empty strings and text that contains only spaces, tabs or line breaks count as missing and are left out of the distinct values and the range. Candidates are produced locally by default. If you tick the model option, only statistics such as row count, distinct count and completeness are sent to the configured model.
+2. Open "New standard or rule" and enter the business name "实际毛利" (actual gross profit) and the owner. By default only the definition is registered. Choose "Not empty" to check for missing values. To limit the rule to some records, enter the scope column and its values, such as `status` equal to `delivered`. In the action list, select the actions that must respect this rule.
 3. Enter the business area, business definition, technical rule and the source of the definition. You can add an excerpt from a document, such as "实际毛利，又称实际毛利额" (actual gross profit, also called actual gross profit amount). The system also proposes terms from concepts bound to this column in the ontology and from column aliases. After you save the draft, check the source of each candidate and tick only the terms you want.
 4. Save the draft and run the check. The result can be not checked, passed, abnormal or failed to run. A record with only a definition does not count as a checked rule. A failed run blocks publishing. If the rule can run and already finds problems, publishing restricts the related queries and actions at once. Look at the impact first.
 5. An ordinary standard can be published once a reviewer is entered. A critical data element goes through the steps in the next section first. Published versions can be found in the Glossary by Chinese name, column, business area, code, owner or reviewer.
 
 ### Register and review a critical data element
 
-If a profiled column belongs to a primary key, is used by a confirmed metric or is bound to a term, the page shows "关键数据元候选" (critical data element candidate) with the reasons. Click it to use the suggested type and constraints. Your existing input is kept. If the primary key has several columns, the page does not assume that one column is unique. A candidate gets no code and is not published automatically.
+If a profiled column belongs to a primary key, is used by a confirmed metric or is bound to a term, the page shows "Possible critical data element" with the reasons. Click it to use the suggested type and constraints. Your existing input is kept. If the primary key has several columns, the page does not assume that one column is unique. A candidate gets no code and is not published automatically.
 
 Take `fact_sales_order.amount` in the sample database. The code can be `SALE.AMT`, the business area "销售" (sales), the type "金额" (amount) and the unit "元" (yuan). The version, business definition, basis of the standard and a constraint that can be checked are required. Choose a check that fits the data: numeric, date, text, enumeration, completeness, uniqueness, or lower and upper limits. Amounts and numbers can be integers or floating point. An enumeration needs the list of allowed values. Do not restrict an amount to non-negative values if returns can be negative.
 
 - **Technical review**: In the saved draft, confirm the column mapping, calculation and filters, select suitable aliases and complete the technical review. A second person, the business reviewer, then checks the definition, scope, rule and aliases and publishes if everything agrees. If there is an effective date, publish on or after it. The system records the name or employee ID and the time. It is not connected to company accounts.
-- **Revision**: Open a published version and click "创建修订" (create revision). Enter a version number that has not been used. If the column and the output columns are unchanged and there is no new script, the previous processing evidence is reused. The old version is retired when the new one is published. If the review fails or the draft is withdrawn, the version in force stays unchanged. The validity period is informative only.
+- **Revision**: Open a published version and click "Revise". Enter a version number that has not been used. If the column and the output columns are unchanged and there is no new script, the previous processing evidence is reused. The old version is retired when the new one is published. If the review fails or the draft is withdrawn, the version in force stays unchanged. The validity period is informative only.
 - **Disambiguation**: If sales and production bind "单号" (order number) to different columns, the question "查单号" (look up the order number) first lists the business areas and source tables. Reply "生产" (production) in the same chat, or name the table in the first question. If one column of one table still has two value ranges, say which one you mean. The selected column and range are checked again at run time.
 
 ### Handle alerts and check again
 
-Opening the quality page checks the current columns and updates the alerts that changed. "重新检查并记录" (check again and record) checks the published rules and keeps the result. For continuous checks, choose every 5 minutes, 15 minutes, hour or day for a database and click "保存计划" (save schedule). This is off by default. When the service runs through `server.py` or `wsgi.py`, a background task looks for due schedules about every 30 seconds. Schedules continue after you close the page and pause when the service stops. Open the page again to see the latest alerts.
+Opening the quality page checks the current columns and updates the alerts that changed. "Check now" checks the published rules and keeps the result. For continuous checks, choose every 5 minutes, 15 minutes, hour or day for a database and click "Save schedule". This is off by default. When the service runs through `server.py` or `wsgi.py`, a background task looks for due schedules about every 30 seconds. Schedules continue after you close the page and pause when the service stops. Open the page again to see the latest alerts.
 
 | Situation | What the system does |
 | --- | --- |
@@ -73,7 +73,7 @@ To filter by check result, export problems or compare two versions, see [Governa
 
 ## Trace sources and impact
 
-Paste a query under "附加文档与加工血缘" (documents and processing lineage) and choose "预览字段血缘" (preview column lineage). For example, use this script to register a metric for the amount of delivered orders.
+Paste a query under "Document and lineage" and choose "Preview lineage". For example, use this script to register a metric for the amount of delivered orders.
 
 ```sql
 SELECT SUM(s.amount) AS delivered_amount
@@ -81,9 +81,9 @@ FROM fact_sales_order AS s
 WHERE s.status = 'delivered'
 ```
 
-Click "提取口径草稿" (extract a draft definition) to copy the calculation and conditions of the selected output column into the empty technical rule and business definition. Simple aggregates can be described as a sum, count, mean, minimum or maximum. For a complex expression the formula is kept for checking and no business meaning is guessed. Add what is included, what is excluded and the unit. Text that is already there is kept. Check the draft again after you change the script.
+Click "Draft definitions from script" to copy the calculation and conditions of the selected output column into the empty technical rule and business definition. Simple aggregates can be described as a sum, count, mean, minimum or maximum. For a complex expression the formula is kept for checking and no business meaning is guessed. Add what is included, what is excluded and the unit. Text that is already there is kept. Check the draft again after you change the script.
 
-The preview shows the output column `delivered_amount`, the calculation source `amount` and the filter column `status`. After publishing, select `fact_sales_order.status` and click "查看影响范围" (show impact) to find the registered assets, owners and actions. After a column is renamed or its type changes, check again. Only dependencies that are registered or can be parsed appear in the result.
+The preview shows the output column `delivered_amount`, the calculation source `amount` and the filter column `status`. After publishing, select `fact_sales_order.status` and click "Show impact" to find the registered assets, owners and actions. After a column is renamed or its type changes, check again. Only dependencies that are registered or can be parsed appear in the result.
 
 Scripts are parsed and never run. A single SELECT, some non-recursive CTEs, CREATE AS SELECT and INSERT SELECT are supported. Expand the asterisk, give calculated columns unique aliases, and write ON and table aliases explicitly in queries over several tables. Expressions and conditions are stored in the work directory as business evidence, so do not paste credentials. Field rules and asset cards are kept apart by source path. The records are stored in `governance_*.sqlite` under `DATAMIND_WORKDIR`, and the source database stays read-only.
 
@@ -91,7 +91,7 @@ Scripts are parsed and never run. A single SELECT, some non-recursive CTEs, CREA
 
 To check metric versions, ratios and month-end balances, see [Ontology terms, metric calculation and data exchange](ontology-contracts.en.md).
 
-The lineage details in the Metric center list direct columns, upstream paths, calculation conditions and related standards. A derived metric that can be found uniquely by name or code is expanded further, listing the detail columns and upstream metrics level by level. If an input name is duplicated or not registered, you are asked to check it. For the reverse direction, select a source column on the Data quality page and click "查看影响范围". For example, along `raw.amt → stage.total → summary.amount → Sales` you can find the affected intermediate tables, report metrics, owners and bound actions. If several paths lead to the same item, one shortest path is shown.
+The lineage details in the Metric center list direct columns, upstream paths, calculation conditions and related standards. A derived metric that can be found uniquely by name or code is expanded further, listing the detail columns and upstream metrics level by level. If an input name is duplicated or not registered, you are asked to check it. For the reverse direction, select a source column on the Data quality page and click "Show impact". For example, along `raw.amt → stage.total → summary.amount → Sales` you can find the affected intermediate tables, report metrics, owners and bound actions. If several paths lead to the same item, one shortest path is shown.
 
 ### Views of the ontology graph
 

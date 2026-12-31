@@ -8,7 +8,7 @@ The data governance pages are in Chinese, so labels are given in Chinese with a 
 
 ## One order below the sample limit
 
-Open Governance > Data quality and prepare three records as described in [Register field rules](field-governance.en.md#register-field-rules). Work in a separate test directory, because publishing a rule that finds problems restricts the related queries and actions.
+Open Metrics and governance > Data quality and prepare three records as described in [Register field rules](field-governance.en.md#register-field-rules). Work in a separate test directory, because publishing a rule that finds problems restricts the related queries and actions.
 
 | Record | Business area and scope | Check | Version status |
 | --- | --- | --- | --- |
@@ -38,11 +38,11 @@ There is one order below 50,000 yuan among the delivered orders and one among th
 
 ## Export the register by owner or check result
 
-Open "治理台账与导出" (governance register and export), enter "交付单金额", select the business area "销售" (sales) and the check result "异常" (abnormal), and click "筛选" (filter). Only v1 of the three records matches. Click "导出筛选结果 CSV" (export filtered results as CSV) to get one row per version. The export contains the business definition, rule, review information, and the number and type of problems. It does not contain individual orders.
+Open "Register and export", enter "交付单金额", select the business area "销售" (sales) and the check result "Problems found", and click "Filter". Only v1 of the three records matches. Click "Export results as CSV" to get one row per version. The export contains the business definition, rule, review information, and the number and type of problems. It does not contain individual orders.
 
 ![Filtered by the sales area, the alias and the abnormal result, 1 of 3 records matches.](../img/governance-register.png)
 
-The register of the current data source is read again before the export. A review, a retirement or another check can change the result even if the number of records stays the same. If you see "台账已更新" (the register was updated), refresh the page and apply the same filters again. The file can contain internal definitions and names of people. Handle it according to its permitted use.
+The register of the current data source is read again before the export. A review, a retirement or another check can change the result even if the number of records stays the same. If you see "The register has changed. Refresh the page and try again.", refresh the page and apply the same filters again. The file can contain internal definitions and names of people. Handle it according to its permitted use.
 
 ### How to read the number of problems
 
@@ -55,11 +55,11 @@ Each rule counts rows within its own scope. Different rules can refer to the sam
 | Below the lower limit, above the upper limit, not an allowed value | Checks values of the right type against the limits or the list. A value equal to a limit is valid |
 | Duplicate | Among valid values that are present, a value that appears three times counts as two duplicates |
 
-If the scope contains no records, "未检查" (not checked) is shown. Records with "仅登记定义" (definition only) are left out of the pass rate. A changed source column or a timeout shows "执行失败" (failed to run). Check the data source and the column binding first.
+If the scope contains no records, "Not checked" is shown. Records with "Definition only" are left out of the pass rate. A changed source column or a timeout shows "Check failed to run". Check the data source and the column binding first.
 
 ## Compare versions and terms with the same name
 
-Reset the filters and click "创建修订" (create revision) on v1. Change the version to v2 and the lower limit to 0, and keep the business scope. Enter "已交付订单金额（别名：订单金额）" (amount of delivered orders, alias: order amount) as the document excerpt and save the draft. Open "版本与影响范围" (versions and impact) of v2 and check the threshold, review status, alias candidates and related records.
+Reset the filters and click "Revise" on v1. Change the version to v2 and the lower limit to 0, and keep the business scope. Enter "已交付订单金额（别名：订单金额）" (amount of delivered orders, alias: order amount) as the document excerpt and save the draft. Open "Versions and impact" of v2 and check the threshold, review status, alias candidates and related records.
 
 ![Both versions checked 4,576 rows. v1 has a lower limit of 50,000 yuan and 1 row below it. v2 has a lower limit of 0 yuan, no problems, and is waiting for review.](../img/governance-version-comparison.png)
 
@@ -69,7 +69,7 @@ Finance already uses "订单金额" for all orders. The same alias proposed by s
 
 ## Check the downstream dependencies of two columns at once
 
-Under "批量变更影响分析" (impact of several changes), enter one column per line and click "查看下游依赖" (show downstream dependencies).
+Under "Check the impact of changing columns", enter one column per line and click "Show what depends on them".
 
 ```text
 fact_sales_order.amount

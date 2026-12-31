@@ -7009,6 +7009,17 @@
         "tests/unit/test_pages_ui.py::test_static_text_of_the_page_has_an_entry_in_the_dictionary",
         "tests/unit/test_pages_ui.py::test_coverage_names_the_relations_without_a_standard_mapping"
       ]
+    },
+    {
+      "id": "BUILD-PAGE-01",
+      "decision": "DR-257",
+      "status": "implemented",
+      "criterion": "构建页有完整的英文界面，切换语言时保留正在填写的内容；可选输入收在“更多设置”里；技能摘要、默认诉求和分轮计划按界面语言显示；技能对比识别中英文逗号。",
+      "tests": [
+        "tests/unit/test_build_page_ui.py::test_build_page_behaviour",
+        "tests/unit/test_build_page_ui.py::test_optional_inputs_are_kept_under_more_settings",
+        "tests/unit/test_build_page_ui.py::test_build_scripts_load_after_the_dictionary"
+      ]
     }
   ],
   "planned_requirements": []

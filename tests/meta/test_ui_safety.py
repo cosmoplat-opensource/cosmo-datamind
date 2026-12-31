@@ -35,7 +35,8 @@ def test_server_strings_are_escaped_before_reaching_innerhtml():
     assert "jsAttr(target)" in INDEX and "esc(rd.role)" in review
     for value in ("action.name||rd.source", "action.action_id||rd.source", "target?.name||rd.target"):
         assert "esc(" + value + ")" in review
-    assert ".map(([v,n])=>esc(v)+'×'+n)" in INDEX and ".map(([k,n])=>esc(KNM(k))+':'+n)" in INDEX
+    skills = MODULES["build-skills.js"]
+    assert ".map(([v,n])=>esc(v)+'×'+n)" in skills and ".map(([k,n])=>esc(KNM(k))+':'+n)" in skills
 
 
 def test_failed_requests_are_not_rendered_as_empty_success():
@@ -113,7 +114,7 @@ def test_file_upload_inputs_and_controls_have_names_and_edges_have_a_legend():
     assert "input,select,textarea" in scan and "placeholder" in scan and "aria-label" in scan
     legend = INDEX[INDEX.index("$('#g_legend').innerHTML"):][:900]
     assert "EST[" in legend and "<svg" in legend
-    assert INDEX.count('<span class="dot ${dot}" aria-hidden="true"></span>') == 2
+    assert (INDEX + MODULES["build-page.js"]).count('<span class="dot ${dot}" aria-hidden="true"></span>') == 2
 
 
 def test_attachment_chips_replay_polling_and_feedback_wording():

@@ -30,9 +30,10 @@ SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/d
            UI / "modules/catalog.js", UI / "modules/metrics.js", UI / "modules/review.js",
            UI / "modules/governance-views.js", UI / "modules/simple.js", UI / "modules/home.js",
            *(UI / f"modules/{n}.js" for n in ("review-page", "engine-settings", "charts", "ontology-coverage", "glossary",
-                                            "robotics-assets", "ontology-lifecycle", "governance", "governance-register"))]
+                                            "robotics-assets", "ontology-lifecycle", "governance", "governance-register",
+                                            "build-page", "build-skills", "build-prep", "build-references", "build-stream"))]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph|simple|claw|review|engine|viz|cover|gloss|lib|gov|quality)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph|simple|claw|review|engine|viz|cover|gloss|lib|gov|quality|build)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 
@@ -111,7 +112,7 @@ def test_backend_data_is_not_passed_through_the_dictionary():
     for path in SCRIPTS:
         for arg in re.findall(r"\btx\(\s*([^'\s][^,)]*)", path.read_text(encoding="utf-8")):
             assert arg.startswith(("inp.getAttribute(", "'home.kpi.'", "c.builtin?", "i ?",
-                                   "origin===", "d.cached?", "coverage.basis===")), (path.name, arg)
+                                   "origin===", "bad?", "d.cached?", "coverage.basis===")), (path.name, arg)
 
 
 def test_translated_scripts_still_parse(tmp_path):
@@ -138,3 +139,12 @@ def test_the_graph_page_follows_the_language():
         code = re.sub(r"(?m)(?:^|\s)//.*$", "", index[index.index(start):index.index(end, index.index(start))])
         assert not re.search(r"[一-鿿]", code), re.findall(r".{0,20}[一-鿿]+", code)[:3]
     assert "if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value)" in index
+
+
+def test_both_pages_load_the_same_version_of_shared_scripts():
+    """两个页面共用的脚本版本号要一致,否则其中一页会用浏览器缓存里的旧文件。"""
+    versions = {page: dict(re.findall(r'/assets/modules/([\w-]+\.js)\?v=(\d+)', (UI / page).read_text(encoding="utf-8")))
+                for page in ("index.html", "simple.html")}
+    shared = versions["index.html"].keys() & versions["simple.html"].keys()
+    assert "i18n.js" in shared
+    assert {n: versions["index.html"][n] for n in shared} == {n: versions["simple.html"][n] for n in shared}

@@ -1,6 +1,7 @@
 ---
 name: ontology-cross-check
 description: 关系的多通道交叉复核与数据清洗。在取值重叠之外，用字段注释、冗余名称、自增 ID 碰撞、软删除、时间先后、租户键、按类型分条件等独立证据复核关系；识别编码冲突、错标编码、悬空引用、迁移遗留空表以及与注释不符的数据，生成附证据的清洗规则。与 ontology-semi-auto 配合使用。
+description-en: Checks relationships with evidence beyond overlapping values, such as column comments, duplicated names, deleted rows, time order and tenant keys. Finds conflicting codes and dangling references and writes cleaning rules with evidence.
 license: Apache-2.0
 version: 1.2
 ---

@@ -4,7 +4,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/g6.min.js"></script>
-<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=2"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"></head><body>
+<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=3"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">本体建模与问数工作台</small></div>
  <div class="tools">
@@ -191,30 +191,30 @@
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="acmClose()" data-i18n="action.cancel">取消</button><button id="acm_ok" onclick="acmSubmit()" data-i18n="action.submit">提交动作</button></div>
  </div></div>
  <div id="sk_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="skm_title">技能</h3>
+  <h3 style="margin:0 0 4px" id="skm_title" data-i18n="build.sk.title">技能</h3>
   <div class="muted" id="skm_sub" style="font-size:12px;margin-bottom:10px"></div>
-  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap">技能名</span>
+  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.sk.name">技能名</span>
    <input id="skm_name" style="flex:1"><span class="muted" id="skm_files" style="font-size:12px"></span></div>
   <textarea id="skm_content" rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;resize:vertical;margin-bottom:12px"></textarea>
   <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
    <span class="muted" id="skm_msg" style="font-size:12px;flex:1"></span>
-   <button class="ghost" onclick="$('#sk_modal').style.display='none'">关闭</button>
-   <button class="ghost" id="skm_del" style="color:#b91c1c;display:none" onclick="skDel()">删除</button>
-   <button class="ghost" id="skm_restore" style="display:none" onclick="skRestore()">恢复默认</button>
-   <button class="ghost" id="skm_copy" style="display:none" onclick="skCopy()">复制为自定义副本</button>
-   <button id="skm_save" style="display:none" onclick="skSave()">保存</button></div>
+   <button class="ghost" onclick="$('#sk_modal').style.display='none'" data-i18n="build.close">关闭</button>
+   <button class="ghost" id="skm_del" style="color:#b91c1c;display:none" onclick="skDel()" data-i18n="build.delete">删除</button>
+   <button class="ghost" id="skm_restore" style="display:none" onclick="skRestore()" data-i18n="build.sk.restore">恢复默认</button>
+   <button class="ghost" id="skm_copy" style="display:none" onclick="skCopy()" data-i18n="build.sk.copy">复制为自定义副本</button>
+   <button id="skm_save" style="display:none" onclick="skSave()" data-i18n="build.sk.save">保存</button></div>
  </div></div>
  <div id="skc_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
-  <h3 style="margin:0 0 4px">技能对比实验</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
+  <h3 style="margin:0 0 4px" data-i18n="build.sk.compare">技能对比实验</h3>
+  <div class="muted" style="font-size:12px;margin-bottom:10px" data-i18n="build.cmp.note">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
   <textarea id="skc_q" rows="2" style="width:100%;margin-bottom:8px;resize:vertical"></textarea>
-  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" style="flex:1"></div>
-  <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-size:13px;white-space:nowrap">B 组技能</span><input id="skc_b" placeholder="逗号分隔" style="flex:1"></div>
+  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.cmp.a">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" data-i18n-placeholder="build.cmp.a_ph" style="flex:1"></div>
+  <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.cmp.b">B 组技能</span><input id="skc_b" placeholder="逗号分隔" data-i18n-placeholder="build.cmp.b_ph" style="flex:1"></div>
   <div id="skc_result" style="margin-bottom:12px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
    <span class="muted" id="skc_msg" style="font-size:12px;flex:1"></span>
-   <button class="ghost" onclick="$('#skc_modal').style.display='none'">关闭</button>
-   <button id="skc_run" onclick="skcRun()">开始对比</button></div>
+   <button class="ghost" onclick="$('#skc_modal').style.display='none'" data-i18n="build.close">关闭</button>
+   <button id="skc_run" onclick="skcRun()" data-i18n="build.cmp.go">开始对比</button></div>
  </div></div>
  <div id="act_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:560px;padding:18px 20px">
   <h3 style="margin:0 0 4px" id="actm_title" data-i18n="action.new_type">新建动作类型</h3>
@@ -311,89 +311,89 @@
   </div></div>
 
  <div class="page" id="p_build">
-  <div class="rb-toolbar"><label>本体构建配方<select id="rb_recipe" aria-label="本体构建配方" disabled><option value="data">数据 → 数据本体</option></select></label></div>
+  <div class="rb-toolbar"><label><span data-i18n="build.recipe">本体构建配方</span><select id="rb_recipe" aria-label="本体构建配方" data-i18n-aria-label="build.recipe" disabled><option value="data" data-i18n="build.recipe_data">数据 → 数据本体</option></select></label></div>
   <div id="rb_panel" hidden></div>
-  <div class="bc-hero"><div><h2>本体构建</h2>
-    <p>从库表结构、取值样本和上传的资料提出候选对象与关系，再用数据核对每条关系。核对结果和依据都会留下，拿不准的交给人工评审。</p></div>
-   <div class="bc-engine">模型运行时 <b id="bc_engine">读取中…</b></div></div>
+  <div class="bc-hero"><div><h2 data-i18n="build.title">本体构建</h2>
+    <p data-i18n="build.lead">从库表结构、取值样本和上传的资料提出候选对象与关系，再用数据核对每条关系。核对结果和依据都会留下，拿不准的交给人工评审。</p></div>
+   <div class="bc-engine"><span data-i18n="build.runtime">模型运行时</span> <b id="bc_engine" data-i18n="build.reading">读取中…</b></div></div>
   <div class="bc-grid">
    <div>
-    <div class="card bc-sec"><h3>数据源 <span class="muted" id="bc_src_n"></span></h3>
-     <div id="bc_sources"><div class="muted">加载中…</div></div>
-     <button class="ghost bc-add" onclick="bcConnectDlg()">+ 连接数据库</button></div>
-    <div class="card bc-sec"><h3>辅助资料 <span class="muted" id="bc_asset_n"></span></h3>
-     <div id="bc_assets" class="bc-assets"><span class="muted">尚无上传</span></div>
+    <div class="card bc-sec"><h3><span data-i18n="build.src">数据源</span> <span class="muted" id="bc_src_n"></span></h3>
+     <div id="bc_sources"><div class="muted" data-i18n="build.loading">加载中…</div></div>
+     <button class="ghost bc-add" onclick="bcConnectDlg()" data-i18n="build.add_db">+ 连接数据库</button></div>
+    <div class="card bc-sec"><h3><span data-i18n="build.assets">辅助资料</span> <span class="muted" id="bc_asset_n"></span></h3>
+     <div id="bc_assets" class="bc-assets"><span class="muted" data-i18n="build.no_assets">尚无上传</span></div>
      <input type="file" id="bc_files" multiple hidden onchange="bcUpload()">
-     <button class="ghost bc-add" onclick="$('#bc_files').click()">+ 上传资料(CSV/Excel 建表；文档、代码作资料)</button></div>
-    <div class="card bc-sec"><h3>行业与本体标准 <span class="muted">可选</span></h3>
-     <div class="bc-ref-row"><select id="bc_ref_industry" aria-label="行业参照" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_industry_mode').disabled=this.value==='none'"><option value="none">不选择行业参照</option><option value="manufacturing">制造业 · 内置参照 1.0</option><option value="chemical">化工行业 · 内置参照 1.0</option><option value="pcba">PCBA / SMT · 内置参照 1.0</option><option value="energy_management">能源管理 · 内置参照 1.0</option><option value="carbon_accounting">碳排放核算 · 内置参照 1.0</option></select>
-      <select id="bc_ref_industry_mode" aria-label="行业参照模式" onchange="window.bcRefsSync&&bcRefsSync()" disabled><option value="reference">参照</option><option value="constraint">强约束</option></select></div>
-     <div class="bc-ref-row"><select id="bc_ref_standard" aria-label="本体标准" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_standard_mode').disabled=this.value==='none'"><option value="none">不选择本体标准</option><option value="bfo_iof" selected>BFO 2020 + IOF Core · BFO 2020 / IOF 202602</option><option value="isa95">ISA-95 / IEC 62264 · MESA B2MML V0701</option><option value="ufo">UFO / OntoUML · gUFO 1.0.0</option></select>
-      <select id="bc_ref_standard_mode" aria-label="本体标准模式" onchange="window.bcRefsSync&&bcRefsSync()"><option value="reference">参照</option><option value="constraint">强约束</option></select></div>
-     <div class="muted" id="bc_ref_detail" style="font-size:12px;line-height:1.5;margin-top:7px">完整离线选项目录可用；服务端可用时会自动补充本地标准资产状态。</div>
-     <div class="muted" style="font-size:12px;margin-top:4px">参照项未满足时进入人工复核；强约束项未满足时验收不通过。缺少证据的参照项不会生成对象。</div></div>
-    <div class="card bc-sec"><h3>技能编排 <span class="muted" id="bc_sk_n"></span></h3>
-     <div id="bc_skills"><div class="muted">加载中…</div></div>
+     <button class="ghost bc-add" onclick="$('#bc_files').click()" data-i18n="build.add_files">+ 上传资料(CSV/Excel 建表；文档、代码作资料)</button></div>
+    <div class="card bc-sec"><h3><span data-i18n="build.std">行业与本体标准</span> <span class="muted" data-i18n="build.optional">可选</span></h3>
+     <div class="bc-ref-row"><select id="bc_ref_industry" aria-label="行业参照" data-i18n-aria-label="build.ref.sel_ind" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_industry_mode').disabled=this.value==='none'"></select>
+      <select id="bc_ref_industry_mode" aria-label="行业参照模式" data-i18n-aria-label="build.ref.sel_ind_mode" onchange="window.bcRefsSync&&bcRefsSync()" disabled><option value="reference" data-i18n="build.ref.opt_ref">参照</option><option value="constraint" data-i18n="build.ref.opt_strict">强约束</option></select></div>
+     <div class="bc-ref-row"><select id="bc_ref_standard" aria-label="本体标准" data-i18n-aria-label="build.ref.sel_std" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_standard_mode').disabled=this.value==='none'"></select>
+      <select id="bc_ref_standard_mode" aria-label="本体标准模式" data-i18n-aria-label="build.ref.sel_std_mode" onchange="window.bcRefsSync&&bcRefsSync()"><option value="reference" data-i18n="build.ref.opt_ref">参照</option><option value="constraint" data-i18n="build.ref.opt_strict">强约束</option></select></div>
+     <div class="muted" id="bc_ref_detail" style="font-size:12px;line-height:1.5;margin-top:7px" data-i18n="build.ref.pending">完整离线选项目录可用；服务端可用时会自动补充本地标准资产状态。</div>
+     <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="build.ref.rule">参照项未满足时进入人工复核；强约束项未满足时验收不通过。缺少证据的参照项不会生成对象。</div></div>
+    <div class="card bc-sec"><h3><span data-i18n="build.skills">技能编排</span> <span class="muted" id="bc_sk_n"></span></h3>
+     <div id="bc_skills"><div class="muted" data-i18n="build.loading">加载中…</div></div>
      <input type="file" id="bc_skfile" accept=".md,.txt" hidden onchange="bcSkillUpload()">
-     <div class="row" style="gap:6px"><button class="ghost bc-add" onclick="$('#bc_skfile').click()">+ 上传技能(SKILL.md)</button>
-      <button class="ghost bc-add" onclick="skNew()">+ 新建技能</button>
-      <button class="ghost bc-add" onclick="skcOpen()">技能对比实验</button></div>
-     <div class="muted" style="font-size:12px;margin-top:4px">技能正文会注入构建建模规则(编辑即改变抽取行为)。内置技能同样可改可删：改动写成你的版本、删除记为隐藏，默认内容均保留，可随时恢复默认。</div></div>
-    <div class="card bc-sec"><h3>已构建本体 <span class="muted" id="bc_built_n"></span></h3>
-     <div id="bc_built" role="region" aria-label="已构建本体列表" tabindex="0"><div class="muted">暂无，构建后在此列出</div></div></div>
+     <div class="row" style="gap:6px"><button class="ghost bc-add" onclick="$('#bc_skfile').click()" data-i18n="build.sk.upload">+ 上传技能(SKILL.md)</button>
+      <button class="ghost bc-add" onclick="skNew()" data-i18n="build.sk.new_btn">+ 新建技能</button>
+      <button class="ghost bc-add" onclick="skcOpen()" data-i18n="build.sk.compare">技能对比实验</button></div>
+     <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="build.sk.note">技能正文会注入构建建模规则(编辑即改变抽取行为)。内置技能同样可改可删：改动写成你的版本、删除记为隐藏，默认内容均保留，可随时恢复默认。</div></div>
+    <div class="card bc-sec"><h3><span data-i18n="build.built">已构建本体</span> <span class="muted" id="bc_built_n"></span></h3>
+     <div id="bc_built" role="region" aria-label="已构建本体列表" data-i18n-aria-label="build.built_label" tabindex="0"><div class="muted" data-i18n="build.none_built">暂无，构建后在此列出</div></div></div>
    </div>
    <div class="bc-main card">
     <div id="bc_iter_bar" style="display:none;margin:0 0 8px;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e">
      <div style="display:flex;align-items:center;gap:8px">
-      <span style="flex:1;min-width:0"><b style="color:var(--acc)">继续构建模式</b> · 基础本体「<b id="bc_iter_nm"></b>」 —— 保留已有对象和关系，按新证据更新状态</span>
-      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterHist()">构建历程 <span id="bc_iter_ar">▾</span></a>
-      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterClear()">改为新建本体</a></div>
+      <span style="flex:1;min-width:0"><b style="color:var(--acc)" data-i18n="build.iter_mode">继续构建</b> · <span data-i18n="build.iter_base">基础本体</span> <b id="bc_iter_nm"></b> · <span data-i18n="build.iter_keep">保留已有对象和关系，按新证据更新状态</span></span>
+      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterHist()"><span data-i18n="build.iter_hist">构建历程</span> <span id="bc_iter_ar">▾</span></a>
+      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterClear()" data-i18n="build.iter_new">改为新建本体</a></div>
      <div id="bc_iter_hist" style="display:none;margin-top:7px;padding-top:7px;border-top:1px dashed #cfe0ff;font-size:12px;line-height:1.6"></div></div>
-    <div class="bc-mhd"><span>构建对话 <span class="muted" id="bc_conv_n" style="font-weight:400"></span></span>
+    <div class="bc-mhd"><span><span data-i18n="build.conv">构建对话</span> <span class="muted" id="bc_conv_n" style="font-weight:400"></span></span>
      <div style="display:flex;gap:6px;position:relative">
-      <button class="ghost" onclick="bcPrep()" title="只读检查当前数据源：建模规律、资料覆盖、参照建议与分轮计划">构建前检查</button>
-      <button class="ghost" onclick="bcHistToggle()">历史对话 ▾</button>
-      <button class="ghost" onclick="bcNew()">+ 新建对话</button>
+      <button class="ghost" onclick="bcPrep()" title="只读检查当前数据源：建模规律、资料覆盖、参照建议与分轮计划" data-i18n-title="build.prep.tip" data-i18n="build.prep.title">构建前检查</button>
+      <button class="ghost" onclick="bcHistToggle()" data-i18n="build.hist_btn">历史对话 ▾</button>
+      <button class="ghost" onclick="bcNew()" data-i18n="build.new_btn">+ 新建对话</button>
       <div id="bc_hist_pop" class="bc-hist-pop" style="display:none"></div></div></div>
-    <div id="bc_log" class="bc-log" role="region" aria-label="本体构建过程与结果" aria-busy="false"></div>
+    <div id="bc_log" class="bc-log" role="region" aria-label="本体构建过程与结果" data-i18n-aria-label="build.log_label" aria-busy="false"></div>
     <div class="bc-compose">
-     <input id="bc_name" class="bc-name" aria-label="本体名称，可选" placeholder="本体名称（留空时自动命名）">
-     <textarea id="bc_workload" aria-label="业务问题样本，每行一个，可选" style="min-height:46px;margin-bottom:6px" placeholder="业务问题样本(可选，每行一个)——用于补充概念和分析主题，最多处理 1000 条；提议经数据核验后仍需确认业务含义。验收问题请单独填写。"></textarea>
-     <textarea id="bc_cq" aria-label="验收问题，每行一个，可选" style="min-height:46px;margin-bottom:6px" placeholder="验收问题(可选，每行一个)——本体建成后应当能回答的业务问题，用于验收；例：哪些工单关联了发生退货的订单?"></textarea>
-     <details id="bc_scope"><summary>建模表清单与注册动作</summary>
-      <label for="bc_tables">本轮表名（可选，多个表名用逗号或换行分隔）</label>
-      <textarea id="bc_tables" oninput="bcScopeChanged()" placeholder="例如 dim_product、fact_sales_order"></textarea>
-      <label><input type="checkbox" id="bc_actions">加入已绑定本轮对象的注册动作</label>
+     <details id="bc_scope"><summary data-i18n="build.scope">更多设置：名称、业务问题、验收问题和表清单</summary>
+      <input id="bc_name" class="bc-name" aria-label="本体名称，可选" data-i18n-aria-label="build.name_label" placeholder="本体名称（留空时自动命名）" data-i18n-placeholder="build.name_ph">
+      <textarea id="bc_workload" aria-label="业务问题样本，每行一个，可选" data-i18n-aria-label="build.wl_label" style="min-height:46px;margin-bottom:6px" placeholder="业务问题样本(可选，每行一个)——用于补充概念和分析主题，最多处理 1000 条；提议经数据核验后仍需确认业务含义。验收问题请单独填写。" data-i18n-placeholder="build.wl_ph"></textarea>
+      <textarea id="bc_cq" aria-label="验收问题，每行一个，可选" data-i18n-aria-label="build.cq_label" style="min-height:46px;margin-bottom:6px" placeholder="验收问题(可选，每行一个)——本体建成后应当能回答的业务问题，用于验收；例：哪些工单关联了发生退货的订单?" data-i18n-placeholder="build.cq_ph"></textarea>
+      <label for="bc_tables" data-i18n="build.scope_tables">本轮表名（可选，多个表名用逗号或换行分隔）</label>
+      <textarea id="bc_tables" oninput="bcScopeChanged()" placeholder="例如 dim_product、fact_sales_order" data-i18n-placeholder="build.scope_ph"></textarea>
+      <label><input type="checkbox" id="bc_actions"><span data-i18n="build.scope_actions">加入已绑定本轮对象的注册动作</span></label>
      </details>
      <output id="bc_selection" aria-live="polite"></output>
      <div class="bc-inrow">
-      <textarea id="bc_q" oninput="bcScopeChanged()" aria-label="本轮建模诉求" placeholder="描述你要构建的本体，例：从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();bcInquire()}"></textarea>
-      <button id="bc_send" onclick="bcInquire()">构建 ▸</button></div>
-     <div class="muted bc-hint">Enter 发送 · Shift+Enter 换行 · 当前数据源 <b id="bc_cur_src">主库</b> · 技能 <b id="bc_cur_sk">0</b> 个 · 参照 <b id="bc_cur_ref">BFO 2020 + IOF Core（参照）</b> · <span id="bc_cur_dest">产出：新建本体</span></div>
+      <textarea id="bc_q" oninput="bcScopeChanged()" aria-label="本轮建模诉求" data-i18n-aria-label="build.q_label" placeholder="描述要构建的范围，例如：识别订单、产品和客户，以及它们之间的关系" data-i18n-placeholder="build.q_ph" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();bcInquire()}"></textarea>
+      <button id="bc_send" onclick="bcInquire()" data-i18n="build.go">构建 ▸</button></div>
+     <div class="muted bc-hint"><span data-i18n="build.keys">Enter 发送 · Shift+Enter 换行</span> · <span data-i18n="build.src">数据源</span> <b id="bc_cur_src"></b> · <span data-i18n="build.skills_n">技能</span> <b id="bc_cur_sk">0</b> · <span data-i18n="build.refs_n">参照</span> <b id="bc_cur_ref">BFO 2020 + IOF Core</b> · <span id="bc_cur_dest" data-i18n="build.dest_new">产出：新建本体</span></div>
     </div>
    </div>
   </div>
   <div id="bc_sample_modal" class="dq-modal" style="display:none">
    <div class="dq-modal-box" style="max-width:460px">
-    <h3 style="margin-top:0">外部库只读抽样</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建和问数的数据源。问数用到没有取全的表时，答案会注明「基于部分数据」。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
+    <h3 style="margin-top:0" data-i18n="build.sm.title">外部库只读抽样</h3>
+    <div class="muted" style="font-size:12px;margin-bottom:8px" data-i18n="build.sm.text">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建和问数的数据源。问数用到没有取全的表时，答案会注明「基于部分数据」。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
     <div class="bs-list" style="max-height:200px;overflow:auto;margin-bottom:8px"></div>
-    <input class="bs-name" placeholder="抽样库名称(可选)" style="width:100%;margin-bottom:8px">
-    <div class="row" style="flex-wrap:wrap"><button class="bs-go" onclick="bcSampleGo()">开始抽样</button><button class="bs-use" style="display:none" onclick="bcSampleUse()">使用该数据源</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
+    <input class="bs-name" placeholder="抽样库名称(可选)" data-i18n-placeholder="build.sm.name" style="width:100%;margin-bottom:8px">
+    <div class="row" style="flex-wrap:wrap"><button class="bs-go" onclick="bcSampleGo()" data-i18n="build.sm.go">开始抽样</button><button class="bs-use" style="display:none" onclick="bcSampleUse()" data-i18n="build.sm.use">使用该数据源</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'" data-i18n="build.close">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
    </div>
   </div>
   <div id="bc_conn_modal" class="dq-modal" style="display:none">
    <div class="dq-modal-box" style="max-width:440px">
-    <h3 style="margin-top:0">连接数据库</h3>
+    <h3 style="margin-top:0" data-i18n="build.cn.title">连接数据库</h3>
     <div class="row" style="margin-bottom:8px"><select id="bcc_kind" onchange="bccKind()" style="width:130px">
-     <option value="sqlite">SQLite 文件</option><option value="external">外部库(登记)</option></select>
-     <input id="bcc_name" placeholder="连接名，如 售后库" style="flex:1"></div>
-    <input id="bcc_path" placeholder="SQLite 绝对路径，如 /data/sales.db" style="width:100%;margin-bottom:8px">
-    <input id="bcc_dsn" placeholder="连接串，如 jdbc:mysql://<host>:3306/<库名>" style="width:100%;margin-bottom:8px;display:none">
-    <div class="row" id="bcc_cred" style="gap:6px;margin-bottom:8px;display:none"><input id="bcc_user" placeholder="用户名" autocomplete="off" style="flex:1">
-     <input id="bcc_pwd" type="password" placeholder="密码(加密保存，不回显)" autocomplete="new-password" style="flex:1"></div>
-    <div class="muted" id="bcc_hint" style="font-size:12px;margin-bottom:10px">SQLite 文件将实时校验可读表并作为构建数据源。</div>
-    <div class="row"><button onclick="bcConnect()">连接</button><button class="ghost" onclick="$('#bc_conn_modal').style.display='none'">取消</button><span class="muted" id="bcc_msg"></span></div>
+     <option value="sqlite" data-i18n="build.cn.sqlite">SQLite 文件</option><option value="external" data-i18n="build.cn.ext">外部库(登记)</option></select>
+     <input id="bcc_name" placeholder="连接名，如 售后库" data-i18n-placeholder="build.cn.name" style="flex:1"></div>
+    <input id="bcc_path" placeholder="SQLite 绝对路径，如 /data/sales.db" data-i18n-placeholder="build.cn.path" style="width:100%;margin-bottom:8px">
+    <input id="bcc_dsn" placeholder="连接串，如 jdbc:mysql://<host>:3306/<库名>" data-i18n-placeholder="build.cn.dsn" style="width:100%;margin-bottom:8px;display:none">
+    <div class="row" id="bcc_cred" style="gap:6px;margin-bottom:8px;display:none"><input id="bcc_user" placeholder="用户名" data-i18n-placeholder="build.cn.user" autocomplete="off" style="flex:1">
+     <input id="bcc_pwd" type="password" placeholder="密码(加密保存，不回显)" data-i18n-placeholder="build.cn.pwd" autocomplete="new-password" style="flex:1"></div>
+    <div class="muted" id="bcc_hint" style="font-size:12px;margin-bottom:10px" data-i18n="build.hint_sqlite">SQLite 文件将实时校验可读表并作为构建数据源。</div>
+    <div class="row"><button onclick="bcConnect()" data-i18n="build.cn.go">连接</button><button class="ghost" onclick="$('#bc_conn_modal').style.display='none'" data-i18n="build.cancel">取消</button><span class="muted" id="bcc_msg"></span></div>
    </div>
   </div></div>
 
@@ -449,7 +449,7 @@
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=13"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=14"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=18"></script>
@@ -458,21 +458,22 @@
 <script src="/assets/modules/ontology-detail.js?v=7"></script>
 <script src="/assets/modules/robotics-views.js?v=17"></script>
 <script src="/assets/modules/robotics-design.js?v=17"></script>
-<script src="/assets/modules/robotics-build.js?v=4"></script>
+<script src="/assets/modules/robotics-build.js?v=5"></script>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
 <script src="/assets/modules/catalog.js?v=4"></script>
 <script src="/assets/modules/claw.js?v=1"></script><script src="/assets/modules/query-starters.js?v=2"></script>
-<script src="/assets/modules/database-scope.js?v=6"></script>
-<script src="/assets/modules/build-references.js?v=5"></script>
-<script src="/assets/modules/build-stream.js?v=8"></script>
+<script src="/assets/modules/database-scope.js?v=7"></script>
+<script src="/assets/modules/build-references.js?v=6"></script>
+<script src="/assets/modules/build-page.js?v=1"></script><script src="/assets/modules/build-skills.js?v=1"></script>
+<script src="/assets/modules/build-stream.js?v=9"></script>
 <script src="/assets/modules/review.js?v=8"></script>
-<script src="/assets/modules/build-prep.js?v=6"></script>
+<script src="/assets/modules/build-prep.js?v=7"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
-<script src="/assets/modules/qa-ontology.js?v=10"></script>
-<script src="/assets/modules/qa-result.js?v=2"></script>
-<script src="/assets/modules/qa-history.js?v=6"></script>
-<script src="/assets/modules/qa-anchor.js?v=12"></script>
+<script src="/assets/modules/qa-ontology.js?v=11"></script>
+<script src="/assets/modules/qa-result.js?v=3"></script>
+<script src="/assets/modules/qa-history.js?v=7"></script>
+<script src="/assets/modules/qa-anchor.js?v=13"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
 <script src="/assets/modules/governance-views.js?v=4"></script>
 <script src="/assets/modules/governance-register.js?v=1"></script>
@@ -482,10 +483,10 @@
 <script src="/assets/modules/action-objects.js?v=1"></script>
 <script src="/assets/modules/graph-render.js?v=9"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
-<script src="/assets/modules/qa-contract.js?v=1"></script>
+<script src="/assets/modules/qa-contract.js?v=2"></script>
 <script src="/assets/modules/agent-studio.js?v=1"></script>
-<script src="/assets/modules/qa-stream.js?v=4"></script>
-<script src="/assets/modules/action-log.js?v=2"></script>
+<script src="/assets/modules/qa-stream.js?v=5"></script>
+<script src="/assets/modules/action-log.js?v=3"></script>
 <script src="/assets/modules/metrics.js?v=7"></script>
 <script src="/assets/modules/home.js?v=1"></script>
 <script src="/assets/modules/review-page.js?v=1"></script><script src="/assets/modules/engine-settings.js?v=1"></script><script src="/assets/modules/charts.js?v=1"></script><script src="/assets/modules/ontology-coverage.js?v=1"></script><script src="/assets/modules/glossary.js?v=1"></script>
@@ -1174,402 +1175,6 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
   return;}
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
  if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}
-// ══════ 本体构建·问询台 ══════
-const BC={src:'demo',srcName:'主库',skills:new Set(['ontology-semi-auto','ontology-build-method','ontology-cross-check']),welcomed:false,def:{},turns:0,base:'',baseName:''};
-function bcNew(){if(BC_BUSY){toast('构建进行中，请稍候再新建');return;}
- bcSaveConv();                                             // 先把当前对话存入历史
- bcResetScope();
- (BC._viz||[]).forEach(gr=>{try{gr.destroy();}catch(_){}});BC._viz=[];   // 销毁本轮对话内 G6 预览实例，防泄漏
- BC_CONV=null;BC.welcomed=false;BC.turns=0;$('#bc_conv_n').textContent='';$('#bc_log').innerHTML='';
- bcIterClear();                                            // 新对话即新任务，不沿用上一轮的迭代基础本体
- if(window.bcRefsReset)bcRefsReset();                       // 新任务回到兼容默认；仍可显式改成两项都不选
- bcWelcome();
- if(BC.def&&BC.def.build_name&&!$('#bc_name').value)$('#bc_name').value=BC.def.build_name;
- if(BC.def&&BC.def.build_query&&!$('#bc_q').value)$('#bc_q').value=BC.def.build_query;
- $('#bc_q').focus();}
-async function bcRenderViz(key,viewId){const g=await J('/api/graph/'+encodeURIComponent(key)).catch(()=>null);
- const cont=viewId;if(!g||!cont||!$('#'+cont))return;
- try{const gr=g6render(cont,g,'dagre',{onNode:n=>bcVizNode(key,n,viewId),onEdge:e=>bcVizEdge(key,e,viewId)});(BC._viz=BC._viz||[]).push(gr);}catch(_){}}
-async function bcVizNode(key,n,viewId){const det=$('#'+viewId+'_detail');if(!det)return;const epoch=det._request=(det._request||0)+1;det.innerHTML='<span class="k">加载中…</span>';
- const d=await J('/api/ont/object/'+encodeURIComponent(key)+'/'+encodeURIComponent(n.id)).catch(()=>null);
- if(epoch!==det._request||!det.isConnected)return;
- if(!d||d.error){det.innerHTML='<span class="k">详情不可用</span>';return;}
- const tb=d.table?`绑定表 <code>${esc(d.table)}</code>`:'<span class="k">无绑定表(概念/事件)</span>';
- const attrs=(d.attrs||[]).slice(0,8).map(a=>esc(a.col)).join('、');
- const mets=(d.metrics||[]).slice(0,5).map(m=>esc(m.name)).join('、');
- det.innerHTML=`<b>${esc(d.cn||d.name)}</b> <span class="k">${esc(KNM(d.kind))}</span> · ${tb}`
-  +(attrs?`<div style="margin-top:3px"><span class="k">字段(${(d.attrs||[]).length}):</span>${attrs}${(d.attrs||[]).length>8?'…':''}</div>`:'')
-  +(mets?`<div style="margin-top:3px"><span class="k">指标:</span>${mets}</div>`:'')
-  +(d.description?`<div style="margin-top:3px" class="k">${esc(d.description)}</div>`:'')
-  +` <a href="#" onclick="event.preventDefault();bcView(${jsAttr(key)})" style="font-size:12px">在图谱中展开↗</a>`;}
-function bcVizEdge(key,e,viewId){const det=$('#'+viewId+'_detail');if(!det||!e)return;det._request=(det._request||0)+1;
- det.innerHTML=`<b>${esc(e.s)}</b> —<span class="k"> ${esc(e.verb||'关联')} </span>→ <b>${esc(e.t)}</b> `
-  +`<span class="tag ${e.status==='verified'?'ok':'warn'}" style="font-size:12px">${esc(e.status?rvStatusName(e.status):'未记录')}</span>`;}
-async function bcInit(){
- await refreshRuntime();
- try{BC.def=await J('/api/build/defaults');}catch(_){BC.def={};}
- // 预填可用默认参数(可改)：命名、诉求、默认编排技能
- if(!$('#bc_name').value&&BC.def.build_name)$('#bc_name').value=BC.def.build_name;
- if(!$('#bc_q').value&&BC.def.build_query)$('#bc_q').value=BC.def.build_query;
- if(BC.def.default_skill&&!BC._skillSeeded){BC.skills.add(BC.def.default_skill);BC._skillSeeded=true;}
- $('#bc_cur_sk').textContent=BC.skills.size;
- if(window.bcRefsInit)await bcRefsInit();
- bcSources();bcSkills();bcBuilt();bcWelcome();
- if(window.bcResume)bcResume();                       // 上次没看完的构建作业:接着看(DR-105)
- if(!bcInit._resize){bcInit._resize=1;addEventListener('resize',bcSyncHeight);}}
-// 对话面板动态上限 = 左栏总高：面板随对话增长(height:auto+min-height)，但最多长到左栏高度，超出则内部滚动
-function bcSyncHeight(){const grid=document.querySelector('.bc-grid'),main=document.querySelector('.bc-main');
- if(window.matchMedia&&window.matchMedia('(max-width:820px)').matches){if(main)main.style.maxHeight='none';return;}
- if(!grid||!main)return;const leftH=grid.children[0]&&grid.children[0].getBoundingClientRect().height;
- if(leftH>0)main.style.maxHeight=Math.round(leftH)+'px';}
-async function bcBuilt(){const bs=await J('/api/build/built').catch(()=>[]);
- if(!Array.isArray(bs)){$('#bc_built_n').textContent='';$('#bc_built').innerHTML='<div class="muted" role="alert">'+esc(bs&&bs.error||'本体列表加载失败')+'</div><button class="ghost" onclick="bcBuilt()">重新加载</button>';return;}
- $('#bc_built_n').textContent='('+bs.length+')';
- $('#bc_built').innerHTML=bs.length?bs.map(b=>`<div class="bc-srow bc-built-row" style="cursor:default"><div class="bc-built-info" style="flex:1;min-width:0">
-   <div class="nm" style="cursor:pointer;color:var(--acc)" onclick="bcView(${jsAttr(b.key)})" title="在图谱中查看">${esc(b.name)}</div>
-   <div class="mt">${esc(b.objects)} 对象 · ${esc(b.events)} 事件 · ${esc(b.links)} 关系 · 数据已验证 ${esc(b.verified)} · 验收结果 ${esc(qrText(b.quality_result||b.quality_gate||'legacy'))}${b.rounds>1?' · 已构建 '+esc(b.rounds)+' 轮':''} · ${esc(b.ts)}</div></div>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="以这张本体为边界新建深度问数" onclick="event.preventDefault();dqStartFromOntology(${jsAttr(b.key)})">问数</a>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="继续构建时保留已有对象和关系。仅在证据等级提高时更新关系状态。" onclick="event.preventDefault();bcIterate(${jsAttr(b.key)},${jsAttr(b.name)})">继续构建</a>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:6px" title="把动词表/类型分布/定义风格保存为自定义技能" onclick="event.preventDefault();bcDistill(${jsAttr(b.key)},this)">保存为技能</a>
-   <span class="x" title="删除(再点确认)" onclick="bcDelBuilt(${jsAttr(b.key)},this)">✕</span></div>`).join(''):'<div class="muted">暂无，构建后在此列出</div>';bcSyncHeight();}
-async function bcIterate(key,name){   // 在已构建本体上继续构建：换上下文、示例与提示，不只是加一条细线
- if(BC_BUSY){toast('构建进行中，请稍候再切换基础本体');return;}
- const epoch=BC.contextEpoch=(BC.contextEpoch||0)+1;BC.contextLoading=true;BC.contextError=false;$('#bc_send').disabled=true;
- BC.base=key;BC.baseName=name||key;bcIterSync();
- // 未开始对话时，把「新建本体」的欢迎页整体换成基础本体上下文卡——
- // 只在顶部加一条细线，用户在满屏「新建」文案里根本注意不到自己已切换到迭代模式。
- try{if(!BC.turns){BC.welcomed=true;await bcIterWelcome(key,name,epoch);}
- else{const d=await J('/api/build/history/'+encodeURIComponent(key)).catch(()=>null);
-  if(epoch===BC.contextEpoch){if(!d||d.error){BC.contextError=true;toast('读取基础本体上下文失败，请重新选择本体');}
-   else if(d.references&&window.bcRefsApply)bcRefsApply(d.references);}}
- if(epoch!==BC.contextEpoch)return;
- const box=$('#bc_q');
- if(box){
-  // 预填的是新建本体的诉求，迭代时会被原样发出去，等于用「重建一张图」的指令做增量。
-  if(box.value.trim() && box.value.trim()===(BC.def&&BC.def.build_query||'').trim())box.value='';
-  box.placeholder='描述本轮要补充的范围，例如「补上质量检测记录与产品、产线的关系」';
-  box.focus();}
- bcHintSync();}finally{if(epoch===BC.contextEpoch){BC.contextLoading=false;$('#bc_send').disabled=BC_BUSY||BC.contextError;}}}
-async function bcIterWelcome(key,name,epoch=BC.contextEpoch){   // 基础本体上下文卡：规模、历次诉求、可点的增量示例
- const log=$('#bc_log');
- log.innerHTML='<div class="bc-welcome"><div class="muted">读取本体上下文…</div></div>';
- const d=await J('/api/build/history/'+encodeURIComponent(key)).catch(e=>({error:''+e}));
- if(epoch!==BC.contextEpoch||BC.base!==key)return;
- if(!d||d.error){BC.contextError=true;log.innerHTML='<div class="bc-welcome" role="alert">读取基础本体上下文失败：'+esc(d&&d.error||'响应为空')+'。请重新选择本体以加载构建参照。</div>';return;}
- if(d&&d.references&&window.bcRefsApply)bcRefsApply(d.references);  // 迭代继承基础本体最近一轮配置，之后仍可覆盖
- const rounds=(d&&d.rounds)||[];
- const hist=rounds.length
-  ? rounds.slice(-3).map(r=>`<div class="bc-eg" style="cursor:default"><b>第 ${r.round} 轮 ›</b> ${esc(r.request||'(无记录)')}</div>`).join('')
-  : '<div class="muted" style="font-size:12px">这张本体建于记录构建历程之前，没有逐轮记录；本轮起会开始记录。</div>';
- const egs=['补上质量检测记录与产品、产线的关系',
-            '补充设备与能耗域的对象和关系',
-            '为已有对象补齐属加种差定义与反例'];
- log.innerHTML=`<div class="bc-welcome">
-  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.4" style="margin:0 auto;display:block"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
-  <div style="font-size:15px;color:var(--txt);font-weight:600;margin-top:6px">在「${esc(name||key)}」上继续构建</div>
-  <div style="margin-top:6px;font-size:12.5px">当前 <b>${d&&d.objects!=null?d.objects:'—'}</b> 个对象 · <b>${d&&d.relations!=null?d.relations:'—'}</b> 条关系${rounds.length?` · 已构建 <b>${rounds.length}</b> 轮`:''}。<br>
-   沿用的建模依据为<b>${esc(window.bcRefsText?bcRefsText(d.references):'—')}</b>（可在左侧更改）。<br>
-   本轮结果<b>并入当前本体</b>。已有对象和关系不会因本轮未提及而删除。仅在证据等级提高时更新关系状态，保留人工复核记录。</div>
-  ${rounds.length?'<div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">历次建模诉求</div>':''}
-  <div class="bc-egs">${hist}</div>
-  <div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">增量建模示例</div>
-  <div class="bc-egs">`+egs.map(q=>`<div class="bc-eg" onclick="bcPick(${jsAttr(q)},'')"><b>示例 ›</b> ${esc(q)}</div>`).join('')+`</div></div>`;
- a11yScan();}
-async function bcIterHist(){   // 展开/收起该本体的构建历程(存在产物里，换浏览器也还在)
- const box=$('#bc_iter_hist'),ar=$('#bc_iter_ar');
- if(box.style.display!=='none'){box.style.display='none';ar.textContent='▾';return;}
- box.style.display='block';ar.textContent='▴';box.innerHTML='<span class="muted">读取中…</span>';
- const epoch=BC.contextEpoch;const d=await J('/api/build/history/'+encodeURIComponent(BC.base)).catch(e=>({error:''+e}));
- if(epoch!==BC.contextEpoch||box.style.display==='none')return;
- if(d.error){box.innerHTML='<span class="muted">读取失败:'+esc(d.error)+'</span>';return;}
- const rs=d.rounds||[];
- box.innerHTML=(rs.length?rs.map(r=>{
-   const mg=r.merged?` · 并入 +${r.merged.objects_added||0} 对象 / +${r.merged.relations_added||0} 关系`
-                      +(r.merged.relations_upgraded?` / 升级 ${r.merged.relations_upgraded} 条`:''):'';
-   return `<div style="margin-bottom:5px"><b>第 ${r.round} 轮</b> <span class="muted">${esc((r.at||'').slice(0,16).replace('T',' '))}</span>`
-    +`<div style="margin-left:2px">${esc(r.request||'(无记录)')}</div>`
-    +`<div class="muted" style="font-size:12px">数据源 ${esc(r.source||'—')} · 库表 ${r.tables??'—'} 张`
-    +(r.documents?` · 文档 ${r.documents} 份`:'')+(r.skills&&r.skills.length?` · 技能 ${esc(r.skills.join('、'))}`:'')
-    +(r.references&&window.bcRefsText?` · 参照 ${esc(bcRefsText(r.references))}`:'')
-    +(r.cq_count?` · 验收问题 ${r.cq_count} 条`:'')+esc(mg)+`</div></div>`;}).join('')
-  :'<span class="muted">这张本体建于加入构建历程记录之前，没有留下逐轮记录。本轮起会开始记录。</span>')
-  +`<div class="muted" style="font-size:12px;margin-top:4px">当前 ${d.objects} 对象 / ${d.relations} 关系</div>`;}
-function bcIterClear(){if(BC_BUSY){toast('构建进行中，请稍候再切换基础本体');return;}
- BC.contextEpoch=(BC.contextEpoch||0)+1;BC.contextLoading=false;BC.contextError=false;$('#bc_send').disabled=false;
- BC.base='';BC.baseName='';bcIterSync();
- const hb=$('#bc_iter_hist');if(hb){hb.style.display='none';hb.innerHTML='';}
- const ar=$('#bc_iter_ar');if(ar)ar.textContent='▾';
- const box=$('#bc_q');if(box)box.placeholder='描述你的建模诉求…';
- if(!BC.turns){BC.welcomed=false;bcWelcome();}}
-function bcHintSync(){   // 底部「产出去向」与构建按钮文案随模式同步
- const dest=$('#bc_cur_dest'), btn=$('#bc_send');
- if(dest)dest.innerHTML=BC.base
-   ? '产出:<b style="color:var(--acc)">并入「'+esc(BC.baseName)+'」</b>'
-   : '产出：新建本体';
- if(btn&&!BC_BUSY)btn.textContent=BC.base?'继续构建 ▸':'构建 ▸';}
-function bcIterSync(){const bar=$('#bc_iter_bar');if(!bar)return;
- // 迭代目标只对「本体名称」输入框有约束：迭代时名称由基础本体决定，填了也不会生效，故禁用避免误解
- const nm=$('#bc_name');
- if(BC.base){bar.style.display='flex';$('#bc_iter_nm').textContent=BC.baseName;
-  if(nm){nm.disabled=true;nm.dataset.ph=nm.dataset.ph||nm.placeholder;
-   nm.dataset.val=nm.dataset.val!==undefined?nm.dataset.val:nm.value;
-   nm.value=BC.baseName;                    // 留着上一个新建名会被读成「要建这张图」
-   nm.placeholder='迭代时沿用基础本体名称';}}
- else{bar.style.display='none';
-  if(nm){nm.disabled=false;if(nm.dataset.ph)nm.placeholder=nm.dataset.ph;
-   if(nm.dataset.val!==undefined){nm.value=nm.dataset.val;delete nm.dataset.val;}}}
- bcHintSync();}
-async function bcDistill(key,el){el.textContent='保存中…';   // 从已构建图谱归纳可复用技能。
- const d=await J('/api/build/skill/from_graph',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:key})}).catch(e=>({error:''+e}));
- el.textContent='保存为技能';
- if(d.error){toast(d.error,false);return;}
- toast('已保存技能「'+d.name+'」(动词表 '+Object.keys(d.verbs||{}).length+' 项)，技能区可编辑/编排',true);bcSkills();}
-let BC_DEL_ARM={};
-async function bcDelBuilt(key,el){if(BC_BUSY&&BC.base===key){toast('该本体正在构建，请完成后再删除');return;}
- if(BC_DEL_ARM[key]==='pending')return;
- if(!BC_DEL_ARM[key]){BC_DEL_ARM[key]=1;toast('再点一次 ✕ 确认删除该构建产物',false);
-  setTimeout(()=>{if(BC_DEL_ARM[key]!=='pending')delete BC_DEL_ARM[key];},4000);return;}
- BC_DEL_ARM[key]='pending';if(window.OntologyLifecycle){try{await OntologyLifecycle.legacy(key,()=>{if(BC.base===key)bcIterClear();bcBuilt();});}catch(error){toast(error.message,false);}finally{delete BC_DEL_ARM[key];}return;}
- const d=await J('/api/build/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});delete BC_DEL_ARM[key];
- if(!d||d.error){toast(d&&d.error||'删除失败',false);return;}
- if(BC.base===key)bcIterClear();          // 基础本体被删就解除选定，不留一个指向已不存在图谱的目标
- loaded.graph=0;bcBuilt();}
-function bcWelcome(){if(BC.welcomed)return;BC.welcomed=true;
- const egs=[['从售后与生产数据构建一张贯通「订单-产品-工单-客户」的制造运营本体','uploads'],
-  ['基于主库自动识别核心对象、事件与关系，建一张企业数据本体','demo'],
-  ['分析上传的表格与文档，抽取实体并推断主外键关系，给出候选语义待确认','uploads']];
- $('#bc_log').innerHTML=`<div class="bc-welcome">
-  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="1.4" style="margin:0 auto;display:block"><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="17.5" r="2.3"/><circle cx="12" cy="5.5" r="2.3"/><line x1="11" y1="7.5" x2="7" y2="15.4"/><line x1="13" y1="7.5" x2="17" y2="15.4"/><line x1="8.3" y1="17.5" x2="15.7" y2="17.5"/></svg>
-  <div style="font-size:15px;color:var(--txt);font-weight:600;margin-top:6px">数据库与文档辅助的本体半自动构建</div>
-  <div style="margin-top:6px;font-size:12.5px">左侧选择数据源、行业参照/本体标准、辅助资料与技能，右侧描述建模范围。<br>系统依据可解析内容和所选参照提出对象与关系，再用声明约束、取值重叠、父键唯一性、标准对齐与未满足项规则验收；未解析文件只登记来源，不作为已读取证据。</div>
-  <div class="bc-egs">`+egs.map(e=>`<div class="bc-eg" onclick="bcPick(${jsAttr(e[0])},${jsAttr(e[1])})"><b>示例 ›</b> ${esc(e[0])}</div>`).join('')+`</div></div>`;a11yScan();}
-function bcPick(q,src){if(src){const s=(BC._sources||[]).find(x=>x.id===src);
-  if(s&&s.ready)bcSelectSrc(src);                       // 仅切到就绪源；空的上传库不切，提示先上传
-  else if(src==='uploads')toast('上传数据库暂无数据，示例保留当前数据源；如需按上传数据构建请先在左侧上传');}
- $('#bc_q').value=q;$('#bc_q').focus();}
-async function bcFullTable(id,enabled){const d=await J('/api/build/connect/full_table',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,enabled})}).catch(()=>({error:'设置没有保存，请重试'}));
- toast(d.error||(enabled?'已开启：没有取全的表会到源库全表上查询':'已关闭：只用本地数据'),!d.error);if(!d.error)bcSources();}
-async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sources:[],assets:[]}));
- if(!d||d.error||!Array.isArray(d.sources)){$('#bc_sources').innerHTML='<div class="muted" role="alert">'+esc(d&&d.error||'数据源加载失败')+'</div><button class="ghost" onclick="bcSources()">重新加载</button>';return;}
- BC._sources=d.sources||[];
- // 若当前选中源不可用(如空的上传库)，自动切到首个就绪源，避免构建时报"无可读表"
- if(!(d.sources||[]).some(s=>s.id===BC.src&&s.ready)){const rdy=(d.sources||[]).find(s=>s.ready);if(rdy){BC.src=rdy.id;BC.srcName=rdy.name;}}
- $('#bc_src_n').textContent='('+(d.sources||[]).length+')';
- $('#bc_sources').innerHTML=(d.sources||[]).map(s=>{
-  const on=s.id===BC.src?' on':'';const dot=s.ready?'ok':(s.builtin?'':'off');
-  const del=s.builtin?'':`<span class="x" title="移除" onclick="event.stopPropagation();bcDelConn(${jsAttr(s.id)})">✕</span>`;
-  // meta 一律是已转义的 HTML：只有抽样入口是固定标记，数据源自身的字段都经 esc
-  const meta=s.kind==='sqlite'?esc(`${s.tables} 张表 · ${s.ready?'就绪':(s.builtin?'空':'不可读')}${s.sampled_at?' · 只读抽样于 '+s.sampled_at:''}`)+(s.can_full_table?` · <a href="#" title="本地没有取全的表，到源库全表上核对关系和执行查询；会给源库增加只读查询" onclick="event.stopPropagation();event.preventDefault();bcFullTable(${jsAttr(s.id)},${!s.full_table})">${s.full_table?'全表查询已开启':'开启全表查询'}</a>`:'')
-   :s.kind==='api'?esc(`API 数据源 · ${s.ready?'已取数':'未取数'}`)
-   :(window.bcSampleable&&bcSampleable(s))?`外部库 · 已登记 · <a href="#" onclick="event.stopPropagation();event.preventDefault();bcSampleDlg(${jsAttr(s.id)})">只读抽样</a>后可构建`
-   :esc('外部库 · 已登记 · 只读抽样目前支持 MySQL/Doris/PostgreSQL');
-  return `<div class="bc-srow${on}" onclick="bcSelectSrc(${jsAttr(s.id)})"><span class="dot ${dot}" aria-hidden="true"></span>
-   <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)}</div><div class="mt">${meta}</div></div>${del}</div>`;}).join('');
- // 辅助资料；未解析格式只登记来源。
- const as=d.assets||[];$('#bc_asset_n').textContent='('+as.length+')';
- $('#bc_assets').innerHTML=as.length?as.map(a=>`<span class="bc-chip bc-mod-${esc(a.modality)}" title="${a.usable?'构建时整份读入、分块检索，按本轮的表与诉求选取片段':'未解析格式：仅登记来源，不作为已读取证据'}"><b>${esc(a.modality)}</b>${esc(a.name)} <span class="muted">${a.kb}KB</span><span class="use">${a.usable?'· 证据':'· 仅登记'}</span><span class="x" title="删除该资料" onclick="bcDelAsset(${jsAttr(a.name)})">✕</span></span>`).join(''):'<span class="muted">尚无上传</span>';
- const cur=(d.sources||[]).find(s=>s.id===BC.src);if(cur){BC.srcName=cur.name;$('#bc_cur_src').textContent=cur.name;}a11yScan();bcSyncHeight();}
-function bcSelectSrc(id){if(window.APP_DATA&&APP_DATA.ready&&id!==appSourceId()){appSourceChange(id);return;}if(id!==BC.src)bcResetScope();BC.src=id;const s=(BC._sources||[]).find(x=>x.id===id);BC.srcName=s?s.name:id;
- $('#bc_cur_src').textContent=BC.srcName;
- document.querySelectorAll('#bc_sources .bc-srow').forEach(r=>r.classList.remove('on'));
- bcSources();}
-async function bcSkills(){const ss=await J('/api/build/skills').catch(()=>[]);
- if(!Array.isArray(ss)){$('#bc_sk_n').textContent='';$('#bc_skills').innerHTML='<div class="muted" role="alert">'+esc(ss&&ss.error||'技能列表加载失败')+'</div><button class="ghost" onclick="bcSkills()">重新加载</button>';return;}
- const vis=ss.filter(x=>!x.hidden), hid=ss.filter(x=>x.hidden);
- $('#bc_sk_n').textContent='('+vis.length+')';
- $('#bc_skills').innerHTML=vis.map(s=>{const on=BC.skills.has(s.name)?' on':'';
-  const tg=(s.builtin?'<span class="tag ok tg">内置</span>':'<span class="tag tg" style="background:#F0EBFB;color:#7c50e6">自有</span>')
-   +(s.overridden?'<span class="tag tg" style="background:#FFF4E5;color:#a5680a" title="已按你的改写生效，可在编辑页恢复默认">已改写</span>':'');
-  return `<label class="bc-skcard${on}"><input type="checkbox" ${BC.skills.has(s.name)?'checked':''} onchange="bcToggleSk(${jsAttr(s.name)},this.checked)">
-   <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)} ${tg}</div><div class="ds" title="${esc(s.desc||'')}">${esc(s.desc||'')}</div></div>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center" onclick="event.preventDefault();event.stopPropagation();skView(${jsAttr(s.name)})">查看/编辑</a></label>`;}).join('')||'<div class="muted">无技能</div>';
- // 已隐藏的内置技能收在末尾一行：不占卡片位，但「恢复默认」始终点得到
- $('#bc_skills').innerHTML+=hid.length?('<div class="muted" style="font-size:12px;margin-top:6px">已隐藏 '+hid.length+' 个内置技能:'
-  +hid.map(s=>`<a href="#" style="font-size:12px;margin-left:6px" onclick="event.preventDefault();skRestoreByName(${jsAttr(s.name)})">${esc(s.name)} 恢复</a>`).join('、')+'</div>'):'';
- bcSyncHeight();}
-async function skRestoreByName(name){const d=await J('/api/build/skill/restore',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({name})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}
- toast('已恢复内置技能「'+name+'」',true);bcSkills();}
-function bcToggleSk(n,on){on?BC.skills.add(n):BC.skills.delete(n);$('#bc_cur_sk').textContent=BC.skills.size;
- document.querySelectorAll('#bc_skills .bc-skcard').forEach(c=>{const cb=c.querySelector('input');c.classList.toggle('on',cb.checked);});}
-// ── 技能管理(DR-021)：查看/新建/编辑/复制副本/删除；自定义正文注入构建建模规则 ──
-let SKM=null,SKM_DEL_ARM=false;
-async function skView(name){const d=await J('/api/build/skill/'+encodeURIComponent(name)).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}
- SKM={mode:'edit',orig:name,builtin:!!d.builtin};SKM_DEL_ARM=false;
- $('#skm_title').textContent=(d.builtin?'编辑内置技能:':'编辑自定义技能:')+name;
- $('#skm_sub').textContent=d.builtin
-  ?(d.overridden?'当前生效的是你的改写版。改动保存在工作目录，默认内容原样保留，可随时「恢复默认」。'
-                :'内置技能同样可改：保存后写成你的改写版，默认内容不动，可随时「恢复默认」。删除记为隐藏，亦可恢复。')
-  :'保存后立即生效：下一次本体构建即按新内容编排(无需重启)。';
- $('#skm_name').value=name;$('#skm_name').disabled=true;   // 改名即另建技能，请用「复制为自定义副本」
- $('#skm_files').textContent=(d.files||[]).length?('目录:'+d.files.join(' / ')):'';
- $('#skm_content').value=d.content||'';$('#skm_content').readOnly=false;
- $('#skm_msg').textContent='';
- $('#skm_del').style.display='inline-block';
- $('#skm_del').textContent=d.builtin?'删除(可恢复)':'删除';
- $('#skm_copy').style.display='inline-block';
- $('#skm_save').style.display='inline-block';
- const rs=$('#skm_restore');
- if(rs)rs.style.display=(d.builtin&&d.overridden)?'inline-block':'none';   // 只有改写过才谈得上恢复
- $('#sk_modal').style.display='flex';}
-async function skRestore(){if(!SKM||!SKM.builtin)return;
- const d=await J('/api/build/skill/restore',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({name:SKM.orig})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}
- toast('已恢复「'+SKM.orig+'」的默认内容',true);$('#sk_modal').style.display='none';bcSkills();}
-function skNew(){SKM={mode:'create'};SKM_DEL_ARM=false;
- $('#skm_title').textContent='新建技能';
- $('#skm_sub').textContent='正文会注入构建建模规则(建模目标之后、库表结构之前)，写清楚建模规范与关注点即可。';
- $('#skm_name').value='';$('#skm_name').disabled=false;$('#skm_files').textContent='';
- $('#skm_content').readOnly=false;
- $('#skm_content').value='---\ndescription: 一句话描述这个技能做什么\n---\n\n## 建模规则\n\n1. 优先识别……\n2. 关系动词使用……\n3. 严禁……\n';
- $('#skm_msg').textContent='';
- $('#skm_del').style.display='none';$('#skm_copy').style.display='none';$('#skm_save').style.display='inline-block';
- $('#sk_modal').style.display='flex';}
-function skCopy(){SKM={mode:'create'};
- $('#skm_title').textContent='复制为自定义副本';
- $('#skm_sub').textContent='改个名字保存，即可在副本上自由修改；副本正文会注入构建建模规则。';
- $('#skm_name').value=$('#skm_name').value+'-custom';$('#skm_name').disabled=false;
- $('#skm_content').readOnly=false;
- $('#skm_copy').style.display='none';$('#skm_save').style.display='inline-block';}
-async function skSave(){const name=$('#skm_name').value.trim(),content=$('#skm_content').value;
- if(!name){$('#skm_msg').textContent='技能名必填';return;}
- const d=await J('/api/build/skill/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,content})}).catch(e=>({error:''+e}));
- if(d.error){$('#skm_msg').textContent=d.error;return;}
- $('#sk_modal').style.display='none';toast('技能已保存:'+name+'(下次构建即生效)',true);bcSkills();}
-async function skDel(){const name=SKM&&SKM.orig;if(!name)return;
- if(!SKM_DEL_ARM){SKM_DEL_ARM=true;$('#skm_del').textContent='确认删除?';
-  setTimeout(()=>{SKM_DEL_ARM=false;const b=$('#skm_del');if(b)b.textContent=(SKM&&SKM.builtin)?'删除(可恢复)':'删除';},4000);return;}
- const d=await J('/api/build/skill/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}
- BC.skills.delete(name);$('#bc_cur_sk').textContent=BC.skills.size;
- $('#sk_modal').style.display='none';
- toast(d.restorable?('已隐藏内置技能「'+name+'」；默认内容仍在，可在技能区末尾一键恢复')
-                   :('已删除技能:'+name),true);
- bcSkills();}
-// ── 技能对比实验(DR-022 #1)：两组技能 × 同一目标，真实构建对比 ──
-let SKC_TIMER=null;
-async function skcOpen(){$('#skc_q').value=(BC.def&&BC.def.build_query)||'从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体';
- const sel=[...BC.skills];
- $('#skc_a').value='ontology-semi-auto';
- $('#skc_b').value=sel.length?sel.join(','):'ontology-agentic';
- $('#skc_msg').textContent='';
- skcRender(await J('/api/build/skill_compare/results').catch(()=>({empty:true})));
- $('#skc_modal').style.display='flex';skcPoll();}
-async function skcRun(){const parse=v=>v.split(/[,,]/).map(x=>x.trim()).filter(Boolean);
- const d=await J('/api/build/skill_compare',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({query:$('#skc_q').value.trim(),skills_a:parse($('#skc_a').value),skills_b:parse($('#skc_b').value)})}).catch(e=>({error:''+e}));
- if(d.error){$('#skc_msg').textContent=d.error;return;}
- toast('对比实验已启动，正在后台构建两组本体。',true);skcPoll();}
-async function skcPoll(){if(SKC_TIMER)clearTimeout(SKC_TIMER);
- if($('#skc_modal').style.display==='none')return;
- const st=await J('/api/build/skill_compare/status').catch(()=>({}));
- if(st.running){$('#skc_msg').textContent='运行中 · '+(st.progress||'');$('#skc_run').disabled=true;
-  skcRender(await J('/api/build/skill_compare/results').catch(()=>({empty:true})));
-  SKC_TIMER=setTimeout(skcPoll,5000);}
- else{$('#skc_run').disabled=false;if(st.progress==='完成'){$('#skc_msg').textContent='上轮完成 · '+(st.started||'');
-  skcRender(await J('/api/build/skill_compare/results').catch(()=>({empty:true})));bcBuilt();}}}
-function skcRender(d){const el=$('#skc_result');
- if(!d||d.empty||!(d.arms||[]).length){el.innerHTML='<div class="muted" style="font-size:12px">尚未跑过对比。</div>';return;}
- el.innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:6px">目标:${esc((d.query||'').slice(0,60))}… · ${esc(d.ts||'')}</div>`
-  +'<table><tr><th></th>'+d.arms.map(a=>`<th>${esc(a.label)} 组(${esc((a.skills||[]).join('、'))||'无技能'})</th>`).join('')+'</tr>'
-  +[['对象数',a=>a.stats&&a.stats.objects],['关系数',a=>a.stats&&a.stats.relations],['已验证关系数',a=>a.stats&&a.stats.verified],
-    ['定义覆盖率',a=>a.stats&&(a.stats.def_coverage+'%')],
-    ['动词 Top',a=>a.stats&&Object.entries(a.stats.verbs||{}).map(([v,n])=>esc(v)+'×'+n).join('、')],
-    ['类型分布',a=>a.stats&&Object.entries(a.stats.kinds||{}).map(([k,n])=>esc(KNM(k))+':'+n).join(' ')],
-    ['产物',a=>a.key?`<a href="#" onclick="event.preventDefault();$('#skc_modal').style.display='none';bcView(${jsAttr(a.key)})">${esc(a.key)} ↗</a>`:'']]
-   .map(([l,f])=>'<tr><td class="muted" style="font-size:12px;white-space:nowrap">'+l+'</td>'
-    +d.arms.map(a=>'<td style="font-size:12px">'+(a.ok?(f(a)??'-'):('<span class="tag warn">失败</span> '+esc(a.error||'')))+'</td>').join('')+'</tr>').join('')+'</table>';}
-async function bcUpload(){const fs=$('#bc_files').files;if(!fs.length)return;
- const fd=new FormData();for(const f of fs)fd.append('files',f);
- toast('上传中…');const d=await J('/api/build/upload',{method:'POST',body:fd}).catch(e=>({error:''+e}));
- $('#bc_files').value='';if(d.error){toast(d.error);return}
- const failed=(d.tables||[]).filter(t=>t.error),made=(d.tables||[]).filter(t=>!t.error);
- if(failed.length){toast('上传失败：'+failed.map(t=>t.table+' · '+t.error).join('；')+(made.length?'；已建表 '+made.map(t=>t.table).join('/'):'')+((d.saved||[]).length?'；已保存 '+d.saved.length+' 个文件':''),false);bcSources();return;}
- toast('已上传 '+(d.saved||[]).length+' 个文件'+(made.length?(' · 建表 '+made.map(t=>t.table).join('/')):'')+((d.notes||[]).length?' · '+d.notes.map(n=>(n.sheet?'':n.file+' ')+n.note).join('；'):''));bcSources();}
-async function bcSkillUpload(){const fs=$('#bc_skfile').files;if(!fs.length)return;
- const fd=new FormData();for(const f of fs)fd.append('files',f);
- const d=await J('/api/build/skill/upload',{method:'POST',body:fd}).catch(e=>({error:''+e}));
- $('#bc_skfile').value='';if(d.error){toast(d.error);return}toast('已加入自有技能:'+(d.saved||[]).join(', '));bcSkills();}
-function bcConnectDlg(){$('#bcc_msg').textContent='';const d=BC.def||{};
- if(!$('#bcc_name').value)$('#bcc_name').value=d.conn_name||'';
- if(!$('#bcc_path').value)$('#bcc_path').value=d.sqlite_path||'';   // 预填真实可用的 SQLite 路径(可改)
- $('#bc_conn_modal').style.display='flex';}
-function bccKind(){const k=$('#bcc_kind').value;$('#bcc_path').style.display=k==='sqlite'?'block':'none';
- $('#bcc_dsn').style.display=k==='sqlite'?'none':'block';$('#bcc_cred').style.display=k==='sqlite'?'none':'flex';
- $('#bcc_hint').textContent=k==='sqlite'?'SQLite 文件将实时校验可读表并作为构建数据源。':'外部库登记后，MySQL/Doris/PostgreSQL 可「只读抽样」到本地再构建(只读会话，不写源库)；凭据加密保存、不回显。';}
-async function bcConnect(){const kind=$('#bcc_kind').value;
- const body={kind,name:$('#bcc_name').value,path:$('#bcc_path').value,dsn:$('#bcc_dsn').value};
- if(kind!=='sqlite'){body.user=$('#bcc_user').value;body.password=$('#bcc_pwd').value;}
- $('#bcc_msg').textContent='连接中…';
- const d=await J('/api/build/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
- if(d.error){$('#bcc_msg').textContent=d.error;return}
- $('#bc_conn_modal').style.display='none';$('#bcc_name').value='';$('#bcc_path').value='';$('#bcc_dsn').value='';$('#bcc_user').value='';$('#bcc_pwd').value='';
- toast('已连接:'+d.conn.name);bcSources();}
-async function bcDelConn(id){if(!confirm('移除该连接?'))return;
- await J('/api/build/connect/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
- if(BC.src===id){BC.src='uploads';}bcSources();}
-async function bcDelAsset(name){
- if(!confirm('删除资料「'+name+'」？由 CSV/TSV 生成的上传表将一并移除。'))return;
- const d=await J('/api/build/asset/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return}
- toast('已删除：'+name+(d.dropped_table?('（含上传表 '+d.dropped_table+'）'):''),true);bcSources();}
-async function bcView(key){loaded.graph=1;document.querySelector('[data-p=graph]').click();await graphs(key);}
-// 构建结果卡渲染(live 与历史回放共用)
-const QR={pass:'通过',review:'待复核',fail:'不通过',legacy:'旧版无记录'};   // 验收结果的中文名，集中定义
-function qrText(v){return QR[v]||v||'—';}
-let BC_VIZ_SEQ=0;
-function bcResultHTML(done,viewId='bcpreview_'+(++BC_VIZ_SEQ)){const s=done.stats||{};const e=done.evidence||{};
- const evtxt=[`库表 ${e.tables??0} 张`,e.docs?`已解析文档/代码 ${e.docs} 份`:'',(e.refs&&e.refs.length)?`未解析资产 ${e.refs.length} 项`:''].filter(Boolean).join(' · ');
- const isllm=(done.method||'').indexOf('LLM 离线')<0;
- const result=(done.quality&&(done.quality.result||done.quality.gate))||s.quality_result||s.quality_gate||'review';
- const cq=done.quality&&done.quality.cq, cc=(cq&&cq.counts)||{};
- const cqtxt=(cq&&cq.provided)?`验收问题 可回答 ${cc.answerable||0}/${cq.total||0} · 部分支持 ${cc.partial||0} · 不可回答 ${cc.unanswerable||0}`:'';
- const reftxt=window.bcRefsText?bcRefsText(done.references):'';
- return `<div class="bc-result">
-   <div class="hd"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22a058;margin-right:7px;vertical-align:middle"></span>${done.iterated?`已并入本体「${esc(done.name)}」${done.iterations?` · 第 ${esc(done.iterations)} 轮`:''}`:`本体「${esc(done.name)}」构建完成`}</span><span class="muted" style="font-size:12px">${esc(done.elapsed)}s</span></div>
-   ${done.iterated&&done.merge?`<div style="margin:8px 14px 0;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e">
-    本轮并入：新增 <b>${esc(done.merge.objects_added||0)}</b> 个对象 · 新增 <b>${esc(done.merge.relations_added||0)}</b> 条关系 · 证据升级 <b>${esc(done.merge.relations_upgraded||0)}</b> 条 · 补全字段 <b>${esc(done.merge.objects_enriched||0)}</b> 处<br>
-    <span class="muted">保留原结论 ${esc(done.merge.relations_kept||0)} 条；已保留数据验证和人工评审记录。下方统计为合并后的整张本体。</span></div>`:''}
-   <div style="padding:8px 14px 0;display:flex;gap:6px;flex-wrap:wrap">
-    <span class="tag ${isllm?'':'warn'}" style="${isllm?'background:#F0EBFB;color:#7c50e6':''}">${esc(done.method||'大语言模型辅助提议')}</span>
-    ${evtxt?`<span class="tag" style="background:#F4F6FB;color:#606a7b">证据 ${esc(evtxt)}</span>`:''}
-    ${reftxt?`<span class="tag" style="background:#eef6ff;color:#315d8f">参照 ${esc(reftxt)}</span>`:''}
-    <span class="tag ${result==='pass'?'ok':'warn'}">验收检查 ${esc(qrText(result))}</span>
-    ${cqtxt?`<span class="tag ${(cc.partial||cc.unanswerable)?'warn':'ok'}">${esc(cqtxt)}</span>`:''}</div>
-   <div class="bc-stats" style="margin-top:8px">
-    <div><b>${esc(s.objects??0)}</b><span>节点总数</span></div><div><b>${esc(s.events??0)}</b><span>事件</span></div><div><b>${esc(s.actions??0)}</b><span>动作</span></div>
-    <div><b>${esc(s.links??0)}</b><span>关系</span></div><div><b>${esc(s.verified??0)}</b><span>数据已验证</span></div>
-    <div><b>${esc(s.candidate??0)}</b><span>候选关系</span></div></div>
-   ${(s.concepts||s.themes||s.derived||s.caveats)?`<div class="muted" style="padding:8px 14px">业务概念 ${esc(s.concepts||0)} · 分析主题 ${esc(s.themes||0)} · 派生公式建议 ${esc(s.derived||0)} · 取数建议 ${esc(s.caveats||0)}。请在「进入人审」中查看依据并确认含义。</div>`:''}
-   <div class="bc-summary">${esc(done.summary||'').replace(/\n/g,'<br>')}${done.note?`<div class="muted" style="margin-top:6px;font-size:12px">说明:${esc(done.note)}</div>`:''}</div>
-   <div class="bc-viz-wrap"><div class="bc-viz-hd">本体预览 <span class="muted" style="font-weight:400">· 拖拽平移 · 滚轮缩放 · 点节点看绑定表/字段/指标</span></div>
-    <div class="bc-viz" id="${esc(viewId)}"></div>
-    <div class="bc-vizdet" id="${esc(viewId)}_detail"><span class="k">点击上方节点或连线查看详情</span></div></div>
-   <div class="bc-acts"><button onclick="bcView(${jsAttr(done.graph_key)})">在本体图谱中查看 ↗</button>
-    <button class="ghost" onclick="goReview(${jsAttr(done.graph_key)})">进入评审 ↗</button></div></div>`;}
-function bcRenderResult(log,done){const viewId='bcpreview_'+(++BC_VIZ_SEQ);log.insertAdjacentHTML('beforeend',bcResultHTML(done,viewId));bcRenderViz(done.graph_key,viewId);}
-// ── 构建对话历史(localStorage，类比深度问数)──
-let BC_CONV=null;
-function bcAllConv(){try{const all=JSON.parse(localStorage.getItem('bc_convs')||'[]');return Array.isArray(all)?all.filter(c=>c&&typeof c.id==='string'&&Array.isArray(c.turns)&&c.turns.every(t=>t&&t.done&&typeof t.done.graph_key==='string')):[]}catch(e){return[]}}
-function bcSaveConv(){if(!BC_CONV||!BC_CONV.turns.length)return;let all=bcAllConv().filter(c=>c.id!==BC_CONV.id);all.unshift(BC_CONV);all=all.slice(0,20);
- try{localStorage.setItem('bc_convs',JSON.stringify(all))}catch(e){}}
-function bcHistToggle(){const p=$('#bc_hist_pop');const show=p.style.display==='none';p.style.display=show?'block':'none';if(show)bcRenderHist();}
-function bcRenderHist(){const all=bcAllConv();
- $('#bc_hist_pop').innerHTML=all.length?all.map(c=>`<div class="it ${BC_CONV&&c.id===BC_CONV.id?'on':''}" onclick="bcOpen(${esc(JSON.stringify(c.id))})"><span class="t">${esc(c.title||'(空)')}</span><span class="muted" style="font-size:12px">${(c.turns||[]).length}次</span><span class="del" title="删除" onclick="event.stopPropagation();bcDelConv(${esc(JSON.stringify(c.id))})">✕</span></div>`).join(''):'<div class="muted" style="padding:8px 6px">暂无历史对话</div>';}
-function bcDelConv(id){if(BC_BUSY){toast('构建进行中，请稍候再删除历史');return;}let all=bcAllConv().filter(c=>c.id!==id);try{localStorage.setItem('bc_convs',JSON.stringify(all))}catch(e){}
- if(BC_CONV&&BC_CONV.id===id){BC_CONV=null;bcNew();}bcRenderHist();}
-function bcOpen(id){if(BC_BUSY){toast('构建进行中，请稍候');return;}const c=bcAllConv().find(x=>x.id===id);if(!c)return;
- bcSaveConv();                                               // 先存当前
- bcIterClear();                                              // 历史回放不沿用另一对话的合并目标
- (BC._viz||[]).forEach(gr=>{try{gr.destroy();}catch(_){}});BC._viz=[];
- BC_CONV=c;BC.welcomed=true;$('#bc_hist_pop').style.display='none';
- const last=(c.turns||[]).slice(-1)[0];if(last&&last.done&&last.done.references&&window.bcRefsApply)bcRefsApply(last.done.references);
- const log=$('#bc_log');log.innerHTML='';
- (c.turns||[]).forEach(t=>{log.insertAdjacentHTML('beforeend',`<div class="bc-user">${esc(t.q)}</div>`);bcRenderResult(log,t.done);});
- BC.turns=(c.turns||[]).length;$('#bc_conv_n').textContent='· 第 '+BC.turns+' 次构建';log.scrollTop=0;}
 // ══════ 数据连接 ══════
 let CN_SRC=null;
 let CN_DEF={};
@@ -1701,7 +1306,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.claw)clawRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.review)rvRefreshLang();if(loaded.enginecfg)egRefreshLang();if(loaded.viz)vzRefreshLang();if(loaded.ontquality)ontQualityRender();if(loaded.glossary)glRender();if(loaded.quality)qualityLoad(false).then(gvRefreshLang);if(loaded.library&&$('#p_library').classList.contains('on')){library();RoboticsAssets.redraw();}if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.claw)clawRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.review)rvRefreshLang();if(loaded.enginecfg)egRefreshLang();if(loaded.viz)vzRefreshLang();if(loaded.ontquality)ontQualityRender();if(loaded.glossary)glRender();if(loaded.build)bcRefreshLang();if(loaded.quality)qualityLoad(false).then(gvRefreshLang);if(loaded.library&&$('#p_library').classList.contains('on')){library();RoboticsAssets.redraw();}if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>

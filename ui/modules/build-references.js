@@ -36,8 +36,16 @@
     return (rows || []).find(row => row.id === id) || null;
   }
 
+  // 目录由服务端给中文；切到英文时，已知条目用词典里的译文，其余原样显示
+  const KNOWN = {industry: ['none', 'manufacturing', 'chemical', 'pcba', 'energy_management', 'carbon_accounting'], standard: ['none', 'bfo_iof', 'isa95', 'ufo']};
+  function label(kind, row, field) {
+    const key = kind === 'industry' ? 'industry' : 'standard', value = row[field] || '';
+    if (!value || I18N.lang !== 'en' || !KNOWN[key].includes(row.id)) return value;
+    return field === 'version' ? (key === 'industry' ? value.replace('内置参照', tx('build.ref.builtin')) : value) : tx('build.ref.' + key + '.' + row.id + '.' + field);
+  }
+
   function modeName(mode) {
-    return mode === 'constraint' ? '强约束' : '参照';
+    return mode === 'constraint' ? tx('build.ref.strict') : tx('build.ref.soft');
   }
 
   function read() {
@@ -71,23 +79,23 @@
     [['industry', normalized.industry], ['ontology_standard', normalized.ontology_standard]].forEach(([kind, choice]) => {
       if (choice.id === 'none') return;
       const found = item(kind, choice.id);
-      parts.push(`${found ? found.name : choice.id}（${modeName(choice.mode)}）`);
+      parts.push(`${found ? label(kind, found, 'name') : choice.id} (${modeName(choice.mode)})`);
     });
-    return parts.length ? parts.join(' · ') : '未选择行业或本体标准';
+    return parts.length ? parts.join(' · ') : tx('build.ref.none_picked');
   }
 
   function renderDetail(notes) {
     const detail = document.querySelector('#bc_ref_detail');
     if (!detail) return;
     detail.replaceChildren(document.createTextNode(notes.join(' ') ||
-      '不套用行业模板或上层本体标准，仅依据当前数据和资料构建。'));
+      tx('build.ref.plain')));
     if (state.loadWarning) {
       detail.appendChild(document.createTextNode(` ${state.loadWarning} `));
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'ghost';
       retry.style.cssText = 'padding:2px 7px;font-size:12px';
-      retry.textContent = '重新加载目录';
+      retry.textContent = tx('build.ref.reload');
       retry.onclick = () => init(true);
       detail.appendChild(retry);
     }
@@ -103,15 +111,15 @@
     });
     const industry = item('industry', profile.industry.id);
     const standard = item('ontology_standard', profile.ontology_standard.id);
-    const notes = [industry && industry.description, standard && standard.description,
-                   standard && standard.disclaimer].filter(Boolean);
+    const notes = [industry && label('industry', industry, 'description'), standard && label('standard', standard, 'description'),
+                   standard && label('standard', standard, 'disclaimer')].filter(Boolean);
     if (standard && standard.id !== 'none' && standard.asset) {
       const asset = standard.asset;
       if (asset.ready) {
-        const scale = asset.triples ? `${asset.triples} 三元组` : `${asset.term_count || 0} 个术语/类型`;
-        notes.push(`本地标准资产已加载：${asset.file_count || 0} 个文件，${scale}，指纹 ${(asset.fingerprint || '').slice(0, 12)}。`);
+        const scale = asset.triples ? tx('build.ref.triples', {n: asset.triples}) : tx('build.ref.terms', {n: asset.term_count || 0});
+        notes.push(tx('build.ref.loaded', {n: asset.file_count || 0, scale, hash: (asset.fingerprint || '').slice(0, 12)}));
       } else if (asset.ready === false) {
-        notes.push(`本地标准资产未就绪：${(asset.errors || []).join('；') || '文件缺失或解析失败'}。`);
+        notes.push(tx('build.ref.not_ready', {why: (asset.errors || []).join('; ') || tx('build.ref.missing')}));
       }
     }
     renderDetail(notes);
@@ -125,11 +133,12 @@
     const options = (rows || []).map(row => {
       const option = document.createElement('option');
       option.value = row.id;
-      let suffix = row.version ? ` · ${row.version}` : '';
+      const version = label(kind, row, 'version');
+      let suffix = version ? ` · ${version}` : '';
       if (kind === 'standard' && row.id !== 'none' && row.asset) {
-        suffix += row.asset.ready ? ` · 本地已加载 ${row.asset.file_count || 0} 文件` : ' · 本地资产未就绪';
+        suffix += row.asset.ready ? tx('build.ref.file_ok',{n:row.asset.file_count || 0}) : tx('build.ref.file_bad');
       }
-      option.textContent = `${row.name}${suffix}`;
+      option.textContent = `${label(kind, row, 'name')}${suffix}`;
       return option;
     });
     select.replaceChildren(...options);
@@ -168,7 +177,7 @@
       const catalog = await response.json().catch(() => null);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (!catalog || !Array.isArray(catalog.industries) || !Array.isArray(catalog.ontology_standards)) {
-        throw new Error('目录响应格式无效');
+        throw new Error(tx('build.ref.bad_reply'));
       }
       return catalog;
     } finally {
@@ -179,7 +188,7 @@
   async function init(force) {
     if (state.initPromise) return state.initPromise;
     state.loadWarning = '';
-    renderDetail(['正在核验本地行业与标准资产目录…']);
+    renderDetail([tx('build.ref.checking')]);
     state.initPromise = (async () => {
       try {
         const catalog = await fetchCatalog();
@@ -187,7 +196,7 @@
         installCatalog(catalog, state.profile || read());
         return catalog;
       } catch (error) {
-        state.loadWarning = `服务端目录不可用，当前使用完整离线选项（${error && error.name === 'AbortError' ? '请求超时' : (error && error.message || '网络错误')}）；重启/更新服务后再构建。`;
+        state.loadWarning = tx('build.ref.offline', {why: error && error.name === 'AbortError' ? tx('build.ref.timeout') : (error && error.message || tx('build.ref.network'))});
         installCatalog(fallbackCatalog, state.profile || read());
         return fallbackCatalog;
       } finally {
@@ -205,6 +214,8 @@
   installCatalog(fallbackCatalog, fallbackProfile);
   void init(false);
 
+  // 切换语言：选项和说明按新语言重画，已选的保留
+  window.bcRefsLang = () => { const profile = read(); if (state.catalog) installCatalog(state.catalog, profile); };
   window.bcRefsInit = () => init(false);
   window.bcRefsRetry = () => init(true);
   window.bcRefsPayload = () => clone(read());
