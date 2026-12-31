@@ -150,6 +150,7 @@ def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypat
     page.locator("#vz_type").select_option("table")
     page.locator("#vz_sql").fill("SELECT 11 AS units")
     page.get_by_role("button", name="运行取数").click()
+    expect(page.locator("#vz_info")).to_have_text("1 行 × 1 列")      # 打开页面时已画出起始图,先等本次结果到达(DR-256)
     expect(page.locator("#vz_prev td")).to_have_text("11")
     page.get_by_role("button", name="添加到看板").click()
     expect(page.locator("#vz_grid td")).to_have_text("11")
