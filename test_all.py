@@ -276,7 +276,7 @@ r=g("/api/glossary"); j=r.json(); chk("术语词典", r.status_code==200 and j.g
 r=g("/api/agents"); j=r.json(); chk("智能体列表", r.status_code==200 and j.get("count",0)>0)
 r=g("/api/routes"); j=r.json(); chk("API目录", r.status_code==200 and j.get("count",0)>10)
 r=g("/assets/modules/catalog.js"); chk("前端目录模块可加载", r.status_code==200 and "function catalog" in r.text)
-r=g("/assets/modules/build-references.js"); chk("构建参照模块含离线降级", r.status_code==200 and "fallbackCatalog" in r.text and "重新加载目录" in r.text)
+r=g("/assets/modules/build-references.js"); chk("构建参照模块含离线降级", r.status_code==200 and "fallbackCatalog" in r.text and "build.ref.reload" in r.text)
 r=g("/assets/styles/responsive.css"); chk("前端响应式样式可加载", r.status_code==200 and "@media" in r.text)
 _stream_response = g("/assets/modules/qa-stream.js")
 _qa_stream = _stream_response.text
