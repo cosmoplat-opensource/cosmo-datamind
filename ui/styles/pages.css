@@ -2,6 +2,7 @@
 .rv-gap{flex:1}
 .rv-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .rv-head label{display:flex;gap:6px;align-items:center}
+.rv-head label{max-width:100%;min-width:0}
 .rv-head #rv_sel{width:360px;max-width:100%}
 .rv-head #rv_who{width:170px}
 #p_review>.card+.card,#p_enginecfg>.card+.card{margin-top:12px}
