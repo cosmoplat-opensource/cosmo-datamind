@@ -102,6 +102,15 @@ function dqCsvNote(data) {
     data.truncated_cells > 0 ? tx('qa.card.csv_cells', { n: data.truncated_cells }) : ''].filter(Boolean).join(' · ');
 }
 
+function dqCopySqlButton(index) {
+  return `<button type="button" class="ghost" onclick="dqCopySql(this,${Number(index)})">${tx('qa.card.copy_sql')}</button>`;
+}
+
+function dqCopySql(button, index) {
+  const result = button.closest('.dq-card')._d.results[index];
+  return copyText(result.sql, 'SQL');
+}
+
 function dqCsvButton(data, index) {
   if (!data.columns.length || !data.rows.length) return '';
   const note = dqCsvNote(data);
@@ -119,4 +128,4 @@ function dqDownloadCsv(button, index) {
   URL.revokeObjectURL(link.href);
 }
 
-Object.assign(window, { dqCsv, dqCsvButton, dqDownloadCsv, dqData, dqStepState, dqStepCounts, dqStepSummary, dqStepHTML, disposeCharts, copyText, dqScrollToAnswer });
+Object.assign(window, { dqCsv, dqCsvButton, dqDownloadCsv, dqData, dqStepState, dqStepCounts, dqStepSummary, dqStepHTML, disposeCharts, copyText, dqScrollToAnswer, dqCopySqlButton, dqCopySql });

@@ -1659,7 +1659,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
-   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
+   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary>${dqCopySqlButton(i)}<pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
  html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
    ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
