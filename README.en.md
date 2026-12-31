@@ -161,9 +161,9 @@ These screenshots use the English UI and the English sample database. The agent 
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <strong>Overview</strong><br />
+      <strong>Home</strong><br />
       <p>What is in the sample: 108 tables, 114 metrics and an ontology of 108 objects and 60 relationships, with two registered metrics charted by month.</p>
-      <img src="docs/img/en-overview.png" alt="Overview page with counts of tables, rows, metrics, objects and relationships, and monthly charts of sales, gross profit and production volume" width="400" />
+      <img src="docs/img/en-overview.png" alt="Home page with a question box, counts of tables, rows, metrics, objects and relations, monthly charts, open tasks and recent questions" width="400" />
     </td>
     <td width="50%" valign="top">
       <strong>"Gross profit by month in 2025"</strong><br />
