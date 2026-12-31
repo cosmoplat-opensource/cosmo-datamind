@@ -10,6 +10,8 @@ import pytest
 
 import feedback_replay as F
 import server
+import srv_graph_edits
+import srv_graph_store
 from tests.patching import patch_everywhere
 
 R1 = {"title": "各月毛利率", "sql": "SELECT m, r FROM t", "data": {"columns": ["m", "r"], "rows": [{"m": "2026-04", "r": 14.97},
@@ -195,7 +197,7 @@ def paired(tmp_path, monkeypatch):
 
     def fake_post(body, headers):
         # 模拟「答案取决于本体」:对象带上别名之后,模型给出另一份数据
-        ir = server.load_ir_edited("built_t") or {}
+        ir = srv_graph_edits.load_ir_edited("built_t") or {}
         has_alias = bool((ir["objects"][0].get("aliases") or []))
         state["calls"].append("after" if has_alias else "before")
         rows = [{"m": "2026-04", "r": 14.97}] if not has_alias else [{"m": "2026-04", "r": 34.1}]
@@ -220,12 +222,12 @@ def test_feedback_records_the_ontology_version_and_reads_can_be_pinned_to_it(pai
     (v,) = item["versions"]
     assert v["key"] == "built_t" and v["ops"] == 0 and v["base"]
     _edit(tmp, [ALIAS_OP])
-    assert server.load_ir_edited("built_t")["objects"][0].get("aliases")
-    token = server._IR_PIN.set({"built_t": 0})
+    assert srv_graph_edits.load_ir_edited("built_t")["objects"][0].get("aliases")
+    token = srv_graph_store._IR_PIN.set({"built_t": 0})
     try:
-        assert not server.load_ir_edited("built_t")["objects"][0].get("aliases")
+        assert not srv_graph_edits.load_ir_edited("built_t")["objects"][0].get("aliases")
     finally:
-        server._IR_PIN.reset(token)
+        srv_graph_store._IR_PIN.reset(token)
 
 
 def test_a_paired_replay_asks_before_and_after_the_edit_in_alternation(paired):
@@ -292,11 +294,11 @@ def test_a_request_made_inside_the_pinned_context_sees_the_old_version(paired):
     def nodes():
         return len(c.get("/api/graph/built_t").get_json()["nodes"])
     assert nodes() == 0
-    token = server._IR_PIN.set({"built_t": 0})
+    token = srv_graph_store._IR_PIN.set({"built_t": 0})
     try:
         assert nodes() == 1
     finally:
-        server._IR_PIN.reset(token)
+        srv_graph_store._IR_PIN.reset(token)
     assert nodes() == 0                                              # 退出固定后,缓存里也不是旧版本
 
 

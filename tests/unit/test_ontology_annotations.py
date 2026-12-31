@@ -6,13 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 import server
+import srv_graph_store
+from tests.patching import patch_everywhere
 import asset_lifecycle
 
 
 @pytest.fixture
 def graph(tmp_path, monkeypatch):
     path = tmp_path / "graph.json"
-    monkeypatch.setitem(server.IR_SOURCES, "draft", {"paths": [str(path)]})
+    monkeypatch.setitem(srv_graph_store.IR_SOURCES, "draft", {"paths": [str(path)]})
     monkeypatch.setattr(
         asset_lifecycle, "base", lambda host, key: json.loads(path.read_text()) if path.exists() else None
     )
@@ -92,7 +94,7 @@ def test_verb_validation_is_per_relation(graph, runtime_queue, key, edge):
 
 @pytest.mark.parametrize("route", ["reground", "enrich"])
 def test_engine_availability_and_graph_errors(monkeypatch, graph, route):
-    monkeypatch.setattr(server, "load_ir", lambda key: None)
+    patch_everywhere(monkeypatch, "load_ir", lambda key: None)
     for key, status in [("", 400), ("readonly", 400), ("draft", 404)]:
         assert submit(route, graph=key).status_code == status
     graph.write_text('{"version":1}')

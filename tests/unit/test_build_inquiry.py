@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import server
+import ontology_turtle
 import build_assembly
 from tests.patching import patch_everywhere
 import srv_build
@@ -166,7 +167,7 @@ def test_quick_build_timeout_does_not_replace_graph(catalog, monkeypatch, tmp_pa
         raise subprocess.TimeoutExpired("build", timeout)
 
     proc = SimpleNamespace(poll=lambda: None, stdout=io.StringIO(""), wait=wait, kill=lambda: killed.append(True))
-    monkeypatch.setattr(server.subprocess, "Popen", lambda *a, **kw: proc)
+    monkeypatch.setattr(srv_build.subprocess, "Popen", lambda *a, **kw: proc)
     assert events(base_graph="built_old")[-1]["type"] == "error"
     assert killed and graph.read_text() == original
 
@@ -259,11 +260,11 @@ def test_review_history_reuses_cache_and_deduplicates_rejected_patterns(catalog,
         "links": [rejected, rejected, dict(rejected, target=""), dict(rejected, verb="主管")],
     }
     (tmp_path / "built_review.json").write_text(json.dumps(data))
-    monkeypatch.setattr(server, "_ACC_CACHE", dict(ts=0, val=None))
-    monkeypatch.setattr(server, "load_ir_edited", broken)
+    patch_everywhere(monkeypatch, "_ACC_CACHE", dict(ts=0, val=None))
+    patch_everywhere(monkeypatch, "load_ir_edited", broken)
     assert len(server._rejected_patterns(limit=2)) == 2
     history = server._review_history(force=True)
-    monkeypatch.setattr(server, "_iter_all_irs", broken)
+    patch_everywhere(monkeypatch, "_iter_all_irs", broken)
     assert server._review_history() == history
 
 
@@ -279,7 +280,7 @@ def test_cancelled_build_stops_at_last_progress_event(catalog, monkeypatch):
         gen.close()
         raise RuntimeError("cancelled")
 
-    monkeypatch.setattr(server, "_build_job_start", cancel)
+    patch_everywhere(monkeypatch, "_build_job_start", cancel)
     with (
         server.app.test_request_context("/api/build/inquire", json={"source": "demo", "q": "工单"}),
         pytest.raises(RuntimeError, match="cancelled"),
@@ -309,7 +310,7 @@ def test_legacy_scenario_is_preserved_across_reports_and_iteration():
     assert evaluate(legacy)["result"]
     merged, _ = build_assembly._merge_ir(legacy, {"objects": []})
     assert merged["scenario"]["name"] == "采购" and legacy["scenario"] == "采购"
-    assert "采购" in server._ir_to_turtle("test", legacy)
+    assert "采购" in ontology_turtle._ir_to_turtle("test", legacy)
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -337,7 +338,7 @@ def test_incremental_build_forks_if_base_changes_during_grounding(
         graph.write_text(json.dumps(updated))
         return {**result, "concepts": [concept]}
 
-    monkeypatch.setattr(server, "_data_grounding", concurrent_edit)
+    patch_everywhere(monkeypatch, "_data_grounding", concurrent_edit)
     args = {"references": {"industry": "none"}} if explicit else {}
     stream = events(base_graph="built_base", tables=["emp", "dept", "post"], **args)
     assert stream[-1]["type"] == "done" and stream[-1]["graph_key"] != "built_base"
@@ -393,7 +394,7 @@ def test_scope_preview_and_final_artifact(catalog, tmp_path, runtime_queue, monk
         {"id": "out", "object_table": "post", "object": "dept"},
         {"id": "unbound"},
     ]
-    monkeypatch.setattr(server, "_load_ats", lambda: actions)
+    patch_everywhere(monkeypatch, "_load_ats", lambda: actions)
     runtime_queue({"name": "人事"}, {"objects": [*PROPOSAL["objects"], {"table": "post", "name": "post"}],
                                   "relations": PROPOSAL["relations"]}, {"0": True}, "核对部门。")
     last = events(q=q, include_actions=use_actions)[-1]

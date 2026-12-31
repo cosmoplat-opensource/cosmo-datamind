@@ -118,7 +118,7 @@ def test_answer_cache_tracks_graph_and_subsecond_edits(monkeypatch, tmp_path):
     graph.write_text('{}')
     edits.write_text('[]')
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, '_edits_path', lambda key: str(edits))
+    patch_everywhere(monkeypatch, "_edits_path", lambda key: str(edits))
     before = server._qa_key('数量', [], graphs=['built_test'])
     graph.write_text('{"objects": []}')
     after_graph = server._qa_key('数量', [], graphs=['built_test'])

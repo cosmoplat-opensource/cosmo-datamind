@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """证据强度的几处漏洞(DR-099):只有一个取值的子键被判 verified;指标的独立参照值排在自参照之后、
 永远比不到;过滤条件不同的指标共用一个 id;人审否决的关系模式读不到构建产物的字段名。"""
+import server
 import dao_core
 import metric_contract as MC
 import metric_mining as MM
-import server
+from tests.patching import patch_everywhere
 
 TAB = {"orders": [("id", "INTEGER"), ("amount", "REAL"), ("status", "TEXT")]}
 
@@ -65,7 +66,7 @@ def test_rejected_patterns_are_read_from_built_graphs(monkeypatch):
                             "human_review": "rejected", "review_reason": "订单不归属客户主体"}]}
     demo = {"objects": [{"id": "a", "table": "ta"}, {"id": "b", "table": "tb"}],
             "links": [{"source": "a", "target": "b", "verb": "引用", "human_review": "rejected"}]}
-    monkeypatch.setattr(server, "_iter_all_irs", lambda: iter([("built_x", built), ("demo", demo)]))
+    patch_everywhere(monkeypatch, "_iter_all_irs", lambda: iter([("built_x", built), ("demo", demo)]))
     pats = server._rejected_patterns()
     assert any("t_order" in p and "t_customer" in p and "订单不归属客户主体" in p for p in pats)
     assert any("ta" in p and "tb" in p for p in pats)

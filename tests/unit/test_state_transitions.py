@@ -17,7 +17,7 @@ def _sqlite_sources_under_pytest_tmp(monkeypatch, tmp_path_factory):
 
 @pytest.mark.parametrize("count", [50, 51])
 def test_board_collection_preserves_acknowledged_saves(count, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     client = server.app.test_client()
     accepted = {}
     for i in range(count):
@@ -58,7 +58,7 @@ def test_registered_sources_still_resolve_after_next_registration(count, make_sq
 def test_chat_completed_during_another_turn_is_durable(overlap, tmp_path, monkeypatch):
     import agent_runtime
 
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
     client = server.app.test_client()
     first = client.post("/api/ont/chats/new", json={"graph": "demo"}).json["id"]
     second = (client.post("/api/ont/chats/new", json={"graph": "demo"}).json["id"]
@@ -73,8 +73,8 @@ def test_chat_completed_during_another_turn_is_durable(overlap, tmp_path, monkey
             return True, "offline fixture reply"
 
     monkeypatch.setattr(agent_runtime, "available", lambda: ["fixture"])
-    monkeypatch.setattr(server, "_drv_order", lambda: ["fixture"])
-    monkeypatch.setattr(server, "runtime_cached", lambda driver: LocalRuntime())
+    patch_everywhere(monkeypatch, "_drv_order", lambda: ["fixture"])
+    patch_everywhere(monkeypatch, "runtime_cached", lambda driver: LocalRuntime())
 
     def post(path, body):
         with server.app.test_client() as local:

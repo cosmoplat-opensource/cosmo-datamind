@@ -13,6 +13,7 @@ import pytest
 
 import build_cleaning
 
+import srv_graph_store
 server = pytest.importorskip("server")
 
 from test_cross_check_skill import SKILL, _fixture, _ir  # noqa: E402
@@ -137,9 +138,9 @@ def test_build_runs_cross_check_only_when_the_skill_is_selected(make_sqlite, con
     db = _fixture(make_sqlite)
     (connection_workspace / "build_connections.json").write_text(json.dumps(
         [{"id": "conn_f", "name": "夹具库", "kind": "sqlite", "path": db}]), encoding="utf-8")
-    monkeypatch.setattr(server, "_llm_extract_ontology", lambda *a, **k: None)
-    monkeypatch.setattr(server, "_build_intent", lambda *a, **k: {})
-    monkeypatch.setattr(server, "_build_summary", lambda *a, **k: "摘要")
+    patch_everywhere(monkeypatch, "_llm_extract_ontology", lambda *a, **k: None)
+    patch_everywhere(monkeypatch, "_build_intent", lambda *a, **k: {})
+    patch_everywhere(monkeypatch, "_build_summary", lambda *a, **k: "摘要")
     client = server.app.test_client()
 
     def build(skills):
@@ -153,11 +154,11 @@ def test_build_runs_cross_check_only_when_the_skill_is_selected(make_sqlite, con
     done, steps = build(["ontology-semi-auto", "ontology-cross-check"])
     assert steps["cross_check"]["ok"] and "交叉复核" in steps["cross_check"]["info"]
     assert "数据清洗规则" in steps["data_clean"]["info"]
-    ir = server.load_ir(done["graph_key"])
+    ir = srv_graph_store.load_ir(done["graph_key"])
     assert "cross_check" in ir["scenario"]
     done2, steps2 = build(["ontology-semi-auto"])
     assert "cross_check" not in steps2
-    assert "cross_check" not in (server.load_ir(done2["graph_key"]).get("scenario") or {})
+    assert "cross_check" not in (srv_graph_store.load_ir(done2["graph_key"]).get("scenario") or {})
 
 
 def test_ui_selects_cross_check_by_default():

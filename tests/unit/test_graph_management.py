@@ -6,6 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import ontology_shacl
+import ontology_turtle
+import graph_view
+import srv_graph_store
 import srv_state
 from tests.patching import patch_everywhere
 
@@ -13,10 +17,10 @@ from tests.patching import patch_everywhere
 @pytest.fixture
 def graph(tmp_path, ir_healthy, monkeypatch):
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "FORGED_DIR", str(tmp_path / "forged"))
-    monkeypatch.setattr(server, "_FORGED_ENGINE", str(tmp_path / "legacy"))
-    monkeypatch.setattr(server, "_RULES_F", str(tmp_path / "rules.json"))
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: ir_healthy if key == "draft" else None)
+    patch_everywhere(monkeypatch, "FORGED_DIR", str(tmp_path / "forged"))
+    patch_everywhere(monkeypatch, "_FORGED_ENGINE", str(tmp_path / "legacy"))
+    patch_everywhere(monkeypatch, "_RULES_F", str(tmp_path / "rules.json"))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: ir_healthy if key == "draft" else None)
     monkeypatch.setattr(server, "_active_graph_key", lambda: "draft")
     return ir_healthy
 
@@ -62,22 +66,22 @@ def test_unavailable_rdf_dependency_or_invalid_serialization(graph, monkeypatch,
     status = 400 if failure else 503
     assert server.app.test_client().get("/api/graph/draft/export.owl").status_code == status
     assert post("forge", name="test").status_code == status
-    assert server._shacl_report("draft", graph)["status"] == ("error" if failure else "unavailable")
+    assert ontology_shacl._shacl_report("draft", graph)["status"] == ("error" if failure else "unavailable")
 
 
 def test_shacl_failure_can_be_distinguished_from_success(graph, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setitem(sys.modules, "pyshacl", None)
-        assert server._shacl_report("draft", graph)["status"] == "unavailable"
+        assert ontology_shacl._shacl_report("draft", graph)["status"] == "unavailable"
         assert "跳过" in post("forge", name="test").json["shacl"]
     monkeypatch.setattr("pyshacl.validate", Mock(side_effect=ValueError("failed")))
-    assert server._shacl_report("draft", graph)["status"] == "error"
+    assert ontology_shacl._shacl_report("draft", graph)["status"] == "error"
     assert "error" in post("forge", name="test").json["shacl"]
 
 
 @pytest.mark.parametrize("operation", ["_atomic_text", "_atomic_json"])
 def test_partial_save_leaves_no_visible_snapshot(graph, monkeypatch, tmp_path, operation):
-    monkeypatch.setattr(server, operation, Mock(side_effect=OSError()))
+    patch_everywhere(monkeypatch, operation, Mock(side_effect=OSError()))
     monkeypatch.setitem(sys.modules, "pyshacl", None)
     assert post("forge", name="test").status_code >= 500
     assert not list((tmp_path / "forged").glob("*"))
@@ -132,9 +136,9 @@ def test_audit_and_rule_deletion(graph, monkeypatch, tmp_path):
     assert post("rulebook/draft", rule=rule, author="评审人").json["total"] == 1
     assert json.loads((tmp_path / "rules.json").read_text(encoding="utf-8"))["other"] == [{"id": "kept"}]
     assert post("rulebook/draft/delete", id="late").json["total"] == 0
-    monkeypatch.setattr(server, "_load_rules", lambda key: [{"id": str(i)} for i in range(500)])
+    patch_everywhere(monkeypatch, "_load_rules", lambda key: [{"id": str(i)} for i in range(500)])
     assert post("rulebook/draft", rule=rule).status_code == 400
-    monkeypatch.setattr(server, "_load_edits", lambda key: {"ops": [{"op": "remove_object", "target": "emp"}]})
+    patch_everywhere(monkeypatch, "_load_edits", lambda key: {"ops": [{"op": "remove_object", "target": "emp"}]})
     report = get("audit/draft").json
     assert report["no_reason"] == 1 and report["risky"][0]["level"] == "destructive"
 
@@ -162,21 +166,21 @@ def test_graph_detail_health_usage_and_split(graph):
 
 
 def test_graph_identifiers_and_relationships_are_consistent(graph):
-    assert server.ir_to_graph("draft", None) == {"nodes": [], "edges": []}
+    assert graph_view.ir_to_graph("draft", None) == {"nodes": [], "edges": []}
     rel = graph["relations"][0]
     graph["relations"].extend([{}, dict(rel, status="rejected")])
-    data = server.ir_to_graph("draft", graph)
+    data = graph_view.ir_to_graph("draft", graph)
     ids = {node["id"] for node in data["nodes"]}
     (edge,) = data["edges"]
     assert {edge["s"], edge["t"]} == ids
     graph["objects"][0].update(
         attrs=[{}, {"col": "code"}], maturity="Retired", provenance={"directSource": "HR", "adaptedFrom": ["", "ERP"]}
     )
-    ttl = server._ir_to_turtle("draft", graph)
+    ttl = ontology_turtle._ir_to_turtle("draft", graph)
     assert '"Retired"' in ttl and 'directSource "HR"' in ttl and 'adaptedFrom "ERP"' in ttl
     assert "DatatypeProperty" in ttl
     graph["build_manifest"] = {"references": {"unsupported": True}}
-    assert not server._bfo_enabled_for_ir(graph)
+    assert not graph_view._bfo_enabled_for_ir(graph)
 
 
 def test_relation_status_uses_valid_pairs_and_strongest_evidence(graph):
@@ -192,7 +196,7 @@ def test_relation_status_uses_valid_pairs_and_strongest_evidence(graph):
 
 def test_sparql_limits_result_rows_and_handles_optional_bindings(graph, monkeypatch):
     client = server.app.test_client()
-    monkeypatch.setattr(server, "SPARQL_ROW_LIMIT", 1)
+    patch_everywhere(monkeypatch, "SPARQL_ROW_LIMIT", 1)
 
     def query(sql):
         return client.post("/api/sparql", json={"query": sql, "graph": "draft"}).json
@@ -202,7 +206,7 @@ def test_sparql_limits_result_rows_and_handles_optional_bindings(graph, monkeypa
     assert query("ASK { ?s ?p ?o }")["boolean"]
     assert query("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }")["truncated"]
     # 时限为零:子进程来不及返回即被终止,接口如实报超时
-    monkeypatch.setattr(server, "SPARQL_SECONDS", 0)
+    patch_everywhere(monkeypatch, "SPARQL_SECONDS", 0)
     assert "超时" in query("ASK { ?s ?p ?o }")["error"]
 
 
@@ -213,11 +217,11 @@ def test_workspace_copy_is_visible_to_catalog_and_query_cache(tmp_path, monkeypa
     work.mkdir()
     legacy.mkdir()
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "FORGED_DIR", str(work))
-    monkeypatch.setattr(server, "_FORGED_ENGINE", str(legacy))
-    monkeypatch.setattr(server, "IR_SOURCES", {})
-    monkeypatch.setattr(server, "_GRAPH_ROW_CACHE", {})
-    monkeypatch.setattr(server, "qa_contract_cache_key", lambda *a: "")
+    patch_everywhere(monkeypatch, "FORGED_DIR", str(work))
+    patch_everywhere(monkeypatch, "_FORGED_ENGINE", str(legacy))
+    patch_everywhere(monkeypatch, "IR_SOURCES", {})
+    patch_everywhere(monkeypatch, "_GRAPH_ROW_CACHE", {})
+    patch_everywhere(monkeypatch, "qa_contract_cache_key", lambda *a: "")
     for root, name in ((work, "员工"), (legacy, "归档")):
         (root / "org.json").write_text(json.dumps({**ir_healthy, "scenario": name}))
     key = "forged_org"
@@ -226,7 +230,7 @@ def test_workspace_copy_is_visible_to_catalog_and_query_cache(tmp_path, monkeypa
         return server._qa_key("人数", [], graphs=[key])
 
     before = signature()
-    assert server._load_ir_original(key)["scenario"] == "员工"
+    assert srv_graph_store._load_ir_original(key)["scenario"] == "员工"
     (listed,) = get("forged").json["ontologies"]
     assert listed["name"] == "员工" and listed["links"] == 1
     client = server.app.test_client()
@@ -234,7 +238,7 @@ def test_workspace_copy_is_visible_to_catalog_and_query_cache(tmp_path, monkeypa
         (row,) = client.get("/api/graphs").json
         assert row["name"] == "员工" and row["id"] == key
     (work / "org.json").unlink()
-    assert signature() != before and server._load_ir_original(key)["scenario"] == "归档"
+    assert signature() != before and srv_graph_store._load_ir_original(key)["scenario"] == "归档"
     monkeypatch.setattr(asset_lifecycle, "deleted", lambda *a: True)
     assert not get("forged").json["ontologies"]
     assert not client.get("/api/graphs").json
@@ -249,13 +253,13 @@ def test_graph_and_sparql_errors_are_explicit(graph, monkeypatch):
         monkeypatch.setattr(fn, Mock(side_effect=ValueError("bad graph")))
         assert get(route + "/draft").status_code == 500
     assert post("forged/delete", id="bad/id").status_code == 400
-    monkeypatch.setattr(server, "_validate_shacl", lambda graph: {"status": "violations", "violations": 2})
+    patch_everywhere(monkeypatch, "_validate_shacl", lambda graph: {"status": "violations", "violations": 2})
     assert post("forge", name="员工").json["shacl"] == "2 violations"
     client = server.app.test_client()
     assert (
         client.post("/api/sparql", json={"query": "SELECT * WHERE { SERVICE <urn:forbidden> {} }"}).status_code == 400
     )
-    monkeypatch.setattr(server, "_ir_to_turtle", Mock(side_effect=ValueError("malformed")))
+    patch_everywhere(monkeypatch, "_ir_to_turtle", Mock(side_effect=ValueError("malformed")))
     assert client.post("/api/sparql", json={"query": "ASK {}"}).status_code >= 400
     assert post("undo", graph="draft").status_code == 400
 
@@ -287,14 +291,14 @@ def test_forge_uses_the_same_named_snapshot_for_rdf_and_json(graph, tmp_path):
     assert str(rdf.value(subject, rdflib.RDFS.label)) == doc["scenario"]["name"] == "人员关系归档"
     assert result["validation"]["status"] == "violations"
     assert result["validation"]["violations"] == 2
-    assert server._ir_to_turtle("forged_" + result["id"], doc) == base.with_suffix(".ttl").read_text()
+    assert ontology_turtle._ir_to_turtle("forged_" + result["id"], doc) == base.with_suffix(".ttl").read_text()
 
 
 def test_graph_list_does_not_expose_read_errors(graph, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "IR_SOURCES", {})
+    patch_everywhere(monkeypatch, "IR_SOURCES", {})
     monkeypatch.setattr(server, "_qa_table_inventory", lambda: (set(), {}))
     monkeypatch.setattr(server, "_active_source", lambda: None)
-    monkeypatch.setattr(server, "_graph_row", Mock(side_effect=srv_state._ReadProblem("internal-file-name", 503)))
+    patch_everywhere(monkeypatch, "_graph_row", Mock(side_effect=srv_state._ReadProblem("internal-file-name", 503)))
     (tmp_path / "built_test.json").write_text("{}")
     response = server.app.test_client().get("/api/graphs")
     assert response.status_code == 200

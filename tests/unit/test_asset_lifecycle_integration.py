@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 import server
+import srv_graph_edits
+import srv_graph_store
 
 from ontology_assets.lifecycle import LifecycleError, LifecycleService
 from ontology_assets.storage import Storage
@@ -107,9 +109,9 @@ def test_explicit_legacy_edit_is_versioned_and_undo_restores_effective_content(q
     response=client.post('/api/ont/apply',json={'graph':'built_scope','op':{'op':'set_alias','target':'obj:customer','params':{'aliases':'验收客户'}}})
     assert response.status_code==200,response.json
     second=service.resolve_legacy('built_scope')['version_id'];assert first!=second
-    assert server.load_ir_edited('built_scope')['objects'][0]['aliases']==['验收客户']
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['aliases']==['验收客户']
     assert client.post('/api/ont/undo',json={'graph':'built_scope'}).status_code==200
-    assert server.load_ir_edited('built_scope')['objects'][0].get('aliases',[])==[]
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0].get('aliases',[])==[]
 
 
 @pytest.mark.parametrize('key',['built_scope','demo'])
@@ -119,7 +121,7 @@ def test_metric_blueprint_writes_publish_a_new_fixed_legacy_version(qa_http,key)
     service,_=activate(qa_http);before=service.resolve_legacy(key)
     response=qa_http[0].post('/api/metric/status',json={'graph':key,'metric':'lifecycle_metric','status':'deprecated'})
     assert response.status_code==200,response.json
-    assert server.load_ir_edited(key)['metric_layers']['atomic'][0]['status']=='deprecated'
+    assert srv_graph_edits.load_ir_edited(key)['metric_layers']['atomic'][0]['status']=='deprecated'
     after=service.resolve_legacy(key)
     assert after['ontology_id']==before['ontology_id'] and after['version_id']!=before['version_id']
 
@@ -139,7 +141,7 @@ def test_restored_alias_survives_restart_without_raw_file_reimport(qa_http):
     assert request(qa_http[0],oid,'restore').status_code==200
     server.init_asset_lifecycle()
     assert service.resolve_legacy('built_scope')['version_id']==old
-    assert server.load_ir_edited('built_scope')['objects'][0]['table']=='customers'
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['table']=='customers'
 
 
 def test_disabling_rollout_flag_does_not_remove_persisted_delete_guards(qa_http,monkeypatch):
@@ -191,7 +193,7 @@ def test_legacy_baseline_recovery_rejects_unavailable_edits(qa_http, monkeypatch
     monkeypatch.setattr(legacy, "_snapshot", lambda *a: (assets, found, version))
     saved.pop("base_ir_sha256", None)
     saved.pop("base_ir", None)
-    assert legacy.base(server, key) == server._load_ir_original(key)
+    assert legacy.base(server, key) == srv_graph_store._load_ir_original(key)
     saved.update(source_sha256="changed", edit_count=0)
     assert legacy.base(server, key) == assets.load_data_ir(oid, found["version_id"])
     saved.update(edit_count=1)

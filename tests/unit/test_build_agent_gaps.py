@@ -13,6 +13,7 @@ import dao_core
 import intent_check
 import key_links
 import server
+from tests.patching import patch_everywhere
 import build_assembly
 
 
@@ -113,7 +114,7 @@ def _poly_db(make_sqlite):
 
 def _poly_ir(make_sqlite, monkeypatch):
     db = _poly_db(make_sqlite)
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     extracted = {"objects": [{"name": "idx", "cn": "指标实例", "table": "idx", "kind": "ice"},
                              {"name": "device", "cn": "设备", "table": "device", "kind": "object"},
                              {"name": "system", "cn": "用能单元", "table": "system", "kind": "object"}],
@@ -148,7 +149,7 @@ def test_polymorphic_needs_discriminator_column(make_sqlite, monkeypatch):
     """没有判别列时,键名不同仍停在候选(不放宽一般命名规则)。"""
     db = make_sqlite({"device": ("dev_no TEXT", [(f"D{i}",) for i in range(20)]),
                       "log": ("id INTEGER, obj_no TEXT", [(i, f"D{i % 20}") for i in range(40)])})
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     extracted = {"objects": [{"name": "log", "table": "log", "kind": "ice"}, {"name": "device", "table": "device", "kind": "object"}],
                  "relations": [{"source": "log", "target": "device", "verb": "记录", "child_key": "obj_no", "parent_key": "dev_no"}]}
     ev = {"tab_cols": {"device": [("dev_no", "TEXT")], "log": [("id", "INTEGER"), ("obj_no", "TEXT")]},
@@ -259,7 +260,7 @@ def test_used_polymorphic_key_still_matched_to_other_parents():
 def test_alternative_keys_tried_when_model_keys_wrong(make_sqlite, monkeypatch):
     db = make_sqlite({"dtype": ("code TEXT, name TEXT, create_by TEXT", [(f"T{i}", "t", "u1") for i in range(5)]),
                       "dev": ("dev_no TEXT, dtype_code TEXT, create_by TEXT", [(f"D{i}", f"T{i % 5}", "u1") for i in range(20)])})
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     extracted = {"objects": [{"name": "dev", "table": "dev", "kind": "object"}, {"name": "dtype", "table": "dtype", "kind": "ice"}],
                  "relations": [{"source": "dev", "target": "dtype", "verb": "属于", "child_key": "create_by",
                                 "parent_key": "create_by", "alt_keys": [["dtype_code", "code"]]}]}

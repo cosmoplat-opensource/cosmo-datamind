@@ -7,6 +7,7 @@ import time
 import mcp_build_server as mcp
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 from tests.unit.test_deepqa_application_http import ROUTES, ask, qa_http  # noqa: F401
 
@@ -18,7 +19,7 @@ def running_job(monkeypatch):
            "created": time.time(), "finished": None, "cond": threading.Condition(),
            "events": [{"type": "step", "step": "intake", "ok": True, "info": "接收诉求"},
                       {"type": "status", "text": "取证"}]}
-    monkeypatch.setattr(server, "_build_job_lookup", lambda job_id: job if job_id == job["id"] else None)
+    patch_everywhere(monkeypatch, "_build_job_lookup", lambda job_id: job if job_id == job["id"] else None)
     calls = []
 
     def http(method, path, payload=None, timeout=20):

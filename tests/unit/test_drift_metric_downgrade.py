@@ -5,6 +5,7 @@ import json
 
 import drift_check
 import server
+from tests.patching import patch_everywhere
 
 
 def _ir(status="certified", col="amount"):
@@ -71,7 +72,7 @@ def test_the_endpoint_writes_only_on_request(make_sqlite, tmp_path, monkeypatch)
     db = _db(make_sqlite, with_amount=False)
     path = tmp_path / "g.json"
     path.write_text(json.dumps(_ir(), ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(server, "_open_writable", lambda key: (json.loads(path.read_text(encoding="utf-8")), str(path), None))
+    patch_everywhere(monkeypatch, "_open_writable", lambda key: (json.loads(path.read_text(encoding="utf-8")), str(path), None))
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: db)
     client = server.app.test_client()
     body = client.post("/api/ont/drift/built_x/downgrade").get_json()
@@ -84,7 +85,7 @@ def test_the_endpoint_writes_only_on_request(make_sqlite, tmp_path, monkeypatch)
 
 
 def test_the_endpoint_refuses_an_unreadable_source(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_open_writable", lambda key: (_ir(), str(tmp_path / "g.json"), None))
+    patch_everywhere(monkeypatch, "_open_writable", lambda key: (_ir(), str(tmp_path / "g.json"), None))
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: str(tmp_path / "missing.db"))
     assert server.app.test_client().post("/api/ont/drift/built_x/downgrade").status_code == 503
     bad = tmp_path / "bad.db"
@@ -96,6 +97,5 @@ def test_the_endpoint_refuses_an_unreadable_source(tmp_path, monkeypatch):
 def test_the_endpoint_rejects_a_bad_key_and_a_read_only_graph(monkeypatch):
     client = server.app.test_client()
     assert client.post("/api/ont/drift/bad%20key/downgrade").status_code == 400
-    monkeypatch.setattr(server, "_open_writable",
-                        lambda key: (None, None, (server.jsonify({"error": "只读"}), 400)))
+    patch_everywhere(monkeypatch, "_open_writable", lambda key: (None, None, (server.jsonify({"error": "只读"}), 400)))
     assert client.post("/api/ont/drift/built_x/downgrade").status_code == 400

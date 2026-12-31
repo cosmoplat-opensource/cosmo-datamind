@@ -13,6 +13,7 @@ import qa_decision
 import question_text as qt
 import sample_locale
 import server
+import srv_graph_store
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +62,7 @@ def test_english_questions_use_the_registered_metrics(ask, question, title, rows
 
 def test_the_figures_match_the_chinese_question(ask):
     _plan, results = ask("What were sales in 2025?")
-    zh = server.fallback_plan("2025年销售额", server.load_ir("demo"))["analyses"][0]
+    zh = server.fallback_plan("2025年销售额", srv_graph_store.load_ir("demo"))["analyses"][0]
     with closing(sqlite3.connect(sample_locale.SAMPLE_DB)) as con:
         assert zh["title"] == "2025年销售额（默认范围：全部订单）" and con.execute(zh["sql"]).fetchone()[0] == results[0][0]["Sales amount_CNY"]
 

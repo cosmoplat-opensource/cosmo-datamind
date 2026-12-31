@@ -6,6 +6,7 @@ import sqlite3
 import pytest
 
 import server
+import srv_graph_store
 from tests.patching import patch_everywhere
 
 
@@ -120,7 +121,7 @@ def test_full_history_templates_respect_unsupported_scope(tutorial, route):
 
 
 def test_unsupported_time_or_table_never_becomes_an_all_orders_report(tutorial):
-    ir = server.load_ir("built_tutorial")
+    ir = srv_graph_store.load_ir("built_tutorial")
     for q in (
         "按月统计2026年5月至2026年4月的销售毛利率",
         "按月统计已交付订单的销售毛利率",

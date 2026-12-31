@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import bp_skills
 import server
+import srv_graph_store
 from tests.patching import patch_everywhere
 
 
@@ -68,7 +69,7 @@ def test_bulk_upload_registers_text_and_skips_unwritable_files(client, tmp_path,
 def test_from_graph_preserves_builtin_definition(client, monkeypatch):
     url = "/api/build/skill/from_graph"
     ir = {"scenario": "采购", "objects": [{"name": "order", "kind": "object"}]}
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: ir)
     assert client.post(url, json={"graph": "../x"}).status_code == 400
     for bad in ("bad.name", "standard"):
         assert client.post(url, json={"graph": "sales", "name": bad}).status_code == 400
@@ -96,11 +97,8 @@ def test_comparison_keeps_successful_arm_and_reports_failed_arm(client, tmp_path
             done.set()
 
     monkeypatch.setattr(bp_skills, "_run_skill_compare", run)
-    monkeypatch.setattr(server, "_gather_evidence", gather)
-    monkeypatch.setattr(
-        server,
-        "_llm_extract_ontology",
-        lambda q, ev, skills: {"objects": [{"name": "sale", "definition": "订单"}]} if skills else None,
+    patch_everywhere(monkeypatch, "_gather_evidence", gather)
+    patch_everywhere(monkeypatch, "_llm_extract_ontology", lambda q, ev, skills: {"objects": [{"name": "sale", "definition": "订单"}]} if skills else None,
     )
     monkeypatch.setattr(server, "_adjudicate_ir", lambda db, name, extracted, ev: extracted)
     try:
@@ -134,7 +132,7 @@ def test_graph_history_supports_legacy_scenarios_and_links(client, tmp_path):
 
 
 def test_invalid_publication_never_persists_changes(client, monkeypatch):
-    monkeypatch.setattr(server, "load_ir", lambda key: None)
+    patch_everywhere(monkeypatch, "load_ir", lambda key: None)
     for graph, status in (("../x", 400), ("built_missing", 404)):
         assert client.get("/api/ont/release", query_string={"graph": graph}).status_code == status
         assert (
@@ -153,7 +151,7 @@ def test_build_list_skips_unavailable_or_unrelated_graphs(client, monkeypatch, t
         (tmp_path / f"built_{key}.json").write_text("{}")
     graph = {"objects": [{"name": "现场", "table": "lines"}], "scenario": "车间"}
     monkeypatch.setattr(asset_lifecycle, "deleted", lambda host, key: key == "built_hidden")
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: None if k == "built_empty" else dict(graph, key=k))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: None if k == "built_empty" else dict(graph, key=k))
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: "/local" if ir["key"] == "built_legacy" else "/other")
     monkeypatch.setattr(server, "_active_db", lambda: "/local")
     monkeypatch.setattr(server, "_active_source", lambda: {"id": "local"})
@@ -169,12 +167,12 @@ def test_revision_cache_excludes_pinned_history_and_logical_delete_keeps_file(cl
     path = tmp_path / (key + ".json")
     path.write_text('{"objects":[]}')
     monkeypatch.setattr(server, "_REV_CACHE", dict.fromkeys(range(201)))
-    token = server._IR_PIN.set({key: 0})
+    token = srv_graph_store._IR_PIN.set({key: 0})
     try:
         revision = server._graph_revision(key)
         assert key not in server._REV_CACHE
     finally:
-        server._IR_PIN.reset(token)
+        srv_graph_store._IR_PIN.reset(token)
     assert server._graph_revision(key) == revision and list(server._REV_CACHE) == [key]
     monkeypatch.setattr(asset_lifecycle, "legacy_delete", lambda *a: {"deleted": True})
     assert client.post("/api/build/delete", json={"key": key}).json["deleted"] and path.exists()
@@ -209,7 +207,7 @@ def test_skill_removed_during_listing_retains_builtin_fallback(client, tmp_path,
     assert skills["standard"]["desc"] == "标准" and "removed" not in skills
     result = client.get("/api/build/skill/orphan")
     assert result.status_code == 500 and str(tmp_path) not in result.text
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: None)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: None)
     assert client.post("/api/build/skill/from_graph", json={"graph": "absent"}).status_code == 404
 
 

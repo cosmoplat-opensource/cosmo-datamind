@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import action_ontology
-import server
+import graph_view
 
 
 def _ir():
@@ -83,7 +83,7 @@ def test_unknown_risk_defaults_to_high_and_requires_approval():
 def test_graph_projection_keeps_action_binding_for_ui_invocation():
     ir = _ir()
     action_ontology.project_registered_actions(ir, _actions())
-    graph = server.ir_to_graph("built_test", ir)
+    graph = graph_view.ir_to_graph("built_test", ir)
     node = next(item for item in graph["nodes"] if item["kind"] == "action")
     assert node["action_id"] == "report_repair"
     assert node["action_spec"]["execution_mode"] == "decision_capture"

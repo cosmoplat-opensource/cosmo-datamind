@@ -8,6 +8,7 @@ import pytest
 
 import bp_actions
 import server
+from tests.patching import patch_everywhere
 
 TRIAL = {"id": "act_trial", "cn": "插单试算", "desc": "试算新增订单能否按期交付", "object": "订单", "risk": "low", "enabled": True,
          "params": [{"name": "customer", "cn": "客户", "type": "text", "required": True},
@@ -58,7 +59,7 @@ def plant(make_sqlite, tmp_path, monkeypatch):
     for mod in (bp_actions, srv_actions):
         monkeypatch.setattr(mod, "load_action_types", lambda: [TRIAL])
     monkeypatch.setattr(server, "_qa_db", lambda: db)
-    monkeypatch.setattr(server, "_load_rules", lambda key: [])
+    patch_everywhere(monkeypatch, "_load_rules", lambda key: [])
     monkeypatch.setattr(server, "_qa_anchor_ir", lambda keys=None: (IR, ["built_e2e"], "", {}))
     monkeypatch.setattr(server, "build_context", lambda *a, **k: "")
     monkeypatch.setattr(server, "_qa_route_assist_enabled", lambda: False)
@@ -163,7 +164,7 @@ SH = {"id": "r_sh", "cn": "上海客户", "on": "客户", "when": [{"field": "ci
 
 
 def test_a_summary_does_not_report_rules_on_tables_outside_the_selection(plant, monkeypatch):
-    monkeypatch.setattr(server, "_load_rules", lambda key: [SH])
+    patch_everywhere(monkeypatch, "_load_rules", lambda key: [SH])
     d = plant["ask"]("现在有哪些异常?")
     assert d["evidence_card"]["type"] == "monitor" and d["results"][0]["data"]["rows"][0]["命中"] == 1     # 不限定范围时照常判定
     d = plant["ask"]("现在有哪些异常?", tables=["orders"])

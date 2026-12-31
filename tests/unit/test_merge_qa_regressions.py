@@ -3,6 +3,7 @@ import sqlite3
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 from application_contracts.deepqa_host import _catalog
 from tests.unit.test_deepqa_application_http import qa_http, ask
 from tests.unit.test_asset_lifecycle_http import activate, request
@@ -91,7 +92,7 @@ def test_multigraph_contract_keeps_role_relations_and_semantic_layers(qa_http,tm
             refs.append({'ontology_id':asset['ontology_id'],'version_id':version['version_id']})
         data=DataQAAdapter(server,assets=store).resolve(asset_refs=refs)
     else:
-        monkeypatch.setattr(server,'load_ir_edited',lambda key:deepcopy(documents.get(key)))
+        patch_everywhere(monkeypatch, "load_ir_edited", lambda key:deepcopy(documents.get(key)))
         data=DataQAAdapter(server).resolve(graph_keys=list(documents))
     ir=data['environment']['deep_qa']['ir']
     assert {r.get('role') for r in ir['links']}=={'first','last'}

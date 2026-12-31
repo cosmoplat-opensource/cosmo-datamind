@@ -180,7 +180,7 @@ def test_publishing_rechecks_the_content_as_edited(work, monkeypatch):
     key = _graph(work, "built_ok7", "pass")
     built = json.loads((work / f"{key}.json").read_text(encoding="utf-8"))
     edited = {**built, "relations": [{"source_concept": "销售订单", "target_concept": "已不存在的对象", "status": "candidate"}]}
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: json.loads(json.dumps(edited)))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: json.loads(json.dumps(edited)))
     r = _release(key, "publish")
     d = r.get_json()
     assert r.status_code == 409 and d["code"] == "quality_failed"          # 构建时通过,编辑后不通过:不能发布

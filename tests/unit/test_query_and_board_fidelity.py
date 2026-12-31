@@ -3,6 +3,7 @@ import re
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 @pytest.mark.parametrize("route", ["/api/query", "/api/viz/run"])
@@ -29,7 +30,7 @@ def test_generated_labels_preserve_explicit_aliases_and_do_not_depend_on_rows():
 
 @pytest.mark.parametrize("count", [24, 25])
 def test_board_update_preserves_all_charts_or_rejects_without_overwrite(count, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     client = server.app.test_client()
     charts = [{"title": f"图{i}", "sql": f"SELECT {i} AS n", "type": "kpi",
                "src": "demo", "x": "n", "ys": ["n"]} for i in range(count)]

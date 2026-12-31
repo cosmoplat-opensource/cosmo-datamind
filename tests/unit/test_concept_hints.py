@@ -7,6 +7,7 @@
 - 两种「无效行」:软删除与版本重复;重叠达标却因父键不唯一被拒的关系,按有效行复核。
 """
 import json
+import srv_graph_store
 import os
 import re
 
@@ -206,9 +207,9 @@ def test_build_attaches_family_members_and_reports_hints(make_sqlite, tmp_path, 
     db = make_sqlite({t: (", ".join(f"{c} TEXT" for c in cs), [tuple("x" for _ in cs)]) for t, cs in cols.items()})
     (w / "build_connections.json").write_text(json.dumps([{"id": "conn_l", "name": "湖仓", "kind": "sqlite", "path": db}]),
                                               encoding="utf-8")
-    monkeypatch.setattr(server, "_llm_extract_ontology", lambda *a, **k: None)
-    monkeypatch.setattr(server, "_build_intent", lambda *a, **k: {})
-    monkeypatch.setattr(server, "_build_summary", lambda *a, **k: "摘要")
+    patch_everywhere(monkeypatch, "_llm_extract_ontology", lambda *a, **k: None)
+    patch_everywhere(monkeypatch, "_build_intent", lambda *a, **k: {})
+    patch_everywhere(monkeypatch, "_build_summary", lambda *a, **k: "摘要")
     body = server.app.test_client().post("/api/build/inquire", json={
         "q": "构建制造本体", "source": "conn_l", "name": "湖仓", "skills": ["ontology-semi-auto"]}).get_data(as_text=True)
     evs = [json.loads(x[6:]) for x in body.splitlines() if x.startswith("data: ")]
@@ -216,7 +217,7 @@ def test_build_attaches_family_members_and_reports_hints(make_sqlite, tmp_path, 
     assert "表族" in steps["concept_hints"]["info"]
     assert steps["concept_families"]["ok"]
     done = next(e for e in evs if e.get("type") == "done")
-    ir = server.load_ir(done["graph_key"])
+    ir = srv_graph_store.load_ir(done["graph_key"])
     fam = [o for o in ir["objects"] if (o.get("evidence") or {}).get("family")]
     assert fam and all(len(o["tables"]) >= 2 for o in fam)
 

@@ -9,7 +9,9 @@ import pytest
 
 import database_scope
 import sample_locale
+import srv_build
 import server
+import srv_graph_edits
 from tests.patching import patch_everywhere
 import srv_connections
 
@@ -23,7 +25,7 @@ def scoped_databases(make_sqlite, monkeypatch):
     conns = [{'id': 'conn_a', 'name': 'Source A', 'kind': 'sqlite', 'path': a},
              {'id': 'conn_b', 'name': 'Source B', 'kind': 'sqlite', 'path': b}]
     patch_everywhere(monkeypatch, "_load_conns", lambda: conns)
-    original = server.load_ir_edited
+    original = srv_graph_edits.load_ir_edited
     def load(key):
         if key not in ('built_scope_a', 'built_scope_b'): return original(key)
         sid = 'conn_a' if key.endswith('_a') else 'conn_b'
@@ -33,8 +35,8 @@ def scoped_databases(make_sqlite, monkeypatch):
                 'links': [], 'metric_layers': {'atomic': [{'name': 'Sum', 'table': 'shared',
                     'value_col': 'value', 'measure': {'agg': 'sum', 'col': 'value'},
                     'grain': ['id'], 'status': 'candidate'}]}}
-    monkeypatch.setattr(server, 'load_ir_edited', load)
-    monkeypatch.setattr(server, 'IR_SOURCES', {'built_scope_a': {'paths': [], 'name': 'A'},
+    patch_everywhere(monkeypatch, "load_ir_edited", load)
+    patch_everywhere(monkeypatch, "IR_SOURCES", {'built_scope_a': {'paths': [], 'name': 'A'},
                                              'built_scope_b': {'paths': [], 'name': 'B'}})
     return a, b
 
@@ -104,7 +106,7 @@ def test_stream_qa_keeps_selected_source_and_default_graph(scoped_databases, mon
 
 
 def test_source_without_ontology_has_data_but_never_uses_demo(scoped_databases, monkeypatch):
-    monkeypatch.setattr(server, 'IR_SOURCES', {})
+    patch_everywhere(monkeypatch, "IR_SOURCES", {})
     client = server.app.test_client(); headers = {'X-DataMind-Source': 'conn_b'}
     assert client.get('/api/data/context', headers=headers).get_json()['has_ontology'] is False
     assert client.get('/api/overview', headers=headers).get_json()['kpi']['objects'] == 0
@@ -199,9 +201,9 @@ def test_quick_build_request_uses_registered_source_and_preserves_provenance(sco
         def wait(self,timeout=None): return 0
 
         def poll(self): return 0
-    monkeypatch.setattr(server,'_llm_extract_ontology',lambda *a,**k: None)
-    monkeypatch.setattr(server,'_build_intent',lambda *a,**k: {})
-    monkeypatch.setattr(server.subprocess,'Popen',lambda cmd,**kw: argv.extend(cmd) or _Proc())
+    patch_everywhere(monkeypatch, "_llm_extract_ontology", lambda *a,**k: None)
+    patch_everywhere(monkeypatch, "_build_intent", lambda *a,**k: {})
+    monkeypatch.setattr(srv_build.subprocess,'Popen',lambda cmd,**kw: argv.extend(cmd) or _Proc())
     client=server.app.test_client()
     r=client.post('/api/build/inquire',json={'q':'构建本体','source':'conn_b','name':'Test'})
     r.get_data()                                   # 读完事件流:构建在服务端作业里跑完
@@ -223,14 +225,14 @@ def test_legacy_graph_only_qa_does_not_fall_back_to_another_database(scoped_data
 
 
 def test_ontology_conversation_history_does_not_cross_databases(scoped_databases, monkeypatch):
-    monkeypatch.setattr(server,'_chats',lambda:{'a':{'id':'a','graph':'built_scope_a','messages':[]},
+    patch_everywhere(monkeypatch, "_chats", lambda:{'a':{'id':'a','graph':'built_scope_a','messages':[]},
                                               'b':{'id':'b','graph':'built_scope_b','messages':[]}})
     client=server.app.test_client(); h={'X-DataMind-Source':'conn_b'}
     rows=client.get('/api/ont/chats',headers=h).get_json()
     assert [r['id'] for r in rows]==['b']
     assert client.get('/api/ont/chats/a',headers=h).status_code==409
     assert client.post('/api/ont/chats/delete',headers=h,json={'id':'a'}).status_code==409
-    monkeypatch.setattr(server,'_chats_w',lambda d:None)
+    patch_everywhere(monkeypatch, "_chats_w", lambda d:None)
     assert client.post('/api/ont/chats/new',headers=h,json={}).get_json()['graph']=='built_scope_b'
 
 
@@ -242,10 +244,10 @@ def test_builtin_ontologies_that_do_not_describe_the_main_database_are_not_its_d
     irs = {'demo': sample, 'app': None, 'built_mine': mine}
     patch_everywhere(monkeypatch, "DB", db)
     patch_everywhere(monkeypatch, "_load_conns", lambda: [])
-    monkeypatch.setattr(server, 'load_ir_edited', lambda key: irs.get(key))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: irs.get(key))
     monkeypatch.setattr(server, '_DEMO_FITS', {})
     monkeypatch.setattr(server, '_SOURCE_KEYS_CACHE', {})
-    monkeypatch.setattr(server, 'IR_SOURCES', {'demo': {'paths': [], 'name': '示例'}, 'app': {'paths': [], 'name': '应用'},
+    patch_everywhere(monkeypatch, "IR_SOURCES", {'demo': {'paths': [], 'name': '示例'}, 'app': {'paths': [], 'name': '应用'},
                                              'built_mine': {'paths': [], 'name': '我的本体'}})
     context = server.app.test_client().get('/api/data/context').get_json()
     assert context['graphs'] == ['built_mine'] and context['default_graph'] == 'built_mine'
@@ -265,8 +267,8 @@ def test_asking_on_a_main_database_without_an_ontology_says_so_instead_of_using_
     sample = {'scenario': {'name': '示例'}, 'objects': [{'id': 'x', 'name': 'x', 'table': 'fact_other'}], 'links': []}
     patch_everywhere(monkeypatch, "DB", db)
     patch_everywhere(monkeypatch, "_load_conns", lambda: [])
-    monkeypatch.setattr(server, 'load_ir_edited', lambda key: sample if key == 'demo' else None)
-    monkeypatch.setattr(server, 'IR_SOURCES', {'demo': {'paths': [], 'name': '示例'}})
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: sample if key == 'demo' else None)
+    patch_everywhere(monkeypatch, "IR_SOURCES", {'demo': {'paths': [], 'name': '示例'}})
     monkeypatch.setattr(server, '_DEMO_FITS', {})
     client = server.app.test_client()
     r = client.post('/api/chat', headers={'X-DataMind-Source': 'demo'}, json={'q': '订单金额合计'})

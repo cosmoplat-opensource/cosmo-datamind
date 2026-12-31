@@ -11,6 +11,8 @@ import pytest
 
 import relation_triage
 import server
+import srv_graph_edits
+import srv_graph_store
 import build_assembly
 from tests.patching import patch_everywhere
 from tests.scenarios import bench, fixtures
@@ -87,7 +89,7 @@ def _graph_with_edits(tmp_path, monkeypatch, ops):
     ir = {"objects": [{"name": "A", "table": "a"}, {"name": "B", "table": "b"}],
           "relations": [{"source_concept": "A", "target_concept": "B", "status": "candidate"}]}
     (tmp_path / "built_t1.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
-    Path(server._edits_path("built_t1")).write_text(json.dumps({"version": 1, "ops": ops}, ensure_ascii=False),
+    Path(srv_graph_edits._edits_path("built_t1")).write_text(json.dumps({"version": 1, "ops": ops}, ensure_ascii=False),
                                                     encoding="utf-8")
     return "built_t1"
 
@@ -96,9 +98,9 @@ def test_failed_replay_is_reported_instead_of_vanishing(tmp_path, monkeypatch):
     key = _graph_with_edits(tmp_path, monkeypatch, [
         {"op": "confirm_relation", "target": "rel:A->B", "reviewer": "张三"},
         {"op": "confirm_relation", "target": "rel:A->GONE", "reviewer": "张三"}])
-    ir = server.load_ir_edited(key)
+    ir = srv_graph_edits.load_ir_edited(key)
     assert _rel(ir, ("A", "B"))["human_review"] == "approved"
-    failed = server.edit_replay_failures(key)
+    failed = srv_graph_edits.edit_replay_failures(key)
     assert [(f["index"], f["op"], f["target"]) for f in failed] == [(1, "confirm_relation", "rel:A->GONE")]
     assert "不存在" in failed[0]["error"]
     body = server.app.test_client().get("/api/ont/review?graph=" + key).get_json()
@@ -107,8 +109,8 @@ def test_failed_replay_is_reported_instead_of_vanishing(tmp_path, monkeypatch):
 
 def test_clean_replay_reports_nothing(tmp_path, monkeypatch):
     key = _graph_with_edits(tmp_path, monkeypatch, [{"op": "confirm_relation", "target": "rel:A->B"}])
-    server.load_ir_edited(key)
-    assert server.edit_replay_failures(key) == []
+    srv_graph_edits.load_ir_edited(key)
+    assert srv_graph_edits.edit_replay_failures(key) == []
 
 
 # ── 端到端:确认 → 继续构建 → 结论仍在 ─────────────────────────────────
@@ -146,15 +148,15 @@ def test_confirmed_relation_survives_a_round_whose_triage_would_reject_it(busine
     steps, done, revised, error = bench._build(server, conn, fx["proposal"], base_graph=graph)
     assert done and not error
     assert _rel(revised) is not None, "人工确认过的关系被移出了图谱"
-    reviewed = _rel(server.load_ir_edited(graph))
+    reviewed = _rel(srv_graph_edits.load_ir_edited(graph))
     assert reviewed["human_review"] == "approved" and reviewed["status"] == "asserted"
-    assert server.edit_replay_failures(graph) == []
+    assert srv_graph_edits.edit_replay_failures(graph) == []
 
 
 def test_rejected_relation_is_not_rewritten_as_verified_by_a_later_step(business_graph, monkeypatch):
     conn, fx, graph = business_graph
     _apply(graph, {"op": "reject_relation", "target": "rel:%s->%s" % PAIR})
-    before = copy.deepcopy(_rel(server.load_ir(graph)))
+    before = copy.deepcopy(_rel(srv_graph_store.load_ir(graph)))
 
     def rewrite(ir):                         # 后续步骤(码表、复核)把它改写成按另一组键验证
         r = _rel(ir)
@@ -165,4 +167,4 @@ def test_rejected_relation_is_not_rewritten_as_verified_by_a_later_step(business
     assert done and not error
     assert _rel(revised)["evidence"].get("child_key") == before["evidence"].get("child_key")
     assert _rel(revised)["status"] == before["status"]
-    assert _rel(server.load_ir_edited(graph))["status"] == "rejected"
+    assert _rel(srv_graph_edits.load_ir_edited(graph))["status"] == "rejected"

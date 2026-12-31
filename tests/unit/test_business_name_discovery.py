@@ -199,7 +199,7 @@ def test_rdf_terms_keep_identity_after_reordering(client, named_graph, fmt, pars
 
 
 def test_same_name_boards_reopen_with_independent_cards(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     def chart(n):
         return {"title": str(n), "sql": f"SELECT {n} AS n", "type": "kpi", "src": "demo", "x": "n", "ys": ["n"]}
     ids = []

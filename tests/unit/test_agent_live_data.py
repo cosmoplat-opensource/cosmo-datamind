@@ -24,14 +24,14 @@ def plant(tmp_path, monkeypatch, make_sqlite):
                       "lines": ("id INTEGER PRIMARY KEY, title TEXT", [(1, "甲线"), (2, "乙线")]),
                       "salaries": ("id INTEGER", [(424242,)])})
     patch_everywhere(monkeypatch, "DB", str(db))
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: IR)
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: IR)
     monkeypatch.setattr(server, "_active_ir", lambda: IR)
     return db
 
 
 def _chat(monkeypatch, rt, message="加工单的不良数按产线怎么分布？"):
-    monkeypatch.setattr(server, "runtime_cached", lambda name: rt)
+    patch_everywhere(monkeypatch, "runtime_cached", lambda name: rt)
     return server.app.test_client().post("/api/ont/chat", json={"id": "a", "graph": "demo", "message": message}).get_json()
 
 

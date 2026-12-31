@@ -1,6 +1,8 @@
 """DR-158: lifecycle snapshots coexist with master editing and replay semantics."""
 import pytest
 import server
+import srv_graph_edits
+import srv_graph_store
 from tests.unit.test_deepqa_application_http import qa_http
 from tests.unit.test_asset_lifecycle_http import activate
 
@@ -20,7 +22,7 @@ def test_undo_keeps_later_base_maturity(qa_http):
     assert response.status_code == 200, response.json
     response = client.post('/api/ont/undo',json={'graph':'built_scope'})
     assert response.status_code == 200, response.json
-    obj = server.load_ir_edited('built_scope')['objects'][0]
+    obj = srv_graph_edits.load_ir_edited('built_scope')['objects'][0]
     assert obj['maturity'] == 'Released'
     assert not obj.get('aliases')
 
@@ -30,21 +32,21 @@ def test_rebuild_reverts_edits_and_next_edit_is_not_lost(qa_http):
     alias(client)
     response = client.post('/api/ont/rebuild',json={'graph':'built_scope','confirm':True})
     assert response.status_code == 200, response.json
-    assert not server.load_ir_edited('built_scope')['objects'][0].get('aliases')
+    assert not srv_graph_edits.load_ir_edited('built_scope')['objects'][0].get('aliases')
     alias(client,'新别称')
-    assert server.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['新别称']
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['新别称']
 
 
 @pytest.mark.parametrize('count,expected',[(0,[]),(1,['第一版']),(2,['第二版'])])
 def test_paired_feedback_replay_uses_requested_edit_prefix(qa_http,count,expected):
     activate(qa_http); client = qa_http[0]
     alias(client,'第一版'); alias(client,'第二版')
-    token = server._IR_PIN.set({'built_scope':count})
+    token = srv_graph_store._IR_PIN.set({'built_scope':count})
     try:
-        assert server.load_ir_edited('built_scope')['objects'][0].get('aliases',[]) == expected
+        assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0].get('aliases',[]) == expected
     finally:
-        server._IR_PIN.reset(token)
-    assert server.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['第二版']
+        srv_graph_store._IR_PIN.reset(token)
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['第二版']
 
 
 def test_deleted_legacy_asset_is_removed_from_source_defaults(qa_http):
@@ -66,7 +68,7 @@ def test_edit_after_restore_keeps_frozen_baseline_for_later_undo(qa_http):
     assert request(client,oid,'restore').status_code==200
     alias(client,'新别称')
     assert client.post('/api/ont/undo',json={'graph':'built_scope'}).status_code==200
-    obj=server.load_ir_edited('built_scope')['objects'][0]
+    obj=srv_graph_edits.load_ir_edited('built_scope')['objects'][0]
     assert obj['id']=='customer' and obj['aliases']==['原别称']
 
 

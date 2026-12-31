@@ -6,23 +6,34 @@ COSMO DataMind · 数据智脑 — 数据治理、本体与深度问数原型
 深度问数:hermes/claude-code(经 agent_runtime)生成 SQL 计划 → 本地 SQLite 执行 → 洞察;引擎不可用时降级为内置模板。
 启动:python3 server.py  → http://127.0.0.1:8092
 """
-import collections, json, math, os, re, sqlite3, subprocess, threading, time, uuid, sys, glob, hashlib
+import collections, json, math, os, re, sqlite3, threading, time, uuid, sys, glob, hashlib
 import dataclasses
 from pathlib import Path
 import logging
 import ipaddress
-import urllib.request, urllib.error
 from typing import Any
 import dao_core   # DR-035/044:命名校验/词根等裁决原语的集中定义
 import build_quality
 import build_references
 import metric_contract
 import ir_shape
+from graph_view import _KIND_BFO, _bfo_enabled_for_ir, _iof_edge_ann, _obj_key, _safe_fname, ir_to_graph
+import srv_graph_store
+from srv_graph_store import (FORGED_DIR, IR_SOURCES, PLATFORM, _IR_PIN, _bad_gkey, _forged_files, _forged_path,
+                             _graph_files, _pinned, load_ir)
+from srv_graph_store import _forged_dirs, _load_ir_original  # noqa: F401  _QAHost 按名字取用
+import srv_graph_edits
+from srv_graph_edits import (LOCAL_OPS, REVIEW_OPS, _edits_path, _load_edits, _okey, _relation_by_role, _rels,
+                             apply_any, edit_replay_failures, load_ir_edited)
+from srv_graph_edits import _replay_ir  # noqa: F401  _QAHost 按名字取用
+from ontology_turtle import _ir_to_turtle
+from ontology_shacl import _shacl_report, _validate_shacl
+import bp_sparql
+import bp_viz
+import bp_pages
 import ontology_release
 import skill_registry
 import ontology_grounding
-import osi_export
-import content_quality
 import contextvars
 from contextlib import closing, contextmanager
 import bp_governance
@@ -121,13 +132,13 @@ _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
 from runtime_settings import configured_path, int_env, is_loopback_host, listen_port
 from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
-                         _atomic_bytes, _RDF_LOCK)
+                         _atomic_bytes)
 # 引擎运行时与配置层(跨簇共享,故先于路由抽出;见 srv_engine 模块头)
 # engine 路由迁出后,server 仅用这几项:运行时选择、引擎回复语义、启动自举与按任务选模
 from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
-from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _own_error_text, _strip_paths, _load_json, _ReadProblem,
+from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _strip_paths, _load_json, _ReadProblem,
                        _read_record, _read_state, _for_write, _stat_sig, _quote_ident, _sqlite_table, _json_safe_int,
                        _result_columns)
 import srv_build
@@ -136,11 +147,10 @@ import workload_concepts
 from srv_connections import (_load_conns, _source_dialect, _sqlite_tables, _conn_sqlite_path, _api_bound_tables,
                              _single_postgres, _migrate_conn_secrets, _single_statement, _ext_query, _ext_connect,
                              _find_conn, _resolve_src)
-from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
+from flask import Flask, jsonify, request, g as _request_g, has_request_context
 import agent_data
 import database_scope
 
-PLATFORM = configured_path("DATAMIND_ENGINE_DIR")
 OUTPUTS = configured_path("DATAMIND_OUTPUTS_DIR")
 LOCAL_SKILL_ROOT = os.path.join(HERE, "skills_seed")
 _BUILTIN_SKILL_ROOTS = (LOCAL_SKILL_ROOT, os.path.join(PLATFORM, "web", "skills_seed"))
@@ -393,19 +403,6 @@ def _unhandled(error):
     return "Internal Server Error", 500
 
 
-# ── IR 加载(本体图谱源:示例数据本体 / 应用本体 / 构建产物)──
-IR_SOURCES = {
-    # 只认 workdir 里的权威副本。/tmp 人人可写,从那里读图谱等于让本机任何用户替换本体内容
-    "demo": {"name": sample_locale.name("示例企业数据本体(数据驱动)"), "paths": [os.path.join(WORK, "demo_ir.json")]},
-    "app":  {"name": sample_locale.name("示例应用本体(概念+流程)"), "paths": [os.path.join(WORK, "app_ontology_ir.json")]},
-    "cq":   {"name": "生产制造本体(上游引擎构建)", "paths": [os.path.join(PLATFORM, "web", "ontology-data.js")]},
-}
-_GKEY = re.compile(r"^[A-Za-z0-9_.\-]+$")
-def _bad_gkey(key):
-    """图谱键合法性:仅字母数字下划线点连字符,且不含 '..' —— 防 forged_../.. 之类路径穿越读/写任意文件"""
-    return (not isinstance(key, str)) or (not _GKEY.match(key)) or (".." in key)
-
-
 def _missing_table(name):
     """库里没有这张表时的响应:不像普通标识符的名字(如 x;drop)报 400 非法表名,否则 404 表不存在。"""
     if not re.match(r"^[A-Za-z0-9_]{1,64}$", str(name or "")):
@@ -416,135 +413,6 @@ def _missing_table(name):
 # 路径限定单一实现收于 srv_context.confine(realpath 版,连符号链接逃逸也拦)。
 # 纵深防御语义不变:即便键已过 _bad_gkey,真正 open()/remove() 前仍再裁一次。
 _confined = confine
-
-
-def _load_ir_original(key):
-    if _bad_gkey(key): return None
-    for path in _graph_files(key):
-        raw = _read_record(path, "图谱快照")
-        if raw is None:
-            continue
-        if not isinstance(raw, dict) or "objects" not in raw or any(
-            not isinstance(raw.get(section, []), list)
-            or any(not isinstance(item, dict) for item in raw.get(section, []))
-            for section in ("objects", "relations", "links")
-        ):
-            raise _ReadProblem("图谱快照结构错误，请检查对象与关系列表", 422)
-        return content_quality.sanitize_ir(raw) if key.startswith("built_") else raw
-    return None
-
-def load_ir(key):
-    import asset_lifecycle
-    fixed=asset_lifecycle.effective(_QA_HOST,key)
-    return fixed if fixed is not None else _load_ir_original(key)
-
-# ── BFO 2020 / IOF Core 对齐(官方 IRI + 定义域/值域检查)──
-_KIND_BFO = ontology_grounding.KIND_DEFAULTS
-
-def _bfo_enabled_for_ir(ir):
-    """旧 IR 保持历史 BFO/IOF 行为；带新构建配置的 IR 只在确实选择时启用。"""
-    raw = (ir.get("build_manifest") or {}).get("references") if isinstance(ir, dict) else None
-    if not isinstance(raw, dict) and isinstance(ir, dict):
-        raw = ir_shape.scenario(ir).get("build_references")
-    if not isinstance(raw, dict):
-        return True
-    try:
-        return build_references.uses_bfo_iof(raw)
-    except ValueError:
-        return False
-
-
-def _iof_node_ann(o, bfo_enabled=True):
-    """透传 IOF-AV 注释字段到图节点(缺失则从 kind 推 BFO 范畴);老 IR 无这些字段时优雅降级。"""
-    kind = o.get("kind", "object")
-    return {"bfo": (o.get("bfo") or _KIND_BFO.get(kind, "Continuant")) if bfo_enabled else None,
-            "definition": o.get("definition", ""), "isPrimitive": o.get("isPrimitive"),
-            "example": o.get("example", ""), "counterExample": o.get("counterExample", ""),
-            "provenance": o.get("provenance"), "maturity": o.get("maturity", ""),
-            "industry_reference": o.get("industry_reference"),
-            "standard_alignment": o.get("standard_alignment"),
-            "reused_from": o.get("reused_from"), "foundational_kind": o.get("foundational_kind"),
-            "action_id": o.get("action_id"), "action_spec": o.get("action_spec")}
-def _iof_edge_ann(r, verb, source_bfo=None, target_bfo=None, bfo_enabled=True):
-    """规范化关系接地；旧 IR 的非官方名称和类别不相容映射不会进入导出。"""
-    if not bfo_enabled:
-        return {"founded_relation": "", "grounding_iri": "", "grounding_status": "not_selected",
-                "grounding_reason": "本轮未选择 BFO/IOF", "temporal": "",
-                "semantic": r.get("semantic", ""),
-                "semantic_status": ir_shape.semantic_status(r),
-                "evidence_status": r.get("evidence_status") or r.get("status", "")}
-    item = ontology_grounding.normalize(
-        r.get("founded_relation"), r.get("temporal"), verb, source_bfo, target_bfo,
-    )
-    return {
-        "founded_relation": item["relation"],
-        "grounding_iri": item["iri"],
-        "grounding_status": item["status"],
-        "grounding_reason": item["reason"],
-        "temporal": item["temporal"],
-        "semantic": r.get("semantic", ""),
-        "semantic_status": ir_shape.semantic_status(r),
-        "evidence_status": r.get("evidence_status") or r.get("status", ""),
-    }
-
-def _graph_uses_object_names(ir):
-    # 旧构建产物可能没有 kind。关系端点用 name，示例图谱的 links 用 id。
-    return "relations" in ir and "links" not in ir
-
-
-def _key_text(relation, side):
-    """连接键的文字写法，复合键按顺序用逗号分隔。"""
-    value = (relation.get("evidence") or {}).get(side)
-    return ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value or "")
-
-
-def ir_to_graph(key, ir):
-    """统一示例图谱和构建产物的节点、关系及语义注释。"""
-    nodes, edges = [], []
-    if not isinstance(ir, dict):
-        return {"nodes": nodes, "edges": edges}
-    bfo_enabled = _bfo_enabled_for_ir(ir)
-    use_names = _graph_uses_object_names(ir)
-    aliases = {}
-    for i, obj in enumerate(ir.get("objects") or []):
-        identity = obj.get("name") if use_names else obj.get("id")
-        tables = ir_shape.table_bindings(obj)
-        indicators = obj.get("indicators" if use_names else "supported_metrics") or []
-        fields = ir_shape.field_count(obj)
-        identity = identity or _obj_key(obj, i)
-        alternate = obj.get("id" if use_names else "name")
-        if alternate:
-            aliases[alternate] = identity
-        nodes.append({
-            "id": identity, "name": obj.get("cn") or obj.get("name"),
-            "kind": obj.get("kind", "object"), "candidate": bool(obj.get("candidate")) and not obj.get("confirmed"),
-            "confirmed": obj.get("confirmed") is True,
-            "tables": tables, "indicators": indicators, "fields": fields,
-            **_iof_node_ann(obj, bfo_enabled),
-        })
-    categories = {node["id"]: node.get("bfo") for node in nodes}
-    # 旧文件中的关系可能引用对象的另一种标识，优先保留图上存在的主标识。
-    aliases.update({key: key for key in categories})
-    relations, source, target = ir_shape.rels(ir)
-    for link in relations or []:
-        left, right = link.get(source), link.get(target)
-        if left is None or right is None or link.get("status") == "rejected":
-            continue
-        left, right = aliases.get(left, left), aliases.get(right, right)
-        verb = link.get("verb") or "关联"
-        edges.append({
-            "s": left, "t": right, "verb": verb, "status": link.get("status", ""),
-            **({"role": ir_shape.rel_role(link)} if ir_shape.rel_role(link) else {}),
-            "overlap": link.get("overlap_pct", link.get("overlap")),
-            "human_review": link.get("human_review", ""),
-            "usable": cq_check.relation_is_strong(link),
-            "relation_id": link.get("relation_id") or link.get("id") or "",
-            **{name: value for name, value in (
-                ("child_key", _key_text(link, "child_key")), ("parent_key", _key_text(link, "parent_key")),
-                ("card", link.get("card"))) if value},
-            **_iof_edge_ann(link, verb, categories.get(left), categories.get(right), bfo_enabled),
-        })
-    return {"nodes": nodes, "edges": edges}
 
 
 _MAX_VALUE_BYTES = 10_000_000     # SQLite 的单值大小上限
@@ -808,11 +676,6 @@ def _worker_events(fn, secs, tick):
         yield event
         if event[0] == "done":
             return
-
-
-def _obj_key(o, i=0):
-    """对象主键:示例 IR 用 id,构建产物用 name"""
-    return o.get("id") or o.get("name") or f"_obj{i}"
 
 
 # 命名校验/词根收敛到 dao_core 集中定义(DR-035;消 server 内此前的第三份副本,含复合键分支)。
@@ -2054,13 +1917,8 @@ _INV_CACHE: dict = {}
 _QA_DB = contextvars.ContextVar("qa_db", default=None)
 # 作答形式:"" 为分析报告(可带拆分与趋势);"exact" 为精确作答,只回答问题本身,便于与标准答案逐行比对
 _ANSWER_STYLE = contextvars.ContextVar("answer_style", default="")
-# DR-140 配对回放:{图谱键: 编辑条数}。设置后,本上下文里读到的这些图谱只回放前 n 条编辑,即反馈时的版本。
-_IR_PIN = contextvars.ContextVar("ir_pin", default=None)
 
 
-def _pinned(key):
-    pin = _IR_PIN.get()
-    return bool(pin) and key in pin
 # 规划策略(多路候选时各取其一,DR-081):"" 默认;probe 先探查;decompose 先写出所需表、列、条件
 _PLAN_VARIANT = contextvars.ContextVar("plan_variant", default="")
 # 问数取消信号(threading.Event):流式精确作答超时或客户端断开时置位。后台线程(含多路候选)经上下文拷贝继承,
@@ -2186,7 +2044,7 @@ def _active_ir(path=None):
 
 # 没有指定图谱时取当前数据库默认本体的端点。当前库没有本体时统一回 422,不落到「非法图谱键」(DR-133)。
 _DEFAULT_GRAPH_ENDPOINTS = {'ont_apply', 'ont_undo', 'ont_edits', 'ont_save', 'ont_forge', 'ont_metadata', 'ont_rebuild',
-                            'ont_chats_new', 'ont_chat', 'ont_chat_stream', 'ont_review', 'ont_release_get', 'sparql',
+                            'ont_chats_new', 'ont_chat', 'ont_chat_stream', 'ont_review', 'ont_release_get', 'sparql.sparql',
                             'metrics', 'metric_quick', 'metric_lineage'}
 
 
@@ -4830,68 +4688,6 @@ def narrative_llm(question, results, steps, emit=None):
             steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": False, "info": f"引擎报错,跳过: {reply.strip()[:80]}"})
     return None
 
-# ══════════ 路由 ══════════
-def _uncached_ui(response):
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    return response
-
-
-@app.get("/")
-def index():
-    response = send_from_directory(os.path.join(HERE, "ui"), "index.html")
-    # 单页应用与后端必须作为同一版本加载。曾出现旧进程仍在、index.html 已更新，
-    # 浏览器拿到新版 HTML 后却请求了旧进程尚未注册的模块路由，最终只剩一个不能
-    # 正常新建问数的半渲染页面。入口和自研模块都禁止中间缓存，重启后立即收敛。
-    return _uncached_ui(response)
-
-
-@app.get("/simple")
-def simple_index():
-    """简易版页面(DR-249):只换界面,构建、指标和问数都调用与专业版相同的接口。"""
-    return _uncached_ui(send_from_directory(os.path.join(HERE, "ui"), "simple.html"))
-
-
-@app.get("/api/uiver")
-def ui_version():
-    """检测整个界面的变更，包括子目录中的模块、样式和被删除的文件。"""
-    root = Path(HERE) / "ui"
-    version = 0
-    if (root / "index.html").is_file():
-        paths = sorted(str(p) for p in root.rglob("*") if p.suffix in (".js", ".css", ".html"))
-        # 保持正整数协议，限制在 JavaScript 的安全整数范围内。
-        digest = hashlib.blake2b(repr(_stat_sig(*paths)).encode(), digest_size=6)
-        version = int.from_bytes(digest.digest(), "big") or 1
-    response = jsonify({"v": version})
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@app.get("/vendor/<path:f>")
-def vendor(f):
-    """本地静态库(echarts 等),不依赖外网 CDN"""
-    # source map 一律不提供:压缩包里带着 //# sourceMappingURL 注释,浏览器会顺手来取。
-    # 本仓不含 .map,但只要有人把构建产物整目录拷进来,前端库(乃至将来自研前端)的
-    # 完整源码就会经这条路径泄露 —— 与其依赖"文件恰好不在",不如把这条路堵死。
-    if f.lower().endswith(".map"): return "not found", 404
-    base = os.path.join(HERE, "ui", "vendor")
-    rp = os.path.realpath(os.path.join(base, f))
-    if not rp.startswith(os.path.realpath(base) + os.sep) or not os.path.exists(rp): return "not found", 404
-    return send_file(rp)
-
-
-@app.get("/assets/<path:f>")
-def ui_asset(f):
-    """自研前端模块；仅开放 modules/*.js 与 styles/*.css，不暴露 ui 下其它文件。"""
-    if ".." in f or not re.match(r"^(modules|styles)/[A-Za-z0-9_./-]+\.(js|css)$", f):
-        return "not found", 404
-    base = os.path.realpath(os.path.join(HERE, "ui"))
-    path = os.path.realpath(os.path.join(base, f))
-    if not path.startswith(base + os.sep) or not os.path.isfile(path):
-        return "not found", 404
-    response = send_file(path)
-    return _uncached_ui(response)
 
 def _overview_charts(ir, db, limit=2, per_chart=3):
     """首页趋势图:本体登记的、带时间列的指标按月计算;来源表与单位相同的指标画在同一张图。
@@ -5347,291 +5143,6 @@ def table_info(name):
             for m in arr if (m.get("table") or "").lower() == name.lower()]
     return jsonify({"table": name, "rows": rows, "cols": ncols, "objects": objs, "metrics": mets})
 
-# ══ M1: serve_claw 能力原生吸收(不依赖 8091) ══
-def _edits_path(key):
-    if _bad_gkey(key): key = "__invalid__"      # 非法键落到固定安全名,绝不逃逸 WORK 目录(防写穿越)
-    return _confined(WORK, f"edits_{key}.json")  # sink 处再裁一次,纵深防御
-def _load_edits(key):
-    # 与图谱快照同一个严格读取:容忍 BOM,区分不存在、损坏、无权限和被占用;
-    # 损坏时报错而不是当成空 —— 追加编辑的路径读完就写回,当成空会丢掉全部历史编辑
-    path = _edits_path(key)
-    # 多数图谱没有编辑文件且每次请求要读多次:先判存在,免得严格读取为等并发改名而反复小睡
-    doc = _read_record(path, "编辑记录") if os.path.exists(path) else None
-    if doc is None:
-        return {"version": 1, "ops": []}
-    if not isinstance(doc, dict) or not isinstance(doc.get("ops"), list):
-        raise _ReadProblem("编辑记录格式错误，应包含编辑列表", 422)
-    return doc
-REVIEW_OPS = ("confirm_relation", "reject_relation", "confirm_semantic", "reject_semantic")
-# DataMind 本地算子:apply_any 里自己实现、完全不依赖上游引擎的那些。
-# 引擎离线时这些必须照常放行 —— 曾经只列了 set_alias,导致本地已实现的改动词/改基数/
-# 增删关系被 503 挡回「编辑引擎未就绪」,而它们根本不需要引擎。test_all.py 的
-# QS11 用 AST 核对本表与 apply_any 的实际分支一致,防止再次漂移。
-LOCAL_OPS = ("set_alias", "add_alias", "confirm", "remove_object", "verb", "set_card",
-             "remove_relation", "add_relation")
-
-def _rels(ir):
-    """关系列表 + 端点键名(IR 形状兼容规则收于 ir_shape,此处保留 create 语义)。"""
-    return ir_shape.rels(ir, create=True)
-
-def _okey(ir, s):
-    """把对象的任意指代(主键/中文名/表名/别名)规范化为主键;找不到就原样返回。"""
-    o = _find_obj_any(ir, s)
-    return str(o.get("id") or o.get("name")) if o else str(s)
-
-def _find_rel_any(ir, rid):
-    """按 rel:<源>-><目标>[#<角色>] 找关系。没写角色而这对对象之间有多条关系时抛 ValueError,
-    不替调用方挑一条(DR-114):评审结论落到哪种业务关系上必须是明确的。"""
-    ref = ir_shape.parse_rel_ref(rid)
-    if not ref: return None
-    return _relation_by_role(ir, *ref)
-
-
-def _relation_by_role(ir, source, target, role):
-    """未指定角色时优先取唯一的无角色关系，其他多重匹配均需明确角色。"""
-    src, dst = _okey(ir, source), _okey(ir, target)
-    rows, ks, kt = ir_shape.rels(ir)
-    names = ir_shape.object_aliases(ir.get("objects") or [])
-    found = [row for row in rows
-             if names.get(row.get(ks), row.get(ks)) == src and names.get(row.get(kt), row.get(kt)) == dst]
-    if role is not None:
-        found = [row for row in found if ir_shape.rel_role(row) == role.strip()]
-    elif len(found) > 1:
-        plain = [row for row in found if not ir_shape.rel_role(row)]
-        if len(plain) == 1:
-            return plain[0]
-    if len(found) > 1:
-        raise ValueError(f"{src} 与 {dst} 之间有多条匹配关系，请核对关系角色和重复记录。"
-                         + "、".join(ir_shape.rel_ref(row) for row in found))
-    return found[0] if found else None
-
-
-def _find_obj_any(ir, oid):
-    """按主键定位对象;主键不中时再按中文名、表名、业务别名找。
-
-    对话式改本体时,人和模型都会用中文名指代(如 obj:销售订单),而主键是英文
-    (SalesOrder)—— 只认主键会让「照着助手的提议点确认」直接报「对象不存在」。
-    仅在主键无匹配时才降级匹配,避免中文名重名时抢掉精确命中。"""
-    key = str(oid); low = key.lower()
-    objs = ir.get("objects", [])
-    # 按条件分轮,而不是逐对象把三种条件一起试:后者会让靠前对象的表名
-    # 压过靠后对象的中文名,命中谁取决于对象顺序,不可预期
-    # 主键唯一,直接命中;中文名、表名、别名可能被多个对象共用:同一轮命中多个时报错并列出候选,
-    # 不按对象顺序替调用方挑一个(否则改别名、确认、删除会落到排在前面的那个对象上)
-    for probe in (lambda o: str(o.get("id") or o.get("name")) == key,
-                  lambda o: str(o.get("cn") or "") == key,
-                  lambda o: str(o.get("table") or "").lower() == low,
-                  lambda o: any(str(a) == key for a in (o.get("aliases") or []))):
-        hits = [o for o in objs if probe(o)]
-        if len(hits) > 1:
-            raise ValueError(f"「{key}」对应多个对象,请用主键指明:"
-                             + "、".join(str(o.get("id") or o.get("name")) for o in hits))
-        if hits: return hits[0]
-    return None
-
-def _stamp_review(x, op):
-    """把评审人/意见/时间盖到元素上(op 内字段随编辑日志持久化,回放确定)"""
-    reason = (op.get("reason") or "").strip()
-    if reason: x["review_reason"] = reason
-    if op.get("reviewer"): x["review_by"] = op["reviewer"]
-    if op.get("ts"): x["review_time"] = op["ts"]
-
-def apply_any(ir, op):
-    """白名单编辑统一入口:关系类算子(人审通过/否决 + 动词/基数/增删)与对象确认/删除本地实现、
-    两种 IR 形状通吃;其余算子(属性类等)沿用平台 apply_op。人审规范:人只产生 asserted,永不冒充 verified(错误关系控制)。"""
-    kind = op.get("op"); t = op.get("target", "")
-    params = op.get("params") or {}; reason = (op.get("reason") or "").strip()
-    if kind in ('confirm_semantic', 'reject_semantic'):
-        import workload_concepts
-        if not op.get('reviewer'):
-            raise ValueError('业务语义确认须填写评审人')
-        if kind == 'reject_semantic' and not reason:
-            raise ValueError('否决须填写原因')
-        parts = str(t).split(':')
-        if len(parts) != 3 or parts[0] != 'semantic' or parts[1] not in ('concepts', 'themes', 'derived', 'caveats'):
-            raise ValueError('语义目标格式错误')
-        c = next((c for c in ir.get(parts[1]) or [] if workload_concepts.proposal_id(parts[1], c) == parts[2]), None)
-        if c is None:
-            raise ValueError('语义提议不存在或绑定已改变，请刷新后复核')
-        c['status'] = 'asserted' if kind == 'confirm_semantic' else 'rejected'
-        c['semantic_status'] = 'approved' if kind == 'confirm_semantic' else 'rejected'
-        c['human_review'] = c['semantic_status']
-        _stamp_review(c, op)
-        return
-    if kind == "confirm":                      # 确认候选对象(两种形状)
-        o = _find_obj_any(ir, t.replace("obj:", "", 1))
-        if not o: raise ValueError(f"对象不存在: {t}")
-        o["confirmed"] = True
-        if "candidate" in o: o["candidate"] = False
-        _stamp_review(o, op)
-        return
-    if kind == "set_alias":                    # DR-027 业务别名:让业务用语可锚定到本体对象
-        o = _find_obj_any(ir, t.replace("obj:", "", 1))
-        if not o: raise ValueError(f"对象不存在: {t}")
-        raw = params.get("aliases")
-        if isinstance(raw, str): raw = [x for x in re.split(r"[,，、;；\s]+", raw) if x]
-        if not isinstance(raw, list): raise ValueError("params.aliases 需为列表或分隔字符串")
-        # 上限在去重前校验:否则「21 个相同别名」去重后剩 1 个而绕过限制,
-        # 大批量输入即可绕开防线(去重是清洗,不是防线)
-        if len(raw) > 20: raise ValueError("别名过多(上限 20)")
-        seen, out = set(), []
-        for a in raw:
-            a = str(a).strip()[:40]
-            # 与对象自身名称重复的别名无意义(锚定本就能命中),去重后丢弃
-            if not a or a in seen or a in (o.get("cn"), o.get("name"), o.get("id"), o.get("table")):
-                continue
-            seen.add(a); out.append(a)
-        o["aliases"] = out
-        _stamp_review(o, op)
-        return
-    if kind == "add_alias":                    # DR-242 在已有别名后追加一个,不改动其他别名
-        o = _find_obj_any(ir, t.replace("obj:", "", 1))
-        if not o: raise ValueError(f"对象不存在: {t}")
-        alias = str(params.get("alias") or "").strip()[:40]
-        if not alias: raise ValueError("params.alias 不能为空")
-        owner = next((x for x in ir.get("objects") or [] if x is not o and alias in ir_shape.obj_names(x)), None)
-        if owner: raise ValueError(f"「{alias}」已经是对象「{owner.get('cn') or owner.get('name')}」的名称")
-        existing = o.get("aliases") or []
-        existing = [existing] if isinstance(existing, str) else list(existing)
-        if alias not in ir_shape.obj_names(o):
-            if len(existing) >= 20: raise ValueError("别名过多(上限 20)")
-            o["aliases"] = [*existing, alias]
-        _stamp_review(o, op)
-        return
-    if kind == "remove_object":                # 删对象(两种形状),级联删其关系
-        o = _find_obj_any(ir, t.replace("obj:", "", 1))
-        if not o: raise ValueError(f"对象不存在: {t}")
-        # 用对象自身的主键做级联,不能用调用方传来的指代 —— 传中文名时二者不同,
-        # 拿中文名去筛关系会一条都匹配不上,删完对象留下悬空关系
-        oid = str(o.get("id") or o.get("name"))
-        ir["objects"].remove(o)
-        rels, ks, kt = _rels(ir)
-        rels[:] = [l for l in rels if str(l.get(ks)) != str(oid) and str(l.get(kt)) != str(oid)]
-        return
-    if kind in ("confirm_relation", "reject_relation", "verb", "set_card", "remove_relation", "add_relation"):
-        rels, ks, kt = _rels(ir)
-        if kind == "add_relation":
-            m = re.match(r"^(.+?)->(.+)$", t.replace("rel:", "", 1))
-            if not m: raise ValueError("add_relation 目标格式: rel:<source>-><target>")
-            src, dst = _okey(ir, m.group(1)), _okey(ir, m.group(2))
-            ids = {str(o.get("id") or o.get("name")) for o in ir.get("objects", [])}
-            if src not in ids or dst not in ids: raise ValueError("源/目标对象不存在")
-            if src == dst: raise ValueError("不允许自环关系")
-            if _find_rel_any(ir, t): raise ValueError("该关系已存在")
-            verb = (params.get("verb") or "关联").strip()
-            if not verb or len(verb) > 12 or re.search(r"[<>\"'&]", verb): raise ValueError("verb 1~12字, 不含 < > \" ' &")
-            card = params.get("card") if params.get("card") in ("1:N", "N:1", "1:1", "N:N") else "N:1"
-            nl = {ks: src, kt: dst, "verb": verb, "card": card, "status": "asserted",
-                  "human_review": "approved", "review_reason": reason or "人工新增"}
-            _stamp_review(nl, op)
-            rels.append(nl)
-            return
-        l = _find_rel_any(ir, t)
-        if not l: raise ValueError(f"关系不存在: {t}(格式 rel:<source>-><target>,同一对对象有多条关系时追加 #<角色>)")
-        if kind == "confirm_relation":     # 人审通过:candidate/gap/rejected → asserted;verified 只记通过、不动状态
-            l.setdefault("review_prior_status", l.get("status"))   # 原判在此刻定格:改写 status 后就再也反推不出来
-            if l.get("status") != "verified": l["status"] = "asserted"
-            l["human_review"] = "approved"
-            _stamp_review(l, op)
-            return
-        if kind == "reject_relation":      # 人审否决:标 rejected,渲染剔除;记录留痕,可撤销
-            l.setdefault("review_prior_status", l.get("status"))   # 同上:先存原判,再改写
-            l["status"] = "rejected"; l["human_review"] = "rejected"
-            _stamp_review(l, op)
-            return
-        if kind == "verb":
-            verb = (params.get("verb") or "").strip()
-            if not verb or len(verb) > 12 or re.search(r"[<>\"'&]", verb): raise ValueError("verb 需要 1~12 字中文动词, 不含 < > \" ' &")
-            l["verb"] = verb
-            _stamp_review(l, op)
-            return
-        if kind == "set_card":
-            card = params.get("card")
-            if card not in ("1:N", "N:1", "1:1", "N:N"): raise ValueError("card 须为 1:N/N:1/1:1/N:N")
-            l["card"] = card
-            return
-        if kind == "remove_relation":
-            rels.remove(l)
-            return
-    return _apply_upstream_edit(ir, op)
-
-
-def _apply_upstream_edit(ir, op):
-    import serve_claw as SC
-    if op.get("op") != "rename" or not _graph_uses_object_names(ir):
-        return SC.apply_op(ir, op)
-    # 构建图谱用 name 定位对象。为上游编辑器提供 id，同时保留其校验和人工修改依据。
-    from copy import deepcopy
-    key = op.get("target", "").removeprefix("obj:")
-    obj = next((o for o in ir["objects"] if o.get("name") == key), None)
-    if obj is None:  # 兼容按 id 记录的历史操作
-        obj = next((o for o in ir["objects"] if o.get("id") == key), None)
-    if obj is None:
-        raise ValueError(f"对象不存在: {key}")
-    edited = deepcopy(obj)
-    edited.update(id=key, cn=obj.get("cn") or key)
-    previous = SC.apply_op({**ir, "objects": [edited]}, op)
-    obj["cn"] = edited["cn"]
-    if "evidence" in edited:
-        obj["evidence"] = edited["evidence"]
-    return previous
-
-# 回放失败的编辑操作(DR-097):图谱键 → [{index, op, target, error}]。每次回放后整体替换。
-_EDIT_REPLAY_FAILED: dict[str, list] = {}
-
-
-def edit_replay_failures(key):
-    """最近一次回放该图谱编辑记录时没能应用的操作;全部应用成功时为空列表。"""
-    return list(_EDIT_REPLAY_FAILED.get(key) or [])
-
-
-def load_ir_edited(key):
-    """IR + 编辑日志回放(草案层,不动构建产物;与 serve_claw 同机制)
-
-    某条操作应用不上(目标关系已不在图谱里、记录文件损坏)时,其余操作照常应用,
-    失败的那条记入 edit_replay_failures(key) 并计数(DR-097)。此前异常被直接吞掉:
-    人工确认过的结论从视图里消失,接口照常返回 200,没有任何线索。"""
-    import asset_lifecycle
-    fixed=asset_lifecycle.effective(_QA_HOST,key)
-    if fixed is not None:return fixed
-    ir = load_ir(key)
-    if not ir: return None
-    ir = json.loads(json.dumps(ir))
-    failed = []
-    try:
-        ops = _load_edits(key)["ops"]
-    except Exception as e:                                      # noqa: BLE001
-        ops = []
-        failed.append({"index": -1, "op": "(编辑记录)", "target": "", "error": "编辑记录无法读取:" + type(e).__name__})
-    if _pinned(key):
-        ops = ops[:_IR_PIN.get()[key]]
-    return _replay_ir(key, ir, ops, failed)
-
-
-def _replay_ir(key, ir, ops, failed=None):
-    """DR-158: one replay path for raw files, fixed versions and feedback pins."""
-    failed = [] if failed is None else failed
-    for i, op in enumerate(ops):
-        try: apply_any(ir, op)
-        except Exception as e:                                  # noqa: BLE001
-            _op = op if isinstance(op, dict) else {}
-            failed.append({"index": i, "op": str(_op.get("op") or "?")[:40], "target": str(_op.get("target") or "")[:120],
-                           "error": (str(e) or type(e).__name__)[:160]})
-    if failed and failed != _EDIT_REPLAY_FAILED.get(key):       # 同一批失败只记一次,不随每次读取重复计数
-        observability.count("ontology.edit_replay_failed", len(failed))
-        app.logger.warning("图谱 %s 有 %d 条编辑操作回放失败,首条:%s %s", key, len(failed), failed[0]["op"], failed[0]["error"])
-    if failed: _EDIT_REPLAY_FAILED[key] = failed
-    else: _EDIT_REPLAY_FAILED.pop(key, None)
-    return ir
-
-
-def _reviewed_relations(key):
-    """人工在该图谱上做过决定的关系:{(源对象, 目标对象, 角色): approved|rejected}(读编辑记录回放后的视图)。"""
-    ir = load_ir_edited(key) if key else None
-    if not ir: return {}
-    rels, _ks, _kt = _rels(ir)
-    return {ir_shape.rel_id(l): l["human_review"] for l in rels if isinstance(l, dict) and l.get("human_review")}
-
 
 @app.post("/api/ont/apply")
 def ont_apply():
@@ -5716,45 +5227,7 @@ def ont_undo():
 def ont_edits():
     return jsonify(_load_edits(request.args.get("graph") or _active_graph_key()))
 
-# 铸造产物落盘位置。历史上写在上游引擎目录下,独立运行(引擎目录不存在或只读)时
-# forge 会以 500 裸栈失败 —— 而独立运行正是本仓的默认形态。改为:装了引擎仍写引擎目录
-# (老产物原地可用),否则写自己的 workdir。读取始终并两处,升级不丢已铸本体。
-_FORGED_ENGINE = os.path.join(PLATFORM, "data", "forged")
-FORGED_DIR = _FORGED_ENGINE if os.path.isdir(PLATFORM) else os.path.join(WORK, "forged")
 
-def _forged_dirs():
-    """读取时要看的目录:当前写入目录 + 引擎目录(去重,只保留真实存在的)"""
-    out = []
-    for d in (FORGED_DIR, os.path.join(WORK, "forged"), _FORGED_ENGINE):
-        if d not in out and os.path.isdir(d): out.append(d)
-    return out
-
-def _forged_files():
-    """按读取优先级列出图谱副本，同一标识只取第一份。"""
-    files = {}
-    for directory in _forged_dirs():
-        for path in sorted(Path(directory).glob("*.json")):
-            if not _bad_gkey(path.stem) and not path.is_symlink():
-                files.setdefault(path.stem, str(path))
-    return files
-
-
-def _safe_fname(name):
-    """把任意输入裁成单一安全文件名组件:丢掉目录部分与路径穿越符,非法则落回占位名。
-    供 _forged_path / _custom_skill_path 在 sink 处再裁一次,调用方已校验时也多一道关。"""
-    n = os.path.basename(str(name or ""))
-    if not n or n in (".", "..") or "/" in n or "\\" in n or ".." in n or n.startswith("."):
-        return "__invalid__"
-    return n
-
-def _forged_path(fid):
-    """按 fid 找已存在的产物;都不存在时返回当前写入目录下的路径(供新建)。
-    fid 经 _safe_fname 裁为单组件并过 _confined,杜绝穿越(纵深防御)。"""
-    fid = _safe_fname(fid)
-    for d in _forged_dirs():
-        p = _confined(d, fid + ".json")
-        if os.path.exists(p): return p
-    return _confined(FORGED_DIR, fid + ".json")
 @app.get("/api/ont/runtimes")
 def ont_runtimes():
     try:
@@ -6143,214 +5616,6 @@ def ont_relation(key):
         detail["samples"] = _relation_samples(ir, src, tgt, ev)
     return jsonify(detail)   # IOF/BFO 映射检查 + 语义复核标注
 
-# IOF 风格 SHACL 形状:非原始类须有定义、每个类须有标签(本体质量校验,借鉴 IOF『非原始类须有定义』)
-_IOF_SHACL = """@prefix sh:     <http://www.w3.org/ns/shacl#> .
-@prefix owl:    <http://www.w3.org/2002/07/owl#> .
-@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix iof-av: <https://spec.industrialontologies.org/ontology/annotation/> .
-@prefix dm: <http://datamind.local/ont#> .
-dm:ClassShape a sh:NodeShape ;
-   sh:property [ sh:path rdfs:label ; sh:minCount 1 ; sh:minLength 1 ; sh:message "类缺少名称" ] ;
-   sh:or ( [ sh:path [ sh:alternativePath (iof-av:isPrimitive dm:isPrimitive) ] ; sh:hasValue true ]
-           [ sh:path [ sh:alternativePath (iof-av:naturalLanguageDefinition dm:naturalLanguageDefinition) ] ;
-             sh:minCount 1 ; sh:minLength 1 ] ) ;
-   sh:message "未声明为原始概念的类须有自然语言定义" .
-"""
-
-# BFO 2020 / IOF Core 上层类 IRI(供 rdfs:subClassOf 归类;借鉴 Industrial Ontology Foundry)
-_BFO_UP = ontology_grounding.UPPER_CLASS_IRIS
-_TTL_XSD = {"Integer": "integer", "Float": "decimal", "Decimal": "decimal", "DateTime": "dateTime", "Boolean": "boolean"}
-# XML 1.0 不允许的控制字符，留着会使 RDF/XML 文件无法解析。
-_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
-_CJK = re.compile(r"[\u3400-\u9fff]")
-
-_PN_RANGES = ((0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x2FF), (0x370, 0x37D), (0x37F, 0x1FFF), (0x2070, 0x218F),
-              (0x2C00, 0x2FEF), (0x3001, 0xD7FF), (0xF900, 0xFDCF), (0xFDF0, 0xFFFD), (0x10000, 0xEFFFF))
-
-
-def _pn_char(ch):
-    """字符能否原样出现在 Turtle 本地名里(PN_CHARS_BASE 加 ASCII 字母数字与下划线),且是字母或数字。"""
-    if ch == "_" or (ch.isascii() and ch.isalnum()): return True
-    o = ord(ch)
-    return ch.isalnum() and any(a <= o <= b for a, b in _PN_RANGES)
-
-
-def _ir_to_turtle(key, ir):
-    """IR → OWL2 Turtle，带 BFO/IOF 上层类别、IOF-AV 注释和关系映射状态。
-    自包含、确定性纯函数;所有图谱(示例/应用/quick_build/forged)统一走此路径,ttl/jsonld/owl 三格式一致且带注释。"""
-    g = ir_to_graph(key, ir)
-    bfo_enabled = _bfo_enabled_for_ir(ir)
-    # 图节点与原始对象逐个对应。按名称查找会在一个对象的名称等于另一个对象的标识时取错表和字段。
-    raw = {n["id"]: o for n, o in zip(g["nodes"], ir.get("objects") or [])}
-    _loc_of, _loc_used = {}, set()
-    def loc(x):
-        """本地名:保留 Turtle 允许的字母数字(含中文),其余换成下划线;不同的原名不共用一个本地名(DR-100)。
-        此前非 ASCII 字符一律换成下划线,「客户」「订单」都成了 :__,全部对象并成一个类。"""
-        rx = str(x)
-        if rx in _loc_of: return _loc_of[rx]
-        s = "".join(ch if _pn_char(ch) else "_" for ch in rx) or "_"
-        lossy = s != rx                                    # 有字符被换掉;数字开头只补前缀,不算有损
-        if s[0].isdigit(): s = "_" + s
-        # 转写有损时一律加原名摘要:本地名只由原名决定,不随对象排列顺序变化。
-        # 此前只给后出现的撞名者加摘要,「pump-east」「pump east」调换顺序后两个 IRI 互换。
-        if lossy or not s.strip("_"):
-            s = (s.rstrip("_") or "n") + "_" + hashlib.sha1(rx.encode("utf-8")).hexdigest()[:6]
-            if s[0].isdigit(): s = "_" + s
-        if s in _loc_used:                                  # 极少见:摘要后仍与另一原名相同,用更长的摘要
-            s = s + "_" + hashlib.sha1(rx.encode("utf-8")).hexdigest()[6:16]
-        _loc_used.add(s); _loc_of[rx] = s
-        return s
-    def esc(x):
-        s = _XML_ILLEGAL.sub("", str(x)).replace("\\", "\\\\").replace('"', '\\"')
-        return s.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-    def text(x):                                          # 含汉字才标 @zh，英文和技术名不加语言标签
-        return f'"{esc(x)}"' + ("@zh" if _CJK.search(str(x)) else "")
-    def xsd(t):
-        kind = osi_export._datatype(t)
-        # DATE 无时分秒，保留源类型，避免补造午夜时间。
-        return "rdfs:Literal" if kind == "Date" else "xsd:" + _TTL_XSD.get(kind, "string")
-    scen = ir_shape.scenario(ir).get("name") or key
-    # 示例模型保留已有的资源标识。副本继承原模型标识，版本标识取决于保存内容。
-    identity = str(ir.get("ontology_key") or key)
-    base = "http://datamind.local/ont"
-    if identity != "demo":
-        base += "/" + urllib.parse.quote(identity, safe="")
-    version = hashlib.sha256(json.dumps(ir, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    L = [f"@prefix :       <{base}#> .",
-         "@prefix dm:     <http://datamind.local/ont#> .",
-         "@prefix skos:   <http://www.w3.org/2004/02/skos/core#> .",
-         "@prefix owl:    <http://www.w3.org/2002/07/owl#> .",
-         "@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .",
-         "@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> ."]
-    if bfo_enabled:
-        L.extend(["@prefix obo:    <http://purl.obolibrary.org/obo/> .",
-                  "@prefix iof:    <https://spec.industrialontologies.org/ontology/construct/> .",
-                  "@prefix iof-av: <https://spec.industrialontologies.org/ontology/annotation/> .",
-                  "@prefix iof-ind:<https://spec.industrialontologies.org/ontology/individual/> ."])
-    L.extend(["", ":temporal a owl:AnnotationProperty ; rdfs:label \"关系的时间限定\"@zh .",
-              ":groundingStatus a owl:AnnotationProperty ; rdfs:label \"上层关系映射状态\"@zh .",
-              ":groundingNote a owl:AnnotationProperty ; rdfs:label \"上层关系映射说明\"@zh .",
-              ":lifecycleStatus a owl:AnnotationProperty ; rdfs:label \"本地生命周期状态\"@zh .",
-              ":naturalLanguageDefinition a owl:AnnotationProperty ; rdfs:label \"自然语言定义\"@zh .",
-              ":isPrimitive a owl:AnnotationProperty ; rdfs:label \"是否原始概念\"@zh .",
-              ":example a owl:AnnotationProperty ; rdfs:label \"正例\"@zh .",
-              ":counterExample a owl:AnnotationProperty ; rdfs:label \"反例\"@zh .",
-              ":usageNote a owl:AnnotationProperty ; rdfs:label \"使用说明\"@zh .",
-              ":industryConcept a owl:AnnotationProperty ; rdfs:label \"行业参照概念\"@zh .",
-              ":standardCandidate a owl:AnnotationProperty ; rdfs:label \"本体标准候选对齐\"@zh ."])
-    L.append((f':  a owl:Ontology ; rdfs:label {text(scen)} ; iof-av:maturity iof-ind:Provisional .'
-              if bfo_enabled else f':  a owl:Ontology ; rdfs:label {text(scen)} .'))
-    L.append(f': owl:versionIRI <{base}/versions/{version}> .')
-    for prop in ("sourceTable", "sourceColumn", "sourceDatatype", "expectedFieldCount", "relationEvidence",
-                 "naturalLanguageDefinition", "isPrimitive", "candidate", "childKey", "parentKey", "cardinality",
-                 "businessRole"):
-        L.append(f"dm:{prop} a owl:AnnotationProperty .")
-    if bfo_enabled:
-        for prop in ("maturity", "naturalLanguageDefinition", "directSource", "adaptedFrom", "isPrimitive",
-                     "counterExample", "usageNote"):
-            L.append(f"iof-av:{prop} a owl:AnnotationProperty .")
-        L.append("skos:example a owl:AnnotationProperty .")
-        for iri in sorted({_BFO_UP[n["bfo"]] for n in g["nodes"] if n.get("bfo") in _BFO_UP}):
-            L.append(f"{iri} a owl:Class .")
-    used_iris = set()
-    _field_names = collections.Counter(
-        loc(n["id"]) + "_" + str(a.get("col")) for n in g["nodes"]
-        for a in ((raw.get(n["id"]) or {}).get("attrs") or []) if a.get("col"))
-    _object_ids = {str(n["id"]) for n in g["nodes"]} | {loc(n["id"]) for n in g["nodes"]}
-    for n in g["nodes"]:
-        cid = loc(n["id"]); up = _BFO_UP.get(n.get("bfo") or "", "")
-        parts = [f':{cid} a owl:Class']
-        if up: parts.append(f'rdfs:subClassOf {up}')     # BFO/IOF 上层归类
-        parts.append(f'rdfs:label {text(n["name"])}')
-        defn = (n.get("definition") or "").strip()
-        original = raw.get(n["id"]) or {}
-        for table in ir_shape.table_bindings(original):
-            parts.append(f'dm:sourceTable "{esc(table)}"')
-        if n["candidate"]:
-            parts.append('dm:candidate true')
-        count = original.get("field_count", original.get("attr_count", len(original.get("attrs") or [])))
-        if isinstance(count, int) and count >= 0:
-            parts.append(f'dm:expectedFieldCount {count}')
-        ann = "iof-av:" if bfo_enabled else "dm:"
-        if defn: parts.append(f'{ann}naturalLanguageDefinition {text(defn)}')
-        if n.get("isPrimitive") is not None:
-            parts.append(f'{ann}isPrimitive "{str(bool(n["isPrimitive"])).lower()}"^^xsd:boolean')
-        if (n.get("example") or "").strip(): parts.append(f'{"skos:" if bfo_enabled else ":"}example {text(n["example"])}')
-        if (n.get("counterExample") or "").strip(): parts.append(f'{"iof-av:" if bfo_enabled else ":"}counterExample {text(n["counterExample"])}')
-        mat = (n.get("maturity") or "").strip() or "Provisional"
-        if bfo_enabled and mat in ("Provisional", "Released"):
-            parts.append(f'iof-av:maturity iof-ind:{mat}')
-        elif mat:
-            parts.append(f':lifecycleStatus "{esc(mat)}"')
-        prov = n.get("provenance") or {}
-        if bfo_enabled:
-            if prov.get("directSource"): parts.append(f'iof-av:directSource "{esc(prov["directSource"])}"')
-            for ad in (prov.get("adaptedFrom") or []):
-                if ad: parts.append(f'iof-av:adaptedFrom "{esc(ad)}"')
-        industry_ref = n.get("industry_reference") or {}
-        if industry_ref.get("concept"):
-            parts.append(f':industryConcept "{esc(industry_ref.get("industry"))}::{esc(industry_ref.get("concept"))}"')
-        standard_ref = n.get("standard_alignment") or {}
-        if standard_ref.get("candidate"):
-            parts.append(f':standardCandidate "{esc(standard_ref.get("standard"))}::{esc(standard_ref.get("candidate"))}"')
-        L.append(" ;\n    ".join(parts) + " .")
-        for a in ((raw.get(n["id"]) or {}).get("attrs") or []):   # 字段级数据类型属性,全部导出不截断
-            col = a.get("col")
-            if not col: continue
-            # 「对象_列」在全图唯一时沿用;与别的对象/列拼成同一名字(plant+line_code 与 plant_line+code)时改用双下划线;
-            # 与某个对象同名(plant+line 与对象 plant_line)时也改用,避免一个标识既是类又是字段
-            joined = cid + "_" + col
-            field = joined if _field_names[joined] <= 1 and joined not in _object_ids else cid + "__" + col
-            L.append(f':{loc(field)} a owl:DatatypeProperty ; rdfs:domain :{cid} ; '
-                     f'dm:sourceColumn "{esc(col)}" ; dm:sourceDatatype "{esc(a.get("type") or "")}" ; rdfs:range {xsd(a.get("type"))} ; rdfs:label {text(a.get("cn") or col)} .')
-    concepts = {}
-    for layer in (ir.get("metric_layers") or {}).values():
-        for m in layer or []:
-            if (isinstance(m, dict) and m.get("status") == "certified" and m.get("name")
-                    and not metric_contract.suspension(m)):
-                concepts["metric_" + str(m.get("id") or m["name"])] = m["name"]
-    if concepts:
-        L.extend(["skos:Concept a owl:Class .", "skos:prefLabel a owl:AnnotationProperty ."])
-        for mid, title in sorted(concepts.items()):
-            L.append(f':{loc(mid)} a owl:NamedIndividual, skos:Concept ; skos:prefLabel {text(title)} .')
-    _rel_seen: dict = {}
-    for e2 in g["edges"]:
-        if not e2["usable"] or e2["s"] not in raw or e2["t"] not in raw:
-            note = {k:e2.get(k) for k in ("s", "t", "verb", "role", "relation_id", "status", "grounding_status")}
-            note.update({k: e2[k] for k in ("child_key", "parent_key", "card") if e2.get(k)})
-            L.append(f': dm:relationEvidence "{esc(json.dumps(note, ensure_ascii=False, sort_keys=True))}" ; '
-                     f':groundingStatus "{esc(e2.get("grounding_status") or "unmapped")}" .')
-            continue
-        # 关系 IRI 由 源+动词+目标 决定,只在完全相同的三元组之间编号;不用列表下标,关系调换顺序后 IRI 不变。
-        # 仍保证同一对节点的多条关系不塌缩成一个属性(丢边)
-        base = f'rel_{loc(e2["s"])}_{loc(e2.get("verb",""))}_{loc(e2["t"])}'
-        role = e2.get("relation_id") or e2.get("role")
-        if role:
-            base += "_" + loc(role)
-        i2 = _rel_seen.get(base, 0); _rel_seen[base] = i2 + 1
-        rid = f'{base}_{i2}'
-        seg = [f':{rid} a owl:ObjectProperty', f'rdfs:domain :{loc(e2["s"])}',
-               f'rdfs:range :{loc(e2["t"])}', f'rdfs:label {text(e2.get("verb",""))}']
-        for prop, value in (("childKey", e2.get("child_key")), ("parentKey", e2.get("parent_key")),
-                            ("cardinality", e2.get("card")), ("businessRole", e2.get("role"))):
-            if value:
-                seg.append(f'dm:{prop} "{esc(value)}"')
-        grounding_iri = e2.get("grounding_iri") or ""
-        grounding_status = e2.get("grounding_status") or "unmapped"
-        if bfo_enabled:
-            if grounding_status == "mapped" and grounding_iri:
-                seg.append(f'rdfs:subPropertyOf {grounding_iri}')
-                used_iris.add(grounding_iri)
-            seg.append(f':groundingStatus "{esc(grounding_status)}"')
-            if e2.get("grounding_reason"):
-                seg.append(f':groundingNote {text(e2["grounding_reason"])}')
-            if e2.get("temporal"):
-                seg.append(f':temporal "{esc(e2["temporal"])}"')
-        if e2.get("status"): seg.append(f'{"iof-av:" if bfo_enabled else ":"}usageNote "{esc("status=" + str(e2["status"]))}"')
-        L.append(" ;\n    ".join(seg) + " .")
-    for iri in sorted(used_iris):                         # 声明实际引用的官方关系,保证离线解析
-        L.append(f'{iri} a owl:ObjectProperty .')
-    return "\n".join(L)
 
 @app.get("/api/graph/<key>/export.<fmt>")
 def graph_export_fmt(key, fmt):
@@ -6960,48 +6225,6 @@ def ont_completeness(key):
     return jsonify(out)
 
 
-def _shacl_report(key, ir):
-    """导出的 Turtle 能否被解析、是否符合 IOF 风格的形状约束(每个类有标签,非原始类有定义)。
-    此前这项校验只在「锻造」接口里执行;该接口去掉后改由覆盖率接口按需给出(DR-109)。"""
-    try:
-        import rdflib
-        g = rdflib.Graph(); g.parse(data=_ir_to_turtle(key, ir), format="turtle")
-    except ImportError:
-        return {"status": "unavailable", "detail": "未安装 rdflib"}
-    except Exception:
-        return {"status": "error", "detail": "无法解析导出的 Turtle，请检查图谱结构。"}
-    return _validate_shacl(g)
-
-
-def _validate_shacl(g):
-    try:
-        import rdflib
-        import pyshacl
-        sg = rdflib.Graph(); sg.parse(data=_IOF_SHACL, format="turtle")
-        from rdflib.namespace import OWL, RDF, SH
-        # 只校验本体自身声明的业务类，上层词表声明不计入分母。
-        targets = {c for c in g.subjects(RDF.type, OWL.Class)
-                   if str(c).startswith("http://datamind.local/ont")}
-        if not targets:
-            return {"status":"uncovered", "targets":0, "triples":len(g), "detail":"没有可检查的本地类"}
-        for target in targets:
-            sg.add((rdflib.URIRef("http://datamind.local/ont#ClassShape"), SH.targetNode, target))
-        with _rdf_lock():   # pyshacl 内部跑 SPARQL,与进程内其他 RDF 操作共用同一把锁(pyparsing 非线程安全)
-            conforms, report, _ = pyshacl.validate(g, shacl_graph=sg, inference="none")
-    except ImportError:
-        return {"status": "unavailable", "detail": "未安装 pyshacl", "triples": len(g)}
-    except _ReadProblem:
-        raise                       # 锁等不到:按「服务正忙」上报,不混同于约束定义有误
-    except Exception:
-        return {"status": "error", "detail": "SHACL 校验失败，请检查约束定义。", "triples": len(g)}
-    fields = {"focus": SH.focusNode, "path": SH.resultPath, "severity": SH.resultSeverity,
-              "component": SH.sourceConstraintComponent, "message": SH.resultMessage}
-    results = [{k: str(report.value(node, prop) or "") for k, prop in fields.items()}
-               for node in report.subjects(RDF.type, SH.ValidationResult)]
-    results.sort(key=lambda row: (row["focus"], row["path"], row["component"]))
-    return {"status": "conforms" if conforms else "violations", "violations": len(results),
-            "targets": len(targets), "results": results, "triples": len(g)}
-
 def _ir_write_path(key):
     """图谱键 → 可回写的 IR JSON 路径;只读平台源(cq 的 .js)或非法键返 None,绝不逃逸。"""
     if _bad_gkey(key): return None
@@ -7243,154 +6466,6 @@ def ont_rebuild():
                     "discarded_ops": n_ops,
                     "backup": os.path.basename(discarded) if discarded else ""})
 
-
-SPARQL_ROW_LIMIT = 500
-SPARQL_SECONDS = 8                # 单条 SPARQL 的总时限(含子进程启动和图谱解析)
-RDF_LOCK_SECONDS = 20             # 等 RDF 锁的上限:等不到就报「正忙」,不让请求线程无限期挂住
-
-
-@contextmanager
-def _rdf_lock():
-    """限时获取 RDF 锁。原先无限期等待:一旦持锁方卡住,后面每个请求都各占一个工作线程干等。"""
-    if not _RDF_LOCK.acquire(timeout=RDF_LOCK_SECONDS):
-        raise _ReadProblem("图谱服务正忙，请稍后重试", 503)
-    try:
-        yield
-    finally:
-        _RDF_LOCK.release()
-
-
-# 在子进程里解析图谱并执行查询。rdflib 的查询求值是纯 Python 循环,线程无法从外部中止:
-# 原先放在守护线程里「限时」,超时后线程照旧跑下去并一直占着 RDF 锁和 CPU(实测八分钟以上),
-# 之后所有 SPARQL 和 SHACL 校验全部排队。子进程超时可以直接杀掉,锁和 CPU 都立即回收;
-# 子进程有自己的解析器状态,也就不必再占用进程内的 RDF 锁。
-_SPARQL_CHILD = r"""
-import json, sys
-payload = json.load(sys.stdin)
-limit = payload["limit"]
-try:
-    import rdflib
-    g = rdflib.Graph()
-    g.parse(data=payload["turtle"], format="turtle")
-except Exception as exc:
-    json.dump({"fatal": str(exc)[:200]}, sys.stdout)
-    sys.exit(0)
-# 查询只在已载入的图上求值:主进程按文本拦 SERVICE/FROM 可被 \u 转义等写法绕过,
-# 这里在求值层面再关一道——不加载 FROM 指向的图、不执行联邦查询、进程内不允许建立任何网络连接。
-import socket
-import rdflib.plugins.sparql as _sparql
-import rdflib.plugins.sparql.evaluate as _evaluate
-from rdflib.plugins.sparql.sparql import QueryContext
-def _refuse(*args, **kwargs):
-    raise PermissionError("查询不允许访问外部数据")
-_sparql.SPARQL_LOAD_GRAPHS = False
-_evaluate.evalServiceQuery = _refuse
-QueryContext.load = _refuse
-socket.socket.connect = _refuse
-socket.socket.connect_ex = _refuse
-socket.create_connection = _refuse
-socket.getaddrinfo = _refuse
-try:
-    res = g.query(payload["query"])
-    if res.type == "ASK":
-        out = ["ASK", [], [], bool(res.askAnswer), 1]
-    elif res.type in ("CONSTRUCT", "DESCRIBE"):
-        rows, n = [], 0
-        for s, p, o in res:
-            n += 1
-            if n <= limit:
-                rows.append({"s": str(s), "p": str(p), "o": str(o)})
-        out = [res.type, ["s", "p", "o"], rows, None, n]
-    else:
-        names = [str(v) for v in (res.vars or [])]
-        rows, n = [], 0
-        for r in res:
-            n += 1
-            if n <= limit:
-                rows.append({v: (str(r[i]) if r[i] is not None else "") for i, v in enumerate(names)})
-        out = ["SELECT", names, rows, None, n]
-    json.dump({"ok": out}, sys.stdout)
-except Exception as exc:
-    json.dump({"error": str(exc)[:200]}, sys.stdout)
-"""
-
-
-# 每条 SPARQL 都起一个子进程(可被杀死)。并发子进程数要有上限:否则并发请求可同时拉起任意多个
-# 解析整张图的 Python 进程,把主机内存和 CPU 吃满。
-_SPARQL_SLOTS = threading.BoundedSemaphore(int_env("DATAMIND_SPARQL_CONCURRENCY", 3))
-
-
-class _SparqlBusy(RuntimeError):
-    pass
-
-
-def _run_sparql(turtle, query, secs=None):
-    """→ (结果, 错误说明, 是否超时)。结果为 [类型, 变量名, 行, ASK 答案, 总行数];超时即终止子进程。
-    同时运行的查询已达上限且 5 秒内没有空位时抛 _SparqlBusy。"""
-    if not _SPARQL_SLOTS.acquire(timeout=5):
-        raise _SparqlBusy()
-    try:
-        return _run_sparql_child(turtle, query, secs)
-    finally:
-        _SPARQL_SLOTS.release()
-
-
-def _run_sparql_child(turtle, query, secs):
-    proc = subprocess.Popen([sys.executable, "-c", _SPARQL_CHILD], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
-    payload = json.dumps({"turtle": turtle, "query": query, "limit": SPARQL_ROW_LIMIT}).encode("utf-8")
-    try:
-        raw, _ = proc.communicate(payload, timeout=SPARQL_SECONDS if secs is None else secs)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
-        return None, None, True
-    try:
-        reply = json.loads(raw.decode("utf-8"))
-    except ValueError:
-        return None, "查询进程异常退出", False
-    if "fatal" in reply:
-        raise ValueError(reply["fatal"])
-    return reply.get("ok"), reply.get("error"), False
-
-
-@app.post("/api/sparql")
-def sparql():
-    """原生 SPARQL:优先代理经典引擎(rdflib);未就绪时对当前 IR 做轻量三元组匹配(降级)"""
-    body = request.json or {}
-    query = body.get("query", ""); key = body.get("graph") or _active_graph_key()
-    if not isinstance(query, str):
-        return jsonify({"error": "query 应为文本"}), 400
-    # 按解析器的口径先展开 \uXXXX / \UXXXXXXXX 转义再检查,否则转义写法可绕过下面的文本检查
-    screened = re.sub(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})",
-                      lambda m: chr(int(m.group(1) or m.group(2), 16)) if int(m.group(1) or m.group(2), 16) <= 0x10FFFF else "", query)
-    # 拒绝 SERVICE 联邦子句:rdflib 会向任意 URL 发外连,构成 SSRF
-    if re.search(r"\bSERVICE\b", screened, re.I):
-        return jsonify({"error": "出于安全,SPARQL SERVICE 联邦查询已禁用"}), 400
-    # 拒绝 FROM/FROM NAMED 引外部 IRI(file:///、http(s)://…):防经数据集子句读本地文件或外连(SSRF/LFI)
-    if re.search(r"\bFROM\b[\s\w]*<\s*(?:file|https?|ftp)\s*:", screened, re.I):
-        return jsonify({"error": "出于安全,SPARQL FROM 外部数据集(file/http)已禁用"}), 400
-    try:
-        ir = load_ir_edited(key)
-        if not ir: return jsonify({"error": f"图谱不存在: {key}"}), 404
-        # 用本系统的 IOF 注释化 Turtle 作 substrate:让 iof-av 定义/反例/BFO 归类/关系接地都可被 SPARQL 查询
-        # 最多返回 SPARQL_ROW_LIMIT 行,total 始终是完整结果数,超出时标记 truncated
-        try:
-            out, err, timed_out = _run_sparql(_ir_to_turtle(key, ir), query)
-        except _SparqlBusy:
-            return jsonify({"error": "同时进行的 SPARQL 查询过多，请稍后重试", "code": "sparql_busy"}), 503
-        if timed_out:
-            return jsonify({"error": f"SPARQL 执行超时(>{SPARQL_SECONDS}s):查询过重或图谱过大,请增加过滤或 LIMIT"}), 400
-        if err is not None:   # 语法/语义错误——如实回报,不再伪装成超时(SPARQL 报错只含查询文本里的内容)
-            return jsonify({"error": f"SPARQL 查询错误: {_strip_paths(err)[:200]}"}), 400
-        kind, vars_, rows, answer, total = out
-        if kind == "ASK":
-            return jsonify({"type": "ASK", "boolean": answer, "vars": ["结果"],
-                            "rows": [{"结果": "是" if answer else "否"}], "total": 1, "graph": key})
-        return jsonify({"type": kind, "vars": vars_, "rows": rows, "total": total,
-                        "truncated": total > len(rows), "graph": key})
-    except Exception as e:
-        return jsonify({"error": _public_error(e, "SPARQL 执行失败，请检查图谱结构")}), 400
 
 @app.post("/api/query")
 def query():
@@ -8646,13 +7721,6 @@ def _load_fb():
 
 def _fb_for_write():
     return _for_write(QA_FB, "问数反馈记录", list, _load_fb)
-
-def _graph_files(key):
-    if key.startswith("built_"):
-        return [_confined(WORK, key + ".json")]
-    if key.startswith("forged_"):
-        return [_forged_path(key[7:])]
-    return list(IR_SOURCES.get(key, {}).get("paths", []))
 
 
 def _ops_digest(ops):
@@ -10840,75 +9908,22 @@ def build_quality_check():
 _migrate_conn_secrets()
 
 
-@app.post("/api/viz/run")
-def viz_run():
-    """可视化取数:在指定数据源上执行只读 SELECT/WITH,返回列与行(供前端 ECharts 出图)"""
-    body = request.json or {}
-    src = body.get("src") or (_active_source() or {}).get('id') or 'demo'; sql = (body.get("sql") or "").strip()
-    if not sql: return jsonify({"error": "请输入查询 SQL"}), 400
-    if not sql_is_readonly(sql): return jsonify({"error": "仅允许只读 SELECT/WITH 查询"}), 400
-    # 本端点的 SQL 由使用者直接给出(SQL 工作台/看板取数是产品能力,不是注入),
-    # 因此防线不在"过滤参数"而在"限制能力":只读 + 单语句 + 只读连接三重约束。
-    if not _single_statement(sql): return jsonify({"error": "仅允许单条查询语句"}), 400
-    db, nm = _resolve_src(src)
-    if not db:
-        conn = _find_conn(src)
-        if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连取数
-            try:
-                return jsonify({"source": nm, "live": True, **_ext_query(conn, sql)})
-            except Exception as e:
-                return jsonify({"error": _own_error_text(e, "外部库取数失败，请检查连接和查询语句")})
-        return jsonify({"error": f"「{nm}」不可取数(外部库离线,需内网与驱动)"})
-    try:
-        data = q(sql, db=db)
-        return jsonify({"source": nm, **data})
-    except Exception as e:
-        return jsonify({"error": _sql_error_text(e)})
-
-_VIZ_BOARDS_F = os.path.join(WORK, "viz_boards.json")
-def _load_boards():
-    v = _load_json(_VIZ_BOARDS_F)
-    return v if isinstance(v, list) else []
-def _boards_for_write():
-    return _for_write(_VIZ_BOARDS_F, "看板记录", list, _load_boards)
-
-@app.get("/api/viz/boards")
-def viz_boards():
-    return jsonify(_load_boards())
-
-@app.post("/api/viz/delete")
-def viz_delete():
-    bid = (request.json or {}).get("id")
-    with _WRITE_LOCK:
-        _atomic_json(_VIZ_BOARDS_F, [b for b in _boards_for_write() if b.get("id") != bid])
-    return jsonify({"ok": True})
-
-MAX_BOARDS = 50
-
-
-@app.post("/api/viz/save")
-def viz_save():
-    """保存/更新数据看板(一组图表卡片规格)"""
-    body = request.json or {}
-    name = (body.get("name") or "").strip()
-    charts = body.get("charts") or []
-    if not name: return jsonify({"error": "需要看板名称"}), 400
-    if not isinstance(charts, list) or not charts: return jsonify({"error": "看板至少含一张图表"}), 400
-    if len(charts) > 24: return jsonify({"error": "每个看板最多可保存 24 张图表"}), 400
-    bid = body.get("id") or ("board_" + uuid.uuid4().hex[:6])
-    board = {"id": bid, "name": name, "charts": charts, "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
-    with _WRITE_LOCK:
-        existing = _boards_for_write()
-        boards = [b for b in existing if b.get("id") != bid]
-        # 新看板在已满时拒绝,不悄悄删掉最早的看板;更新已有看板不受上限影响
-        if len(boards) == len(existing) and len(existing) >= MAX_BOARDS:
-            return jsonify({"error": f"已保存 {MAX_BOARDS} 个看板(上限),请先删除不再使用的看板"}), 409
-        boards.insert(0, board); _atomic_json(_VIZ_BOARDS_F, boards)
-    return jsonify({"ok": True, "id": bid})
-
 def _late(*names):
     """给 blueprint 的函数表:调用时才按名字取本模块的函数,启动后被替换过的也取到新的。键名去掉开头的下划线。"""
     return {name.lstrip("_"): (lambda *a, _name=name, **k: globals()[_name](*a, **k)) for name in names}
+
+
+srv_graph_store.configure_graph_store(QA_HOST=_QA_HOST, **_late(
+))
+srv_graph_edits.configure_graph_edits(QA_HOST=_QA_HOST, **_late(
+))
+bp_sparql.configure_sparql(**_late(
+    "_active_graph_key"))
+app.register_blueprint(bp_sparql.bp_sparql)
+bp_viz.configure_viz(**_late(
+    "_active_source", "_atomic_json", "q"))
+app.register_blueprint(bp_viz.bp_viz)
+app.register_blueprint(bp_pages.bp_pages)
 
 
 # ── 指标契约 blueprint(DR-054):契约查看 / 人工确认计算规则 / 重跑核验 / 维度可达性 ──
@@ -10949,9 +9964,9 @@ srv_build.configure_build(
                                         or _skills.custom_skill_path(n)),
     builtin_skill_dir=lambda name: _skills.builtin_skill_dir(name), **_late(
     "_resolve_src", "_sqlite_tables", "_bounded", "_bounded_ex", "_build_intent", "_skill_method_text",
-    "load_ir", "_gather_evidence", "_bounded_stream", "_llm_extract_ontology", "_adjudicate_ir", "_load_ats",
-    "_reviewed_relations", "_cancellable_stream", "_data_grounding", "_concept_inputs", "_workload_concepts",
-    "_metric_inputs", "_recheck_at_source", "_scope_rejection", "_atomic_json", "ir_to_graph", "_build_summary",
+    "_gather_evidence", "_bounded_stream", "_llm_extract_ontology", "_adjudicate_ir", "_load_ats",
+    "_cancellable_stream", "_data_grounding", "_concept_inputs", "_workload_concepts",
+    "_metric_inputs", "_recheck_at_source", "_scope_rejection", "_atomic_json", "_build_summary",
     "_sse_event"))
 import bp_eval_set as _eval_set  # noqa: E402
 _eval_set.configure_eval_set(own=lambda: _eval._eval_store("set"), history=lambda: _eval._eval_store("history"), items=lambda: _eval._eval_items(),

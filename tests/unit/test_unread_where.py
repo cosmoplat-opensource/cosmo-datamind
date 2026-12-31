@@ -13,6 +13,7 @@ import metric_pipeline as MP
 import qa_measure
 import query_evidence
 import server
+import srv_graph_store
 from tests.patching import patch_everywhere
 
 PAID = "SELECT SUM(amount) AS paid_revenue FROM orders WHERE status = 'paid' OR status = 'settled'"
@@ -90,7 +91,7 @@ def test_questions_use_the_metric_only_after_a_person_confirms_it(build):
 
     assert quick().status_code == 409 and quick().get_json()["code"] == "metric_not_usable"
     assert not any("paid_revenue" in x for x in rules())
-    ir = server.load_ir(key)
+    ir = srv_graph_store.load_ir(key)
     assert qa_measure.source(question, ir) is None and not server._metric_cards(question, ir)
     assert query_evidence.contracts(question, ir) == []            # 不核对,也不因此拒绝回答
     assert server._direct_plan(question, ir) is None
@@ -101,7 +102,7 @@ def test_questions_use_the_metric_only_after_a_person_confirms_it(build):
     kept = _listed(key)["paid_revenue"]
     assert kept["status"] == "certified" and not kept["suspension"]  # 重新核验不会再拿原语句否定人工确认
     assert quick().status_code == 200
-    ir = server.load_ir(key)
+    ir = srv_graph_store.load_ir(key)
     assert qa_measure.source(question, ir).label == "paid_revenue"
     assert [m["name"] for m in query_evidence.contracts(question, ir)] == ["paid_revenue"]
     assert any("paid_revenue" in x for x in rules())

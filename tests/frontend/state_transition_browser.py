@@ -74,9 +74,8 @@ def test_sql_results_belong_to_the_displayed_source(page, site, make_sqlite, tmp
 
 @pytest.mark.parametrize("operation,fail", [("new", False), ("new", True), ("delete", False), ("delete", True)])
 def test_chat_mutation_keeps_transcript_until_success(page, site, tmp_path, monkeypatch, operation, fail):
-    import server
 
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
     title = "会话回读-" + uuid4().hex[:8]
     cid = page.request.post(site + "/api/ont/chats/new", data={"graph": "demo"}).json()["id"]
     reply = page.request.post(site + "/api/ont/chat", data={"id": cid, "graph": "demo", "message": title})
@@ -118,9 +117,8 @@ def test_list_distinguishes_service_failure_from_empty_and_recovers(
     page, site, name, path, panel, recovered_text, tmp_path, monkeypatch
 ):
     if name == "claw":
-        import server
 
-        monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
+        patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route(re.compile(re.escape(path) + r"(?:\?.*)?$"), lambda r: r.fulfill(status=503, json={"error": "暂时不可用"}))

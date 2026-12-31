@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """智能体工坊(DR-210):配置校验、harness 生成、知识库检索、试聊循环和 MCP 智能体模式。"""
+import server
 import io
 import json
 import zipfile
@@ -225,7 +226,6 @@ def test_search_docs_tool_requires_a_query(monkeypatch):
 
 @pytest.fixture
 def studio(tmp_path, monkeypatch):
-    import server
     work = tmp_path / "work"
     work.mkdir()
     patch_everywhere(monkeypatch, "WORK", str(work))
@@ -300,10 +300,9 @@ def test_http_trial_runs_real_tools_in_process_and_never_invokes_actions(studio,
 
 
 def test_http_trial_without_an_engine_is_503(studio, monkeypatch):
-    import server
     client, graph, _ = studio
     a = _create(client, graph)
-    monkeypatch.setattr(server, "_drv_order", lambda: [])
+    patch_everywhere(monkeypatch, "_drv_order", lambda: [])
     r = client.post(f"/api/studio/agents/{a['id']}/run", json={"q": "你好"})
     assert r.status_code == 503 and r.get_json()["code"] == "engine_unavailable"
     assert client.post(f"/api/studio/agents/{a['id']}/run", json={"q": " "}).status_code == 400
@@ -357,7 +356,6 @@ def test_main_serves_the_full_or_scoped_tool_set(monkeypatch, agent, profile, ex
 
 
 def test_in_process_tool_calls_surface_server_errors():
-    import server
     data, err = server._agent_inproc_http("GET", "/api/studio/agents/agent_zzzzzzzz/profile")
     assert data is None and err == "智能体不存在"
     assert server._agent_inproc_http("GET", "/api/studio/agents/agent_zzzzzzzz/nothing-here") == (None, "HTTP 404")
@@ -367,7 +365,6 @@ def test_in_process_tool_calls_surface_server_errors():
 
 def test_trial_engine_lookup_failure_means_no_engine(monkeypatch):
     import sys
-    import server
     monkeypatch.setitem(sys.modules, "agent_runtime", None)
     assert server._agent_llm("sid", "prompt") is None
 

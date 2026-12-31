@@ -2,6 +2,7 @@
 import sqlite3
 
 import server
+import srv_graph_edits
 from tests.patching import patch_everywhere
 
 
@@ -60,10 +61,10 @@ def test_semantic_human_review_is_audited_reversible_and_never_formula_verified(
     assert client.post('/api/ont/apply', json=payload).status_code == 400
     payload['reviewer'] = 'Reviewer'
     assert client.post('/api/ont/apply', json=payload).get_json()['ok']
-    c = server.load_ir_edited('built_semantic')['derived'][0]
+    c = srv_graph_edits.load_ir_edited('built_semantic')['derived'][0]
     assert c['status'] == 'asserted' and c['review_by'] == 'Reviewer' and c['evidence']['formula_verified'] is False
     client.post('/api/ont/undo', json={'graph': 'built_semantic'})
-    assert server.load_ir_edited('built_semantic')['derived'][0]['status'] == 'candidate'
+    assert srv_graph_edits.load_ir_edited('built_semantic')['derived'][0]['status'] == 'candidate'
     assert row['target'].endswith(wc.proposal_id('derived', ir['derived'][0]))
 
 
@@ -103,7 +104,7 @@ def test_multigraph_anchor_keeps_semantics_without_cross_source_names_colliding(
                        "concepts": [{"name": "Amount", "table": "a", "column": "value"}]},
            "built_b": {"objects": [{"name": "B", "table": "b"}], "relations": [],
                        "concepts": [{"name": "Amount", "table": "b", "column": "value"}]}}
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: irs.get(k))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: irs.get(k))
     ir, _, _ = server._anchor_ir(["built_a", "built_b"])
     assert {c["table"] for c in ir["concepts"]} == {"a", "b"}
 
@@ -114,7 +115,7 @@ def test_reviewed_semantic_binding_that_is_stale_still_requires_review(monkeypat
           'concepts': [{'name': 'Amount', 'status': 'asserted', 'binding_status': 'stale'}]}
     report = build_quality.evaluate(ir)
     assert any(x['type'] == 'semantic_bindings_unavailable' and x['count'] == 1 for x in report['review_queue'])
-    monkeypatch.setattr(server, 'load_ir_edited', lambda key: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: ir)
     data = server.app.test_client().get('/api/ont/review?graph=built_semantic').get_json()
     assert data['counts']['semantic_pending'] == 1
 

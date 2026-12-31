@@ -30,7 +30,7 @@ def _ev(tables):
 
 
 def _adjudicate(db, objects, relations, cols, monkeypatch):
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     return server._adjudicate_ir(db, "t", json.loads(json.dumps({"objects": objects, "relations": relations})), _ev(cols))
 
 
@@ -293,7 +293,7 @@ def test_extraction_retried_once_before_fallback(tmp_path, monkeypatch):
     patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(work / "build_connections.json"))
     for k, v in {"_build_intent": lambda *a, **k: {}, "_build_summary": lambda *a, **k: "摘要",
                  "_llm_semantic_review": lambda *a, **k: None, "_llm_extract_ontology": extract}.items():
-        monkeypatch.setattr(server, k, v)
+        patch_everywhere(monkeypatch, k, v)
     conn = bench._register(server, work, fx["db"], "重试库")
     raw = server.app.test_client().post("/api/build/inquire", json={"q": "构建", "source": conn, "name": "重试",
                                                                     "skills": []}).get_data(as_text=True)

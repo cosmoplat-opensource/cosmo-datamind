@@ -12,7 +12,6 @@ from tests.patching import patch_everywhere
 @pytest.fixture
 def runtime_queue(monkeypatch):
     """Control only the engine boundary. Planning, parsing and persistence run normally."""
-    import server
 
     def configure(*replies, driver="openai"):
         queue = deque(replies)
@@ -30,7 +29,7 @@ def runtime_queue(monkeypatch):
         rt = SimpleNamespace(name=driver, run_turn=turn)
         runtime = SimpleNamespace(available=lambda: [driver], get_runtime=lambda name: rt)
         monkeypatch.setitem(sys.modules, "agent_runtime", runtime)
-        monkeypatch.setattr(server, "_drv_order", lambda: ["unavailable", driver])
+        patch_everywhere(monkeypatch, "_drv_order", lambda: ["unavailable", driver])
         return rt, calls
 
     return configure

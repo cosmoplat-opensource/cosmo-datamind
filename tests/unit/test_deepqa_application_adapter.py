@@ -32,8 +32,8 @@ def qa(tmp_path, monkeypatch):
     }
     patch_everywhere(monkeypatch, "DB", str(main)); patch_everywhere(monkeypatch, "UPLOAD_DB", str(uploads))
     monkeypatch.setattr(server, '_INV_CACHE', {'sig': None, 'val': None})
-    monkeypatch.setattr(server, 'load_ir', lambda key: deepcopy(graphs.get(key)))
-    monkeypatch.setattr(server, '_load_edits', lambda key: {'ops': []})
+    patch_everywhere(monkeypatch, "load_ir", lambda key: deepcopy(graphs.get(key)))
+    patch_everywhere(monkeypatch, "_load_edits", lambda key: {'ops': []})
     monkeypatch.setattr(server, '_graph_name', lambda key: key)
     def forbidden(*args, **kwargs):
         pytest.fail('Contract inspection cannot execute business SQL or call a model')
@@ -64,7 +64,7 @@ def test_effective_edits_change_snapshot_without_mutating_source_or_creating_sto
     graphs, _, _ = qa
     edits = tmp_path / 'edits.json'
     edits.write_text(json.dumps({'ops': [{'op': 'set_alias', 'target': 'obj:customer', 'params': {'aliases': ['客户登记']}}]}))
-    monkeypatch.setattr(server, '_load_edits', lambda key: json.loads(edits.read_text()) if key == 'one' else {'ops': []})
+    patch_everywhere(monkeypatch, "_load_edits", lambda key: json.loads(edits.read_text()) if key == 'one' else {'ops': []})
     a = adapter(); before = deepcopy(graphs)
     data = a.resolve(graph_keys=['one']); raw = json.loads(data['snapshots'][0]['payload'])
     assert raw['objects'][0]['aliases'] == ['客户登记']

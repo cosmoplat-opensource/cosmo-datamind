@@ -4,9 +4,12 @@ BIRD 对比实验中,能先查看取值、试运行 SQL 的 ReAct 智能体明�
 DataMind 问数的主要失分是单次生成、召回的表不全时编造表名、结果多带列。"""
 from __future__ import annotations
 
+from tests.patching import patch_everywhere
+
 import json
 
 import server
+import srv_graph_edits
 
 
 def _fake_llm(monkeypatch, replies):
@@ -19,7 +22,7 @@ def _fake_llm(monkeypatch, replies):
     import agent_runtime
     monkeypatch.setattr(agent_runtime, "available", lambda: ["openai"])
     monkeypatch.setattr(agent_runtime, "get_runtime", lambda d: object())
-    monkeypatch.setattr(server, "_drv_order", lambda: ["openai"])
+    patch_everywhere(monkeypatch, "_drv_order", lambda: ["openai"])
     monkeypatch.setattr(server, "_llm_turn", fake_turn)
     return prompts
 
@@ -99,7 +102,7 @@ def test_bounded_worker_threads_see_request_context(make_sqlite):
 def test_words_inside_string_literals_are_not_parsed_as_tables():
     """WHERE Title = 'Eliciting priors from experts' 里的 from experts 不是表(DR-080)。"""
     import intent_check
-    ir = server.load_ir_edited("demo")
+    ir = srv_graph_edits.load_ir_edited("demo")
     sql = "SELECT cust_name FROM dim_customer WHERE cust_name = 'Orders from experts' OR industry = 'join us'"
     ok, why = server._validate_sql_ontology(sql, ir, strict=True)
     assert ok, why

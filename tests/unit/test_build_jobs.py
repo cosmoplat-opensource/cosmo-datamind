@@ -8,6 +8,7 @@ import time
 import pytest
 
 import server
+import srv_graph_store
 from tests.scenarios import bench, fixtures
 from tests.patching import patch_everywhere
 
@@ -45,7 +46,7 @@ def test_submitted_job_returns_at_once_and_finishes_on_the_server(source):
     final, events = _poll(d["job_id"])
     assert final["state"] == "done" and final["done"]["graph_key"].startswith("built_")
     assert events[-1]["type"] == "done" and any(e.get("step") == "critic" for e in events)
-    assert server.load_ir(final["done"]["graph_key"])["relations"]
+    assert srv_graph_store.load_ir(final["done"]["graph_key"])["relations"]
 
 
 def test_invalid_request_is_rejected_without_creating_a_job(source):
@@ -61,7 +62,7 @@ def test_build_continues_after_the_stream_is_dropped(source):
     r.close()                                            # 浏览器关掉 / MCP 进程退出
     final, _events = _poll(job_id)
     assert final["state"] == "done"
-    assert server.load_ir(final["done"]["graph_key"]) is not None
+    assert srv_graph_store.load_ir(final["done"]["graph_key"]) is not None
 
 
 def test_a_late_subscriber_sees_the_whole_run_and_can_resume_from_an_offset(source):
@@ -183,7 +184,7 @@ def test_who_started_a_build_is_recorded_on_the_job_and_in_the_graph(source):
     final, _events = _poll(r.get_json()["job_id"])
     assert final["request"]["actor"] == "ath:agent-7:analyst" and final["request"]["request_id"] == "req-123"
     key = final["done"]["graph_key"]
-    started = server.load_ir(key)["build_manifest"]["initiated_by"]
+    started = srv_graph_store.load_ir(key)["build_manifest"]["initiated_by"]
     assert started == {"actor": "ath:agent-7:analyst", "request_id": "req-123", "job_id": final["job_id"]}
     audit = server.app.test_client().get("/api/ont/audit/" + key).get_json()
     assert audit["builds"][-1]["initiated_by"]["actor"] == "ath:agent-7:analyst"
@@ -203,21 +204,21 @@ def test_two_continue_builds_on_the_same_base_both_keep_their_results(source, mo
         except threading.BrokenBarrierError:
             pass
         return real(*a, **k)
-    monkeypatch.setattr(server, "_gather_evidence", both_read_the_base_first)
+    patch_everywhere(monkeypatch, "_gather_evidence", both_read_the_base_first)
     jobs = [client.post("/api/build/jobs", json=dict(_body(source), base_graph=base)).get_json()["job_id"] for _ in range(2)]
     done = [_poll(j, timeout=120)[0]["done"] for j in jobs]
     keys = sorted(d["graph_key"] for d in done)
     assert len(set(keys)) == 2 and base in keys                                   # 一个并回基础本体,另一个另存
     forked = next(d for d in done if d["graph_key"] != base)
     assert forked["conflict"] is True and next(d for d in done if d["graph_key"] == base)["conflict"] is False
-    assert server.load_ir(forked["graph_key"])["scenario"]["forked_from"] == base
-    assert server.load_ir(base) is not None and server.load_ir(forked["graph_key"])["relations"]
+    assert srv_graph_store.load_ir(forked["graph_key"])["scenario"]["forked_from"] == base
+    assert srv_graph_store.load_ir(base) is not None and srv_graph_store.load_ir(forked["graph_key"])["relations"]
 
 
 def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, monkeypatch):
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_JOBS_KEPT", 1)
-    monkeypatch.setattr(server, "_BUILD_JOBS", {})
+    patch_everywhere(monkeypatch, "_BUILD_JOBS_KEPT", 1)
+    patch_everywhere(monkeypatch, "_BUILD_JOBS", {})
     server._build_job_prune(str(tmp_path))
 
     def events():

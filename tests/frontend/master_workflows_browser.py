@@ -49,8 +49,8 @@ def test_unknown_action_can_be_resolved_from_the_status_filter(page, site, actio
 
 @pytest.mark.parametrize("surface,endpoint,textarea,button_text,cell", [
     ("sqldev", "query", "#sd_q", "运行", "#sd_out td"),
-    ("sparql", "sparql", "#sq_q", "执行", "#sq_out td"),
-    ("viz", "viz_run", "#vz_sql", "运行取数", "#vz_prev td"),
+    ("sparql", "sparql.sparql", "#sq_q", "执行", "#sq_out td"),
+    ("viz", "viz.viz_run", "#vz_sql", "运行取数", "#vz_prev td"),
 ])
 @pytest.mark.parametrize("late", [False, True], ids=["ordered", "out-of-order"])
 def test_last_submitted_query_owns_the_display(page, site, monkeypatch, surface, endpoint, textarea, button_text, cell, late):
@@ -145,7 +145,7 @@ def test_keyboard_user_can_identify_the_selected_table_and_cancel(page, site):
 
 @pytest.mark.parametrize("double_click", [False, True])
 def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypatch, tmp_path, double_click):
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     page.goto(site + "/#viz")
     page.wait_for_load_state("networkidle")
     page.locator("#vz_type").select_option("table")
@@ -156,7 +156,7 @@ def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypat
     page.get_by_role("button", name="添加到看板").click()
     expect(page.locator("#vz_grid td")).to_have_text("11")
     page.locator("#vz_board_name").fill("班次看板")
-    original = server.app.view_functions["viz_save"]
+    original = server.app.view_functions["viz.viz_save"]
     release = Event()
 
     def save():
@@ -165,7 +165,7 @@ def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypat
             release.wait(8)
         return response
 
-    monkeypatch.setitem(server.app.view_functions, "viz_save", save)
+    monkeypatch.setitem(server.app.view_functions, "viz.viz_save", save)
     button = page.get_by_role("button", name="保存看板", exact=True)
     try:
         with page.expect_request(lambda req: req.url.endswith("/api/viz/save")):

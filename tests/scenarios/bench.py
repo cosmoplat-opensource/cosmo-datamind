@@ -9,6 +9,9 @@
 对应检查项会失败。用法:pytest tests/scenarios,或 python3 scripts/scenario_bench.py 查看逐项结果。
 """
 from __future__ import annotations
+import server
+import srv_graph_edits
+import srv_graph_store
 
 import copy
 import json
@@ -45,7 +48,6 @@ def _patched(obj, **attrs):
 
 
 def _server():
-    import server
     return server
 
 
@@ -77,7 +79,7 @@ def _build(server, conn, proposal, tables=None, workload=None, cqs=None, base_gr
     steps = {e["step"]: e for e in events if e.get("type") == "step"}
     done = next((e for e in events if e.get("type") == "done"), None)
     error = next((e.get("error") for e in events if e.get("type") == "error"), None)
-    ir = server.load_ir(done["graph_key"]) if done else None
+    ir = srv_graph_store.load_ir(done["graph_key"]) if done else None
     return steps, done, ir, error
 
 
@@ -429,7 +431,7 @@ def run_semantic_catalog(tmp):
         rejected = server.app.test_client().post('/api/ont/apply', json={
             'graph': done['graph_key'], 'reviewer': 'Scenario reviewer',
             'op': {'op': 'reject_relation', 'target': 'rel:facts->entity', 'reason': 'Business relation rejected'}}).get_json()
-        reviewed = server.load_ir_edited(done['graph_key'])
+        reviewed = srv_graph_edits.load_ir_edited(done['graph_key'])
         import declared_fk
         with sqlite3.connect(f"file:{fx['db']}?mode=ro", uri=True) as con:
             declared_fk.apply(con, reviewed)

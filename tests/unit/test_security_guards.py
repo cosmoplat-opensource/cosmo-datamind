@@ -11,6 +11,7 @@ import os
 import pytest
 
 import server
+import graph_view
 import srv_connections
 import srv_fetch
 import srv_state
@@ -48,7 +49,7 @@ def test_confined_blocks_absolute_escape():
     ("skill.md", "skill.md"),
 ])
 def test_safe_fname(raw, expect):
-    assert server._safe_fname(raw) == expect
+    assert graph_view._safe_fname(raw) == expect
 
 
 # ── SQL 标识符 ──────────────────────────────────────────────────────

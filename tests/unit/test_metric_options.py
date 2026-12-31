@@ -10,6 +10,7 @@ import bp_metrics
 import metric_contract
 import quick_build
 import server
+import srv_graph_store
 import metric_options
 from tests.patching import patch_everywhere
 
@@ -260,7 +261,7 @@ def site(tmp_path, monkeypatch):
     db = _db(tmp_path / "a.db")
     patch_everywhere(monkeypatch, "WORK", str(work))
     patch_everywhere(monkeypatch, "UPLOAD_DB", db)
-    monkeypatch.setattr(server, "_drv_order", lambda *a, **k: [])
+    patch_everywhere(monkeypatch, "_drv_order", lambda *a, **k: [])
     monkeypatch.setattr(server, "narrative_llm", lambda *a, **k: "")
     quick_build.build(db, str(work / "built_x.json"), "x", source={"id": "uploads", "name": "上传数据库"})
     client = server.app.test_client()
@@ -376,7 +377,7 @@ def test_options_need_a_readable_graph(site, monkeypatch):
 def _in_request(question):
     note, token = {"analyses": [], "unavailable": "未覆盖。"}, server._QA_DB.set(server.UPLOAD_DB)
     try:
-        return server._option_plan(question, server.load_ir("built_x"), note)
+        return server._option_plan(question, srv_graph_store.load_ir("built_x"), note)
     finally:
         server._QA_DB.reset(token)
 
