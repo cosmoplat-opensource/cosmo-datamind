@@ -122,6 +122,10 @@
 | `srv_state.py` | 状态文件读写、对外错误文字和 SQL 标识符等底层函数 | DR-259 |
 | `bp_build.py` | 本体构建接口：已建图谱、范围预览、发起构建、作业查询与取消、验收检查 | DR-259 |
 | `bp_build_inputs.py` | 构建资料接口：上传文件建表、删除资料、构建前检查、默认值和参照标准 | DR-259 |
+| `bp_ontology_annotate.py` | 本体注释接口：补全定义、重新接地、成熟度、元数据和重建 | DR-259 |
+| `bp_ontology_check.py` | 本体检查接口：结构漂移、规则、健康度、兼容性、模块划分、验收问题、使用情况、审计和完备度 | DR-259 |
+| `bp_ontology_edit.py` | 本体修改接口：审阅、应用修改、撤销和修改记录 | DR-259 |
+| `bp_ontology_view.py` | 对象与关系的详情接口 | DR-259 |
 | `bp_sparql.py` | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | DR-259 |
 | `build_evidence.py` | 构建取证：读取上传的文档、代码与指标定义，汇总库表结构 | DR-259 |
 | `ontology_shacl.py` | 按 SHACL 约束检查导出的本体 | DR-259 |

@@ -175,7 +175,7 @@ def test_review_saves_the_graph_whose_relationship_was_displayed(page, site, rev
     page.goto(site + "/#review")
     page.wait_for_load_state("networkidle")
     start, release, settled = Event(), Event(), Event()
-    original = server.app.view_functions["ont_review"]
+    original = server.app.view_functions["ontology_edit.ont_review"]
 
     def load_review():
         if reordered and request.args.get("graph") == a:
@@ -183,7 +183,7 @@ def test_review_saves_the_graph_whose_relationship_was_displayed(page, site, rev
             release.wait(10)
         return original()
 
-    monkeypatch.setitem(server.app.view_functions, "ont_review", load_review)
+    monkeypatch.setitem(server.app.view_functions, "ontology_edit.ont_review", load_review)
     def observe_slow_request(req):
         if req.url.endswith("/api/ont/review?graph=" + a):
             settled.set()

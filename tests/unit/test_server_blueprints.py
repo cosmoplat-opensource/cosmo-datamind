@@ -28,6 +28,24 @@ ROUTES = {
         ("/api/build/upload", "POST"), ("/api/build/asset/delete", "POST"), ("/api/build/prep", "POST"),
         ("/api/build/defaults", "GET"), ("/api/build/references", "GET"),
     },
+    "bp_ontology_annotate": {
+        ("/api/ont/enrich", "POST"), ("/api/ont/reground", "POST"), ("/api/ont/maturity", "POST"),
+        ("/api/ont/metadata", "GET"), ("/api/ont/rebuild", "POST"),
+    },
+    "bp_ontology_check": {
+        ("/api/ont/chain", "POST"), ("/api/ont/drift/<key>", "GET"), ("/api/ont/drift/<key>/downgrade", "POST"),
+        ("/api/ont/rulebook/<key>", "GET"), ("/api/ont/rulebook/<key>", "POST"), ("/api/ont/rulebook/<key>/delete", "POST"),
+        ("/api/ont/decide/<key>", "POST"), ("/api/ont/health/<key>", "GET"), ("/api/ont/compat/<key>", "GET"),
+        ("/api/ont/modules/<key>", "GET"), ("/api/ont/check", "POST"), ("/api/ont/cq", "POST"),
+        ("/api/ont/usage/<key>", "GET"), ("/api/ont/audit/<key>", "GET"), ("/api/ont/completeness/<key>", "GET"),
+    },
+    "bp_ontology_edit": {
+        ("/api/ont/accuracy", "GET"), ("/api/ont/rejected-patterns", "GET"), ("/api/ont/review", "GET"),
+        ("/api/ont/apply", "POST"), ("/api/ont/undo", "POST"), ("/api/ont/edits", "GET"),
+    },
+    "bp_ontology_view": {
+        ("/api/ont/object/<key>/<oid>", "GET"), ("/api/ont/relation/<key>", "GET"),
+    },
     "bp_sparql": {
         ("/api/sparql", "POST"),
     },

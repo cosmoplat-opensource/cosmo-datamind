@@ -6,7 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import bp_ontology_annotate
 import ontology_shacl
+import bp_ontology_check
 import ontology_turtle
 import graph_view
 import srv_graph_store
@@ -40,7 +42,7 @@ def test_copy_and_delete_never_change_original(graph, tmp_path, monkeypatch):
     fid = saved["id"]
     assert get("forged/" + fid).json["scenario"]["name"] == "员工资料"
     assert json.dumps(graph) == original
-    assert server._ir_write_path("forged_" + fid)
+    assert bp_ontology_annotate._ir_write_path("forged_" + fid)
     for directory in ("legacy", "forged"):
         (tmp_path / directory).mkdir(exist_ok=True)
         (tmp_path / directory / "bad.json").write_text("{")
@@ -52,7 +54,7 @@ def test_copy_and_delete_never_change_original(graph, tmp_path, monkeypatch):
         assert get("forged/" + fid).status_code == 200
     assert post("forged/delete", id=fid).json["ok"]
     assert post("forged/delete", id=fid).status_code == 404
-    assert get("forged/" + fid).status_code == 404 and not server._ir_write_path("forged_" + fid)
+    assert get("forged/" + fid).status_code == 404 and not bp_ontology_annotate._ir_write_path("forged_" + fid)
     monkeypatch.setattr("asset_lifecycle.legacy_delete", lambda *a: {"deleted": True})
     assert post("forged/delete", id=fid).json["deleted"]
 
@@ -189,7 +191,7 @@ def test_relation_status_uses_valid_pairs_and_strongest_evidence(graph):
     graph["relations"].extend(
         [dict(rel, status="candidate"), dict(rel, evidence={"child_key": "x,y", "parent_key": "z"}), {}]
     )
-    index = server._relation_status_index(graph)
+    index = bp_ontology_check._relation_status_index(graph)
     assert len(index) == 4 and set(index.values()) == {"verified"}
     assert ("departments", "org", "employees", "org") in index
 

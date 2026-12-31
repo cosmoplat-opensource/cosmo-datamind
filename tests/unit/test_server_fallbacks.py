@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import bp_ontology_edit
 import srv_graph_edits
 import graph_view
 import srv_graph_store
@@ -202,10 +203,10 @@ def test_optional_files_and_missing_tables_return_structured_responses(monkeypat
 def test_relation_samples_require_accessible_bound_keys(monkeypatch, tmp_path, make_sqlite):
     ir = {"objects": [{"id": "a", "table": "child"}, {"id": "b", "table": "parent"}]}
     keys = {"child_key": "pid", "parent_key": "id"}
-    assert "error" in server._relation_samples(ir, "a", "b", {})
+    assert "error" in bp_ontology_edit._relation_samples(ir, "a", "b", {})
     for source in (None, str(tmp_path / "gone"), make_sqlite({})):
         monkeypatch.setattr(server, "_source_graph_path", Mock(return_value=source))
-        assert "error" in server._relation_samples(ir, "a", "b", keys)
+        assert "error" in bp_ontology_edit._relation_samples(ir, "a", "b", keys)
 
 
 def test_unavailable_metadata_does_not_pollute_other_catalogs(monkeypatch, tmp_path):

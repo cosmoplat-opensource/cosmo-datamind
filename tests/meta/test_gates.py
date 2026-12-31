@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-ROUTE_LAYER = {"server", "bp_actions", "bp_governance", "bp_engine", "bp_metrics", "bp_semantic", "bp_qa_health", "bp_eval_set", "bp_skills", "bp_eval", "bp_connections", "srv_connections", "srv_fetch", "srv_state", "srv_build", "bp_build", "bp_build_inputs", "bp_sparql", "srv_build_jobs", "srv_build_proposals", "srv_graph_edits", "srv_graph_store", "bp_decision", "srv_actions", "srv_engine"}
+ROUTE_LAYER = {"server", "bp_actions", "bp_governance", "bp_engine", "bp_metrics", "bp_semantic", "bp_qa_health", "bp_eval_set", "bp_skills", "bp_eval", "bp_connections", "srv_connections", "srv_fetch", "srv_state", "srv_build", "bp_build", "bp_build_inputs", "bp_ontology_annotate", "bp_ontology_check", "bp_ontology_edit", "bp_ontology_view", "bp_sparql", "srv_build_jobs", "srv_build_proposals", "srv_graph_edits", "srv_graph_store", "bp_decision", "srv_actions", "srv_engine"}
 
 
 def test_coverage_counts_the_route_layer_and_has_layered_floors():
