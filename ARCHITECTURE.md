@@ -120,6 +120,7 @@
 | `srv_connections.py` | 连接清单、SQLite 登记位置、连接凭据和外部库只读查询，供接口层共用 | DR-259 |
 | `srv_fetch.py` | 请求 API 数据源前后核对目标地址，拒绝链路本地等特殊地址 | DR-259 |
 | `srv_state.py` | 状态文件读写、对外错误文字和 SQL 标识符等底层函数 | DR-259 |
+| `srv_build.py` | 对话式本体构建的执行流程：每个步骤一个方法，按固定顺序执行 | DR-260 |
 | `metric_options.py` | 把本体登记的指标和可用的分组变成可点选的内容，把一句话对应到选项，再编译 SQL | DR-249 |
 | `bp_semantic.py` | 提供概念检索和语义模型导出接口 | DR-055 |
 | `translate_cn.py` | 使用离线词典匹配中文术语 | — |
@@ -130,6 +131,8 @@
 | `data_catalog.py` | 只读访问库内字段说明及名称与取值的对应表 | DR-093 |
 | `declared_fk.py` | 读取 SQLite 声明的外键，供模型辅助构建和离线构建共用 | DR-093 |
 | `workload_concepts.py` | 根据业务问题提出概念、字段绑定和查询范围建议，保留候选状态及复核依据 | DR-093 |
+| `relation_adjudication.py` | 用真实数据裁决模型提议的对象和关系，记录状态与证据 | DR-260 |
+| `key_values.py` | 裁决用的取值比对：去重取值、编码形态、多态引用、类别作用域编码 | DR-260 |
 | `relation_triage.py` | 按验证证据区分自动排除、暂缓和待审的候选关系，按证据强弱排列待审项 | DR-073 |
 | `ontology_domain.py` | 加载 `specs/models/valid_rows_rules.json`，供验收与问数共同判定有效记录 | DR-066 |
 | `observability.py` | 记录构建和问数过程的运行指标，使用摘要标识问句和 SQL | DR-066 |

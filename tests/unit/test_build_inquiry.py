@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import server
+import srv_build
 from tests.patching import patch_everywhere
 
 PROPOSAL = {
@@ -129,7 +130,7 @@ def test_optional_stage_failure_is_reported_without_losing_graph(catalog, runtim
     monkeypatch.setattr(server, "_cancellable_stream", stage)
     for name in ("_attach_arithmetic", "_attach_data_catalog"):
         monkeypatch.setattr(server, name, broken)
-    monkeypatch.setattr(server.metric_pipeline, "run", broken)
+    monkeypatch.setattr(srv_build.metric_pipeline, "run", broken)
     clean = server.build_cleaning
     monkeypatch.setattr(clean, "available", lambda directory: deadline)
     monkeypatch.setattr(clean, "run_after_build", broken)

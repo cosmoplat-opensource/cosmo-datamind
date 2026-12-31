@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """会话式 LLM 构建分支必须与 quick_build 共用同一数据裁决规则。"""
+import relation_adjudication
 import server
 import cq_check
 import pytest
@@ -221,13 +222,13 @@ def test_failed_grounding_releases_read_snapshot(make_sqlite, monkeypatch):
     db = make_sqlite({"customers": ("id INTEGER PRIMARY KEY", [(1,)]),
                       "orders": ("customer_id INTEGER", [(1,)])})
     con = server.ro_connect(db)
-    monkeypatch.setattr(server, "ro_connect", lambda _db: con)
+    monkeypatch.setattr(relation_adjudication, "ro_connect", lambda _db: con)
     monkeypatch.setattr(server, "_llm_semantic_review", lambda *_: None)
 
     def broken(*_args):
         raise ValueError("invalid model annotation")
 
-    monkeypatch.setattr(server.ontology_grounding, "normalize", broken)
+    monkeypatch.setattr(relation_adjudication.ontology_grounding, "normalize", broken)
     with pytest.raises(ValueError, match="annotation"):
         server._adjudicate_ir(db, "test", _proposal("customer_id", "id"),
                              _evidence({"customers": ["id"], "orders": ["customer_id"]}))
@@ -240,13 +241,13 @@ def test_wide_explicit_pk_does_not_expand_automatic_combination_search(make_sqli
     ddl = ",".join(f"{c} INTEGER" for c in columns)
     db = make_sqlite({"customers": (ddl + ", PRIMARY KEY(" + ",".join(columns) + ")", [tuple([1] * 8)]),
                       "orders": (ddl, [tuple([2] * 8)])})
-    original = server.combinations
+    original = relation_adjudication.combinations
 
     def bounded(values, width):
         assert len(values) <= 4
         return original(values, width)
 
-    monkeypatch.setattr(server, "combinations", bounded)
+    monkeypatch.setattr(relation_adjudication, "combinations", bounded)
     monkeypatch.setattr(server, "_llm_semantic_review", lambda *_: None)
     result = server._adjudicate_ir(db, "wide", _proposal("", ""),
                                    _evidence({"customers": columns, "orders": columns}))
