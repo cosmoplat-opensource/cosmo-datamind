@@ -37,7 +37,46 @@ function fixture(files, extra = {}) {
   return {ctx, $, state, live, fire, run: code => vm.runInContext(code, ctx)};
 }
 
+const HOME_PAGE = {document: {querySelectorAll: () => []}, dqAllConv: () => [], mStatus: m => m.status || 'heuristic', dqHistoryTime: () => '12-31', jsAttr: v => escHtml(JSON.stringify(v))};
+const HOME_REPLIES = {'/api/ont/runtimes': {current_ready: true}, '/api/ont/review': {graph: 'g', counts: {pending: 3, obj_candidate: 0}},
+  '/api/metrics': {atomic: [{status: 'candidate'}, {status: 'heuristic'}, {status: 'certified'}]}, '/api/actions': {pending: 2},
+  '/api/quality': {levels: {error: 0}}, '/api/qa/health': {total: 0, feedback: {open: 0}}, '/api/overview': {error: '总览暂不可用'}};
+const homeWith = async (replies, graphs = ['g']) => {
+  const f = fixture(['ui/modules/home.js'], {...HOME_PAGE, APP_DATA: {context: {graphs, graph_names: {g: '订单 <本体>'}}}});
+  Object.assign(f.state.replies, HOME_REPLIES, replies);
+  await f.ctx.home(); await flush();
+  return f;
+};
+
 const cases = {
+  async home_lists_only_pending_work_and_links_to_the_page_that_handles_it() {
+    const f = await homeWith({}), todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /href="#review">3 条关系待评审/); assert.match(todo, /href="#metrics">1 个指标待核验/); assert.match(todo, /href="#actioncenter">2 个动作待审批/);
+    assert.equal(todo.match(/<li>/g).length, 3);                          // 数量为 0 的不列
+    assert.equal(f.$('#home_scope').textContent, '当前本体：订单 <本体>');     // 作为文本写入,不当 HTML
+    assert.match(f.$('#kpis').innerHTML, /总览暂不可用/);
+  },
+  async home_says_which_part_failed_instead_of_reporting_nothing_to_do() {
+    const f = await homeWith({'/api/ont/review': new Error('x'), '/api/metrics': {error: '坏了'}, '/api/actions': {pending: 0}});
+    const todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /本体评审、指标中心 读取失败/); assert.doesNotMatch(todo, /没有待处理的事项/);
+    const calm = await homeWith({'/api/ont/review': {graph: 'g', counts: {pending: 0}}, '/api/metrics': {}, '/api/actions': {pending: 0}});
+    assert.match(calm.$('#home_todo').innerHTML, /没有待处理的事项/);
+  },
+  async home_without_an_ontology_or_model_points_to_the_first_steps() {
+    const f = await homeWith({'/api/ont/runtimes': {current_ready: false}}, []), todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /href="#enginecfg"/); assert.match(todo, /href="#build"/); assert.doesNotMatch(todo, /待评审/);
+  },
+  async home_ignores_replies_that_arrive_after_a_newer_visit() {
+    const f = fixture(['ui/modules/home.js'], {...HOME_PAGE, APP_DATA: {context: {graphs: ['g']}}});
+    Object.assign(f.state.replies, HOME_REPLIES);
+    let release; f.state.replies['/api/actions'] = () => new Promise(r => { release = r; });
+    const first = f.ctx.home(); await flush();
+    f.state.replies['/api/actions'] = {pending: 0};
+    await f.ctx.home(); await flush();
+    release({pending: 9}); await first; await flush();
+    assert.doesNotMatch(f.$('#home_todo').innerHTML, /9 个动作/);
+  },
   async agent_studio_duplicate_creates_independent_unsaved_draft() {
     const orig = {
       id: 'agent_orig01', name: '销售助手', description: '跟进线索', graph: 'g2',

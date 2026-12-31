@@ -164,6 +164,9 @@ async function appSourceInit() {
 
 // 首页两张趋势图来自本体登记的指标(服务端按来源表与单位分组、按月计算);
 // 图谱没有可计算的指标时,改为展示各表记录数与字段数。
+// 纵轴用「万、亿」或 K、M 缩写,完整数值在提示框里
+const appCompact = v => new Intl.NumberFormat(I18N.lang === 'en' ? 'en' : 'zh-CN', {notation: 'compact', maximumFractionDigits: 1}).format(v);
+const appValueAxis = () => ({type: 'value', ...AX, axisLabel: {...(AX.axisLabel || {}), formatter: appCompact}});
 function appOverviewCharts(data) {
   const charts = data.charts || [], rows = data.table_distribution || [];
   const colors = ['#4A5FF3', '#4ade80', '#f59e0b'];
@@ -173,7 +176,7 @@ function appOverviewCharts(data) {
     if (chart && (chart.rows || []).length) {
       document.getElementById(title).textContent = chart.title;
       mk($(selector), {grid:{top:30,left:12,right:20,bottom:30,containLabel:true},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
-        xAxis:{type:'category',data:chart.rows.map(r=>r.m),...AX},yAxis:{type:'value',...AX},
+        xAxis:{type:'category',data:chart.rows.map(r=>r.m),...AX},yAxis:appValueAxis(),
         series:chart.series.map((name, j) => ({name, type:j ? 'line' : (i ? 'line' : 'bar'), areaStyle:i && !j ? {opacity:.15} : undefined,
           data:chart.rows.map(r=>r[name] ?? null), itemStyle:{color:colors[(i + j) % colors.length]}}))});
       return;
@@ -182,7 +185,7 @@ function appOverviewCharts(data) {
     document.getElementById(title).textContent = tx(i ? 'home.chart.cols' : 'home.chart.rows');
     mk($(selector), {grid:{top:20,left:12,right:20,bottom:12,containLabel:true},tooltip:{trigger:'axis'},
       xAxis:{type:'category',data:rows.map(r=>r.cn||r.name),axisLabel:{rotate:35,fontSize:11}},
-      yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
+      yAxis:appValueAxis(),series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
   });
 }
 

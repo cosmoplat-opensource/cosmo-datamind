@@ -50,7 +50,7 @@ docker run -d --pull always --name datamind --network datamind-net \
   ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
-Open http://127.0.0.1:8092/?lang=en, go to Data assets > Connections, click 新建连接 (new connection) and choose PostgreSQL:
+Open http://127.0.0.1:8092/?lang=en, go to Data > Connections, click 新建连接 (new connection) and choose PostgreSQL:
 
 | Field | Value |
 |---|---|

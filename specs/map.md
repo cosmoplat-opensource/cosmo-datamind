@@ -499,3 +499,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 智能体取数
 
 [DR-252 本体对话和根因诊断查询实际数据](decisions/DR-252-agent-live-data.md)（proposed；implemented） ／ [AGENT-DATA-01 验收映射](acceptance.json)。
+
+## 首页与导航
+
+[DR-253 首页、导航和统一的页面样式](decisions/DR-253-home-and-navigation.md)（proposed；implemented） ／ [HOME-01 验收映射](acceptance.json)。

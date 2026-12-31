@@ -6959,6 +6959,15 @@
         "tests/unit/test_agent_live_data.py::test_malformed_requests_are_ignored",
         "tests/unit/test_agent_live_data.py::test_upstream_instructions_are_replaced"
       ]
+    },
+    {
+      "id": "HOME-01",
+      "decision": "DR-253",
+      "status": "implemented",
+      "criterion": "打开首页时，列出待评审、待核验、待审批等事项并链接到处理它的页面，读取失败的部分单独注明；导航分五组，页面不增减。",
+      "tests": [
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
     }
   ],
   "planned_requirements": []

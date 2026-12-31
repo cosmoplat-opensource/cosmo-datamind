@@ -122,8 +122,7 @@
     active?.dispose(); routeKey = key;
     const doc = global.document, host = doc.getElementById('ra_host'), version = !!(oid || vid);
     host.innerHTML = version ? '<section class="ra-detail" data-testid="robotics-version"><p class="ra-empty" role="status">正在读取指定版本…</p></section>' :
-      `<header class="rb-hero ra-hero"><div class="rb-hero-copy">${assetIcon}<div><h2>让本体知识持续复用</h2><p>管理数据与机器人本体，从已有知识开始探索或生成任务。</p></div></div><a class="ra-button ra-hero-action" href="#build">构建本体 <span aria-hidden="true">＋</span></a></header>
-      <div class="ra-toolbar card"><label for="ra_domain">本体领域</label><select id="ra_domain" aria-label="本体领域"><option value="">全部领域</option><option value="data">数据本体</option><option value="robotics">机器人本体</option></select><label for="ra_state">展示</label><select id="ra_state" aria-label="本体状态"><option value="active">本体目录</option><option value="deleted">回收站</option></select><div class="ra-import-host"></div></div><div data-testid="ontology-catalog" class="rb-catalog ra-catalog"></div>`;
+      `<div class="ra-toolbar card"><label for="ra_domain">本体领域</label><select id="ra_domain" aria-label="本体领域"><option value="">全部领域</option><option value="data">数据本体</option><option value="robotics">机器人本体</option></select><label for="ra_state">展示</label><select id="ra_state" aria-label="本体状态"><option value="active">本体目录</option><option value="deleted">回收站</option></select><div class="ra-import-host"></div><a class="ra-button ra-hero-action" href="#build">构建本体</a></div><div data-testid="ontology-catalog" class="rb-catalog ra-catalog"></div>`;
     if(!version)global.RoboticsTask?.importButton(host.querySelector('.ra-import-host'));
     const legacy = doc.getElementById('lib_legacy'); if (legacy) legacy.hidden = version;
     const controller = createController({onChange:state => {

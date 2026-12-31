@@ -7,6 +7,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
+    "home_lists_only_pending_work_and_links_to_the_page_that_handles_it",
+    "home_says_which_part_failed_instead_of_reporting_nothing_to_do",
+    "home_without_an_ontology_or_model_points_to_the_first_steps",
+    "home_ignores_replies_that_arrive_after_a_newer_visit",
     "action_log_csv_escapes_formula_prefixes",
     "viewing_the_unfinished_attempt_keeps_progress_polling",
     "starting_a_run_resets_the_attempt_toggle",

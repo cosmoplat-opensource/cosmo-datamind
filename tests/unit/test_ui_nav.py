@@ -15,13 +15,14 @@ from ui_source_limits import INDEX_HTML_MAX_LINES
 
 UI_DIR = pathlib.Path(__file__).resolve().parents[2] / "ui"
 UI = (UI_DIR / "index.html").read_text(encoding="utf-8")
+CSS = (UI_DIR / "styles" / "base.css").read_text(encoding="utf-8")
 CATALOG = (UI_DIR / "modules" / "catalog.js").read_text(encoding="utf-8")
 RESPONSIVE = (UI_DIR / "styles" / "responsive.css").read_text(encoding="utf-8")
 
 
 def _css_px(selector_re, prop="font-size"):
-    """从内联 <style> 里取某规则的像素值(取首个匹配)。"""
-    m = re.search(selector_re + r"\{[^}]*\}", UI)
+    """从 base.css 里取某规则的像素值(取首个匹配)。"""
+    m = re.search(selector_re + r"\{[^}]*\}", CSS)
     if not m:
         return None
     m2 = re.search(prop + r":\s*([0-9.]+)px", m.group(0))
@@ -35,7 +36,7 @@ def _groups():
     aside = sidebar.group(1)
     out = []
     rest = aside
-    for gm in re.finditer(r'<div class="nav-group">(.*?)</div></div>', aside, re.S):
+    for gm in re.finditer(r'<div class="nav-group"[^>]*>(.*?)</div></div>', aside, re.S):
         blk = gm.group(1)
         name = re.search(r'class="gh"[^>]*>(?:<span[^>]*>)?([^<]+)', blk)   # 组名可包在 data-i18n 的 span 里(DR-207)
         items = re.findall(r'class="nav"\s+data-p="([a-z_-]+)"', blk)
@@ -62,7 +63,7 @@ class TestFontHierarchy:
 
     def test_group_separated_from_previous_items(self):
         """分组之间要有明确间距,否则上一组的项与下一组标题黏在一起,层级读不出。"""
-        m = re.search(r"\.nav-group\{[^}]*\}", UI)
+        m = re.search(r"\.nav-group\{[^}]*\}", CSS)
         assert m, "缺 .nav-group 规则"
         mt = re.search(r"margin-top:\s*([0-9.]+)px", m.group(0))
         assert mt and float(mt.group(1)) >= 8, f"分组上间距 {mt.group(1) if mt else '0'}px 太小"
@@ -73,7 +74,7 @@ class TestTableDensity:
         """加大行高提升可读性,但**水平** padding 不可跟着加——
         侧栏表格容器只有 ~320px,每多 2px 水平内边距就 ×列数 地把末列挤出可视区
         (实测:8px→10px 使表宽 332 > 容器 320,「列」需横向滚动才看得到)。"""
-        m = re.search(r"th,td\{([^}]*)\}", UI)
+        m = re.search(r"th,td\{([^}]*)\}", CSS)
         assert m, "缺 th,td 规则"
         pad = re.search(r"padding:\s*([0-9.]+)px\s+([0-9.]+)px", m.group(1))
         assert pad, "th,td 未声明 padding"
@@ -97,7 +98,7 @@ class TestCatalogAndResponsiveBehavior:
         assert ".kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}" in css
 
     def test_desktop_catalog_wide_table_cannot_expand_grid_track(self):
-        assert ".grid2>*{min-width:0}" in UI
+        assert ".grid2>*{min-width:0}" in CSS
         catalog = UI[UI.index('id="p_catalog"'):UI.index('id="p_conn"')]
         assert "grid-template-columns:360px minmax(0,1fr)" in catalog
 
@@ -191,7 +192,7 @@ def test_every_backend_object_kind_has_a_chinese_label():
 def test_qa_input_chips_stay_on_one_line():
     """问数输入栏的技能、数据源标签在窄面板里不折成多行(此前被挤成 3~4 行的竖条),
     工具栏可换行,标签单行、过长省略,完整内容在悬停提示里。"""
-    css = UI[UI.index(".dq-tools{"):UI.index(".dq-icon:hover")]
+    css = CSS[CSS.index(".dq-tools{"):CSS.index(".dq-icon:hover")]
     assert "flex-wrap:wrap" in css
     assert "white-space:nowrap" in css[css.index(".dq-sel{"):]
     module = (UI_DIR / "modules" / "qa-ontology.js").read_text(encoding="utf-8")
