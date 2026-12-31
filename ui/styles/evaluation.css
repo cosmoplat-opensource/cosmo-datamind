@@ -4,7 +4,8 @@
 .qe-help{margin-top:10px;font-size:13px} .qe-help summary{cursor:pointer;color:var(--acc)} .qe-help p{margin-top:6px;line-height:1.7;font-size:13px}
 .qe-kpis:empty{display:none} .qe-kpis .kpi dl{margin-top:10px;border-top:1px solid #eef1f6;padding-top:6px}
 .qe-kpis dl>div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0} .qe-kpis dt{color:var(--sub)}
-.qe-ok{color:#08735d} .qe-bad{color:#a44305!important}
+#qe_kpis .kpi:only-child dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px} #qe_kpis .kpi:only-child dl>div{display:block} #qe_kpis .kpi:only-child dd{font-weight:600;font-size:16px}
+.qe-detail pre{white-space:pre-wrap;overflow-wrap:anywhere} .qe-ok{color:#08735d} .qe-bad{color:#a44305!important}
 .qe-tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-bottom:12px}
 .qe-tabs button{background:none;color:var(--sub);border-radius:0;padding:8px 2px;border-bottom:2px solid transparent} .qe-tabs button[aria-selected=true]{color:var(--acc);border-color:var(--acc);font-weight:600}
 .qe-table td,.qe-table th{white-space:normal;overflow-wrap:anywhere;vertical-align:top;max-width:none} .qe-table small{color:var(--sub)}

@@ -173,7 +173,7 @@ function qeRender(d){
  const note=(d.incomplete?d.health?.note:unfit?d.summary.note:'')||'';
  kpis.style.gridTemplateColumns=`repeat(${Math.min(groups.length,4)||1},minmax(0,1fr))`;
  kpis.innerHTML=groups.map(k=>{
-  const s=d.summary?.arms?.[k]||{},name=`${tx('qa.eval.group_n',{k})} · ${qeName(k)}`;
+  const s=d.summary?.arms?.[k]||{},name=groups.length>1?`${tx('qa.eval.group_n',{k})} · ${qeName(k)}`:qeName(k);
   if(d.incomplete)return `<div class="kpi"><div class="l">${name}</div><div class="n">${tx('qa.eval.unscored')}</div><div class="l">${tx('qa.eval.run_unfinished')}</div></div>`;
   const all=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
   const scoped=all.some(list=>list.some(x=>x.reference||x.scope_match!=null));
@@ -201,7 +201,7 @@ function qeRender(d){
   +(note?`<p role="status"><b>${esc(note)}</b></p>`:'')
   +(pairText?`<div class="qe-pairs"><b>${tx('qa.eval.pairs')}</b>${pairText}${changed?`<div class="muted">${tx('qa.eval.pairs_note')}</div>`:''}</div>`:'')
   +`<label class="qe-filter"><input type="checkbox" ${QE_ONLY_PROBLEMS?'checked':''} onchange="qeOnly(this.checked)">${tx('qa.eval.only_problems')}</label>`
-  +(shown.length?`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th>${groups.map(k=>`<th>${k} ${qeName(k)}</th>`).join('')}</tr>`
+  +(shown.length?`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th>${groups.map(k=>`<th>${groups.length>1?k+' ':''}${qeName(k)}</th>`).join('')}</tr>`
   +shown.map(([it,i])=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}<div><button type="button" class="qe-more" aria-expanded="false" aria-controls="qe_d${i}" onclick="qeToggle(${i},this)">${tx('qa.eval.detail')}</button></div></td>
    <td>${it.refuse?`${tx('qa.eval.should_refuse')}<div class="muted">${esc(it.why||'')}</div>`:it.gold_rows?tx('qa.eval.rows_n',{n:it.gold_rows.total}):`<span title="${esc(it.gold??'')}">${esc(qeNum(it.gold??'—'))}</span>`}</td>`
    +groups.map(k=>qeCell(it.arms?.[k]||{},it.refuse)).join('')+`</tr>`+`<tr id="qe_d${i}" class="qe-detail" hidden><td colspan="${groups.length+2}"></td></tr>`).join('')+'</table>'
@@ -267,7 +267,7 @@ function qeHistoryDraw(){
  const runs=d.runs||[];
  if(!runs.length){out.innerHTML=`<div class="muted">${tx('qa.eval.history_none')}</div>`;return;}
  const groups=QE_GROUPS.filter(k=>runs.some(r=>r.arms?.[k])),pct=v=>v==null?'—':(v*100).toFixed(1)+'%';
- out.innerHTML=`<table class="qe-table"><tr><th>${tx('qa.eval.h_time')}</th><th>${tx('qa.eval.h_model')}</th><th>${tx('qa.eval.h_set')}</th>${groups.map(k=>`<th>${k} ${qeName(k)}</th>`).join('')}</tr>`
+ out.innerHTML=`<table class="qe-table"><tr><th>${tx('qa.eval.h_time')}</th><th>${tx('qa.eval.h_model')}</th><th>${tx('qa.eval.h_set')}</th>${groups.map(k=>`<th>${groups.length>1?k+' ':''}${qeName(k)}</th>`).join('')}</tr>`
   +runs.map(r=>`<tr><td>${esc(r.ts)}</td><td>${esc([...new Set(Object.values(r.models||{}))].join('、'))}</td><td>${tx('qa.eval.h_set_n',{n:esc(r.n),r:esc(r.repeats)})}<div class="muted">${esc((r.set||'').slice(0,8))}</div></td>
    ${groups.map(k=>`<td>${pct(r.arms?.[k]?.accuracy)}${r.healthy===false&&r.arms?.[k]?`<div class="qe-bad">${tx('qa.eval.unfit')}</div>`:''}</td>`).join('')}</tr>`).join('')+`</table><div class="muted qe-meta">${tx('qa.eval.history_note')}</div>`;
 }

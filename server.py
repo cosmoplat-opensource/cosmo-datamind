@@ -9330,7 +9330,7 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
             arm = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
-                EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
+                EVAL_JOB["progress"] = " · ".join([str(it["id"]), *([key] if len(arms) > 1 else []), *([f"{rep + 1}/{repeats}"] if repeats > 1 else [])])
                 ask = (lambda q=it["q"]: _eval_ask(q)) if key == "D" else (lambda q=it["q"], c=ctx: _eval_sql_gen(q, c, model=model))
                 sql, err = ask()
                 if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行

@@ -375,7 +375,7 @@ const cases = {
     const items = [{id: 'Q1', q: '答对的题', gold: 1, arms: {D: ok}}, {id: 'Q2', q: '答错的题', gold: 1, arms: {D: {...ok, correct: false, value: 1234.5678}}},
       {id: 'N1', q: '编造的题', refuse: true, arms: {D: ok}}];
     f.ctx.qeRender({items, arms: {D: {}}, summary: {healthy: true, arms: {D: {}}}});
-    assert.match(f.$('#qe_body').innerHTML, /答对的题/); assert.match(f.$('#qe_kpis').innerHTML, /D 组 · 实际问数/);
+    assert.match(f.$('#qe_body').innerHTML, /答对的题/); assert.match(f.$('#qe_kpis').innerHTML, />实际问数</);
     f.ctx.qeOnly(true);
     const body = f.$('#qe_body').innerHTML;
     assert.doesNotMatch(body, /答对的题/); assert.match(body, /答错的题/); assert.match(body, /编造的题/); assert.match(body, /1,234\.57/);
