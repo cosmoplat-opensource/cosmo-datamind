@@ -6942,6 +6942,23 @@
         "tests/unit/test_wait_and_upload_scope.py::test_a_change_in_the_questions_own_database_still_discards_it",
         "tests/unit/test_wait_and_upload_scope.py::test_a_question_that_reads_an_uploaded_table_is_still_discarded"
       ]
+    },
+    {
+      "id": "AGENT-DATA-01",
+      "decision": "DR-252",
+      "status": "implemented",
+      "criterion": "本体对话和根因诊断的查询经范围、连接和质量检查后只读执行，结果交给模型；原因只引用执行成功的查询；智能体不被指向其他服务",
+      "tests": [
+        "tests/unit/test_agent_live_data.py::test_chat_answers_from_query_results",
+        "tests/unit/test_agent_live_data.py::test_chat_without_data_needs_one_call",
+        "tests/unit/test_agent_live_data.py::test_chat_never_shows_an_unanswered_query_request",
+        "tests/unit/test_agent_live_data.py::test_chat_on_another_source_offers_no_queries",
+        "tests/unit/test_agent_live_data.py::test_diagnosis_cites_only_queries_that_ran",
+        "tests/unit/test_agent_live_data.py::test_diagnosis_can_rewrite_a_rejected_query_once",
+        "tests/unit/test_agent_live_data.py::test_quality_blocks_apply_to_agent_queries",
+        "tests/unit/test_agent_live_data.py::test_malformed_requests_are_ignored",
+        "tests/unit/test_agent_live_data.py::test_upstream_instructions_are_replaced"
+      ]
     }
   ],
   "planned_requirements": []

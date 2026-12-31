@@ -1,6 +1,22 @@
 /* 深度问数与根因诊断共用请求取消、消息卡片和服务端事件解析。 */
 let DQ_ABORT = null;
 
+/* 本体对话和根因诊断查过的数据:语句和结果都可以展开核对。 */
+function agentQueries(list) {
+  if (!(list || []).length) return '';
+  return (
+    `<details class="agent-queries" style="margin:8px 0"><summary>查询过的数据（${list.length} 条）</summary>` +
+    list
+      .map(
+        (x) => `<div class="step" style="margin-top:6px"><b>查询 ${esc(x.n)}</b> ${esc(x.why)}${x.ok ? '' : ' <span class="tag warn">未执行</span>'}
+        <pre class="code" style="white-space:pre-wrap;font-size:12px">${esc(x.sql)}</pre>
+        <pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto">${esc(x.result)}</pre></div>`,
+      )
+      .join('') +
+    '</details>'
+  );
+}
+
 async function* dqStreamEvents(response, signal) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -105,7 +121,7 @@ async function diagAsk(q, ac) {
       } else if (d.type === 'error') {
         res.innerHTML = `<div class="step" style="color:#b91c1c;margin-top:8px">${esc(d.error)}</div>`;
       } else if (d.type === 'done') {
-        const CB = { verified: ['ok', '已验证'], candidate: ['warn', '候选'] };
+        const CB = { verified: ['ok', '关系已验证'], candidate: ['warn', '候选'] };
         res.innerHTML =
           `<h3 style="margin:10px 0 6px">候选根因 <span class="muted" style="font-weight:400;font-size:12px">实体:${esc(d.entity)} · 沿 ${d.relations_used} 条本体关系召回${(d.metrics || []).length ? ' · 指标:' + d.metrics.map(esc).join('、') : ''}</span></h3>` +
           (d.causes || [])
@@ -116,9 +132,11 @@ async function diagAsk(q, ac) {
               ) => `<div class="step" style="border-left:3px solid ${c.confidence === 'verified' ? '#16a34a' : '#d97706'};padding-left:10px;margin-bottom:6px">
         <b>${'①②③'[i] || i + 1} ${esc(c.cause)}</b> <span class="tag ${(CB[c.confidence] || CB.candidate)[0]}">${(CB[c.confidence] || CB.candidate)[1]}</span>
         <div class="muted" style="font-size:12px">路径:${esc(c.path)}${c.in_bounds ? '' : ' <span style="color:#d97706">(路径越界，已降候选)</span>'}</div>
-        <div class="muted" style="font-size:12px">依据:${esc(c.evidence)}</div></div>`,
+        <div class="muted" style="font-size:12px">依据:${esc(c.evidence)}</div>
+        <div class="muted" style="font-size:12px">${(c.queries || []).length ? '数据:查询 ' + c.queries.map(esc).join('、') : '<span style="color:#d97706">没有查询数据支持</span>'}</div></div>`,
             )
             .join('') +
+          agentQueries(d.queries) +
           (d.checklist && d.checklist.length
             ? `<h3 style="margin:10px 0 6px">现场检查清单</h3>` +
               d.checklist.map((x) => `<div class="step">□ ${esc(x)}</div>`).join('') +

@@ -495,3 +495,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 等待构建与上传库范围（DR-251）
 
 [DR-251 等待构建不空转，别人上传表格不让提问作废](decisions/DR-251-wait-and-upload-scope.md)（proposed；implemented） ／ [WAIT-SCOPE-01 验收映射](acceptance.json)。
+
+## 智能体取数
+
+[DR-252 本体对话和根因诊断查询实际数据](decisions/DR-252-agent-live-data.md)（proposed；implemented） ／ [AGENT-DATA-01 验收映射](acceptance.json)。
