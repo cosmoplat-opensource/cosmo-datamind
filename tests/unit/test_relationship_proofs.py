@@ -12,7 +12,6 @@ import relation_triage as triage
 
 def test_name_matching_and_approximate_key_rules():
     assert dao.unique_ratio([]) == 0
-    assert dao.is_pk_like(["a", "b", "c"]) and not dao.is_pk_like(["a", "a"])
     assert dao.key_columns(None) == ()
     assert dao.name_score("", "sales", "id") == 0
     similar = {"buyer": {"party"}, "recipient": {"party"}}

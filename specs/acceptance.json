@@ -5031,7 +5031,6 @@
         "tests/unit/test_governance_query_evidence.py::test_untraceable_projections_are_rejected",
         "tests/unit/test_governance_query_evidence.py::test_join_conditions_projection_aliases_and_cross_products",
         "tests/unit/test_governance_query_evidence.py::test_context_and_scope_with_unresolved_sources",
-        "tests/unit/test_governance_query_evidence.py::test_result_comparison_preserves_duplicates_and_column_order",
         "tests/unit/test_governance_query_evidence.py::test_trace_rejects_broken_or_missing_parent_evidence_and_uses_compound_keys",
         "tests/unit/test_live_rows.py::test_char_null_is_live_only_when_the_source_confirms_it"
       ]

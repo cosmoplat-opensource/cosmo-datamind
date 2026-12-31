@@ -52,7 +52,7 @@
 .qa-proof details{border:1px solid #e3e7ef;border-radius:7px;background:#fff;margin-top:7px;padding:0 10px}
 .qa-proof details>summary{cursor:pointer;padding:8px 0;font-size:14px;color:#465268;font-weight:600}
 .qa-evidence{font-size:14px;line-height:1.75;padding:0 0 8px;overflow-wrap:anywhere}
-.qa-hit{display:inline-block;background:#eef2ff;color:#3d50d4;border-radius:4px;padding:0 5px;margin:1px 2px}
+
 .qa-rel-row{padding:4px 0;border-bottom:1px dashed #edf0f5}.qa-rel-row:last-child{border-bottom:0}
 .qa-graph-wrap{overflow:auto;padding:2px 0 8px}
 .qa-graph-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:14px;color:#566277;margin-top:6px}

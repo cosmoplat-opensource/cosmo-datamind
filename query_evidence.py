@@ -18,10 +18,6 @@ def numeric_sql(column):
     return f"(typeof({column}) IN ('integer','real') AND {column} BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308)"
 
 
-def numeric_count(column):
-    return f"COUNT(CASE WHEN {numeric_sql(column)} THEN 1 END)"
-
-
 def parse(sql, *, etl=False):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 64000:
         raise GovernanceInputError("请提供一条不超过 64000 字符的查询")
@@ -860,16 +856,6 @@ def in_context(ctx, reference, tables):
         return True
     except (ValueError, SqlglotError, RecursionError):
         return False
-
-
-def strict_equal(a, b):
-    """Compare tuples in projection order without aliases, ignore output row order."""
-    from collections import Counter
-
-    def rows(x):
-        return Counter(tuple(row.get(k) for k in x["columns"]) for row in x["rows"])
-
-    return len(a["columns"]) == len(b["columns"]) and rows(a) == rows(b)
 
 
 def scope_literals(sql, table, column):

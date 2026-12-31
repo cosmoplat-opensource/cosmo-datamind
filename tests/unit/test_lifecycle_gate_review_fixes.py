@@ -436,3 +436,10 @@ def test_blank_graph_entries_are_ignored(qa_http, route):
 def test_invalid_graph_scope_still_rejected(qa_http, graphs):
     response = qa_http[0].post('/api/chat', json={'q': '客户有多少条记录？', 'graphs': graphs})
     assert response.status_code == 422 and response.json['code'] == 'invalid_scope'
+
+
+def test_payload_of_an_unknown_ontology_is_reported_as_not_found():
+    """编号不存在时回 404 和说明,不能报服务内部错误。"""
+    import server
+    response = server.app.test_client().get('/api/ontology-assets/ont_none/versions/ver_none/data-payload')
+    assert response.status_code == 404 and '不存在' in response.json['error']['message']

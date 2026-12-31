@@ -158,15 +158,6 @@ def test_context_and_scope_with_unresolved_sources():
         assert not query.scope_literals(sql, "orders", col)
 
 
-def test_result_comparison_preserves_duplicates_and_column_order():
-    left = {"columns": ["a", "b"], "rows": [{"a": 2, "b": 3}, {"a": 2, "b": None}]}
-    alias = {"columns": ["x", "y"], "rows": [{"x": 2, "y": None}, {"x": 2, "y": 3}]}
-    assert query.strict_equal(left, alias)
-    assert not query.strict_equal(left, dict(alias, columns=["y", "x"]))
-    assert not query.strict_equal(left, dict(alias, rows=alias["rows"] * 2))
-    assert not query.strict_equal(left, dict(alias, columns=["x"]))
-
-
 def test_trace_rejects_broken_or_missing_parent_evidence_and_uses_compound_keys():
     ir = sales_ir()
     assert not query.trace_problem("追溯订单", "SELECT id FROM orders", ir)
