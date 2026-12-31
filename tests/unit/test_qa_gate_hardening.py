@@ -7,6 +7,8 @@ import pytest
 
 import bp_skills
 import server
+import bp_eval
+from tests.patching import patch_everywhere
 
 IR = {
     "objects": [{"id": "order", "table": "fact_sales_order"}, {"id": "customer", "table": "dim_customer"},
@@ -126,12 +128,12 @@ def test_template_answer_after_engine_timeout_is_not_cached(monkeypatch):
 # ── 后台任务出错后不再卡在「运行中」 ────────────────────────────────
 
 def test_eval_job_is_released_when_the_run_raises(monkeypatch):
-    monkeypatch.setattr(server, "_eval_items", lambda: [{"id": "q1", "q": "x", "gold": 1}])
+    patch_everywhere(monkeypatch, "_eval_items", lambda: [{"id": "q1", "q": "x", "gold": 1}])
     monkeypatch.setattr(server, "_active_ir", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
-    server.EVAL_JOB.update(running=True, progress="")
-    server._run_eval_thread()
-    assert server.EVAL_JOB["running"] is False and "boom" not in server.EVAL_JOB["progress"]
-    assert "评测中断" in server.EVAL_JOB["progress"] and "记录编号" in server.EVAL_JOB["progress"]
+    bp_eval.EVAL_JOB.update(running=True, progress="")
+    bp_eval._run_eval_thread()
+    assert bp_eval.EVAL_JOB["running"] is False and "boom" not in bp_eval.EVAL_JOB["progress"]
+    assert "评测中断" in bp_eval.EVAL_JOB["progress"] and "记录编号" in bp_eval.EVAL_JOB["progress"]
 
 
 def test_skill_compare_job_is_released_when_the_run_raises(monkeypatch):

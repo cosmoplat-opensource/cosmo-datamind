@@ -12,6 +12,7 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 from werkzeug.serving import make_server
+import bp_eval
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -52,11 +53,11 @@ def governance_page(evaluate=False, *, tutorial=False):
         if not tutorial:
             server._drv_order = lambda *a, **k: []
         if evaluate:
-            server._eval_sql_gen = lambda *a, **k: (
+            bp_eval._eval_sql_gen = lambda *a, **k: (
                 "SELECT round(sum(amount)/10000,1) FROM fact_sales_order WHERE status<>'returned'",
                 "",
             )
-            server._run_eval_thread(model="offline", limit=1)
+            bp_eval._run_eval_thread(model="offline", limit=1)
         http = make_server("127.0.0.1", 0, server.app, threaded=True)
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()

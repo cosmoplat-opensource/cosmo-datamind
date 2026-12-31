@@ -9,8 +9,9 @@ from unittest.mock import Mock
 import pytest
 
 import server
-from tests.unit.test_qa_measure import TOTAL, ask, plan, plant
+import bp_eval
 from tests.patching import patch_everywhere
+from tests.unit.test_qa_measure import TOTAL, ask, plan, plant
 
 __all__ = ["plant"]
 
@@ -329,13 +330,13 @@ def evaluation(tmp_path, monkeypatch):
     items = [{"id": f"q{i}", "q": "总数", "gold_sql": "SELECT 1 AS n", "gold_tables": [], "exact": True, "gold": 1}
              for i in range(4)]
     path = tmp_path / "eval.json"
-    monkeypatch.setattr(server, "_eval_items", lambda: [dict(item) for item in items])
-    monkeypatch.setattr(server, "_eval_result_file", lambda: str(path))
-    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
+    patch_everywhere(monkeypatch, "_eval_items", lambda: [dict(item) for item in items])
+    patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(path))
+    patch_everywhere(monkeypatch, "EVAL_JOB", {"running": False})
     monkeypatch.setattr(server, "_validate_sql_ontology", lambda *a: (True, ""))
     monkeypatch.setattr(server, "_measure_problem", lambda *a: "")
     for name in ("build_context", "_ctx_naive", "_ctx_graph"):
-        monkeypatch.setattr(server, name, lambda *a: "context")
+        patch_everywhere(monkeypatch, name, lambda *a: "context")
     return path
 
 
@@ -352,13 +353,13 @@ def test_run_is_checkpointed_after_every_question_and_one_gap_is_tolerated(evalu
             return None, "引擎未返回有效 SQL"
         return "SELECT 1 AS n", ""
 
-    monkeypatch.setattr(server, "_eval_sql_gen", generate)
-    monkeypatch.setattr(server, "EVAL_NOT_RUN_TOLERANCE", 0.1)
-    server._run_eval(model="m")
+    patch_everywhere(monkeypatch, "_eval_sql_gen", generate)
+    patch_everywhere(monkeypatch, "EVAL_NOT_RUN_TOLERANCE", 0.1)
+    bp_eval._run_eval(model="m")
     assert max(checkpoints) == 3 and sorted(set(checkpoints)) == [1, 2, 3]
     assert not partial.exists()
     report = json.loads(evaluation.read_text())
-    assert report["scoring_version"] == server.EVAL_SCORING_VERSION and "incomplete" not in report
+    assert report["scoring_version"] == bp_eval.EVAL_SCORING_VERSION and "incomplete" not in report
     assert report["unexecuted"] == 1 and report["not_run_allowed"] == 1
     missed = report["items"][1]["arms"]["A"]
     assert missed["state"] == "not_run" and missed["correct"] is None
@@ -369,24 +370,24 @@ def test_run_is_checkpointed_after_every_question_and_one_gap_is_tolerated(evalu
     assert report["arms"]["B"]["not_run"] == 0 and report["summary"]["arms"]["B"]["n"] == 4
     # A 组 4 次里缺 1 次，占 25%：数字照常给出，不给出组间比较(DR-232)
     assert report["summary"]["healthy"] is False and "pairs" not in report["summary"]
-    assert "未运行" in server.EVAL_JOB["progress"]
+    assert "未运行" in bp_eval.EVAL_JOB["progress"]
 
 
 def test_too_many_gaps_keep_the_previous_score_and_interrupted_runs_hide_details(evaluation, monkeypatch):
     evaluation.write_text('{"summary": {"kept": true}}')
-    monkeypatch.setattr(server, "_eval_sql_gen", lambda *a, **k: (None, "连接中断"))
-    server._run_eval(model="m")
+    patch_everywhere(monkeypatch, "_eval_sql_gen", lambda *a, **k: (None, "连接中断"))
+    bp_eval._run_eval(model="m")
     assert json.loads(evaluation.read_text()) == {"summary": {"kept": True}}
     failed = json.loads(evaluation.with_name(evaluation.name + ".incomplete").read_text())
     assert failed["incomplete"] and failed["unexecuted"] == 12 and "checkpoint" not in failed
-    assert "最多允许 0 次" in server.EVAL_JOB["progress"]
-    monkeypatch.setattr(server, "_eval_sql_gen", lambda *a, **k: ("SELECT 1 AS n", ""))
-    server._run_eval(model="m")
-    assert server.EVAL_JOB["progress"] == "完成" and json.loads(evaluation.read_text())["unexecuted"] == 0
-    monkeypatch.setattr(server, "_run_eval", Mock(side_effect=OSError("/srv/private/eval.json busy")))
-    server._run_eval_thread()
-    assert "private" not in server.EVAL_JOB["progress"] and "记录编号" in server.EVAL_JOB["progress"]
-    assert server.EVAL_JOB["running"] is False
+    assert "最多允许 0 次" in bp_eval.EVAL_JOB["progress"]
+    patch_everywhere(monkeypatch, "_eval_sql_gen", lambda *a, **k: ("SELECT 1 AS n", ""))
+    bp_eval._run_eval(model="m")
+    assert bp_eval.EVAL_JOB["progress"] == "完成" and json.loads(evaluation.read_text())["unexecuted"] == 0
+    patch_everywhere(monkeypatch, "_run_eval", Mock(side_effect=OSError("/srv/private/eval.json busy")))
+    bp_eval._run_eval_thread()
+    assert "private" not in bp_eval.EVAL_JOB["progress"] and "记录编号" in bp_eval.EVAL_JOB["progress"]
+    assert bp_eval.EVAL_JOB["running"] is False
 
 
 # ── 构建范围核查 ──────────────────────────────────────────────────────────────
