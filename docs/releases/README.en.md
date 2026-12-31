@@ -92,6 +92,7 @@ These are on the main branch and will ship in 1.2.8. To use them now, [run from 
 
 - The Build ontology page is available in English, keeps optional inputs under More settings, and shows the result with a button to ask questions when a build finishes. Skills can carry an English summary
 - Review, Ontology library, Metadata coverage, Glossary, Data quality, Charts and Engine settings are available in English. Metadata coverage lists the relationships without a standard mapping, and the library shows how many objects and relationships each ontology has
+- View SQL has a button that copies the query
 - Question evaluation tests the real answers, takes your own questions, compares answers with several rows and keeps a history
 - The SQL workbench, Charts and SPARQL pages start with a query for the current data, Ontology chat lists each edit in words, and the catalog filters by the table prefixes that exist
 - The home page lists pending work, recent questions and the last 7 days of answers, and takes a question directly. The side menu has five groups
