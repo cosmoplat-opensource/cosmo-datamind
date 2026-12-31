@@ -679,7 +679,7 @@ chk("V20 query 写语句仍拒", r.status_code==400)
 # V21 业务助手/评测页导航存在(UI 冒烟)
 r=g("/"); chk("V21 UI 含 问数评测 页,且不再含已去掉的业务助手页(DR-108)", 'data-p="qaeval"' in r.text and 'data-p="assistant"' not in r.text)
 chk("V22 问数页面展示指标计算规则和分段返回的分析结果",
-    "metric_cards" in r.text and "narrative_delta" in _qa_stream)
+    "metric_cards" in _ui and "narrative_delta" in _qa_stream)
 
 print("=== CQ. 能力问题核验(DR-024)===")
 _cqb={"graph":"demo","cqs":["月度聚合指标表(按人×月)和业务员维度表的关系","光刻机良率与封装产能的关联"]}
