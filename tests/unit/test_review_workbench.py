@@ -6,6 +6,7 @@ import json
 import pytest
 
 import server
+import bp_ontology_edit
 import srv_graph_edits
 from tests.scenarios import bench, fixtures
 
@@ -103,5 +104,5 @@ def test_samples_work_for_graphs_whose_objects_list_tables_instead_of_one_table(
     db = make_sqlite({"p": ("id TEXT", [("a",), ("b",)]), "c": ("pid TEXT", [("a",), ("zz",)])})
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: db)
     ir = {"objects": [{"name": "c", "tables": ["c"]}, {"name": "p", "tables": ["p"]}], "relations": []}
-    got = server._relation_samples(ir, "c", "p", {"child_key": "pid", "parent_key": "id"})
+    got = bp_ontology_edit._relation_samples(ir, "c", "p", {"child_key": "pid", "parent_key": "id"})
     assert got["matched"] == ["a"] and got["unmatched"] == ["zz"]

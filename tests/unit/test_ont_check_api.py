@@ -3,6 +3,7 @@
 
 只检查、不执行;结论与 /api/chat 执行前的本体约束校验一致。"""
 import server
+import bp_ontology_check
 
 H = {"X-DataMind-Source": "demo"}
 
@@ -57,6 +58,6 @@ def test_the_strongest_status_wins_when_several_relations_share_a_key_pair():
                 "relations": [{"source_concept": "a", "target_concept": "b", "status": s,
                                "evidence": {"child_key": "k", "parent_key": "k"}} for s in statuses]}
     key = ("ta", "k", "tb", "k")
-    assert server._relation_status_index(ir("candidate", "rejected"))[key] == "candidate"
-    assert server._relation_status_index(ir("asserted", "verified"))[key] == "verified"
-    assert server._relation_status_index(ir("rejected", "asserted"))[key] == "asserted"
+    assert bp_ontology_check._relation_status_index(ir("candidate", "rejected"))[key] == "candidate"
+    assert bp_ontology_check._relation_status_index(ir("asserted", "verified"))[key] == "verified"
+    assert bp_ontology_check._relation_status_index(ir("rejected", "asserted"))[key] == "asserted"
