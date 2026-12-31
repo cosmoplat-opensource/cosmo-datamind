@@ -5,12 +5,14 @@ import pathlib
 import server
 
 
-UI = (pathlib.Path(__file__).resolve().parents[2] / "ui" / "index.html").read_text(encoding="utf-8")
+ROOT = pathlib.Path(__file__).resolve().parents[2] / "ui"
+UI = (ROOT / "index.html").read_text(encoding="utf-8")
+CLAW = (ROOT / "modules" / "claw.js").read_text(encoding="utf-8")
 
 
 def test_chat_ui_has_explicit_graph_selector_and_no_demo_hardcode():
     assert 'id="claw_graph"' in UI
-    claw_code = UI[UI.index("let CLAW_ID"):UI.index("async function sparqlRun")]
+    claw_code = CLAW
     assert "clawGraph()" in claw_code
     assert "graph:'demo'" not in claw_code
     assert "graph=demo" not in claw_code
@@ -18,7 +20,7 @@ def test_chat_ui_has_explicit_graph_selector_and_no_demo_hardcode():
 
 
 def test_chat_ui_refreshes_session_and_audit_after_mutation():
-    claw_code = UI[UI.index("let CLAW_ID"):UI.index("async function sparqlRun")]
+    claw_code = CLAW
     apply_body = claw_code[claw_code.index("async function clawApply"):claw_code.index("async function clawDel")]
     undo_body = claw_code[claw_code.index("async function clawUndo"):claw_code.index("function clawSaveWho")]
     ask_body = claw_code[claw_code.index("async function clawAsk"):claw_code.index("async function clawApply")]

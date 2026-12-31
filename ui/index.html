@@ -66,13 +66,13 @@
   <div class="grid2" style="grid-template-columns:360px minmax(0,1fr)">
    <div class="card scroll" id="tbl_list"></div>
    <div><div class="card" id="tbl_cols"><h3 data-i18n="catalog.select_table">选择数据表查看字段和数据预览</h3></div>
-      <div class="card scroll" id="tbl_prev"></div></div></div></div>
+      <div class="card scroll" id="tbl_prev" hidden></div></div></div></div>
 
  <div class="page" id="p_conn"><h2>数据连接 <span class="muted">配置数据源 · 连接原始数据库</span></h2>
   <div class="grid2" style="grid-template-columns:390px 1fr;align-items:start">
    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">连接列表 <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()">+ 新建连接</button></div>
     <div id="cn_list" style="margin-top:10px"><div class="muted">加载中…</div></div>
-    <div class="muted" style="margin-top:10px;font-size:12px">内置库随系统就绪；SQLite 文件连接实时校验可读表；外部库(MySQL/Doris/Hive/PG)登记连接信息，取数需内网连通与驱动。</div></div>
+    <div class="muted" style="margin-top:10px;font-size:12px">示例库不用连接就能使用。SQLite 文件保存后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到数据库，查询时直接在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
    <div><div class="card" id="cn_browse"><h3>选择左侧「就绪」连接以浏览其数据表</h3></div>
     <div class="card scroll" id="cn_preview" style="margin-top:12px;display:none"></div></div></div>
   <div id="cn_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px">
@@ -89,7 +89,7 @@
     <div class="row" style="margin-bottom:8px"><input id="cn_host" placeholder="主机 host" style="flex:2" oninput="cnDsn()"><input id="cn_port" placeholder="端口" aria-label="端口" style="width:88px" oninput="this.dataset.user=this.value?'1':'';cnDsn()"></div>
     <div class="row" style="margin-bottom:8px"><input id="cn_db" placeholder="数据库 / schema" style="flex:1" oninput="cnDsn()"><input id="cn_user" placeholder="用户名" style="width:130px"><input id="cn_pass" type="password" placeholder="密码(可空)" style="width:130px"></div>
     <input id="cn_dsn" placeholder="DSN 连接串(可自动生成或手填)" style="width:100%;margin-bottom:8px">
-    <div class="muted" style="font-size:12px;margin-bottom:8px">MySQL/Doris/PostgreSQL 已支持<b>实连取数</b>(需网络连通；MySQL 驱动已内置，PG 需 psycopg2)。凭据单独保存，界面不回显。</div></div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">MySQL、Doris 和 PostgreSQL 的驱动已随系统安装，Hive 需要另行准备 JDBC 驱动。账号建议使用只读权限。密码单独保存，界面不再显示。</div></div>
    <div class="row"><button onclick="cnCreate()">保存连接</button><button class="ghost" onclick="$('#cn_modal').style.display='none'">取消</button><span class="muted" id="cn_msg"></span></div>
   </div></div></div>
 
@@ -98,7 +98,7 @@
    <div class="card"><h3>图表构建</h3>
     <div class="row" style="margin-bottom:8px"><label class="muted" style="width:52px;font-size:12px">数据源</label><select id="vz_src" style="flex:1" onchange="vzSrcChange()"></select></div>
     <div class="row" style="margin-bottom:6px"><label class="muted" style="width:52px;font-size:12px">快捷</label><select id="vz_quick" onchange="vzQuick()" style="flex:1"><option value="">— 选表 / 指标自动生成 SQL —</option></select></div>
-    <textarea id="vz_sql" style="height:96px;font-family:monospace;font-size:12px">SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入万元, round(sum(gross_profit_actual)/10000,1) 毛利万元 FROM fact_sales_order GROUP BY 1 ORDER BY 1</textarea>
+    <textarea id="vz_sql" aria-label="SQL" style="height:96px;font-family:monospace;font-size:12px"></textarea>
     <div class="row" style="margin:8px 0"><button onclick="vzRun()">运行取数</button><span class="muted" id="vz_info"></span></div>
     <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;align-items:center">
      <label class="muted" style="width:52px;font-size:12px">图表</label>
@@ -400,24 +400,22 @@
    </div>
   </div></div>
 
- <div class="page" id="p_claw"><h2>本体对话 <span class="muted">对话式本体完善(问答 + 限定范围的编辑操作 + 可撤销)· 可修改本体 + 变更审计</span></h2>
-  <div class="row" style="margin-bottom:10px;align-items:center"><label for="claw_graph" style="white-space:nowrap">当前图谱</label>
-   <select id="claw_graph" style="width:360px" aria-label="本体对话当前图谱"></select>
-   <span class="muted">问答、编辑、撤销和审计仅作用于所选图谱</span></div>
-  <div class="row" style="align-items:flex-start"><div class="card" style="width:200px">
-   <button class="ghost" style="width:100%;margin-bottom:6px" onclick="clawNew()">+ 新会话</button>
+ <div class="page" id="p_claw"><h2><span data-i18n="claw.title">本体对话</span> <span class="muted" data-i18n="claw.subtitle">用对话查询和修改本体，修改可以撤销</span></h2>
+  <div class="row" style="margin-bottom:10px;align-items:center"><label for="claw_graph" style="white-space:nowrap" data-i18n="claw.graph">当前本体</label>
+   <select id="claw_graph" style="width:360px" aria-label="本体对话当前图谱"></select></div>
+  <div class="row" style="align-items:stretch"><div class="card" style="width:200px;margin-bottom:0">
+   <button class="ghost" style="width:100%;margin-bottom:6px" onclick="clawNew()" data-i18n="claw.new">新会话</button>
    <div class="scroll" id="claw_sessions" style="max-height:calc(100vh - 320px)"></div></div>
-   <div style="flex:1"><div id="claw_log" style="max-height:calc(100vh - 320px);overflow:auto"></div></div></div>
-  <div class="row claw-compose" style="margin-top:10px"><input id="claw_q" placeholder="例：本体里有哪些对象?/ 把 dim_customer 的中文名改成 客户档案" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
+   <div class="card" style="flex:1;min-width:0;margin-bottom:0"><div id="claw_log" style="min-height:160px;max-height:calc(100vh - 320px);overflow:auto"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
+  <div class="row claw-compose" style="margin-top:10px"><input id="claw_q" placeholder="例如：本体里有哪些对象" data-i18n-placeholder="claw.input" aria-label="消息" data-i18n-aria-label="claw.message" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
    <input type="file" id="claw_file" multiple hidden onchange="clawFileLabel()">
    <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()">选择附件</button>
-   <button onclick="clawAsk()" id="claw_btn">发送</button><button class="ghost" onclick="clawUndo()">撤销上次编辑</button><button class="ghost" onclick="clawDel()">清空会话</button></div>
-  <div class="muted" style="margin-top:6px" id="claw_edits"></div>
-  <div class="card" style="margin-top:10px"><div class="row" style="align-items:center;margin-bottom:8px">
-    <h3 style="margin:0;flex:1">变更审计</h3>
-    <input id="claw_who" placeholder="署名(必填，记入审计)" style="width:170px" onchange="clawSaveWho()">
-    <button class="ghost" onclick="clawAudit()">刷新审计</button></div>
-   <div id="claw_audit" class="muted">点「刷新审计」查看谁改了什么</div></div></div>
+   <button onclick="clawAsk()" id="claw_btn" data-i18n="claw.send">发送</button><button class="ghost" onclick="clawUndo()" data-i18n="claw.undo">撤销上次编辑</button><button class="ghost" onclick="clawDel()" data-i18n="claw.delete">删除会话</button></div>
+  <div class="card" style="margin-top:14px"><div class="row" style="align-items:center;margin-bottom:8px">
+    <h3 style="margin:0;flex:1" data-i18n="claw.audit.title">变更记录</h3>
+    <label class="muted" for="claw_who" data-i18n="claw.who">修改人</label><input id="claw_who" placeholder="必填，记入变更记录" data-i18n-placeholder="claw.who_hint" style="width:190px" onchange="clawSaveWho()">
+    <button class="ghost" onclick="clawAudit()" data-i18n="claw.audit.refresh">刷新</button></div>
+   <div id="claw_audit" class="muted"></div></div></div>
 
  <div class="page" id="p_library"><h2>本体库 <span class="muted">按领域浏览资产、固定版本和来源</span></h2>
   <div id="ra_host"></div><div id="lib_legacy"><h3>原数据本体管理</h3>
@@ -431,9 +429,8 @@
 
  <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
   <div class="card"><div class="row" style="margin-bottom:8px;align-items:center"><span class="muted" style="font-size:12px">数据源</span>
-    <select id="sd_src" style="width:240px"><option value="demo">主库(含 up.* 上传表)</option></select></div>
-   <textarea id="sd_q" style="height:120px;font-family:monospace">SELECT substr(order_date,1,7) 月, round(sum(amount)/10000,1) 收入万元, round(sum(gross_profit_actual)/10000,1) 毛利万元
-FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
+    <select id="sd_src" style="width:240px" onchange="starterFill('sd_q',this.value)"><option value="demo">主库(含 up.* 上传表)</option></select></div>
+   <textarea id="sd_q" aria-label="SQL" style="height:120px;font-family:monospace"></textarea>
    <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
    <div class="scroll" id="sd_out" style="margin-top:10px;max-height:52vh"></div></div></div>
 
@@ -448,7 +445,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
  </div>
 
  <div class="page" id="p_sparql"><h2>SPARQL 查询 <span class="muted">对本体 OWL 图谱做语义查询(经典引擎 rdflib)</span></h2>
-  <div class="card"><textarea id="sq_q" aria-label="SPARQL 查询" style="height:120px;font-family:monospace">SELECT ?cls ?label WHERE { ?cls a <http://www.w3.org/2002/07/owl#Class>. OPTIONAL{?cls <http://www.w3.org/2000/01/rdf-schema#label> ?label} } LIMIT 20</textarea>
+  <div class="card"><div class="row" style="margin-bottom:8px"><label for="sq_example" class="muted" data-i18n="sparql.examples">示例</label><select id="sq_example" onchange="starterSparql(this.value)" style="width:260px"><option value="classes" data-i18n="sparql.example.classes">全部对象</option><option value="relations" data-i18n="sparql.example.relations">对象之间的关系</option><option value="attributes" data-i18n="sparql.example.attributes">对象的属性</option><option value="counts" data-i18n="sparql.example.counts">各对象的属性数</option></select></div><textarea id="sq_q" aria-label="SPARQL 查询" style="height:120px;font-family:monospace">SELECT ?cls ?label WHERE { ?cls a <http://www.w3.org/2002/07/owl#Class>. OPTIONAL{?cls <http://www.w3.org/2000/01/rdf-schema#label> ?label} } LIMIT 20</textarea>
    <div class="row" style="margin-top:8px"><button onclick="sparqlRun()">执行</button><span class="muted" id="sq_info"></span></div>
    <div class="scroll" id="sq_out" style="margin-top:10px"></div></div></div>
 <div class="page" id="p_robotics-view"><div id="rv_host"></div></div>
@@ -467,7 +464,8 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/robotics-build.js?v=4"></script>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
-<script src="/assets/modules/catalog.js?v=3"></script>
+<script src="/assets/modules/catalog.js?v=4"></script>
+<script src="/assets/modules/claw.js?v=1"></script><script src="/assets/modules/query-starters.js?v=1"></script>
 <script src="/assets/modules/database-scope.js?v=6"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
@@ -491,7 +489,7 @@ FROM fact_sales_order GROUP BY 1 ORDER BY 1 DESC LIMIT 12</textarea>
 <script src="/assets/modules/agent-studio.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=4"></script>
 <script src="/assets/modules/action-log.js?v=2"></script>
-<script src="/assets/modules/metrics.js?v=6"></script>
+<script src="/assets/modules/metrics.js?v=7"></script>
 <script src="/assets/modules/home.js?v=1"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
@@ -551,7 +549,7 @@ const loaded={};
 async function load(p){if(loaded[p])return;loaded[p]=1;
  if(p==='home')home();if(p==='catalog')catalog();if(p==='graph')graphs();if(p==='chat')chatInit();
  if(p==='metrics')metrics();if(p==='library')library();
- if(p==='claw'){await clawGraphs();clawSessions();clawEdits();clawAudit();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
+ if(p==='claw'){await clawGraphs();clawSessions();clawFileLabel();clawAudit();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
  if(p==='build')bcInit();if(p==='conn')cnInit();if(p==='viz')vzInit();if(p==='review')reviewInit();if(p==='actioncenter')acCenter();if(p==='enginecfg')egLoad();
  if(p==='qaeval')qeLoad();if(p==='qahealth')qhLoad();if(p==='sqldev')sdInit();if(p==='agentstudio')asInit();
  if(p==='glossary')glossaryLoad();
@@ -584,7 +582,7 @@ async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=b
  }catch(e){(window.toast||alert)('升级失败:'+e);}finally{btn.disabled=false;btn.textContent=t0;}}
 // SQL 工作台(C7：可选外部库实连数据源)
 async function sdInit(){try{const d=await J('/api/build/sources');const ss=(d.sources||[]).filter(s=>s.kind!=='api');
- $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;}catch(_){}}
+ $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;starterFill('sd_q',$('#sd_src').value);}catch(_){}}
 async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#sd_info').textContent='执行中…';
  const src=($('#sd_src')&&$('#sd_src').value)||'demo',srcName=($('#sd_src')?.selectedOptions[0]?.textContent||src).trim();   // 结果注明出自哪个库:切换数据源后旧结果不会被误认成新库的
  const d=await J('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,src})});
@@ -1957,7 +1955,7 @@ async function vzInit(){
  const d=await J('/api/build/sources').catch(()=>({sources:[]}));
  const ready=(d.sources||[]).filter(s=>(s.ready&&s.kind==='sqlite')||(!s.builtin&&s.kind!=='sqlite'&&s.kind!=='api'));   // 外部实连库与 SQL 工作台一致可选
  $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
- await vzQuickOpts();vzBoardsLoad();if(VZ_BOARD.length)vzGridRender();}
+ await vzQuickOpts();starterFill('vz_sql',$('#vz_src').value);vzBoardsLoad();if(VZ_BOARD.length)vzGridRender();}
 async function vzQuickOpts(){
  const seq=++VZ_OPTIONS_SEQ,items={},src=$('#vz_src').value||'demo';
  ++VZ_PICK_SEQ;VZ_QUICK={};$('#vz_quick').innerHTML='';
@@ -1970,7 +1968,7 @@ async function vzQuickOpts(){
   opts+='<optgroup label="表(预览取数)">'+(t.tables||[]).map((tb,i)=>`<option value="t${i}">${esc(tb.name)} (${tb.rows}行)</option>`).join('')+'</optgroup>';}catch(_){}
  if(seq!==VZ_OPTIONS_SEQ)return;
  VZ_QUICK=items;$('#vz_quick').innerHTML=opts;}
-function vzSrcChange(){VZ_DATA=null;++VZ_REQUEST;$('#vz_prev').innerHTML='<div class="muted" style="padding:20px">数据源已切换，请重新取数</div>';$('#vz_info').textContent='';$('#vz_sql').value='';$('#vz_x').innerHTML='';$('#vz_y').innerHTML='';vzQuickOpts();}
+function vzSrcChange(){VZ_DATA=null;++VZ_REQUEST;$('#vz_prev').innerHTML='<div class="muted" style="padding:20px">数据源已切换，请重新取数</div>';$('#vz_info').textContent='';$('#vz_sql').value='';$('#vz_x').innerHTML='';$('#vz_y').innerHTML='';vzQuickOpts();starterFill('vz_sql',$('#vz_src').value);}
 async function vzQuick(){const seq=++VZ_PICK_SEQ,it=VZ_QUICK[$('#vz_quick').value];if(!it)return;
  if(it.type==='metric'){const m=it.m,src=$('#vz_src').value;
   $('#vz_sql').value='';
@@ -2047,74 +2045,6 @@ async function vzSaveBoard(){if(!VZ_BOARD.length){toast('看板为空，先添�
  const id=$('#vz_board_sel').value||undefined;
  const d=await J('/api/viz/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name,charts:VZ_BOARD})}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error);return}toast('看板已保存');await vzBoardsLoad();$('#vz_board_sel').value=d.id;}
-let CLAW_ID=null;
-function clawGraph(){return ($('#claw_graph')&&$('#claw_graph').value)||'demo';}
-async function clawGraphs(pref){const gs=await JL('/api/graphs')||[];const sel=$('#claw_graph');
- sel.innerHTML=graphOptions(gs,g=>`${g.name} (${g.nodes}节点/${g.edges}关系)`);
- let saved='';try{saved=localStorage.getItem('claw_graph')||''}catch(_){}
- const want=[pref,saved,'demo',gs[0]&&gs[0].id].find(k=>k&&gs.some(g=>g.id===k));
- if(want)sel.value=want;
- sel.onchange=clawSwitchGraph;}
-async function clawSwitchGraph(){const key=clawGraph();try{localStorage.setItem('claw_graph',key)}catch(_){}
- CLAW_ID=null;$('#claw_log').innerHTML='<div class="muted" style="padding:8px">已切换图谱，请新建或选择该图谱下的会话。</div>';
- await clawSessions();await clawEdits();await clawAudit();}
-async function clawSessions(){const ss=await J('/api/ont/chats?graph='+encodeURIComponent(clawGraph()));if(!Array.isArray(ss)){$('#claw_sessions').innerHTML=`<div class="tag warn" style="margin:8px 0">加载失败:${esc((ss&&ss.error)||'返回内容不正确')}，请刷新重试</div>`;return;}
- $('#claw_sessions').innerHTML=ss.map(x=>`<button type="button" class="step" onclick="clawOpen(${jsAttr(x.id)})">${esc(x.title||'(空)')} <span class="muted">${esc(x.n)}</span></button>`).join('')||'<div class=muted>无会话</div>';}
-async function clawOpen(id){CLAW_ID=id;const d=await J('/api/ont/chats/'+id);
- if((d.graph||'demo')!==clawGraph()){CLAW_ID=null;toast('该会话属于另一图谱，请重新选择');return;}
- $('#claw_log').innerHTML=(d.messages||[]).map(m=>`<div class="${m.role==='user'?'msg-user':'msg-ai'}">${esc(m.text||'').replace(/EDIT_OP:\{[\s\S]*\}/,'').replace(/\n/g,'<br>')}</div>`).join('');}
-async function clawNew(){const c=await J('/api/ont/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:clawGraph()})});if(c.error||!c.id){toast('新建会话失败:'+(c.error||'未返回会话')+',请重试',false);return;}CLAW_ID=c.id;$('#claw_log').innerHTML='';clawSessions();}   // 成功后才清空当前记录
-function clawFileLabel(){const n=($('#claw_file').files||[]).length;$('#claw_file_btn').textContent=n?`已选 ${n} 个附件`:'选择附件';}
-function clawReadAttachment(file){
- return new Promise((resolve,reject)=>{
-  const reader=new FileReader();
-  reader.onload=()=>resolve({name:file.name,b64:reader.result.split(',')[1]});
-  reader.onerror=()=>reject(reader.error);
-  reader.readAsDataURL(file);
- });}
-async function clawAsk(){const q=$('#claw_q').value.trim();if(!q)return;$('#claw_q').value='';$('#claw_btn').disabled=true;
- const log=$('#claw_log');log.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(q)}</div>`);
- const hold=document.createElement('div');hold.className='msg-ai';hold.textContent='正在处理…';log.appendChild(hold);log.scrollTop=1e9;
- try{if(!CLAW_ID){const c=await J('/api/ont/chats/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:clawGraph()})});CLAW_ID=c.id;}
-  const atts=[];
-  for(const file of $('#claw_file').files)atts.push(await clawReadAttachment(file));
-  $('#claw_file').value='';clawFileLabel();
-  const resp=await appFetch('/api/ont/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:CLAW_ID,message:q,graph:clawGraph(),attachments:atts})});
-  const rd=resp.body.getReader();const dec=new TextDecoder();let buf='',d=null;
-  while(true){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-   let i;while((i=buf.indexOf('\n\n'))>=0){const line=buf.slice(0,i).replace(/^data: /,'');buf=buf.slice(i+2);
-    try{const ev=JSON.parse(line);
-     if(ev.type==='status'){hold.innerHTML='<span class="muted">'+esc(ev.text)+'</span>';log.scrollTop=1e9;}
-     if(ev.type==='done'){d=ev;}}catch(_){}}}
-  if(!d)throw '流中断';
-  let h=esc(d.reply||d.error||'').replace(/EDIT_OP:\{[\s\S]*\}/,'').replace(/\n/g,'<br>');
-  if(d.suggested_op)h+=`<div class="step" style="margin-top:8px"><b>建议编辑</b>: <code>${esc(JSON.stringify(d.suggested_op).slice(0,120))}</code>
-   <button class="ghost" onclick="clawApply(${jsAttr(JSON.stringify(d.suggested_op))})">确认执行</button></div>`;
-  h+=agentQueries(d.queries);
-  hold.innerHTML=h;clawEdits();clawSessions();
- }catch(e){hold.textContent='失败:'+e}
- $('#claw_btn').disabled=false;log.scrollTop=1e9;}
-async function clawApply(opStr){const op=JSON.parse(opStr);
- const d=await J('/api/ont/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:clawGraph(),op,source:'chat',reviewer:($('#claw_who')&&$('#claw_who').value||'').trim()})});
- toast(d.error||'已执行，可撤销');clawEdits();clawAudit();}
-async function clawDel(){if(!CLAW_ID)return;const d=await J('/api/ont/chats/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:CLAW_ID})});if(d.error){toast('清空会话失败:'+d.error+',请重试',false);return;}CLAW_ID=null;document.querySelector('#claw_log').innerHTML='';clawSessions();}   // 删除成功才清空并刷新会话列表
-async function clawUndo(){const d=await J('/api/ont/undo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:clawGraph()})});
- toast(d.error||'已撤销');clawEdits();clawAudit();}
-async function clawEdits(){try{const e=await J('/api/ont/edits?graph='+encodeURIComponent(clawGraph()));$('#claw_edits').textContent=`编辑历史: ${(e.ops||[]).length} 条(最近: ${JSON.stringify((e.ops||[]).slice(-1)[0]||{}).slice(0,110)})`;}catch(_){}}
-function clawSaveWho(){try{localStorage.setItem('claw_who',$('#claw_who').value||'')}catch(_){}}
-async function clawAudit(){const d=await J('/api/ont/audit/'+encodeURIComponent(clawGraph()));
- if(d.error){$('#claw_audit').textContent=d.error;return}
- const pers=Object.entries(d.by_person||{}).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')||'无';
- const srcs=Object.entries(d.by_source||{}).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')||'无';
- let h=`<div class="row" style="gap:14px;flex-wrap:wrap"><span>变更 <b>${d.total}</b></span>
-   <span>未署名 <b style="color:${d.unsigned?'#d97706':'inherit'}">${d.unsigned}</b></span>
-   <span>无理由 <b>${d.no_reason}</b></span><span>按人:${pers}</span><span>来源:${srcs}</span></div>`;
- if((d.risky||[]).length){h+='<div style="margin-top:8px"><b style="color:#b91c1c">需复核 '+d.risky.length+' 项</b>'+
-   d.risky.map(r=>`<div class="step">[${esc(r.level)}] ${esc(r.op)} ${esc(r.target||'')} · ${esc(r.by)} —— ${esc(r.why)}</div>`).join('')+'</div>';}
- if((d.recent||[]).length){h+='<div class="scroll"><table style="margin-top:8px"><tr><th>操作</th><th>目标</th><th>署名</th><th>来源</th><th>时间</th><th>依据</th></tr>'+
-   d.recent.map(r=>`<tr><td>${esc(r.op)}</td><td>${esc(r.target||'')}</td><td>${esc(r.by)}</td><td>${esc(r.source)}</td><td class="muted">${esc(r.ts||'')}</td><td class="muted">${esc(r.reason||'')}</td></tr>`).join('')+'</table></div>';}
- h+=`<div class="muted" style="margin-top:6px;font-size:12px">${esc(d.note||'')}</div>`;
- $('#claw_audit').innerHTML=h;}
 async function library(){const d=await J('/api/ont/forged');
  if(d.error){$('#lib_list').innerHTML=`<div role="alert" style="color:#b91c1c">本体库读取失败:${esc(d.error)}</div>`;return;}
  const rows=(d.ontologies||d.list||[]);
@@ -2187,7 +2117,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.claw)clawRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>

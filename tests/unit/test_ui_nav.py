@@ -106,9 +106,8 @@ class TestCatalogAndResponsiveBehavior:
         media = re.search(r"@media \(max-width:820px\)\{(.*?)\n\}", RESPONSIVE, re.S)
         css = media.group(1) if media else ""
         assert "#eg_keys,#claw_audit{overflow-x:auto}" in css
-        assert "#claw_edits{overflow-wrap:anywhere}" in css
         assert ".g-toolbar-group" in css and "flex-wrap:wrap" in css
-        assert "<div class=\"scroll\"><table" in UI[UI.index("async function clawAudit"):]
+        assert "<div class=\"scroll\"><table" in (UI_DIR / "modules" / "claw.js").read_text(encoding="utf-8")
 
     def test_frontend_domains_are_external_modules(self):
         assert len(UI.splitlines()) < INDEX_HTML_MAX_LINES

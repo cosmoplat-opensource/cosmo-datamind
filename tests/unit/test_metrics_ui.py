@@ -22,7 +22,7 @@ def test_status_vocabulary_covers_all_states_and_labels_are_chinese():
     m = re.search(r"const MST=\{(.+?)\};", METRICS, re.S)
     assert m, "指标状态词表缺失"
     for key, label in (("certified", "业务已确认"), ("verified", "已核验"), ("candidate", "待核验"),
-                       ("deprecated", "已停用"), ("heuristic", "旧规则(启发式)")):
+                       ("deprecated", "已停用"), ("heuristic", "没有计算规则")):
         assert key in m.group(1) and f"'metric.status.{key}': '{label}'" in I18N
 
 

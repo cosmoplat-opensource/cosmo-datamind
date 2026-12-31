@@ -195,3 +195,5 @@ a{color:var(--acc)}
 .sk-card.sel{border-color:var(--acc);background:#F7F9FF}
 .sk-card .nm{font-size:14px;font-weight:600;color:var(--txt)} .sk-card .badge{font-size:12px;background:#EEF2FF;color:var(--acc);border-radius:4px;padding:1px 6px;margin-left:6px}
 .sk-card .ds{font-size:12px;color:var(--sub);margin-top:4px}
+.cat-tag{background:transparent;color:var(--sub);padding:6px 10px;font-size:13px} .cat-tag[aria-pressed=true]{background:#EEF2FF;color:var(--acc);font-weight:600} .cat-tag .muted{font-size:12px}
+#vz_x:empty,#vz_y:empty{display:none}

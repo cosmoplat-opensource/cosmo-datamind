@@ -61,7 +61,6 @@
  .dq-modal-box,.dq-modal-box.sm{width:96vw} .ds-grid{grid-template-columns:1fr}
  .dq-report{padding:20px 16px}
  #eg_keys,#claw_audit{overflow-x:auto}
- #claw_edits{overflow-wrap:anywhere}
  .g-toolbar-group{max-width:100%;white-space:normal!important;flex-wrap:wrap}
  #p_build .bc-grid{grid-template-columns:minmax(0,1fr)}
  #p_build .bc-main{height:auto;min-height:520px;max-height:none!important}
