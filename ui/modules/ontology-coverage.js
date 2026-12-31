@@ -19,7 +19,7 @@ async function ontQualityRender(){
  $('#oq_bfo').innerHTML=bar(o.byBFO);$('#oq_mat').innerHTML=bar(o.byMaturity);
  if(r.semanticReviewed>0){const el=document.createElement('div');el.id='oq_sem';el.className='muted';el.style.cssText='margin-top:6px;font-size:12px';el.textContent=tx('cover.semantic',{n:r.semanticReviewed,d:r.semanticDisputed||0});kpis.after(el);}
  $('#oq_gaps').innerHTML=(d.gaps&&d.gaps.length)?d.gaps.map(g=>`<div class="step">${esc(g)}</div>`).join(''):(o.total?'<div class="muted">'+tx('cover.all_defined')+'</div>':'<div class="muted">'+tx('cover.no_objects')+'</div>');
- $('#oq_rel_gaps').innerHTML=(d.relation_gaps||[]).map(g=>`<div class="step">${esc(g.source)} → ${esc(g.target)} <span class="muted">${esc(g.verb||'')}</span></div>`).join('')||`<div class="muted">${r.total?tx('cover.rel_all'):tx('cover.rel_none')}</div>`;}
+ $('#oq_rel_gaps').innerHTML=(d.relation_gaps||[]).map(g=>`<div class="step">${esc(g.source)} → ${esc(g.target)} ${g.verb?`<span class="muted">· ${esc(g.verb)}</span>`:''}</div>`).join('')||`<div class="muted">${r.total?tx('cover.rel_all'):tx('cover.rel_none')}</div>`;}
 async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=btn.textContent;btn.disabled=true;btn.textContent=tx('cover.filling');
  const P=(p)=>appFetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:k})}).then(x=>x.json());
  try{const a=await P('/api/ont/enrich');btn.textContent=tx('cover.mapping');const b=await P('/api/ont/reground');
