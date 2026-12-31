@@ -4,7 +4,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/g6.min.js"></script>
-<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=3"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"></head><body>
+<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=3"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"><link rel="stylesheet" href="/assets/styles/layout.css?v=1"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">本体建模与问数工作台</small></div>
  <div class="tools">
@@ -61,7 +61,7 @@
     <div class="card"><h3 data-i18n="home.week">最近 7 天问数</h3><div id="home_week"></div></div></div></div></div>
 
  <div class="page" id="p_catalog"><h2 data-i18n="catalog.title">数据目录</h2>
-  <div class="row" style="margin-bottom:10px"><input id="cat_q" data-i18n-placeholder="catalog.search" placeholder="搜索表名 / 中文注释…" style="width:300px" oninput="catRender()">
+  <div class="row mb-10"><input id="cat_q" data-i18n-placeholder="catalog.search" placeholder="搜索表名 / 中文注释…" oninput="catRender()">
    <span id="cat_tags"></span></div>
   <div class="grid2" style="grid-template-columns:360px minmax(0,1fr)">
    <div class="card scroll" id="tbl_list"></div>
@@ -70,26 +70,26 @@
 
  <div class="page" id="p_conn"><h2>数据连接 <span class="muted">配置数据源 · 连接原始数据库</span></h2>
   <div class="grid2" style="grid-template-columns:390px 1fr;align-items:start">
-   <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">连接列表 <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()">+ 新建连接</button></div>
-    <div id="cn_list" style="margin-top:10px"><div class="muted">加载中…</div></div>
-    <div class="muted" style="margin-top:10px;font-size:12px">示例库不用连接就能使用。SQLite 文件保存后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到数据库，查询时直接在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
+   <div class="card"><div class="row spread items-center"><h3 class="m-0">连接列表 <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()">+ 新建连接</button></div>
+    <div id="cn_list" class="mt-10"><div class="muted">加载中…</div></div>
+    <div class="muted mt-10 fs-12">示例库不用连接就能使用。SQLite 文件保存后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到数据库，查询时直接在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
    <div><div class="card" id="cn_browse"><h3>选择左侧「就绪」连接以浏览其数据表</h3></div>
-    <div class="card scroll" id="cn_preview" style="margin-top:12px;display:none"></div></div></div>
+    <div class="card scroll mt-12" id="cn_preview" style="display:none"></div></div></div>
   <div id="cn_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px">
-   <h3 style="margin-top:0">新建数据连接</h3>
-   <div class="row" style="margin-bottom:8px"><select id="cn_kind" onchange="cnKind()" style="width:150px">
+   <h3 class="mt-0">新建数据连接</h3>
+   <div class="row mb-8"><select id="cn_kind" onchange="cnKind()">
     <option value="sqlite">SQLite 文件</option><option value="mysql">MySQL</option><option value="doris">Apache Doris</option><option value="hive">Hive</option><option value="postgresql">PostgreSQL</option><option value="api">API 接口</option><option value="external">其它(自定义 DSN)</option></select>
-    <input id="cn_name" placeholder="连接名称" style="flex:1"></div>
-   <div id="cn_sqlite_f"><input id="cn_path" placeholder="SQLite 文件绝对路径，如 /data/sales.db" style="width:100%;margin-bottom:8px"></div>
+    <input id="cn_name" placeholder="连接名称" class="grow"></div>
+   <div id="cn_sqlite_f"><input id="cn_path" placeholder="SQLite 文件绝对路径，如 /data/sales.db" class="w-full mb-8"></div>
    <div id="cn_api_f" style="display:none">
-    <input id="cn_url" placeholder="API 地址(http(s)://…,返回 JSON)" style="width:100%;margin-bottom:8px">
-    <input id="cn_jpath" placeholder="json_path：对象数组所在路径，如 data.items(可空=根)" style="width:100%;margin-bottom:8px">
-    <div class="muted" style="font-size:12px;margin-bottom:8px">登记后点「取数」把返回的对象数组导入为 <code>up.api_*</code> 表(≤2MB/5000 行)—— 深度问数 / SQL 工作台 / 可视化即刻可用。</div></div>
+    <input id="cn_url" placeholder="API 地址(http(s)://…,返回 JSON)" class="w-full mb-8">
+    <input id="cn_jpath" placeholder="json_path：对象数组所在路径，如 data.items(可空=根)" class="w-full mb-8">
+    <div class="muted fs-12 mb-8">登记后点「取数」把返回的对象数组导入为 <code>up.api_*</code> 表(≤2MB/5000 行)—— 深度问数 / SQL 工作台 / 可视化即刻可用。</div></div>
    <div id="cn_ext_f" style="display:none">
-    <div class="row" style="margin-bottom:8px"><input id="cn_host" placeholder="主机 host" style="flex:2" oninput="cnDsn()"><input id="cn_port" placeholder="端口" aria-label="端口" style="width:88px" oninput="this.dataset.user=this.value?'1':'';cnDsn()"></div>
-    <div class="row" style="margin-bottom:8px"><input id="cn_db" placeholder="数据库 / schema" style="flex:1" oninput="cnDsn()"><input id="cn_user" placeholder="用户名" style="width:130px"><input id="cn_pass" type="password" placeholder="密码(可空)" style="width:130px"></div>
-    <input id="cn_dsn" placeholder="DSN 连接串(可自动生成或手填)" style="width:100%;margin-bottom:8px">
-    <div class="muted" style="font-size:12px;margin-bottom:8px">MySQL、Doris 和 PostgreSQL 的驱动已随系统安装，Hive 需要另行准备 JDBC 驱动。账号建议使用只读权限。密码单独保存，界面不再显示。</div></div>
+    <div class="row mb-8"><input id="cn_host" placeholder="主机 host" class="grow-2" oninput="cnDsn()"><input id="cn_port" placeholder="端口" aria-label="端口" oninput="this.dataset.user=this.value?'1':'';cnDsn()"></div>
+    <div class="row mb-8"><input id="cn_db" placeholder="数据库 / schema" class="grow" oninput="cnDsn()"><input id="cn_user" placeholder="用户名"><input id="cn_pass" type="password" placeholder="密码(可空)"></div>
+    <input id="cn_dsn" placeholder="DSN 连接串(可自动生成或手填)" class="w-full mb-8">
+    <div class="muted fs-12 mb-8">MySQL、Doris 和 PostgreSQL 的驱动已随系统安装，Hive 需要另行准备 JDBC 驱动。账号建议使用只读权限。密码单独保存，界面不再显示。</div></div>
    <div class="row"><button onclick="cnCreate()">保存连接</button><button class="ghost" onclick="$('#cn_modal').style.display='none'">取消</button><span class="muted" id="cn_msg"></span></div>
   </div></div></div>
 
@@ -117,18 +117,18 @@
        约束的是「标签被从中间拆开」这一形态——JSON-LD / RDF/XML / 补定义/反例 都含
        连字符或斜杠，是浏览器的合法断行点，一旦容器压缩就会拆成「JSON-」「LD」两行。
        当前视口(1180~1600px)下未观察到该现象，此处是预防性约束，不改变正常布局。 -->
-  <div class="row" style="margin-bottom:10px;flex-wrap:wrap"><select id="g_sel" aria-label="图谱" data-i18n-aria-label="graph.select" style="width:340px"></select>
-   <label><span data-i18n="graph.layer">关系</span><select id="g_layer" onchange="drawGraph($('#g_sel').value)" style="width:120px"><option value="business" data-i18n="graph.layer.business">业务逻辑</option><option value="annotation" data-i18n="graph.layer.annotation">治理标注</option><option value="lineage" data-i18n="graph.layer.lineage">加工血缘</option><option value="constraint" data-i18n="graph.layer.constraint">规则约束</option></select></label>
-   <span class="muted" id="g_info"></span><span style="flex:1"></span>
+  <div class="row mb-10 flex-wrap"><select id="g_sel" aria-label="图谱" data-i18n-aria-label="graph.select"></select>
+   <label><span data-i18n="graph.layer">关系</span><select id="g_layer" onchange="drawGraph($('#g_sel').value)"><option value="business" data-i18n="graph.layer.business">业务逻辑</option><option value="annotation" data-i18n="graph.layer.annotation">治理标注</option><option value="lineage" data-i18n="graph.layer.lineage">加工血缘</option><option value="constraint" data-i18n="graph.layer.constraint">规则约束</option></select></label>
+   <span class="muted" id="g_info"></span><span class="grow"></span>
    <span id="g_legend"></span>
    <button id="g_ask" onclick="dqStartFromOntology($('#g_sel').value)" title="以当前本体为语义与数据边界新建深度问数" data-i18n-title="graph.ask_hint" data-i18n="graph.ask">基于此本体问数</button>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><span data-i18n="graph.export">导出:</span><button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核" data-i18n-title="graph.enrich_hint" data-i18n="graph.enrich">补定义/反例</button></span>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><span data-i18n="graph.view">视图</span><button class="ghost" onclick="gReadable()" data-i18n="graph.readable">可读</button><button class="ghost" onclick="gFitAll()" data-i18n="graph.fit_all">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱" data-i18n-aria-label="graph.zoom_in">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱" data-i18n-aria-label="graph.zoom_out">－</button></span>
-   <span class="g-toolbar-group" style="display:inline-flex;align-items:center;gap:8px;white-space:nowrap"><span data-i18n="graph.layout">布局</span><select id="g_layout" aria-label="布局" data-i18n-aria-label="graph.layout" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)" style="width:120px"><option value="dagre" data-i18n="graph.layout.dagre">分层</option><option value="force" data-i18n="graph.layout.force">力导向</option><option value="circular" data-i18n="graph.layout.circular">环形</option><option value="radial" data-i18n="graph.layout.radial">辐射</option></select></span></div>
+   <span class="g-toolbar-group d-inline-flex items-center gap-8 nowrap"><span data-i18n="graph.export">导出:</span><button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核" data-i18n-title="graph.enrich_hint" data-i18n="graph.enrich">补定义/反例</button></span>
+   <span class="g-toolbar-group d-inline-flex items-center gap-6 nowrap"><span data-i18n="graph.view">视图</span><button class="ghost" onclick="gReadable()" data-i18n="graph.readable">可读</button><button class="ghost" onclick="gFitAll()" data-i18n="graph.fit_all">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱" data-i18n-aria-label="graph.zoom_in">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱" data-i18n-aria-label="graph.zoom_out">－</button></span>
+   <span class="g-toolbar-group d-inline-flex items-center gap-8 nowrap"><span data-i18n="graph.layout">布局</span><select id="g_layout" aria-label="布局" data-i18n-aria-label="graph.layout" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)"><option value="dagre" data-i18n="graph.layout.dagre">分层</option><option value="force" data-i18n="graph.layout.force">力导向</option><option value="circular" data-i18n="graph.layout.circular">环形</option><option value="radial" data-i18n="graph.layout.radial">辐射</option></select></span></div>
   <div id="g_evidence" hidden></div>
-  <div id="g_hlbar" style="display:none;margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px"></div>
+  <div id="g_hlbar" style="display:none"></div>
   <div style="position:relative"><div class="card" style="padding:6px"><div id="g_canvas"></div></div>
-   <div class="card" id="g_detail" style="position:absolute;top:12px;right:12px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;display:none;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)"></div>
+   <div class="card" id="g_detail" style="display:none"></div>
   </div>
   <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px" data-i18n="graph.tip">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
 
@@ -168,67 +168,67 @@
     <div id="qe_coverage" hidden aria-live="polite"></div><div id="qe_set"></div></div></div>
   <div class="card" id="qe_p_history" role="tabpanel" aria-labelledby="qe_t_history" hidden><div id="qe_history"></div></div></div>
  <div class="page" id="p_qahealth"><h2><span data-i18n="nav.qahealth">问数质量</span> <span class="muted" data-i18n="qa.health.subtitle">近期提问的回答情况、没答成的原因和本体里没有的说法；不保存问题原文</span></h2>
-  <div class="card"><div class="row" style="align-items:center;gap:10px"><label for="qh_days" data-i18n="qa.health.days">统计范围</label>
-    <select id="qh_days" onchange="qhLoad()" style="width:130px"><option value="7" data-i18n="qa.health.d7">最近 7 天</option><option value="14" selected data-i18n="qa.health.d14">最近 14 天</option><option value="30" data-i18n="qa.health.d30">最近 30 天</option><option value="90" data-i18n="qa.health.d90">最近 90 天</option></select>
+  <div class="card"><div class="row items-center gap-10"><label for="qh_days" data-i18n="qa.health.days">统计范围</label>
+    <select id="qh_days" onchange="qhLoad()"><option value="7" data-i18n="qa.health.d7">最近 7 天</option><option value="14" selected data-i18n="qa.health.d14">最近 14 天</option><option value="30" data-i18n="qa.health.d30">最近 30 天</option><option value="90" data-i18n="qa.health.d90">最近 90 天</option></select>
     <button type="button" class="ghost" onclick="qhLoad()" data-i18n="qa.health.refresh">刷新</button><span class="muted" role="status" id="qh_note"></span></div></div>
-  <div class="kpis" id="qh_kpis" style="margin-top:12px"></div><div class="card" id="qh_chart" style="height:260px" hidden></div>
-  <div class="card scroll" id="qh_reasons" style="margin-top:12px"></div><div class="card scroll" id="qh_terms" style="margin-top:12px"></div></div>
+  <div class="kpis mt-12" id="qh_kpis"></div><div class="card" id="qh_chart" hidden></div>
+  <div class="card scroll mt-12" id="qh_reasons"></div><div class="card scroll mt-12" id="qh_terms"></div></div>
  <div class="page" id="p_agentstudio"><h2><span data-i18n="nav.agentstudio">智能体工坊</span> <span class="muted" data-i18n="studio.subtitle">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
   <div class="as-layout"><div class="card scroll" id="as_list"><div class="muted" data-i18n="common.loading">加载中…</div></div>
-   <div><div class="card" id="as_form"></div><div class="card" id="as_harness" style="margin-top:12px"></div>
-    <div class="card" id="as_try" style="margin-top:12px"><h4 data-i18n="studio.search_title">检索知识库</h4><div class="row" style="gap:8px"><input id="as_q" aria-label="检索内容" data-i18n-aria-label="studio.search_label" placeholder="输入要找的内容" data-i18n-placeholder="studio.search_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()" data-i18n="studio.search_btn">检索</button></div><div id="as_hits"></div>
-     <h4 data-i18n="studio.try_title">试聊</h4><div class="row" style="gap:8px"><input id="as_run_q" aria-label="试聊问题" data-i18n-aria-label="studio.try_label" placeholder="问一个业务问题，看智能体如何调用工具" data-i18n-placeholder="studio.try_placeholder" style="flex:1" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()" data-i18n="qa.send">发送</button></div>
+   <div><div class="card" id="as_form"></div><div class="card mt-12" id="as_harness"></div>
+    <div class="card mt-12" id="as_try"><h4 data-i18n="studio.search_title">检索知识库</h4><div class="row gap-8"><input id="as_q" aria-label="检索内容" data-i18n-aria-label="studio.search_label" placeholder="输入要找的内容" data-i18n-placeholder="studio.search_placeholder" class="grow" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()" data-i18n="studio.search_btn">检索</button></div><div id="as_hits"></div>
+     <h4 data-i18n="studio.try_title">试聊</h4><div class="row gap-8"><input id="as_run_q" aria-label="试聊问题" data-i18n-aria-label="studio.try_label" placeholder="问一个业务问题，看智能体如何调用工具" data-i18n-placeholder="studio.try_placeholder" class="grow" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()" data-i18n="qa.send">发送</button></div>
      <div class="muted" data-i18n="studio.try_note">试聊需要已配置智能引擎；试聊中不会真正发起业务动作。</div><div id="as_run_out"></div></div></div></div></div>
  <div class="page" id="p_actioncenter"><h2><span data-i18n="action.title">动作中心</span> <span class="muted" data-i18n="action.intro">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
   <div class="card" id="ac_types"><div class="muted" data-i18n="action.loading">加载中…</div></div>
-  <div class="card scroll" id="ac_pending" style="margin-top:12px;display:none"></div>
-  <div class="card scroll" id="ac_log" style="margin-top:12px"><div class="muted" data-i18n="action.loading">加载中…</div></div></div>
+  <div class="card scroll mt-12" id="ac_pending" style="display:none"></div>
+  <div class="card scroll mt-12" id="ac_log"><div class="muted" data-i18n="action.loading">加载中…</div></div></div>
  <div id="ac_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="acm_title" data-i18n="action.start">发起动作</h3>
-  <div class="muted" id="acm_sub" style="font-size:12px;margin-bottom:12px"></div>
+  <h3 class="title-gap" id="acm_title" data-i18n="action.start">发起动作</h3>
+  <div class="muted fs-12 mb-12" id="acm_sub"></div>
   <div id="acm_fields"></div>
-  <div style="margin-bottom:14px"><label for="acm_op"><span id="acm_oplabel" data-i18n="action.operator">操作人</span><span data-i18n="action.identity">(姓名或工号，必填)</span></label><br><input id="acm_op" style="width:100%;margin-top:4px"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="acmClose()" data-i18n="action.cancel">取消</button><button id="acm_ok" onclick="acmSubmit()" data-i18n="action.submit">提交动作</button></div>
+  <div class="mb-14"><label for="acm_op"><span id="acm_oplabel" data-i18n="action.operator">操作人</span><span data-i18n="action.identity">(姓名或工号，必填)</span></label><br><input id="acm_op" class="w-full mt-4"></div>
+  <div class="d-flex gap-8 to-end"><button class="ghost" onclick="acmClose()" data-i18n="action.cancel">取消</button><button id="acm_ok" onclick="acmSubmit()" data-i18n="action.submit">提交动作</button></div>
  </div></div>
  <div id="sk_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="skm_title" data-i18n="build.sk.title">技能</h3>
-  <div class="muted" id="skm_sub" style="font-size:12px;margin-bottom:10px"></div>
-  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.sk.name">技能名</span>
-   <input id="skm_name" style="flex:1"><span class="muted" id="skm_files" style="font-size:12px"></span></div>
-  <textarea id="skm_content" rows="14" style="width:100%;font-family:ui-monospace,monospace;font-size:12px;resize:vertical;margin-bottom:12px"></textarea>
-  <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
-   <span class="muted" id="skm_msg" style="font-size:12px;flex:1"></span>
+  <h3 class="title-gap" id="skm_title" data-i18n="build.sk.title">技能</h3>
+  <div class="muted fs-12 mb-10" id="skm_sub"></div>
+  <div class="row gap-8 mb-8"><span class="fs-13 nowrap" data-i18n="build.sk.name">技能名</span>
+   <input id="skm_name" class="grow"><span class="muted fs-12" id="skm_files"></span></div>
+  <textarea id="skm_content" rows="14"></textarea>
+  <div class="d-flex gap-8 to-end items-center">
+   <span class="muted fs-12 grow" id="skm_msg"></span>
    <button class="ghost" onclick="$('#sk_modal').style.display='none'" data-i18n="build.close">关闭</button>
-   <button class="ghost" id="skm_del" style="color:#b91c1c;display:none" onclick="skDel()" data-i18n="build.delete">删除</button>
+   <button class="ghost" id="skm_del" style="display:none" onclick="skDel()" data-i18n="build.delete">删除</button>
    <button class="ghost" id="skm_restore" style="display:none" onclick="skRestore()" data-i18n="build.sk.restore">恢复默认</button>
    <button class="ghost" id="skm_copy" style="display:none" onclick="skCopy()" data-i18n="build.sk.copy">复制为自定义副本</button>
    <button id="skm_save" style="display:none" onclick="skSave()" data-i18n="build.sk.save">保存</button></div>
  </div></div>
  <div id="skc_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:640px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" data-i18n="build.sk.compare">技能对比实验</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:10px" data-i18n="build.cmp.note">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
-  <textarea id="skc_q" rows="2" style="width:100%;margin-bottom:8px;resize:vertical"></textarea>
-  <div class="row" style="gap:8px;margin-bottom:8px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.cmp.a">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" data-i18n-placeholder="build.cmp.a_ph" style="flex:1"></div>
-  <div class="row" style="gap:8px;margin-bottom:12px"><span style="font-size:13px;white-space:nowrap" data-i18n="build.cmp.b">B 组技能</span><input id="skc_b" placeholder="逗号分隔" data-i18n-placeholder="build.cmp.b_ph" style="flex:1"></div>
-  <div id="skc_result" style="margin-bottom:12px"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
-   <span class="muted" id="skc_msg" style="font-size:12px;flex:1"></span>
+  <h3 class="title-gap" data-i18n="build.sk.compare">技能对比实验</h3>
+  <div class="muted fs-12 mb-10" data-i18n="build.cmp.note">用两组技能分别构建同一业务范围的本体，比较对象、关系和验证结果。两份结果均保存在“已构建本体”。</div>
+  <textarea id="skc_q" rows="2" class="w-full mb-8 resize-y"></textarea>
+  <div class="row gap-8 mb-8"><span class="fs-13 nowrap" data-i18n="build.cmp.a">A 组技能</span><input id="skc_a" placeholder="逗号分隔，可空=不带技能" data-i18n-placeholder="build.cmp.a_ph" class="grow"></div>
+  <div class="row gap-8 mb-12"><span class="fs-13 nowrap" data-i18n="build.cmp.b">B 组技能</span><input id="skc_b" placeholder="逗号分隔" data-i18n-placeholder="build.cmp.b_ph" class="grow"></div>
+  <div id="skc_result" class="mb-12"></div>
+  <div class="d-flex gap-8 to-end items-center">
+   <span class="muted fs-12 grow" id="skc_msg"></span>
    <button class="ghost" onclick="$('#skc_modal').style.display='none'" data-i18n="build.close">关闭</button>
    <button id="skc_run" onclick="skcRun()" data-i18n="build.cmp.go">开始对比</button></div>
  </div></div>
  <div id="act_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:560px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="actm_title" data-i18n="action.new_type">新建动作类型</h3>
-  <div class="muted" style="font-size:12px;margin-bottom:12px" data-i18n="action.type_help">类型化参数 + 风险分级；高风险动作发起后须人工审批。自建类型可编辑/删除，历史审计始终保留。</div>
-  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_cn" data-i18n-placeholder="action.name_hint" placeholder="动作名称(如：冻结生产批次)" style="flex:1">
-   <select id="actm_risk" style="width:150px"><option value="high" data-i18n="action.high">高风险·须审批</option><option value="low" data-i18n="action.low">低风险·直接登记</option></select></div>
-  <div class="row" style="gap:8px;margin-bottom:10px"><input id="actm_obj" data-i18n-placeholder="action.table_hint" placeholder="绑定业务表(可空，如 fact_production_order)" style="flex:1">
-   <input id="actm_creator" data-i18n-placeholder="action.creator_hint" placeholder="创建人(必填)" style="width:150px"></div>
-  <textarea id="actm_desc" rows="2" data-i18n-placeholder="action.desc_hint" placeholder="动作说明(何时用/作用是什么)" style="width:100%;margin-bottom:10px;resize:vertical"></textarea>
-  <div style="margin-bottom:6px;font-size:13px"><span data-i18n="action.schema">参数 schema</span> <span class="muted" style="font-size:12px" data-i18n="action.schema_help">name 用小写英文下划线；下拉型填选项</span></div>
-  <div id="actm_rows" style="margin-bottom:10px"></div>
-  <div style="margin-bottom:6px;font-size:13px"><span data-i18n="action.cond.title">前置条件</span> <span class="muted" style="font-size:12px" data-i18n="action.cond.help">对象当前满足这些条件才能发起；须先填写有主键的绑定业务表</span></div><div id="actm_conditions" style="margin-bottom:10px"></div>
-  <input id="actm_eff" data-i18n-placeholder="action.effect_hint" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" style="width:100%;margin-bottom:14px">
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="$('#act_modal').style.display='none'" data-i18n="action.cancel">取消</button><button onclick="actmSubmit()" data-i18n="action.save">保存</button></div>
+  <h3 class="title-gap" id="actm_title" data-i18n="action.new_type">新建动作类型</h3>
+  <div class="muted fs-12 mb-12" data-i18n="action.type_help">类型化参数 + 风险分级；高风险动作发起后须人工审批。自建类型可编辑/删除，历史审计始终保留。</div>
+  <div class="row gap-8 mb-10"><input id="actm_cn" data-i18n-placeholder="action.name_hint" placeholder="动作名称(如：冻结生产批次)" class="grow">
+   <select id="actm_risk"><option value="high" data-i18n="action.high">高风险·须审批</option><option value="low" data-i18n="action.low">低风险·直接登记</option></select></div>
+  <div class="row gap-8 mb-10"><input id="actm_obj" data-i18n-placeholder="action.table_hint" placeholder="绑定业务表(可空，如 fact_production_order)" class="grow">
+   <input id="actm_creator" data-i18n-placeholder="action.creator_hint" placeholder="创建人(必填)"></div>
+  <textarea id="actm_desc" rows="2" data-i18n-placeholder="action.desc_hint" placeholder="动作说明(何时用/作用是什么)" class="w-full mb-10 resize-y"></textarea>
+  <div class="mb-6 fs-13"><span data-i18n="action.schema">参数 schema</span> <span class="muted fs-12" data-i18n="action.schema_help">name 用小写英文下划线；下拉型填选项</span></div>
+  <div id="actm_rows" class="mb-10"></div>
+  <div class="mb-6 fs-13"><span data-i18n="action.cond.title">前置条件</span> <span class="muted fs-12" data-i18n="action.cond.help">对象当前满足这些条件才能发起；须先填写有主键的绑定业务表</span></div><div id="actm_conditions" class="mb-10"></div>
+  <input id="actm_eff" data-i18n-placeholder="action.effect_hint" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" class="w-full mb-14">
+  <div class="d-flex gap-8 to-end"><button class="ghost" onclick="$('#act_modal').style.display='none'" data-i18n="action.cancel">取消</button><button onclick="actmSubmit()" data-i18n="action.save">保存</button></div>
  </div></div>
  <div id="rv_modal" class="dq-modal" style="display:none"><div class="dq-modal-box rvm">
   <h3 id="rvm_title"></h3><div class="muted" id="rvm_sub"></div>
@@ -238,7 +238,7 @@
   <div class="rvm-act"><button class="ghost" onclick="rvmClose()" data-i18n="common.cancel">取消</button><button id="rvm_ok" onclick="rvmSubmit()" data-i18n="review.m.submit">提交评审</button></div>
  </div></div>
  <div class="page" id="p_metrics"><h2><span data-i18n="metric.title">指标中心</span> <span class="muted" data-i18n="metric.intro">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
- <div class="row" style="gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" style="width:300px" onchange="metrics()"></select>
+ <div class="row gap-8 items-center mb-8 flex-wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" onchange="metrics()"></select>
   <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><span id="m_kpi"></span></div>
  <div id="m_body"></div></div>
  <div class="page" id="p_ontquality"><h2><span data-i18n="cover.title">元数据覆盖</span> <span class="muted" data-i18n="cover.subtitle">对象有没有定义、反例和上层类别，关系有没有标准映射。只看填没填，不代表内容正确</span></h2>
@@ -267,7 +267,7 @@
     <div class="dq-hist" id="dq_hist"></div>
    </div>
    <div class="dq-main">
-    <div class="dq-view" id="dqv_deep" style="display:flex;flex-direction:column;flex:1;min-height:0">
+    <div class="dq-view" id="dqv_deep" style="display:flex">
      <div class="dq-ancbar" id="dq_ancbar" style="display:none"></div>
      <div class="dq-stream" id="dq_stream"></div>
      <div id="dq_save_warning" role="alert" hidden><span data-i18n="qa.save_warning">会话未保存到浏览器。请在离开前复制答案，或腾出存储空间后</span><button type="button" class="ghost" onclick="dqSaveConv()" data-i18n="qa.save_retry">重试保存</button>。</div>
@@ -278,18 +278,18 @@
        <span class="dq-sel" id="dq_skill_chip" onclick="dqOpenSkill()"><span id="dq_skill_lbl">技能 demo-deep-qa</span></span>
        <span class="dq-sel" id="dq_src_chip" onclick="dqOpenDs()"><span id="dq_src_lbl">数据源：全部</span></span>
        <label class="dq-icon" title="上传 Excel/CSV/TXT" data-i18n-title="qa.attach_title"><span data-i18n="qa.attach">附件</span><input type="file" id="dq_file" class="vh" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" aria-label="上传 Excel、CSV 或 TXT 附件" data-i18n-aria-label="qa.attach_label" onchange="dqUpload(this)"></label>
-       <span style="flex:1"></span>
+       <span class="grow"></span>
        <button class="dq-send" id="chat_btn" onclick="ask()" data-i18n="qa.send">发送</button>
       </div>
      </div>
     </div>
-    <div class="dq-view" id="dqv_instant" style="display:none;flex:1;overflow:auto">
+    <div class="dq-view grow scroll-auto" id="dqv_instant" style="display:none">
      <div class="card"><h3><span data-i18n="qa.instant_title">即时问数</span> <span class="muted" data-i18n="qa.instant_sub">指标秒查 · 不调大语言模型 · 直接出图</span></h3><div class="row">
-      <select id="iq_sel" style="width:320px"></select><button class="ghost" onclick="instantQ()" data-i18n="qa.instant_run">秒查</button>
+      <select id="iq_sel"></select><button class="ghost" onclick="instantQ()" data-i18n="qa.instant_run">秒查</button>
       <span class="muted" id="iq_info"></span></div>
       <div id="iq_chart" class="chart" style="display:none"></div></div>
     </div>
-    <div class="dq-view" id="dqv_report" style="display:none;flex:1;overflow:auto"><div id="dq_report"></div></div>
+    <div class="dq-view grow scroll-auto" id="dqv_report" style="display:none"><div id="dq_report"></div></div>
    </div>
   </div>
   <!-- 数据源弹窗 -->
@@ -330,26 +330,26 @@
       <select id="bc_ref_industry_mode" aria-label="行业参照模式" data-i18n-aria-label="build.ref.sel_ind_mode" onchange="window.bcRefsSync&&bcRefsSync()" disabled><option value="reference" data-i18n="build.ref.opt_ref">参照</option><option value="constraint" data-i18n="build.ref.opt_strict">强约束</option></select></div>
      <div class="bc-ref-row"><select id="bc_ref_standard" aria-label="本体标准" data-i18n-aria-label="build.ref.sel_std" onchange="window.bcRefsSync?bcRefsSync():document.getElementById('bc_ref_standard_mode').disabled=this.value==='none'"></select>
       <select id="bc_ref_standard_mode" aria-label="本体标准模式" data-i18n-aria-label="build.ref.sel_std_mode" onchange="window.bcRefsSync&&bcRefsSync()"><option value="reference" data-i18n="build.ref.opt_ref">参照</option><option value="constraint" data-i18n="build.ref.opt_strict">强约束</option></select></div>
-     <div class="muted" id="bc_ref_detail" style="font-size:12px;line-height:1.5;margin-top:7px" data-i18n="build.ref.pending">完整离线选项目录可用；服务端可用时会自动补充本地标准资产状态。</div>
-     <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="build.ref.rule">参照项未满足时进入人工复核；强约束项未满足时验收不通过。缺少证据的参照项不会生成对象。</div></div>
+     <div class="muted" id="bc_ref_detail" data-i18n="build.ref.pending">完整离线选项目录可用；服务端可用时会自动补充本地标准资产状态。</div>
+     <div class="muted fs-12 mt-4" data-i18n="build.ref.rule">参照项未满足时进入人工复核；强约束项未满足时验收不通过。缺少证据的参照项不会生成对象。</div></div>
     <div class="card bc-sec"><h3><span data-i18n="build.skills">技能编排</span> <span class="muted" id="bc_sk_n"></span></h3>
      <div id="bc_skills"><div class="muted" data-i18n="build.loading">加载中…</div></div>
      <input type="file" id="bc_skfile" accept=".md,.txt" hidden onchange="bcSkillUpload()">
-     <div class="row" style="gap:6px"><button class="ghost bc-add" onclick="$('#bc_skfile').click()" data-i18n="build.sk.upload">+ 上传技能(SKILL.md)</button>
+     <div class="row gap-6"><button class="ghost bc-add" onclick="$('#bc_skfile').click()" data-i18n="build.sk.upload">+ 上传技能(SKILL.md)</button>
       <button class="ghost bc-add" onclick="skNew()" data-i18n="build.sk.new_btn">+ 新建技能</button>
       <button class="ghost bc-add" onclick="skcOpen()" data-i18n="build.sk.compare">技能对比实验</button></div>
-     <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="build.sk.note">技能正文会注入构建建模规则(编辑即改变抽取行为)。内置技能同样可改可删：改动写成你的版本、删除记为隐藏，默认内容均保留，可随时恢复默认。</div></div>
+     <div class="muted fs-12 mt-4" data-i18n="build.sk.note">技能正文会注入构建建模规则(编辑即改变抽取行为)。内置技能同样可改可删：改动写成你的版本、删除记为隐藏，默认内容均保留，可随时恢复默认。</div></div>
     <div class="card bc-sec"><h3><span data-i18n="build.built">已构建本体</span> <span class="muted" id="bc_built_n"></span></h3>
      <div id="bc_built" role="region" aria-label="已构建本体列表" data-i18n-aria-label="build.built_label" tabindex="0"><div class="muted" data-i18n="build.none_built">暂无，构建后在此列出</div></div></div>
    </div>
    <div class="bc-main card">
-    <div id="bc_iter_bar" style="display:none;margin:0 0 8px;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e">
-     <div style="display:flex;align-items:center;gap:8px">
-      <span style="flex:1;min-width:0"><b style="color:var(--acc)" data-i18n="build.iter_mode">继续构建</b> · <span data-i18n="build.iter_base">基础本体</span> <b id="bc_iter_nm"></b> · <span data-i18n="build.iter_keep">保留已有对象和关系，按新证据更新状态</span></span>
-      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterHist()"><span data-i18n="build.iter_hist">构建历程</span> <span id="bc_iter_ar">▾</span></a>
-      <a href="#" style="font-size:12px;white-space:nowrap" onclick="event.preventDefault();bcIterClear()" data-i18n="build.iter_new">改为新建本体</a></div>
-     <div id="bc_iter_hist" style="display:none;margin-top:7px;padding-top:7px;border-top:1px dashed #cfe0ff;font-size:12px;line-height:1.6"></div></div>
-    <div class="bc-mhd"><span><span data-i18n="build.conv">构建对话</span> <span class="muted" id="bc_conv_n" style="font-weight:400"></span></span>
+    <div id="bc_iter_bar" style="display:none">
+     <div class="d-flex items-center gap-8">
+      <span class="grow min-w-0"><b style="color:var(--acc)" data-i18n="build.iter_mode">继续构建</b> · <span data-i18n="build.iter_base">基础本体</span> <b id="bc_iter_nm"></b> · <span data-i18n="build.iter_keep">保留已有对象和关系，按新证据更新状态</span></span>
+      <a href="#" class="fs-12 nowrap" onclick="event.preventDefault();bcIterHist()"><span data-i18n="build.iter_hist">构建历程</span> <span id="bc_iter_ar">▾</span></a>
+      <a href="#" class="fs-12 nowrap" onclick="event.preventDefault();bcIterClear()" data-i18n="build.iter_new">改为新建本体</a></div>
+     <div id="bc_iter_hist" style="display:none"></div></div>
+    <div class="bc-mhd"><span><span data-i18n="build.conv">构建对话</span> <span class="muted" id="bc_conv_n"></span></span>
      <div style="display:flex;gap:6px;position:relative">
       <button class="ghost" onclick="bcPrep()" title="只读检查当前数据源：建模规律、资料覆盖、参照建议与分轮计划" data-i18n-title="build.prep.tip" data-i18n="build.prep.title">构建前检查</button>
       <button class="ghost" onclick="bcHistToggle()" data-i18n="build.hist_btn">历史对话 ▾</button>
@@ -359,8 +359,8 @@
     <div class="bc-compose">
      <details id="bc_scope"><summary data-i18n="build.scope">更多设置：名称、业务问题、验收问题和表清单</summary>
       <input id="bc_name" class="bc-name" aria-label="本体名称，可选" data-i18n-aria-label="build.name_label" placeholder="本体名称（留空时自动命名）" data-i18n-placeholder="build.name_ph">
-      <textarea id="bc_workload" aria-label="业务问题样本，每行一个，可选" data-i18n-aria-label="build.wl_label" style="min-height:46px;margin-bottom:6px" placeholder="业务问题样本(可选，每行一个)——用于补充概念和分析主题，最多处理 1000 条；提议经数据核验后仍需确认业务含义。验收问题请单独填写。" data-i18n-placeholder="build.wl_ph"></textarea>
-      <textarea id="bc_cq" aria-label="验收问题，每行一个，可选" data-i18n-aria-label="build.cq_label" style="min-height:46px;margin-bottom:6px" placeholder="验收问题(可选，每行一个)——本体建成后应当能回答的业务问题，用于验收；例：哪些工单关联了发生退货的订单?" data-i18n-placeholder="build.cq_ph"></textarea>
+      <textarea id="bc_workload" aria-label="业务问题样本，每行一个，可选" data-i18n-aria-label="build.wl_label" placeholder="业务问题样本(可选，每行一个)——用于补充概念和分析主题，最多处理 1000 条；提议经数据核验后仍需确认业务含义。验收问题请单独填写。" data-i18n-placeholder="build.wl_ph"></textarea>
+      <textarea id="bc_cq" aria-label="验收问题，每行一个，可选" data-i18n-aria-label="build.cq_label" placeholder="验收问题(可选，每行一个)——本体建成后应当能回答的业务问题，用于验收；例：哪些工单关联了发生退货的订单?" data-i18n-placeholder="build.cq_ph"></textarea>
       <label for="bc_tables" data-i18n="build.scope_tables">本轮表名（可选，多个表名用逗号或换行分隔）</label>
       <textarea id="bc_tables" oninput="bcScopeChanged()" placeholder="例如 dim_product、fact_sales_order" data-i18n-placeholder="build.scope_ph"></textarea>
       <label><input type="checkbox" id="bc_actions"><span data-i18n="build.scope_actions">加入已绑定本轮对象的注册动作</span></label>
@@ -375,42 +375,42 @@
   </div>
   <div id="bc_sample_modal" class="dq-modal" style="display:none">
    <div class="dq-modal-box" style="max-width:460px">
-    <h3 style="margin-top:0" data-i18n="build.sm.title">外部库只读抽样</h3>
-    <div class="muted" style="font-size:12px;margin-bottom:8px" data-i18n="build.sm.text">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建和问数的数据源。问数用到没有取全的表时，答案会注明「基于部分数据」。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
+    <h3 class="mt-0" data-i18n="build.sm.title">外部库只读抽样</h3>
+    <div class="muted fs-12 mb-8" data-i18n="build.sm.text">以只读会话读取表结构、注释与数据样本(5 万行以内全量，更大的表取最新 2 万行)，导入本地后作为构建和问数的数据源。问数用到没有取全的表时，答案会注明「基于部分数据」。多选时合并为一个抽样库，表名加「库名__」前缀，跨库关系也能用数据验证。</div>
     <div class="bs-list" style="max-height:200px;overflow:auto;margin-bottom:8px"></div>
-    <input class="bs-name" placeholder="抽样库名称(可选)" data-i18n-placeholder="build.sm.name" style="width:100%;margin-bottom:8px">
-    <div class="row" style="flex-wrap:wrap"><button class="bs-go" onclick="bcSampleGo()" data-i18n="build.sm.go">开始抽样</button><button class="bs-use" style="display:none" onclick="bcSampleUse()" data-i18n="build.sm.use">使用该数据源</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'" data-i18n="build.close">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
+    <input class="bs-name w-full mb-8" placeholder="抽样库名称(可选)" data-i18n-placeholder="build.sm.name">
+    <div class="row flex-wrap"><button class="bs-go" onclick="bcSampleGo()" data-i18n="build.sm.go">开始抽样</button><button class="bs-use" style="display:none" onclick="bcSampleUse()" data-i18n="build.sm.use">使用该数据源</button><button class="ghost" onclick="$('#bc_sample_modal').style.display='none'" data-i18n="build.close">关闭</button><span class="muted bs-msg" role="status" aria-live="polite"></span></div>
    </div>
   </div>
   <div id="bc_conn_modal" class="dq-modal" style="display:none">
    <div class="dq-modal-box" style="max-width:440px">
-    <h3 style="margin-top:0" data-i18n="build.cn.title">连接数据库</h3>
-    <div class="row" style="margin-bottom:8px"><select id="bcc_kind" onchange="bccKind()" style="width:130px">
+    <h3 class="mt-0" data-i18n="build.cn.title">连接数据库</h3>
+    <div class="row mb-8"><select id="bcc_kind" onchange="bccKind()">
      <option value="sqlite" data-i18n="build.cn.sqlite">SQLite 文件</option><option value="external" data-i18n="build.cn.ext">外部库(登记)</option></select>
-     <input id="bcc_name" placeholder="连接名，如 售后库" data-i18n-placeholder="build.cn.name" style="flex:1"></div>
-    <input id="bcc_path" placeholder="SQLite 绝对路径，如 /data/sales.db" data-i18n-placeholder="build.cn.path" style="width:100%;margin-bottom:8px">
+     <input id="bcc_name" placeholder="连接名，如 售后库" data-i18n-placeholder="build.cn.name" class="grow"></div>
+    <input id="bcc_path" placeholder="SQLite 绝对路径，如 /data/sales.db" data-i18n-placeholder="build.cn.path" class="w-full mb-8">
     <input id="bcc_dsn" placeholder="连接串，如 jdbc:mysql://<host>:3306/<库名>" data-i18n-placeholder="build.cn.dsn" style="width:100%;margin-bottom:8px;display:none">
-    <div class="row" id="bcc_cred" style="gap:6px;margin-bottom:8px;display:none"><input id="bcc_user" placeholder="用户名" data-i18n-placeholder="build.cn.user" autocomplete="off" style="flex:1">
-     <input id="bcc_pwd" type="password" placeholder="密码(加密保存，不回显)" data-i18n-placeholder="build.cn.pwd" autocomplete="new-password" style="flex:1"></div>
-    <div class="muted" id="bcc_hint" style="font-size:12px;margin-bottom:10px" data-i18n="build.hint_sqlite">SQLite 文件将实时校验可读表并作为构建数据源。</div>
+    <div class="row gap-6 mb-8" id="bcc_cred" style="display:none"><input id="bcc_user" placeholder="用户名" data-i18n-placeholder="build.cn.user" autocomplete="off" class="grow">
+     <input id="bcc_pwd" type="password" placeholder="密码(加密保存，不回显)" data-i18n-placeholder="build.cn.pwd" autocomplete="new-password" class="grow"></div>
+    <div class="muted fs-12 mb-10" id="bcc_hint" data-i18n="build.hint_sqlite">SQLite 文件将实时校验可读表并作为构建数据源。</div>
     <div class="row"><button onclick="bcConnect()" data-i18n="build.cn.go">连接</button><button class="ghost" onclick="$('#bc_conn_modal').style.display='none'" data-i18n="build.cancel">取消</button><span class="muted" id="bcc_msg"></span></div>
    </div>
   </div></div>
 
  <div class="page" id="p_claw"><h2><span data-i18n="claw.title">本体对话</span> <span class="muted" data-i18n="claw.subtitle">用对话查询和修改本体，修改可以撤销</span></h2>
-  <div class="row" style="margin-bottom:10px;align-items:center"><label for="claw_graph" style="white-space:nowrap" data-i18n="claw.graph">当前本体</label>
-   <select id="claw_graph" style="width:360px" aria-label="本体对话当前图谱"></select></div>
+  <div class="row mb-10 items-center"><label for="claw_graph" class="nowrap" data-i18n="claw.graph">当前本体</label>
+   <select id="claw_graph" aria-label="本体对话当前图谱"></select></div>
   <div class="row" style="align-items:stretch"><div class="card" style="width:200px;margin-bottom:0">
-   <button class="ghost" style="width:100%;margin-bottom:6px" onclick="clawNew()" data-i18n="claw.new">新会话</button>
-   <div class="scroll" id="claw_sessions" style="max-height:calc(100vh - 320px)"></div></div>
-   <div class="card" style="flex:1;min-width:0;margin-bottom:0"><div id="claw_log" style="min-height:160px;max-height:calc(100vh - 320px);overflow:auto"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
-  <div class="row claw-compose" style="margin-top:10px"><input id="claw_q" placeholder="例如：本体里有哪些对象" data-i18n-placeholder="claw.input" aria-label="消息" data-i18n-aria-label="claw.message" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
+   <button class="ghost w-full mb-6" onclick="clawNew()" data-i18n="claw.new">新会话</button>
+   <div class="scroll" id="claw_sessions"></div></div>
+   <div class="card grow min-w-0 mb-0"><div id="claw_log"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
+  <div class="row claw-compose mt-10"><input id="claw_q" placeholder="例如：本体里有哪些对象" data-i18n-placeholder="claw.input" aria-label="消息" data-i18n-aria-label="claw.message" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
    <input type="file" id="claw_file" multiple hidden onchange="clawFileLabel()">
    <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()">选择附件</button>
    <button onclick="clawAsk()" id="claw_btn" data-i18n="claw.send">发送</button><button class="ghost" onclick="clawUndo()" data-i18n="claw.undo">撤销上次编辑</button><button class="ghost" onclick="clawDel()" data-i18n="claw.delete">删除会话</button></div>
-  <div class="card" style="margin-top:14px"><div class="row" style="align-items:center;margin-bottom:8px">
-    <h3 style="margin:0;flex:1" data-i18n="claw.audit.title">变更记录</h3>
-    <label class="muted" for="claw_who" data-i18n="claw.who">修改人</label><input id="claw_who" placeholder="必填，记入变更记录" data-i18n-placeholder="claw.who_hint" style="width:190px" onchange="clawSaveWho()">
+  <div class="card mt-14"><div class="row items-center mb-8">
+    <h3 class="m-0 grow" data-i18n="claw.audit.title">变更记录</h3>
+    <label class="muted" for="claw_who" data-i18n="claw.who">修改人</label><input id="claw_who" placeholder="必填，记入变更记录" data-i18n-placeholder="claw.who_hint" onchange="clawSaveWho()">
     <button class="ghost" onclick="clawAudit()" data-i18n="claw.audit.refresh">刷新</button></div>
    <div id="claw_audit" class="muted"></div></div></div>
 
@@ -425,11 +425,11 @@
    <div class="scroll" id="gl_list"></div></div></div>
 
  <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
-  <div class="card"><div class="row" style="margin-bottom:8px;align-items:center"><span class="muted" style="font-size:12px">数据源</span>
-    <select id="sd_src" style="width:240px" onchange="starterFill('sd_q',this.value)"><option value="demo">主库(含 up.* 上传表)</option></select></div>
-   <textarea id="sd_q" aria-label="SQL" style="height:120px;font-family:monospace"></textarea>
-   <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
-   <div class="scroll" id="sd_out" style="margin-top:10px;max-height:52vh"></div></div></div>
+  <div class="card"><div class="row mb-8 items-center"><span class="muted fs-12">数据源</span>
+    <select id="sd_src" onchange="starterFill('sd_q',this.value)"><option value="demo">主库(含 up.* 上传表)</option></select></div>
+   <textarea id="sd_q" aria-label="SQL"></textarea>
+   <div class="row mt-8"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
+   <div class="scroll" id="sd_out"></div></div></div>
 
  <div class="page" id="p_quality"><h2><span data-i18n="quality.title">数据质量</span> <span class="muted" data-i18n="quality.sub">检查当前数据，登记字段标准，查看下游影响</span></h2>
   <div class="kpis" id="quality_kpis"></div>
@@ -442,9 +442,9 @@
  </div>
 
  <div class="page" id="p_sparql"><h2>SPARQL 查询 <span class="muted">对本体 OWL 图谱做语义查询(经典引擎 rdflib)</span></h2>
-  <div class="card"><div class="row" style="margin-bottom:8px"><label for="sq_example" class="muted" data-i18n="sparql.examples">示例</label><select id="sq_example" onchange="starterSparql(this.value)" style="width:260px"><option value="classes" data-i18n="sparql.example.classes">全部对象</option><option value="relations" data-i18n="sparql.example.relations">对象之间的关系</option><option value="attributes" data-i18n="sparql.example.attributes">对象的属性</option><option value="counts" data-i18n="sparql.example.counts">各对象的属性数</option></select></div><textarea id="sq_q" aria-label="SPARQL 查询" style="height:120px;font-family:monospace">SELECT ?cls ?label WHERE { ?cls a <http://www.w3.org/2002/07/owl#Class>. OPTIONAL{?cls <http://www.w3.org/2000/01/rdf-schema#label> ?label} } LIMIT 20</textarea>
-   <div class="row" style="margin-top:8px"><button onclick="sparqlRun()">执行</button><span class="muted" id="sq_info"></span></div>
-   <div class="scroll" id="sq_out" style="margin-top:10px"></div></div></div>
+  <div class="card"><div class="row mb-8"><label for="sq_example" class="muted" data-i18n="sparql.examples">示例</label><select id="sq_example" onchange="starterSparql(this.value)"><option value="classes" data-i18n="sparql.example.classes">全部对象</option><option value="relations" data-i18n="sparql.example.relations">对象之间的关系</option><option value="attributes" data-i18n="sparql.example.attributes">对象的属性</option><option value="counts" data-i18n="sparql.example.counts">各对象的属性数</option></select></div><textarea id="sq_q" aria-label="SPARQL 查询">SELECT ?cls ?label WHERE { ?cls a <http://www.w3.org/2002/07/owl#Class>. OPTIONAL{?cls <http://www.w3.org/2000/01/rdf-schema#label> ?label} } LIMIT 20</textarea>
+   <div class="row mt-8"><button onclick="sparqlRun()">执行</button><span class="muted" id="sq_info"></span></div>
+   <div class="scroll mt-10" id="sq_out"></div></div></div>
 <div class="page" id="p_robotics-view"><div id="rv_host"></div></div>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>

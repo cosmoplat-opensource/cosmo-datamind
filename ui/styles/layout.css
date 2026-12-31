@@ -1,0 +1,60 @@
+/* 页面里反复使用的间距、字号和对齐类,以及个别元素的尺寸(UI-SPLIT-01)。脚本控制显示隐藏的 display:none 仍写在元素上。 */
+.d-flex{display:flex}
+.d-inline-flex{display:inline-flex}
+.flex-wrap{flex-wrap:wrap}
+.fs-12{font-size:12px}
+.fs-13{font-size:13px}
+.gap-10{gap:10px}
+.gap-6{gap:6px}
+.gap-8{gap:8px}
+.grow{flex:1}
+.grow-2{flex:2}
+.items-center{align-items:center}
+.m-0{margin:0}
+.mb-0{margin-bottom:0}
+.mb-10{margin-bottom:10px}
+.mb-12{margin-bottom:12px}
+.mb-14{margin-bottom:14px}
+.mb-6{margin-bottom:6px}
+.mb-8{margin-bottom:8px}
+.min-w-0{min-width:0}
+.mt-0{margin-top:0}
+.mt-10{margin-top:10px}
+.mt-12{margin-top:12px}
+.mt-14{margin-top:14px}
+.mt-4{margin-top:4px}
+.mt-8{margin-top:8px}
+.nowrap{white-space:nowrap}
+.resize-y{resize:vertical}
+.scroll-auto{overflow:auto}
+.spread{justify-content:space-between}
+.title-gap{margin:0 0 4px}
+.to-end{justify-content:flex-end}
+.w-full{width:100%}
+
+#cat_q,#m_sel{width:300px}
+#cn_kind,#actm_risk,#actm_creator{width:150px}
+#cn_port{width:88px}
+#cn_user,#cn_pass,#qh_days,#bcc_kind{width:130px}
+#g_sel{width:340px}
+#g_layer,#g_layout{width:120px}
+#g_hlbar{margin:-4px 0 10px;padding:7px 12px;border:1px solid #C7D2FE;background:#EEF2FF;border-radius:6px;font-size:14px}
+#g_detail{position:absolute;top:12px;right:12px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;z-index:6;box-shadow:0 8px 30px rgba(31,45,61,.16)}
+#qh_chart{height:260px}
+#skm_content{width:100%;font-family:ui-monospace,monospace;font-size:12px;resize:vertical;margin-bottom:12px}
+#skm_del{color:#b91c1c}
+#dqv_deep{flex-direction:column;flex:1;min-height:0}
+#iq_sel{width:320px}
+#bc_ref_detail{font-size:12px;line-height:1.5;margin-top:7px}
+#bc_iter_bar{margin:0 0 8px;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e}
+#bc_iter_hist{margin-top:7px;padding-top:7px;border-top:1px dashed #cfe0ff;font-size:12px;line-height:1.6}
+#bc_conv_n{font-weight:400}
+#bc_workload,#bc_cq{min-height:46px;margin-bottom:6px}
+#claw_graph{width:360px}
+#claw_sessions{max-height:calc(100vh - 320px)}
+#claw_log{min-height:160px;max-height:calc(100vh - 320px);overflow:auto}
+#claw_who{width:190px}
+#sd_src{width:240px}
+#sd_q,#sq_q{height:120px;font-family:monospace}
+#sd_out{margin-top:10px;max-height:52vh}
+#sq_example{width:260px}
