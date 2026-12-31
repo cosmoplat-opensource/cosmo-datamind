@@ -16,8 +16,6 @@ from werkzeug.serving import make_server
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-import bp_eval  # noqa: E402
-
 
 @contextmanager
 def governance_page(evaluate=False, *, tutorial=False):
@@ -46,6 +44,8 @@ def governance_page(evaluate=False, *, tutorial=False):
             ir = quick_build.build(str(db), str(work / "built_myfirst.json"), "我的第一张本体", metrics=metrics)
             assert len(ir["objects"]) == len(ir["relations"]) == 6
             assert sum(r["status"] == "verified" for r in ir["relations"]) == 4
+        # 环境变量设好之后再导入:工作目录在导入时确定。
+        import bp_eval
         import server
 
         # 在临时库被清理前停止构建和设计任务，避免轮询已删除的数据库。
