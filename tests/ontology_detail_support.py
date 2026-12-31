@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import re
+from tests.ui_page import page_source
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = 'https://example.org/ur-skill#'
@@ -84,7 +85,7 @@ def mount_detail(browser, detail, *, width=1440, status=200):
     page.set_default_timeout(1200)
     calls, errors = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
-    index = (ROOT / 'ui/index.html').read_text()
+    index = page_source()
     base_css = '\n'.join(re.findall(r'<style[^>]*>(.*?)</style>', index, re.S))
     styles = [base_css]
     for href in re.findall(r'<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"', index):

@@ -14,7 +14,7 @@ function fixture(){
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/database-scope.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/qa-history.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/query-starters.js'),'utf8'),ctx);
- const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');
+ const ui=require('./ui-page.cjs').pageSource();
  vm.runInContext(ui.slice(ui.indexOf('async function library()'),ui.indexOf('// 初始寻址')),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/charts.js'),'utf8'),ctx);
  return {c,ctx,$,saved,messages,run:s=>vm.runInContext(s,ctx)};
@@ -30,7 +30,7 @@ const cases={
  },
  async explicit_graph_link_never_falls_back_to_another_source(){
   const f=fixture(),drawn=[],scopes=[];let destroyed=0;
-  const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');
+  const ui=require('./ui-page.cjs').pageSource();
   f.c.JL=async()=>[{id:'demo',name:'current source'}];
   f.c.graphOptions=()=>'<option value="demo">current source</option>';
   f.c.gQaSync=k=>scopes.push(k);f.c.drawGraph=k=>drawn.push(k);

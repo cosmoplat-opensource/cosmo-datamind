@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 import pytest
+from tests.ui_page import page_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CASES = ["a_long_table_is_split_into_one_series_per_group", "the_group_column_is_found_even_when_the_plan_lists_it_as_a_value",
@@ -23,13 +24,13 @@ def test_chart_series(case):
 
 
 def test_the_page_loads_the_module_and_uses_it_for_result_charts():
-    index = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+    index = page_source()
     assert "/assets/modules/chart-series.js" in index
     chart = index[index.index("function dqChart"):][:1200]
     assert "chartSeries(r.data,ch)" in chart
 
 
 def test_a_failed_graph_listing_does_not_replace_the_cached_list():
-    index = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+    index = page_source()
     block = index[index.index("async function graphs(pref)"):][:400]
     assert "if(got)DQ_GRAPHS=gs" in block

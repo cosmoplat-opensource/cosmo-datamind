@@ -7020,6 +7020,18 @@
         "tests/unit/test_build_page_ui.py::test_optional_inputs_are_kept_under_more_settings",
         "tests/unit/test_build_page_ui.py::test_build_scripts_load_after_the_dictionary"
       ]
+    },
+    {
+      "id": "UI-SPLIT-01",
+      "decision": "DR-258",
+      "status": "implemented",
+      "criterion": "index.html 只有页面结构和脚本清单，不含函数；app-core 最先加载，app-start 最后加载；各脚本的顶层名字不重复；页面行为不变。",
+      "tests": [
+        "tests/unit/test_ui_page_scripts.py::test_index_has_no_inline_functions",
+        "tests/unit/test_ui_page_scripts.py::test_shared_helpers_load_first_and_startup_last",
+        "tests/unit/test_ui_page_scripts.py::test_page_scripts_do_not_declare_the_same_name_twice",
+        "tests/unit/test_ui_page_scripts.py::test_page_source_puts_scripts_back_in_order"
+      ]
     }
   ],
   "planned_requirements": []

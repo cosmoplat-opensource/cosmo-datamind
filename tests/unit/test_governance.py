@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 import server
 import metric_contract
+from tests.ui_page import page_source
 
 
 def sales_ir():
@@ -393,7 +394,7 @@ def test_quick_build_respects_scope_and_conflicting_identifiers(tmp_path):
 
 def test_review_and_query_ui():
     root = Path(__file__).resolve().parents[2] / "ui"
-    html = (root / "index.html").read_text(encoding="utf8")
+    html = page_source()
     assert 'id="gov_workspace"' in html and "governance.js" in html
     evaluation = (root / "modules/qa-evaluation.js").read_text()
     assert "qa-evaluation.js" in html

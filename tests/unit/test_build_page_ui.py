@@ -5,9 +5,10 @@ import shutil
 import subprocess
 
 import pytest
+from tests.ui_page import page_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-INDEX = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+INDEX = page_source()
 
 
 @pytest.mark.parametrize("case", ["build_page_follows_the_language_and_keeps_typed_text", "skill_summary_follows_the_language",

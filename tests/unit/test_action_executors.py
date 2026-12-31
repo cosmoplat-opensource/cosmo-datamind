@@ -11,6 +11,7 @@ import pytest
 
 import bp_actions
 import server
+from tests.ui_page import page_source
 
 LOW = {"id": "act_trial", "cn": "插单试算", "desc": "试算新增订单能否按期", "object": "订单", "risk": "low", "enabled": True,
        "params": [{"name": "product", "cn": "产品", "type": "text", "required": True}], "effects": []}
@@ -137,8 +138,7 @@ def test_the_action_list_says_which_types_have_executors_and_counts_failures(act
 
 
 def test_the_action_center_shows_every_status():
-    from pathlib import Path
-    ui = (Path(__file__).resolve().parents[2] / "ui/index.html").read_text(encoding="utf-8")
+    ui = page_source()
     start = ui.index("const SB={pending:")                      # 动作中心的状态表(页面里另有同名的关系状态表)
     table = ui[start:ui.index("};", start)]
     for status in bp_actions.ACTION_STATUSES:
@@ -256,7 +256,7 @@ def test_executor_calls_do_not_follow_redirects_or_use_environment_proxies(monke
 
 
 def test_the_action_centre_offers_to_resolve_an_unknown_outcome():
-    ui = (Path(__file__).resolve().parents[2] / "ui/index.html").read_text(encoding="utf-8")
+    ui = page_source()
     assert "x.status==='unknown'" in ui and "acResolve(" in ui and "'/api/action/resolve'" in ui
     # 文案在词典里(DR-207),页面按词条引用
     words = (Path(__file__).resolve().parents[2] / "ui/modules/i18n.js").read_text(encoding="utf-8")

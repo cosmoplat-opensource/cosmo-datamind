@@ -142,8 +142,8 @@
 | 区分业务分类与 OWL 实体 | 对象、事件、动作、资产、角色和信息内容实体描述业务用途。OWL 类与属性按本体声明解析 | `ontology_grounding.py`、[术语说明](docs/guides/ontology-contracts.md) |
 | 读取关系证据 | 按源对象、目标对象和角色定位。多表对象分别保留表绑定，存在争议的关系不能用于自动连接 | `server.py`、`ir_shape.py`、`cq_check.py` |
 | 复核指标 | 区分计算验证与人工确认。目录、详情和即时查询共用指标状态名称 | `bp_metrics.py`、`ui/modules/metrics.js` |
-| 显示图谱 | 共用对象分类、关系状态与图例。查询说明另列候选表、实际用表以及执行的连接数 | `ui/index.html`、`ui/modules/review.js`、`ui/modules/qa-anchor.js` |
-| 显示数据 | `cell` 处理浮点数的显示精度，保留源数据。写入 HTML 前对文本转义，内联事件参数单独编码 | `ui/index.html`、[界面检查](tests/meta/test_ui_safety.py) |
+| 显示图谱 | 共用对象分类、关系状态与图例。查询说明另列候选表、实际用表以及执行的连接数 | `ui/modules/graph-page.js`、`ui/modules/review.js`、`ui/modules/qa-anchor.js` |
+| 显示数据 | `cell` 处理浮点数的显示精度，保留源数据。写入 HTML 前对文本转义，内联事件参数单独编码 | `ui/modules/app-core.js`、[界面检查](tests/meta/test_ui_safety.py) |
 | 登记技能 | 从文件首部的元数据区读取标量字段，技能列表、正文读取与保存检查共用解析规则 | `skill_registry.front_matter` |
 
 ## 4. 数据访问与部署

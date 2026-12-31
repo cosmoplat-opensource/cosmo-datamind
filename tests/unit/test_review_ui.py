@@ -4,6 +4,7 @@ import shutil
 import subprocess
 
 import pytest
+from tests.ui_page import page_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,7 +27,7 @@ def test_review_ui_behavior(case):
 
 
 def test_review_module_is_loaded_and_submissions_are_attributed():
-    html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+    html = page_source()
     assert "/assets/modules/review.js" in html and "/assets/styles/review.css" in html
     page = (ROOT / "ui/modules/review-page.js").read_text(encoding="utf-8")
     assert "source=review.graphPage?'graph':'review'" in page          # 评审台与图谱页的决定不再记成外部调用

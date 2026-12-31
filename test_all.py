@@ -247,7 +247,8 @@ r=po("/api/sparql",json={"query":"SELECT ?c WHERE{?c a <http://www.w3.org/2002/0
 r=po("/api/sparql",json={"query":"BADSPARQL","graph":"demo"}); chk("sparql 语法错→400", r.status_code==400)
 # DR-012: 页面内置的默认 SPARQL 示例必须可跑(防再混入 `>?var` 缺空格等非法 SPARQL 回归)
 import re as _re, os as _os
-_ui=open(_os.path.join(_os.path.dirname(__file__),"ui","index.html"),encoding="utf-8").read()
+from tests.ui_page import page_source as _page_source
+_ui=_page_source()
 _ui_mod=lambda n:open(_os.path.join(_os.path.dirname(__file__),"ui","modules",n),encoding="utf-8").read()   # 页面脚本已移到模块(DR-256)
 _eg_ui=_ui+_ui_mod("engine-settings.js")
 _graph_render=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","graph-render.js"),encoding="utf-8").read()
@@ -678,7 +679,7 @@ chk("V20 query 写语句仍拒", r.status_code==400)
 # V21 业务助手/评测页导航存在(UI 冒烟)
 r=g("/"); chk("V21 UI 含 问数评测 页,且不再含已去掉的业务助手页(DR-108)", 'data-p="qaeval"' in r.text and 'data-p="assistant"' not in r.text)
 chk("V22 问数页面展示指标计算规则和分段返回的分析结果",
-    "metric_cards" in r.text and "narrative_delta" in _qa_stream)
+    "metric_cards" in _ui and "narrative_delta" in _qa_stream)
 
 print("=== CQ. 能力问题核验(DR-024)===")
 _cqb={"graph":"demo","cqs":["月度聚合指标表(按人×月)和业务员维度表的关系","光刻机良率与封装产能的关联"]}
@@ -982,8 +983,8 @@ chk("W11 内置删除→400", r.status_code==400)
 r=po("/api/action/type/delete",json={"id":_tid,"operator":"回归/01"})
 chk("W12 自建删除", r.status_code==200)
 r=g("/")
-chk("W13 UI 含类型管理弹窗+日志导出", 'id="act_modal"' in r.text and "acLogCsv" in r.text)
-chk("W14 UI 问数→动作联动代码", "tx('qa.anc.actions')" in r.text and "相关动作(基于命中业务表)" in g("/assets/modules/i18n.js").text)
+chk("W13 UI 含类型管理弹窗+日志导出", 'id="act_modal"' in r.text and "acLogCsv" in _ui)
+chk("W14 UI 问数→动作联动代码", "tx('qa.anc.actions')" in _ui and "相关动作(基于命中业务表)" in g("/assets/modules/i18n.js").text)
 
 print("=== X. 技能管理(DR-021)===")
 r=g("/api/build/skill/ontology-semi-auto")
@@ -1145,7 +1146,7 @@ _local={_os.path.splitext(_os.path.basename(_p))[0]
         for _p in _gl.glob(_os.path.join(_root,"*.py"))}
 # 这两个模块由可选的上游本体引擎注入，服务端没有它们时会注册受限垫片；
 # 它们不是 PyPI 依赖，不能写进 requirements.txt。
-_local.update({"agent_runtime","serve_claw"})
+_local.update({"agent_runtime","serve_claw","tests"})
 _ext=set()
 for _f in ("server.py","test_all.py"):
     for _n in ast.walk(ast.parse(open(_os.path.join(_root,_f),encoding="utf-8").read())):

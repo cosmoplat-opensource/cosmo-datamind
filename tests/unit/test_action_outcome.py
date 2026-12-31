@@ -19,6 +19,7 @@ import mcp_transport
 import server
 import srv_actions
 from srv_actions import action_outcome
+from tests.ui_page import page_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -100,7 +101,7 @@ def test_every_outcome_code_has_an_english_label():
 
 
 def test_the_page_reads_status_and_writeback_from_the_outcome():
-    index = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+    index = page_source()
     assert "已形成记录" not in index and "已由执行器执行" not in index
     toast = index[index.index("function acToast(d)"):]
     toast = toast[:toast.index("\n", toast.index("toast(["))]

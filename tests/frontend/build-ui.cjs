@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 const moduleSource = name => fs.readFileSync(path.join(root, 'ui/modules', name), 'utf8');
-const ui = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+const ui = require('./ui-page.cjs').pageSource();
 
 class Element {
   constructor() {

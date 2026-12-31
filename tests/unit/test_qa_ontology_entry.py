@@ -6,10 +6,11 @@ import pytest
 
 import server
 import usage_stat
+from tests.ui_page import page_source
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-UI = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+UI = page_source()
 QA_UI = (ROOT / "ui" / "modules" / "qa-ontology.js").read_text(encoding="utf-8")
 QA_HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8")
 I18N = (ROOT / "ui" / "modules" / "i18n.js").read_text(encoding="utf-8")   # 界面文字词典(DR-207)
