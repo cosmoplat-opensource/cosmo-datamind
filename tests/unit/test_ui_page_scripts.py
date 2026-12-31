@@ -1,15 +1,33 @@
 """页面脚本拆分(DR-258):index.html 不再写函数,脚本按顺序加载,顶层名字不重复。"""
 import collections
 import re
+from html.parser import HTMLParser
 
 from tests.ui_page import UI, page_scripts, page_source
 
 INDEX = (UI / "index.html").read_text(encoding="utf-8")
 
 
+class _InlineScripts(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.inside, self.found = False, []
+
+    def handle_starttag(self, tag, attrs):
+        self.inside = tag == "script" and "src" not in dict(attrs)
+
+    def handle_endtag(self, tag):
+        self.inside = False
+
+    def handle_data(self, data):
+        if self.inside:
+            self.found.append(data)
+
+
 def test_index_has_no_inline_functions():
-    inline = re.findall(r"<script>(.*?)</script>", INDEX, re.S)
-    assert inline == ["I18N.apply()"]
+    parser = _InlineScripts()
+    parser.feed(INDEX)
+    assert parser.found == ["I18N.apply()"]
 
 
 def test_shared_helpers_load_first_and_startup_last():
