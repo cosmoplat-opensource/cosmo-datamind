@@ -213,7 +213,7 @@ def test_ui_has_controls_payload_history_and_external_module():
     stream = open(server.HERE + "/ui/modules/build-stream.js", encoding="utf-8").read()
     assert all(token in text for token in (
         "bc_ref_industry", "bc_ref_standard", "bc_ref_industry_mode",
-        "bc_ref_standard_mode", "bcRefsApply(d.references)",
+        "bc_ref_standard_mode",
         "/assets/modules/build-references.js", "/assets/modules/build-stream.js",
     ))
     assert "references,base_graph" in stream
@@ -221,10 +221,12 @@ def test_ui_has_controls_payload_history_and_external_module():
         start = text.index(f'id="{select_id}"')
         assert "加载中" not in text[start:text.index("</select>", start)]
     assert "目录加载中" not in text
+    page = open(server.HERE + "/ui/modules/build-page.js", encoding="utf-8").read()
+    assert "bcRefsApply(d.references)" in page          # 继续构建时沿用上一轮的参照
     assert "window.bcRefsPayload" in module and "/api/build/references" in module
     assert all(token in module for token in (
         "fallbackCatalog", "manufacturing", "chemical", "pcba", "isa95", "ufo",
-        "cache: 'no-store'", "重新加载目录", "installCatalog(fallbackCatalog",
+        "cache: 'no-store'", "build.ref.reload", "installCatalog(fallbackCatalog",
     ))
 
 
@@ -271,9 +273,9 @@ class TestEnergyAndCarbonProfiles:
 
     def test_ui_catalog_lists_both(self):
         module = open(server.HERE + "/ui/modules/build-references.js", encoding="utf-8").read()
-        html = open(server.HERE + "/ui/index.html", encoding="utf-8").read()
+        words = open(server.HERE + "/ui/modules/i18n.js", encoding="utf-8").read()
         for key in ("energy_management", "carbon_accounting"):
-            assert key in module and f'value="{key}"' in html
+            assert key in module and words.count(f"'build.ref.industry.{key}.name'") == 2      # 中英文各一条
 
 
 def test_unavailable_standards_do_not_produce_alignment(monkeypatch):

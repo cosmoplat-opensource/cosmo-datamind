@@ -312,6 +312,15 @@ def _group_key(table, core=None):
     return (db + "__" if db else "") + head
 
 
+def _short_comment(text, limit=24):
+    """分轮说明里的表名:取注释第一个分隔符之前的部分,过长时在词边界截断,不从词中间断开。"""
+    head = re.split(r"[;；,，。(（:：\n]", text.strip(), maxsplit=1)[0].strip()
+    if len(head) <= limit:
+        return head
+    cut = head[:limit]
+    return (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "…"
+
+
 def plan(prof, max_tables=45, exclude=(), families=None):
     """枢纽优先、每轮不超过 max_tables 张表的分轮计划。
 
@@ -378,7 +387,7 @@ def plan(prof, max_tables=45, exclude=(), families=None):
         label = "、".join(h for h, _ in heads.most_common(4)) + (" 等" if len(heads) > 4 else "")
         cn = [comments.get(t) for t in ts if comments.get(t)][:3]
         item = {"round": i, "label": label, "tables": ts, "count": len(ts),
-                "hint": "、".join(c[:12] for c in cn)}
+                "hint": "、".join(_short_comment(c) for c in cn)}
         fm = {t: riders[t] for t in ts if t in riders}
         if fm:
             item["family_members"] = fm

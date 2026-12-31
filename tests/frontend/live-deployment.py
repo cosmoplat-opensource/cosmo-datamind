@@ -228,6 +228,7 @@ class Acceptance:
             await page.evaluate("source=>bcSelectSrc(source)", self.args.source)
             await page.locator("#bc_name").fill(self.args.prefix)
             await page.locator("#bc_q").fill(self.args.build_query)
+            await page.locator("#bc_scope").evaluate("e => e.open = true")
             await page.locator("#bc_cq").fill(self.args.cq)
             done = await self.stream_from_click(page, "/api/build/inquire", "#bc_send", self.args.build_timeout, "build")
         key = done.get("graph_key")

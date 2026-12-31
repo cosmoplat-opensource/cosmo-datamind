@@ -30,9 +30,10 @@ SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/d
            UI / "modules/catalog.js", UI / "modules/metrics.js", UI / "modules/review.js",
            UI / "modules/governance-views.js", UI / "modules/simple.js", UI / "modules/home.js",
            *(UI / f"modules/{n}.js" for n in ("review-page", "engine-settings", "charts", "ontology-coverage", "glossary",
-                                            "robotics-assets", "ontology-lifecycle", "governance", "governance-register"))]
+                                            "robotics-assets", "ontology-lifecycle", "governance", "governance-register",
+                                            "build-page", "build-skills", "build-prep", "build-references", "build-stream"))]
 # 词典 key 形如 'qa.card.view_sql';只认这些命名空间,免得把 CSS 选择器之类当成 key
-KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph|simple|claw|review|engine|viz|cover|gloss|lib|gov|quality)(?:\.[a-z0-9_]+)+)'")
+KEY_LITERAL = re.compile(r"'((?:app|lang|top|rt|side|nav|home|common|qa|studio|action|catalog|metric|graph|simple|claw|review|engine|viz|cover|gloss|lib|gov|quality|build)(?:\.[a-z0-9_]+)+)'")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
 

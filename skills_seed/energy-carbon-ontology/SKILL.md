@@ -1,6 +1,7 @@
 ---
 name: energy-carbon-ontology
 description: 能源管理与碳排放领域的本体半自动构建方法。能源与碳排放分别建模：能源本体按用能单元和能源介质组织概念，数据库提供映射及取值依据；碳排放本体依据核算标准建立，按核算范围、期间和单位引用相应的能源消耗量作为活动数据。与 ontology-semi-auto 配合使用。
+description-en: For energy management and carbon accounting. Models energy by consuming unit and energy type, and carbon by accounting standard, using energy consumption as activity data for the matching scope, period and unit.
 license: Apache-2.0
 version: 1.2
 ---

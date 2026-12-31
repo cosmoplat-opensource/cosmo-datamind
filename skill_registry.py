@@ -18,9 +18,9 @@ _SCALAR = re.compile(r"^([A-Za-z][\w\-]*):\s*(.*?)\s*$", re.M)
 
 # Agent Skills 约定的元数据键。name/description 是必备(列表与摘要都读 description),
 # 其余为可选:license 标注技能正文的许可,version 便于追踪改版,allowed-tools 声明
-# 该技能预期使用的工具。未知键一律忽略而非报错——技能文件由使用者手写,多写一个键
+# 该技能预期使用的工具,description-en 是英文界面显示的摘要。未知键一律忽略而非报错——技能文件由使用者手写,多写一个键
 # 不该让技能整个不可用。
-_META_KEYS = ("name", "description", "license", "version", "allowed-tools")
+_META_KEYS = ("name", "description", "description-en", "license", "version", "allowed-tools")
 
 
 def front_matter(text):

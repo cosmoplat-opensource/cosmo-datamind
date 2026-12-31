@@ -10,7 +10,7 @@ import server
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
-PAGES = ("review", "enginecfg", "viz", "ontquality", "library", "glossary", "quality")
+PAGES = ("review", "enginecfg", "viz", "ontquality", "library", "glossary", "quality", "build")
 
 
 @pytest.mark.parametrize("case", [

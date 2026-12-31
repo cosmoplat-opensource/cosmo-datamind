@@ -16,19 +16,19 @@ function bcJobFetch(url, options) { return fetch(url, window.appRequestOptions ?
 async function bcFollowJob(id, onEvent, after = 0) {
   for (;;) {
     const r = await bcJobFetch(`/api/build/jobs/${id}?after=${after}&wait=20`, {});
-    if (r.status === 404) throw bcTerminal('构建作业记录已不存在，未确认完成；请查看已构建本体');
+    if (r.status === 404) throw bcTerminal(tx('build.st.gone'));
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const d = await r.json();
     for (const ev of d.events || []) {
       if (ev.type === 'done') {
-        if (typeof ev.graph_key !== 'string' || !ev.graph_key) throw bcTerminal('构建结果缺少图谱标识，未确认完成');
+        if (typeof ev.graph_key !== 'string' || !ev.graph_key) throw bcTerminal(tx('build.st.no_key'));
         return ev;
       }
-      if (ev.type === 'error') throw bcTerminal(ev.error || '构建失败');
+      if (ev.type === 'error') throw bcTerminal(ev.error || tx('build.st.failed'));
       onEvent(ev);
     }
     after = d.next;
-    if (d.state !== 'running') throw bcTerminal(d.error || '构建未完成');
+    if (d.state !== 'running') throw bcTerminal(d.error || tx('build.st.unfinished'));
     onEvent({type:'tick', elapsed:d.elapsed || 0});
   }
 }
@@ -36,8 +36,8 @@ async function bcCancelJob() {
   if (!BC_JOB) return;
   try {
     const r = await bcJobFetch(`/api/build/jobs/${BC_JOB}/cancel`, {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-    toast(r.ok ? '已请求取消：当前步骤完成后停止' : '取消未成功：作业可能已经结束', r.ok);
-  } catch (_) { toast('取消请求未送达，请稍后重试', false); }
+    toast(r.ok ? tx('build.st.cancel_ok') : tx('build.st.cancel_no'), r.ok);
+  } catch (_) { toast(tx('build.st.cancel_err'), false); }
 }
 async function bcReadBuildStream(response, onEvent, idleMs = 120000) {
   if (!response.ok) {
@@ -45,7 +45,7 @@ async function bcReadBuildStream(response, onEvent, idleMs = 120000) {
     throw new Error(`HTTP ${response.status}${detail && detail.error ? ': ' + String(detail.error).slice(0, 500) : ''}`);
   }
   if (!response.body || !/text\/event-stream/i.test(response.headers.get('Content-Type') || '')) {
-    throw new Error('服务端未返回构建事件流，请检查服务状态');
+    throw new Error(tx('build.st.no_stream'));
   }
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', timer;
@@ -54,11 +54,11 @@ async function bcReadBuildStream(response, onEvent, idleMs = 120000) {
       .map(line => line.slice(5).replace(/^ /, '')).join('\n');
     if (!data) return null; // SSE comments/heartbeats contain no JSON payload.
     let event;
-    try { event = JSON.parse(data); } catch (_) { throw new Error('构建事件格式无效，未确认完成'); }
-    if (!event || typeof event !== 'object') throw new Error('构建事件格式无效，未确认完成');
-    if (event.type === 'error') throw bcTerminal(event.error || '构建失败'); // the build itself ended: do not retry or follow
+    try { event = JSON.parse(data); } catch (_) { throw new Error(tx('build.st.bad_event')); }
+    if (!event || typeof event !== 'object') throw new Error(tx('build.st.bad_event'));
+    if (event.type === 'error') throw bcTerminal(event.error || tx('build.st.failed')); // the build itself ended: do not retry or follow
     if (event.type === 'done') {
-      if (typeof event.graph_key !== 'string' || !event.graph_key) throw new Error('构建结果缺少图谱标识，未确认完成');
+      if (typeof event.graph_key !== 'string' || !event.graph_key) throw new Error(tx('build.st.no_key'));
       return event;
     }
     onEvent(event);
@@ -67,7 +67,7 @@ async function bcReadBuildStream(response, onEvent, idleMs = 120000) {
   try {
     while (true) {
       const part = await Promise.race([reader.read(), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('构建连接长时间无响应，未确认完成')), idleMs);
+        timer = setTimeout(() => reject(new Error(tx('build.st.idle'))), idleMs);
       })]);
       clearTimeout(timer);
       buffer += part.done ? decoder.decode() : decoder.decode(part.value, {stream:true});
@@ -75,12 +75,12 @@ async function bcReadBuildStream(response, onEvent, idleMs = 120000) {
       while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
         const text = buffer.slice(0, boundary.index);
         buffer = buffer.slice(boundary.index + boundary[0].length);
-        if (text.length > 1048576) throw new Error('构建事件过大，已停止接收');
+        if (text.length > 1048576) throw new Error(tx('build.st.too_big'));
         const done = frame(text);
         if (done) return done;
       }
-      if (buffer.length > 1048576) throw new Error('构建事件过大，已停止接收');
-      if (part.done) throw new Error('连接中断：未收到完成结果。请先查看已构建本体，确认结果后再重试');
+      if (buffer.length > 1048576) throw new Error(tx('build.st.too_big'));
+      if (part.done) throw new Error(tx('build.st.cut'));
     }
   } finally {
     clearTimeout(timer);
@@ -129,25 +129,25 @@ function bcScopeInput(q){
 async function bcScopePreview(version,input){
  const out=$('#bc_selection');
  const data=await J('/api/build/scope',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
-   .catch(()=>({error:'暂时无法核对表清单，请稍后重试。'}));
+   .catch(()=>({error:tx('build.st.scope_err')}));
  if(version!==bcScopeVersion||BC.src!==input.source)return null;
- const error=data?.error||(!Array.isArray(data?.tables)?'未取得数据源的表清单，请重试。':'');
+ const error=data?.error||(!Array.isArray(data?.tables)?tx('build.st.no_scope'):'');
  out.dataset.error=String(!!error);
  // 写了限定词却没认出任何表时,构建会按全部表进行:明说出来,不留一行空白让人以为已限定。
- out.textContent=error||(data.tables.length?'本轮 '+data.tables.length+' 张表 · '+data.tables.join('、')
-   :'未识别到表名，将按全部'+(Number.isInteger(data.available)?' '+data.available+' 张':'')+'表构建');
+ out.textContent=error||(data.tables.length?tx('build.st.scope',{n:data.tables.length,t:data.tables.join(tx('build.sep'))})
+   :Number.isInteger(data.available)?tx('build.st.all_n',{n:data.available}):tx('build.st.all'));
  bcScopeShown=error?'':JSON.stringify(input);
  return error?{error}:{tables:data.tables};
 }
 async function bcInquire(opts){
  opts=opts&&typeof opts==='object'&&!(opts instanceof Event)?opts:{};
  if(BC_BUSY)return null;
- if(BC.contextLoading){toast('正在读取基础本体上下文，请稍候');return null;}
- if(BC.contextError){toast('基础本体上下文未加载，请重新选择本体或改为新建');return null;}
+ if(BC.contextLoading){toast(tx('build.st.ctx_wait'));return null;}
+ if(BC.contextError){toast(tx('build.st.ctx_bad'));return null;}
  const auto=!!opts.q;
  // 按计划逐轮构建期间，两轮之间 BC_BUSY 会短暂为 false；手动发送不能插进计划中间
- if(!auto&&window.bcPlanRunning&&bcPlanRunning()){toast('正在按计划逐轮构建，请等待完成或先停止');return null;}
- const q=(opts.q||$('#bc_q').value).trim();if(!q){toast('请描述要构建的本体');return null;}
+ if(!auto&&window.bcPlanRunning&&bcPlanRunning()){toast(tx('build.st.plan_busy'));return null;}
+ const q=(opts.q||$('#bc_q').value).trim();if(!q){toast(tx('build.st.need_q'));return null;}
  const cqs=$('#bc_cq').value.split(/\n+/).map(x=>x.trim()).filter(Boolean);
  const references=window.bcRefsPayload?bcRefsPayload():{version:1,industry:{id:$('#bc_ref_industry').value,mode:$('#bc_ref_industry_mode').value},ontology_standard:{id:$('#bc_ref_standard').value,mode:$('#bc_ref_standard_mode').value}};
  const request={q,source:BC.src,name:auto?(opts.name||''):$('#bc_name').value,skills:[...BC.skills],cqs,references,base_graph:BC.base||''};
@@ -165,7 +165,7 @@ async function bcInquire(opts){
   if(scope.tables.length)request.tables=scope.tables;
  }
  if($('#bc_actions').checked)request.include_actions=true;
- BC_BUSY=true;$('#bc_send').disabled=true;$('#bc_send').textContent='构建中…';if(!auto)$('#bc_q').value='';
+ BC_BUSY=true;$('#bc_send').disabled=true;$('#bc_send').textContent=tx('build.building');if(!auto)$('#bc_q').value='';
  if(!BC.welcomed||$('#bc_log').querySelector('.bc-welcome'))$('#bc_log').innerHTML='';
  const ui=bcTraceStart(q,BC.base?BC.baseName:'',window.bcRefsText?bcRefsText(references):'—');
  const {trace}=ui;
@@ -181,7 +181,7 @@ async function bcInquire(opts){
    // 连接断了但构建在服务端继续:改为按作业号接续,而不是报失败
    if(!jobId||e.terminal)throw e;
    const after=ui.seen();                             // 先记下已收到的服务端事件数,下面这条提示是本地的,不计入
-   ui.on({type:'status',text:'连接中断，正在从服务端接续…'});
+   ui.on({type:'status',text:tx('build.st.again')});
    done=await bcFollowJob(jobId,ui.on,after);
   }
   if(!request.base_graph&&$('#bc_name').value===request.name)$('#bc_name').value='';
@@ -189,10 +189,10 @@ async function bcInquire(opts){
   bcJobForget();
   return bcSettle(ui,q,done);
  }catch(e){
-  const error=e&&e.name==='AbortError'?'连接长时间无响应，未确认完成':String(e&&e.message||e);
+  const error=e&&e.name==='AbortError'?tx('build.st.timeout'):String(e&&e.message||e);
   const pending=BC_JOB&&!(e&&e.terminal);            // 作业仍可能在服务端执行:留着作业号,刷新页面可接续
   if(!pending)bcJobForget();
-  ui.fail(error,pending?'构建可能仍在服务端进行；刷新页面可接着查看进度。':'本轮诉求已保留；请先检查已构建本体，再决定是否重试。');
+  ui.fail(error,pending?tx('build.st.pending'):tx('build.st.kept'));
   if(!auto&&!$('#bc_q').value.trim())$('#bc_q').value=q;
   bcBuilt();
   return null;
@@ -212,19 +212,19 @@ function bcTraceStart(q,baseName,refsText,resumed){
  const log=$('#bc_log');log.setAttribute('aria-busy','true');
  log.insertAdjacentHTML('beforeend',`<div class="bc-user">${esc(q)}</div>`);
  const trace=document.createElement('div');trace.className='bc-trace';
- trace.innerHTML=(baseName?`<div style="margin:0 0 7px;padding:5px 9px;border-left:3px solid var(--acc);background:#f2f7ff;border-radius:0 5px 5px 0;font-size:12px;color:#24406e">继续构建 · 本轮结果将并入「<b>${esc(baseName)}</b>」</div>`:'')
-  +`<div style="margin:0 0 7px;font-size:12px;color:var(--sub)">${resumed?'接续上次未看完的构建':'构建参照 · '+esc(refsText||'—')}</div>`
-  +'<div class="bc-steps"></div><div class="bc-status" role="status" aria-live="polite"><span class="bc-spin"></span> 多智能体引擎接入…</div>'
-  +'<details class="bc-proc" style="display:none"><summary><span class="ar">▶</span>过程输出 <span class="muted pn">0 行</span></summary><div class="bc-proclog"></div></details>';
+ trace.innerHTML=(baseName?`<div style="margin:0 0 7px;padding:5px 9px;border-left:3px solid var(--acc);background:#f2f7ff;border-radius:0 5px 5px 0;font-size:12px;color:#24406e">${tx('build.st.into',{s:esc(baseName)})}</div>`:'')
+  +`<div style="margin:0 0 7px;font-size:12px;color:var(--sub)">${resumed?tx('build.st.resumed'):tx('build.st.refs',{s:esc(refsText||'—')})}</div>`
+  +'<div class="bc-steps"></div><div class="bc-status" role="status" aria-live="polite"><span class="bc-spin"></span> '+tx('build.st.start')+'</div>'
+  +'<details class="bc-proc" style="display:none"><summary><span class="ar">▶</span>'+tx('build.st.log')+' <span class="muted pn">'+tx('build.st.lines0')+'</span></summary><div class="bc-proclog"></div></details>';
  log.appendChild(trace);log.scrollTop=1e9;
  const stepsEl=trace.querySelector('.bc-steps'),statusEl=trace.querySelector('.bc-status'),
        procEl=trace.querySelector('.bc-proc'),procLog=trace.querySelector('.bc-proclog'),procN=trace.querySelector('.pn');
  const steps=[];let status='',elapsed=0,nlog=0;
  const draw=()=>{stepsEl.innerHTML=steps.map(s=>`<div class="st">${BC_IC[!!s.ok]}<span class="tx">${esc(s.info||s.step)}</span><span class="tm">${esc(s.ts||'')}</span></div>`).join('');
   statusEl.style.display=status?'flex':'none';
-  statusEl.innerHTML=status?`<span class="bc-spin"></span> ${esc(status)}${elapsed?`<span class="el">已用 ${esc(Math.round(elapsed))}s</span>`:''}`:'';
+  statusEl.innerHTML=status?`<span class="bc-spin"></span> ${esc(status)}${elapsed?`<span class="el">${tx('build.st.used',{n:esc(Math.round(elapsed))})}</span>`:''}`:'';
   log.scrollTop=1e9;};
- const pushLog=(ev)=>{nlog++;procEl.style.display='block';procN.textContent=nlog+' 行';
+ const pushLog=(ev)=>{nlog++;procEl.style.display='block';procN.textContent=tx('build.st.lines',{n:nlog});
   const raw=String(ev.text||'').startsWith('│');
   procLog.insertAdjacentHTML('beforeend',`<div class="${raw?'raw':''}"><span class="lt">${esc(ev.ts||'')}</span>${esc(ev.text||'')}</div>`);
   // Keep long sessions responsive while retaining the most recent process output.
@@ -240,11 +240,11 @@ function bcTraceStart(q,baseName,refsText,resumed){
  };
  return {trace,log,on,seen:()=>seen,
   cancellable(show){
-   if(show&&!cancelEl){cancelEl=document.createElement('button');cancelEl.className='bc-cancel';cancelEl.textContent='取消构建';
+   if(show&&!cancelEl){cancelEl=document.createElement('button');cancelEl.className='bc-cancel';cancelEl.textContent=tx('build.st.cancel');
     cancelEl.style.cssText='margin:6px 0 0;font-size:12px;padding:3px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--sub);cursor:pointer';
     cancelEl.onclick=bcCancelJob;trace.appendChild(cancelEl);}
    if(cancelEl)cancelEl.style.display=show?'':'none';},
-  finish(){status='';draw();if(nlog)procN.textContent=nlog+' 行 · 可展开回看（保留最近 1000 行）';},
+  finish(){status='';draw();if(nlog)procN.textContent=tx('build.st.lines_kept',{n:nlog});},
   fail(error,hint){status='';draw();
    trace.insertAdjacentHTML('beforeend',`<div class="bc-failure" role="alert">${esc(error)}<div>${esc(hint)}</div></div>`);}};
 }
@@ -253,7 +253,7 @@ function bcSettle(ui,q,done){
  bcRenderResult(ui.log,done);
  if(!BC_CONV)BC_CONV={id:'b'+Math.random().toString(36).slice(2,9),title:'',turns:[],ts:0};
  BC_CONV.turns.push({q,done});if(!BC_CONV.title)BC_CONV.title=q.slice(0,40);BC_CONV.ts=Date.now();bcSaveConv();
- BC.turns=BC_CONV.turns.length;$('#bc_conv_n').textContent='· 第 '+BC.turns+' 次构建';
+ BC.turns=BC_CONV.turns.length;$('#bc_conv_n').textContent=tx('build.turn',{n:BC.turns});
  loaded.graph=0;bcBuilt();ui.log.scrollTop=1e9;
  return done;
 }
@@ -262,9 +262,9 @@ async function bcResume(){
  const job=bcJobSaved();
  if(!job||BC_BUSY)return null;
  if(job.src&&window.BC&&BC.src&&job.src!==BC.src)return null;      // 另一个数据来源下发起的作业,不在这里接续
- BC_BUSY=true;BC_JOB=job.id;$('#bc_send').disabled=true;$('#bc_send').textContent='构建中…';
+ BC_BUSY=true;BC_JOB=job.id;$('#bc_send').disabled=true;$('#bc_send').textContent=tx('build.building');
  if($('#bc_log').querySelector('.bc-welcome'))$('#bc_log').innerHTML='';
- const q=String(job.q||'(上次的构建)');
+ const q=String(job.q||tx('build.st.last'));
  const ui=bcTraceStart(q,job.base||'','',true);ui.cancellable(true);
  try{
   const done=await bcFollowJob(job.id,ui.on,0);
@@ -273,7 +273,7 @@ async function bcResume(){
  }catch(e){
   const pending=!(e&&e.terminal);
   if(!pending)bcJobForget();
-  ui.fail(String(e&&e.message||e),pending?'暂时连不上服务；稍后刷新页面可再次接续。':'可在已构建本体里确认结果，或重新发起构建。');
+  ui.fail(String(e&&e.message||e),pending?tx('build.st.offline'):tx('build.st.look'));
   bcBuilt();
   return null;
  }finally{

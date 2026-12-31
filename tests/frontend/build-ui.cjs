@@ -51,7 +51,7 @@ function fixture() {
   const streamPath = path.join(root, 'ui/modules/build-stream.js');
   if (fs.existsSync(streamPath)) vm.runInContext(fs.readFileSync(streamPath, 'utf8'), ctx);
   vm.runInContext(moduleSource('review-page.js'),ctx);
-  vm.runInContext(ui.slice(ui.indexOf("const BC={"), ui.indexOf('// ══════ 数据连接 ══════')), ctx);
+  for (const name of ['build-page.js', 'build-skills.js']) vm.runInContext(moduleSource(name), ctx);
   state.renderResult = ctx.bcRenderResult;
   state.loadBuilt = ctx.bcBuilt;
   ctx.bcRenderResult = (_log, done) => state.rendered.push(done);
@@ -315,7 +315,7 @@ const cases = {
   async sampling_reports_incomplete_tables() {
     for (const [extra, expected, stays] of [
       [{incomplete_tables: 2, foreign_keys_unread: ['订单库']}, /2 张没有取全.*基于部分数据.*未能读取「订单库」的外键声明/, true],
-      [{incomplete_tables: 0, foreign_keys_unread: []}, /^完成:3 张表 · 9 行$/, false],
+      [{incomplete_tables: 0, foreign_keys_unread: []}, /^完成：3 张表 · 9 行$/, false],
     ]) {
       const f=fixture();
       const selected=[];                    // 切换数据源会整页刷新:有提示时不能自动切换,否则提示一闪而过
@@ -334,6 +334,39 @@ const cases = {
       f.ctx.bcSampleUse();
       assert.deepEqual(selected,['c']); assert.equal(modal.style.display,'none');
     }
+  },
+  async build_page_follows_the_language_and_keeps_typed_text() {
+    const f=fixture();
+    f.ctx.J=async url=>url.endsWith('/sources')?{sources:[{id:'demo',name:'库',ready:true,tables:3}],kinds:[]}:url.endsWith('/built')?{built:[]}:[];
+    f.ctx.bcSkills=()=>{};
+    f.run("BC._query='从当前数据库识别对象';BC.def={build_query:BC._query}");
+    f.$('#bc_q').value='从当前数据库识别对象';
+    f.run("I18N.set('en')"); await f.ctx.bcRefreshLang();
+    assert.match(f.$('#bc_q').value,/^Find objects/);                 // 没改过的默认诉求换成英文
+    f.$('#bc_q').value='我的诉求'; f.$('#bc_cq').value='我的问题';
+    f.run("I18N.set('zh')"); await f.ctx.bcRefreshLang();
+    assert.equal(f.$('#bc_q').value,'我的诉求'); assert.equal(f.$('#bc_cq').value,'我的问题');
+    assert.equal(f.run('BC.def.build_query'),'从当前数据库识别对象');
+  },
+  async skill_summary_follows_the_language() {
+    const f=fixture(), pick=s=>f.run(`skDesc(${JSON.stringify(s)})`);
+    assert.equal(pick({desc:'中文',desc_en:'English'}),'中文');
+    f.run("I18N.set('en')");
+    assert.equal(pick({desc:'中文',desc_en:'English'}),'English'); assert.equal(pick({desc:'中文'}),'中文'); assert.equal(pick({}),'');
+  },
+  async comparison_accepts_both_comma_styles() {
+    const f=fixture(); let body;
+    f.ctx.J=async(url,opts)=>{if(opts)body=JSON.parse(opts.body);return {empty:true};};
+    f.$('#skc_a').value='one，two'; f.$('#skc_b').value='three, four';
+    await f.ctx.skcRun();
+    assert.deepEqual(body.skills_a,['one','two']); assert.deepEqual(body.skills_b,['three','four']);
+  },
+  async round_plan_uses_english_punctuation() {
+    const f=fixture();
+    vm.runInContext(moduleSource('build-prep.js').replace('const LV =','window.listTextForTest = s => listText(s); const LV ='),f.ctx);
+    assert.equal(f.ctx.listTextForTest('fact、org 等'),'fact、org 等');
+    f.run("I18N.set('en')");
+    assert.equal(f.ctx.listTextForTest('fact、org 等'),'fact, org …'); assert.equal(f.ctx.listTextForTest(null),'');
   },
   async engine_empty_registry() {
     const f=fixture();f.ctx.showRuntime=()=>{};

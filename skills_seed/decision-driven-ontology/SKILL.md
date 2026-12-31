@@ -1,6 +1,7 @@
 ---
 name: decision-driven-ontology
 description: 面向生产决策的本体构建方法。先确定要支持的决策和验收问题，再定工艺路线、约束和要接入的数据，最后用回放样本验收。适用于排产、交期承诺、异常处置等以工序为主线的场景；与 ontology-semi-auto、ontology-build-method、ontology-cross-check 配合使用。
+description-en: Builds an ontology around production decisions. Starts from the decisions and acceptance questions, then sets routings, constraints and data to connect, and checks the result on replayed cases. For scheduling, delivery promises and exception handling.
 license: Apache-2.0
 version: 1.0
 ---

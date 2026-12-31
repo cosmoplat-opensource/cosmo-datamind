@@ -49,5 +49,6 @@ def test_reduced_motion_preference_is_honoured():
 
 
 def test_upload_feedback_mentions_files_that_were_only_archived():
-    seg = UI[UI.index("toast('上传中…')"):UI.index("async function bcSkillUpload")]
+    build = (ROOT / "ui/modules/build-page.js").read_text(encoding="utf-8")
+    seg = build[build.index("toast(tx('build.uploading'))"):build.index("async function bcSkillUpload")]
     assert "d.notes" in seg
