@@ -523,3 +523,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 页面脚本拆分
 
 [DR-258 页面脚本从 index.html 拆成模块](decisions/DR-258-ui-page-scripts.md)（proposed；implemented） ／ [UI-SPLIT-01 验收映射](acceptance.json)。
+
+## 后端路由拆分
+
+[DR-259 server.py 的路由按功能拆成独立文件](decisions/DR-259-server-route-blueprints.md)（proposed；implemented） ／ [SERVER-SPLIT-01 验收映射](acceptance.json)。

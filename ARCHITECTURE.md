@@ -114,6 +114,7 @@
 | `action_objects.py` | 核对动作所针对对象的当前状态，从查询结果认出对象 | DR-243 |
 | `source_query.py` | 本地没有取全时，到 PostgreSQL 源库全表上执行查询和核对关系 | DR-244 |
 | `bp_qa_health.py` | 汇总近期提问的回答情况，列出本体里没有的说法 | DR-242 |
+| `bp_skills.py` | 构建技能的查看、改写、删除、恢复和上传，以及两组技能的对比构建 | DR-259 |
 | `metric_options.py` | 把本体登记的指标和可用的分组变成可点选的内容，把一句话对应到选项，再编译 SQL | DR-249 |
 | `bp_semantic.py` | 提供概念检索和语义模型导出接口 | DR-055 |
 | `translate_cn.py` | 使用离线词典匹配中文术语 | — |

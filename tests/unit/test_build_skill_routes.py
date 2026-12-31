@@ -6,20 +6,22 @@ import threading
 from pathlib import Path
 
 import pytest
+import bp_skills
 import server
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_SKILL_D", str(tmp_path / "skills"))
-    monkeypatch.setattr(server, "_SKILL_TOMB_F", str(tmp_path / "hidden.json"))
-    monkeypatch.setattr(server, "_SKILL_CMP_F", str(tmp_path / "comparison.json"))
+    monkeypatch.setattr(bp_skills, "WORK", str(tmp_path))
+    monkeypatch.setattr(bp_skills, "_BUILD_SKILL_D", str(tmp_path / "skills"))
+    monkeypatch.setattr(bp_skills, "_SKILL_TOMB_F", str(tmp_path / "hidden.json"))
+    monkeypatch.setattr(bp_skills, "_SKILL_CMP_F", str(tmp_path / "comparison.json"))
     monkeypatch.setattr(
-        server, "_builtin_skill_entries", lambda: [{"name": "standard", "description": "标准", "runnable": False}]
+        bp_skills, "builtin_skill_entries", lambda: [{"name": "standard", "description": "标准", "runnable": False}]
     )
-    monkeypatch.setattr(server, "_builtin_skill_dir", lambda name: None)
-    monkeypatch.setattr(server, "SKILL_CMP_JOB", {"running": False})
+    monkeypatch.setattr(bp_skills, "builtin_skill_dir", lambda name: None)
+    monkeypatch.setattr(bp_skills, "SKILL_CMP_JOB", {"running": False})
     return server.app.test_client()
 
 
@@ -41,24 +43,24 @@ def test_skill_storage_limits_and_reactivation(client, tmp_path):
     assert client.post(url + "delete", json={"name": "standard"}).json["restorable"]
     assert save("使用行业口径").json["hint"]
     assert client.get(url + "standard").json["content"] == "使用行业口径"
-    assert not server._skill_tombs()
+    assert not bp_skills.skill_tombs()
 
 
 def test_bulk_upload_registers_text_and_skips_unwritable_files(client, tmp_path, monkeypatch):
-    original = server._atomic_bytes
+    original = bp_skills._atomic_bytes
 
     def write(path, data):
         if str(path).endswith("failed.md"):
             raise OSError("quota")
         original(path, data)
 
-    monkeypatch.setattr(server, "_atomic_bytes", write)
+    monkeypatch.setattr(bp_skills, "_atomic_bytes", write)
     files = [(io.BytesIO("口径".encode()), name) for name in ("note.txt", "info.ini", "failed.md")]
     response = client.post("/api/build/skill/upload", data={"files": files})
     assert response.json["saved"] == ["note.txt", "info.md"]
     assert client.get("/api/build/skill/note").json["content"] == "口径"
     assert {r["name"] for r in client.get("/api/build/skills").json} == {"standard", "info", "note"}
-    server._skill_tombs_save({"info"})
+    bp_skills._skill_tombs_save({"info"})
     assert "info" not in {r["name"] for r in client.get("/api/build/skills").json}
 
 
@@ -84,7 +86,7 @@ def test_comparison_keeps_successful_arm_and_reports_failed_arm(client, tmp_path
         assert release.wait(10)
         return {"schema": "sales"}
 
-    original = server._run_skill_compare
+    original = bp_skills._run_skill_compare
 
     def run(*args):
         try:
@@ -92,7 +94,7 @@ def test_comparison_keeps_successful_arm_and_reports_failed_arm(client, tmp_path
         finally:
             done.set()
 
-    monkeypatch.setattr(server, "_run_skill_compare", run)
+    monkeypatch.setattr(bp_skills, "_run_skill_compare", run)
     monkeypatch.setattr(server, "_gather_evidence", gather)
     monkeypatch.setattr(
         server,
@@ -186,21 +188,21 @@ def test_custom_injection_unreadable_skill_and_failed_worker_start(client, tmp_p
     file.write_text("核对字段含义")
     assert "核对字段含义" in server._skill_method_text(["limits"])
     file.unlink()
-    monkeypatch.setattr(server, "_custom_skill_path", lambda n: str(file))
+    monkeypatch.setattr(bp_skills, "custom_skill_path", lambda n: str(file))
     assert not server._skill_method_text(["limits"])
-    monkeypatch.setattr(server.threading.Thread, "start", Mock(side_effect=RuntimeError("thread unavailable")))
+    monkeypatch.setattr(bp_skills.threading.Thread, "start", Mock(side_effect=RuntimeError("thread unavailable")))
     with (
         server.app.test_request_context("/api/build/skill_compare", json={"skills_a": ["standard"]}),
         pytest.raises(RuntimeError),
     ):
-        server.skill_compare_run()
-    assert not server.SKILL_CMP_JOB["running"]
+        bp_skills.skill_compare_run()
+    assert not bp_skills.SKILL_CMP_JOB["running"]
 
 
 def test_skill_removed_during_listing_retains_builtin_fallback(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_custom_skill_names", lambda: {"removed", "orphan"})
+    monkeypatch.setattr(bp_skills, "custom_skill_names", lambda: {"removed", "orphan"})
     monkeypatch.setattr(
-        server, "_custom_skill_path", lambda name: None if name == "removed" else str(tmp_path / "gone")
+        bp_skills, "custom_skill_path", lambda name: None if name == "removed" else str(tmp_path / "gone")
     )
     skills = {s["name"]: s for s in client.get("/api/build/skills").json}
     assert skills["standard"]["desc"] == "标准" and "removed" not in skills

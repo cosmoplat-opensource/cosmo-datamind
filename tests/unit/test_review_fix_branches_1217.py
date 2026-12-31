@@ -4,6 +4,7 @@ import json
 import pytest
 
 import bp_engine
+import bp_skills
 import server
 from srv_engine import LLM_ENV
 
@@ -134,13 +135,13 @@ def test_the_service_governance_database_cannot_be_registered_as_a_source(monkey
 def test_a_second_delete_of_the_same_custom_skill_is_not_found_not_a_crash(client, monkeypatch, tmp_path):
     path = tmp_path / "my-skill.md"
     path.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(server, "_builtin_skill_names", lambda: set())
-    monkeypatch.setattr(server, "_custom_skill_path", lambda name: str(path) if path.exists() else None)
+    monkeypatch.setattr(bp_skills, "builtin_skill_names", lambda: set())
+    monkeypatch.setattr(bp_skills, "custom_skill_path", lambda name: str(path) if path.exists() else None)
     assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 200
     assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 404
     # 文件在判断之后、删除之前被另一请求删掉:同样回 404
     path.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(server, "_custom_skill_path", lambda name: str(path))
+    monkeypatch.setattr(bp_skills, "custom_skill_path", lambda name: str(path))
     path.unlink()
     assert client.post("/api/build/skill/delete", json={"name": "my-skill"}).status_code == 404
 
