@@ -9,6 +9,7 @@ import bp_qa_health
 import observability
 import qa_health as Q
 import server
+import srv_graph_edits
 import store
 from tests.unit.test_monthly_metrics import body, tutorial  # noqa: F401
 
@@ -133,7 +134,7 @@ def test_an_alias_is_added_next_to_the_existing_ones():
     ir = json.loads(json.dumps(IR))
 
     def add(target, alias):
-        server.apply_any(ir, {"op": "add_alias", "target": "obj:" + target, "params": {"alias": alias}, "reviewer": "李工"})
+        srv_graph_edits.apply_any(ir, {"op": "add_alias", "target": "obj:" + target, "params": {"alias": alias}, "reviewer": "李工"})
     add("Machine", " 机台 ")
     add("Machine", "机台")
     assert ir["objects"][0]["aliases"] == ["机器", "机台"]

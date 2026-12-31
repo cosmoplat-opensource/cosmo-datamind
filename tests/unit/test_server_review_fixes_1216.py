@@ -13,7 +13,12 @@ import pytest
 import asset_lifecycle
 import file_publication
 import bp_skills
+import srv_context
 import server
+import ontology_shacl
+import bp_sparql
+import srv_graph_edits
+import srv_graph_store
 import srv_connections
 import srv_state
 from tests.patching import patch_everywhere
@@ -49,7 +54,7 @@ def test_history_summary_may_be_null(client, monkeypatch):
         raise server.QAContractError("stop", "已收到")
 
     monkeypatch.setattr(server, "_qa_request_gate", stop)
-    monkeypatch.setattr(server, "qa_contract_failure", lambda exc: seen.setdefault("reached", {"error": "已收到"}))
+    patch_everywhere(monkeypatch, "qa_contract_failure", lambda exc: seen.setdefault("reached", {"error": "已收到"}))
     body = {"q": "销售额", "history": [{"q": "上一问", "summary": None}, {"q": "再上一问"}]}
     assert client.post("/api/chat", json=body).status_code == 422 and seen
     assert client.post("/api/chat", json={"q": "销售额", "history": [{"q": "上一问", "summary": 3}]}).status_code == 400
@@ -112,8 +117,8 @@ def test_workbench_refuses_schema_and_pragma_reads(client, make_sqlite, monkeypa
 def test_shipped_graphs_are_read_only_from_the_work_directory():
     # 只认工作目录(或上游平台目录)里的权威副本,不读系统临时目录等任何人可写的位置。
     # 不能用 "/tmp/" 前缀判断:Linux 上测试沙箱的工作目录本身就在 /tmp 下。
-    allowed = tuple(os.path.join(os.path.realpath(root), "") for root in (server.WORK, server.PLATFORM))
-    for source in server.IR_SOURCES.values():
+    allowed = tuple(os.path.join(os.path.realpath(root), "") for root in (server.WORK, srv_graph_store.PLATFORM))
+    for source in srv_graph_store.IR_SOURCES.values():
         assert all(os.path.realpath(path).startswith(allowed) for path in source["paths"]), source["paths"]
 
 
@@ -222,13 +227,13 @@ def test_boards_feedback_releases_and_skill_records_refuse_to_overwrite(stores, 
 
 def test_edit_journal_reads_bom_and_rejects_damaged_content(stores):
     path = stores / "edits_draft.json"
-    assert server._load_edits("draft") == {"version": 1, "ops": []}
+    assert srv_graph_edits._load_edits("draft") == {"version": 1, "ops": []}
     path.write_text('﻿{"version": 1, "ops": [{"op": "confirm"}]}', encoding="utf-8")
-    assert server._load_edits("draft")["ops"] == [{"op": "confirm"}]
+    assert srv_graph_edits._load_edits("draft")["ops"] == [{"op": "confirm"}]
     for content in ('{"ops": "all"}', "[]", "{broken"):
         path.write_text(content)
         with pytest.raises(srv_state._ReadProblem) as caught:
-            server._load_edits("draft")
+            srv_graph_edits._load_edits("draft")
         assert caught.value.code == 422
 
 
@@ -240,42 +245,42 @@ EXPLOSIVE = "SELECT (COUNT(*) AS ?n) WHERE { ?a ?b ?c . ?d ?e ?f . ?g ?h ?i . ?j
 
 def test_explosive_sparql_is_killed_and_the_next_query_succeeds():
     started = time.monotonic()
-    assert server._run_sparql(SMALL_GRAPH, EXPLOSIVE, secs=1.5) == (None, None, True)
+    assert bp_sparql._run_sparql(SMALL_GRAPH, EXPLOSIVE, secs=1.5) == (None, None, True)
     assert time.monotonic() - started < 6
-    assert server._RDF_LOCK.acquire(timeout=0.2)
-    server._RDF_LOCK.release()
-    result, error, timed_out = server._run_sparql(SMALL_GRAPH, "SELECT ?s WHERE { ?s <urn:t:p> <urn:t:n1> }")
+    assert srv_context._RDF_LOCK.acquire(timeout=0.2)
+    srv_context._RDF_LOCK.release()
+    result, error, timed_out = bp_sparql._run_sparql(SMALL_GRAPH, "SELECT ?s WHERE { ?s <urn:t:p> <urn:t:n1> }")
     assert not timed_out and error is None and result == ["SELECT", ["s"], [{"s": "urn:t:n0"}], None, 1]
-    assert server._run_sparql(SMALL_GRAPH, "ASK { <urn:t:n0> ?p ?o }")[0][3] is True
-    kind, names, rows, _, total = server._run_sparql(SMALL_GRAPH, "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }")[0]
+    assert bp_sparql._run_sparql(SMALL_GRAPH, "ASK { <urn:t:n0> ?p ?o }")[0][3] is True
+    kind, names, rows, _, total = bp_sparql._run_sparql(SMALL_GRAPH, "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }")[0]
     assert kind == "CONSTRUCT" and names == ["s", "p", "o"] and total == 60 == len(rows)
-    result, error, timed_out = server._run_sparql(SMALL_GRAPH, "NOT SPARQL")
+    result, error, timed_out = bp_sparql._run_sparql(SMALL_GRAPH, "NOT SPARQL")
     assert result is None and "Expected" in error and not timed_out
     with pytest.raises(ValueError):
-        server._run_sparql("@prefix broken", "ASK {}")
+        bp_sparql._run_sparql("@prefix broken", "ASK {}")
 
 
 def test_sparql_child_that_dies_reports_an_error(monkeypatch):
-    monkeypatch.setattr(server, "_SPARQL_CHILD", "import sys; sys.exit(3)")
-    assert server._run_sparql(SMALL_GRAPH, "ASK {}") == (None, "查询进程异常退出", False)
+    patch_everywhere(monkeypatch, "_SPARQL_CHILD", "import sys; sys.exit(3)")
+    assert bp_sparql._run_sparql(SMALL_GRAPH, "ASK {}") == (None, "查询进程异常退出", False)
 
 
 def test_sparql_child_processes_are_bounded(monkeypatch):
     import threading
 
-    monkeypatch.setattr(server, "_SPARQL_SLOTS", threading.BoundedSemaphore(1))
-    server._SPARQL_SLOTS.acquire()
+    patch_everywhere(monkeypatch, "_SPARQL_SLOTS", threading.BoundedSemaphore(1))
+    bp_sparql._SPARQL_SLOTS.acquire()
     started = time.monotonic()
     try:
-        with pytest.raises(server._SparqlBusy):
-            server._run_sparql(SMALL_GRAPH, "ASK { ?s ?p ?o }")
+        with pytest.raises(bp_sparql._SparqlBusy):
+            bp_sparql._run_sparql(SMALL_GRAPH, "ASK { ?s ?p ?o }")
     finally:
-        server._SPARQL_SLOTS.release()
+        bp_sparql._SPARQL_SLOTS.release()
     assert 4 < time.monotonic() - started < 8
     # 空位释放后照常执行,且执行完归还空位
-    assert server._run_sparql(SMALL_GRAPH, "ASK { ?s ?p ?o }")[0][3] is True
-    assert server._SPARQL_SLOTS.acquire(timeout=0.1)
-    server._SPARQL_SLOTS.release()
+    assert bp_sparql._run_sparql(SMALL_GRAPH, "ASK { ?s ?p ?o }")[0][3] is True
+    assert bp_sparql._SPARQL_SLOTS.acquire(timeout=0.1)
+    bp_sparql._SPARQL_SLOTS.release()
 
 
 def test_busy_rdf_lock_is_reported_instead_of_waiting_forever(monkeypatch):
@@ -285,11 +290,11 @@ def test_busy_rdf_lock_is_reported_instead_of_waiting_forever(monkeypatch):
     pytest.importorskip("pyshacl")
     graph = rdflib.Graph()
     graph.parse(data="<http://datamind.local/ont#A> a <http://www.w3.org/2002/07/owl#Class> .", format="turtle")
-    monkeypatch.setattr(server, "RDF_LOCK_SECONDS", 0.05)
+    patch_everywhere(monkeypatch, "RDF_LOCK_SECONDS", 0.05)
     held, release = threading.Event(), threading.Event()
 
     def hold():
-        with server._RDF_LOCK:
+        with srv_context._RDF_LOCK:
             held.set()
             release.wait(5)
 
@@ -298,12 +303,12 @@ def test_busy_rdf_lock_is_reported_instead_of_waiting_forever(monkeypatch):
     try:
         assert held.wait(2)
         with pytest.raises(srv_state._ReadProblem) as caught:
-            server._validate_shacl(graph)
+            ontology_shacl._validate_shacl(graph)
         assert caught.value.code == 503 and "正忙" in str(caught.value)
     finally:
         release.set()
         thread.join()
-    assert server._validate_shacl(graph)["status"] in ("conforms", "violations")
+    assert ontology_shacl._validate_shacl(graph)["status"] in ("conforms", "violations")
 
 
 # ── SQLite 数据源登记范围 ──────────────────────────────────────────────────────
@@ -386,7 +391,7 @@ def test_csv_is_parsed_before_the_write_lock_is_taken(stores, client, monkeypatc
         locked.append(server._WRITE_LOCK._is_owned())
         return parse(name, raw)
 
-    monkeypatch.setattr(server, "_parse_upload_table", observed)
+    patch_everywhere(monkeypatch, "_parse_upload_table", observed)
     files = [(io.BytesIO("id,amount\n1,2.5\n2,\n".encode()), "orders.csv"), (io.BytesIO(b"only-header\n"), "bad.csv"),
              (io.BytesIO(b"notes"), "readme.txt")]
     reply = client.post("/api/build/upload", data={"files": files}, content_type="multipart/form-data").json
@@ -509,14 +514,14 @@ def test_startup_migration_skips_a_busy_graph_and_retries_it_next_time(qa_http, 
     client, work, *_ = qa_http
     monkeypatch.setattr(server, "_robotics_legacy_catalog",
                         lambda: [{"name": "在用", "key": "built_scope"}, {"name": "第二张", "key": "built_second"}])
-    original, busy = server._load_ir_original, {"built_scope"}
+    original, busy = srv_graph_store._load_ir_original, {"built_scope"}
 
     def load(key):
         if key in busy:
             raise srv_state._ReadProblem("图谱快照暂时被占用，请稍后重试", 503)
         return original(key)
 
-    monkeypatch.setattr(server, "_load_ir_original", load)
+    patch_everywhere(monkeypatch, "_load_ir_original", load)
     service = server.init_asset_lifecycle()
     assert asset_lifecycle.enabled(asset_lifecycle.root_for(server._QA_HOST))
     assert service.resolve_legacy("built_second")["lifecycle"]["state"] == "active"

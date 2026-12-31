@@ -10,6 +10,7 @@ import pytest
 from rdflib import Graph, OWL, RDF, RDFS
 
 import server
+import srv_graph_store
 import srv_connections
 from tests.patching import patch_everywhere
 
@@ -114,7 +115,7 @@ def ontology(tmp_path, monkeypatch):
     def register(objects):
         path = tmp_path / "fixture.json"
         path.write_text(json.dumps({"objects": objects, "links": []}, ensure_ascii=False), encoding="utf-8")
-        monkeypatch.setitem(server.IR_SOURCES, "fidelity", {"name": "字段导出测试", "paths": [str(path)]})
+        monkeypatch.setitem(srv_graph_store.IR_SOURCES, "fidelity", {"name": "字段导出测试", "paths": [str(path)]})
         return "fidelity"
     return register
 

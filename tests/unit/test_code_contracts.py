@@ -101,6 +101,7 @@ class TestExtract:
         assert "dim_line_zone.zone_id" in text and "DEFECT_FLAG" in text
 
 
+import srv_graph_store
 server = pytest.importorskip("server")
 
 
@@ -171,7 +172,7 @@ def test_qa_runs_on_the_ontologys_source_database(make_sqlite, tmp_path, monkeyp
 def test_mixed_sources_fall_back_to_main_database(monkeypatch):
     irs = {"built_a": {"build_manifest": {"source": {"id": "conn_a"}}},
            "built_b": {"build_manifest": {"source": {"id": "demo"}}}}
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: irs.get(k))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: irs.get(k))
     patch_everywhere(monkeypatch, "_load_conns", lambda: [{"id": "conn_a", "kind": "sqlite", "path": __file__}])
     assert server._qa_source_for(["built_a"]) == __file__
     assert server._qa_source_for(["built_a", "built_b"]) is None
@@ -365,19 +366,19 @@ def test_build_with_uploaded_code_fills_labels_and_records_contracts(make_sqlite
                                               encoding="utf-8")
     code = MAPPER.replace("t.wd_sn, t4.zone_name", "t.wd_sn, t.wd_zone_sn,   <!-- 线别ID -->\n t4.zone_name")
     (w / "uploads_code.zip").write_bytes(_zip({"X.xml": code}))
-    monkeypatch.setattr(server, "_llm_extract_ontology", lambda *a, **k: {
+    patch_everywhere(monkeypatch, "_llm_extract_ontology", lambda *a, **k: {
         "objects": [{"name": "过站", "table": "dwd_f1_pass_record", "kind": "event"},
                     {"name": "区域", "table": "dim_line_zone", "kind": "object"}],
         "relations": [{"source": "过站", "target": "区域", "verb": "发生于"}]})
-    monkeypatch.setattr(server, "_build_intent", lambda *a, **k: {})
-    monkeypatch.setattr(server, "_build_summary", lambda *a, **k: "摘要")
+    patch_everywhere(monkeypatch, "_build_intent", lambda *a, **k: {})
+    patch_everywhere(monkeypatch, "_build_summary", lambda *a, **k: "摘要")
     body = server.app.test_client().post("/api/build/inquire", json={
         "q": "过站本体", "source": "conn_l", "name": "湖仓", "skills": ["ontology-semi-auto"]}).get_data(as_text=True)
     evs = [json.loads(x[6:]) for x in body.splitlines() if x.startswith("data: ")]
     steps = {e["step"]: e for e in evs if e.get("type") == "step"}
     assert "代码契约" in steps["code_contracts"]["info"] and "字段含义" in steps["code_labels"]["info"]
     done = next(e for e in evs if e.get("type") == "done")
-    ir = server.load_ir(done["graph_key"])
+    ir = srv_graph_store.load_ir(done["graph_key"])
     wip = next(o for o in ir["objects"] if o["name"] == "过站")
     assert any(a.get("cn") == "线别ID" and a.get("cn_source") == "代码注释" for a in wip.get("attrs", []))
     assert ir["scenario"]["code_contracts"]["joins"]

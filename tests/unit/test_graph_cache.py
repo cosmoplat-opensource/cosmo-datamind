@@ -15,6 +15,7 @@ import pytest
 from tests.patching import patch_everywhere
 import srv_state
 
+import srv_graph_edits
 server = pytest.importorskip("server")
 
 
@@ -70,7 +71,7 @@ class TestTableInventoryCache:
 
         calls = []
         real = server.ro_connect
-        monkeypatch.setattr(server, "ro_connect", lambda p: (calls.append(p), real(p))[1])
+        patch_everywhere(monkeypatch, "ro_connect", lambda p: (calls.append(p), real(p))[1])
         server._qa_table_inventory()
         assert calls == []
 
@@ -91,8 +92,7 @@ class TestGraphRowCache:
         first = server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
         calls = []
-        monkeypatch.setattr(server, "load_ir_edited",
-                            lambda k: calls.append(k) or {"objects": []})
+        patch_everywhere(monkeypatch, "load_ir_edited", lambda k: calls.append(k) or {"objects": []})
         second = server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
         assert calls == [] and second == first
 
@@ -129,15 +129,14 @@ class TestGraphRowCache:
         sig = srv_state._stat_sig(str(p))
         server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
-        ep = server._edits_path("built_cachetest")
+        ep = srv_graph_edits._edits_path("built_cachetest")
         os.makedirs(os.path.dirname(ep), exist_ok=True)
         with open(ep, "w") as fp:
             json.dump({"ops": []}, fp)
         try:
             calls = []
-            real = server.load_ir_edited
-            monkeypatch.setattr(server, "load_ir_edited",
-                                lambda k: (calls.append(k), real(k))[1])
+            real = srv_graph_edits.load_ir_edited
+            patch_everywhere(monkeypatch, "load_ir_edited", lambda k: (calls.append(k), real(k))[1])
             server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
             assert calls == ["built_cachetest"]      # 确实重算了
         finally:

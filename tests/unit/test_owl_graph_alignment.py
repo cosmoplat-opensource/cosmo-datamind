@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-import server
+import srv_graph_edits
+import ontology_turtle
+import graph_view
 
 rdflib = pytest.importorskip("rdflib")
 from rdflib.namespace import OWL, RDF, RDFS, XSD  # noqa: E402
@@ -23,7 +25,7 @@ def _rel(source, target, verb="属于", **extra):
 
 
 def _read(ir):
-    return rdflib.Graph().parse(data=server._ir_to_turtle("built_x", ir), format="turtle")
+    return rdflib.Graph().parse(data=ontology_turtle._ir_to_turtle("built_x", ir), format="turtle")
 
 
 def _relations(g):
@@ -31,8 +33,8 @@ def _relations(g):
 
 
 def test_shipped_graph_has_the_same_objects_fields_and_keys_in_both_views():
-    ir = server.load_ir_edited("demo")
-    view, g = server.ir_to_graph("demo", ir), rdflib.Graph().parse(data=server._ir_to_turtle("demo", ir), format="turtle")
+    ir = srv_graph_edits.load_ir_edited("demo")
+    view, g = graph_view.ir_to_graph("demo", ir), rdflib.Graph().parse(data=ontology_turtle._ir_to_turtle("demo", ir), format="turtle")
     assert len(list(g.subject_objects(DM.expectedFieldCount))) == len(view["nodes"])
     assert len(list(g.subjects(RDF.type, OWL.DatatypeProperty))) == sum(len(o["attrs"]) for o in ir["objects"])
 
@@ -57,7 +59,7 @@ def test_unconfirmed_items_stay_marked():
           "links": [_rel("order", "customer", status="candidate")]}
     g = _read(ir)
     assert list(g.subjects(DM.candidate, rdflib.Literal(True))) == [OWN.customer]
-    assert _relations(g) == [] and len(server.ir_to_graph("built_x", ir)["edges"]) == 1
+    assert _relations(g) == [] and len(graph_view.ir_to_graph("built_x", ir)["edges"]) == 1
     (note,) = g.objects(None, DM.relationEvidence)
     assert json.loads(note)["child_key"] == "customer_id"
 

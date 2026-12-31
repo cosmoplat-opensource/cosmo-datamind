@@ -5,6 +5,7 @@ import pytest
 
 import answer_basis
 import server
+from tests.patching import patch_everywhere
 
 
 def _big_ir():
@@ -29,10 +30,10 @@ def test_small_graphs_are_listed_in_full():
 
 
 def test_the_prompt_carries_the_objects_asked_about(tmp_path, monkeypatch, runtime_queue):
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: _big_ir())
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: _big_ir())
     rt, calls = runtime_queue("好", "好")
-    monkeypatch.setattr(server, "runtime_cached", lambda name: rt)
+    patch_everywhere(monkeypatch, "runtime_cached", lambda name: rt)
     client = server.app.test_client()
     client.post("/api/ont/chat", json={"id": "a", "graph": "demo", "message": "发货单有哪些关系"})
     client.post("/api/ont/chat", json={"id": "a", "graph": "demo", "message": "它的状态呢"})

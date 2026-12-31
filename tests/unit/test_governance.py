@@ -266,7 +266,7 @@ def test_governance_footprint_in_api_and_operator_review(shop, monkeypatch):
     )
     assert saved["status"] == "pending"
     assert "实毛" in str(client.get("/api/glossary").get_json()["terms"])
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: sales_ir())
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: sales_ir())
     nodes = client.get("/api/graph/demo").get_json()["nodes"]
     assert nodes[0]["standards"][0]["check"]["state"] == "failed" and not nodes[1]["standards"]
     quality = client.get("/api/quality").get_json()
@@ -324,7 +324,7 @@ def test_card_terms_and_impact_read_only(shop):
 
 def test_profile_and_candidate_never_auto_publish(shop, monkeypatch):
     client, db = shop
-    monkeypatch.setattr(server, "_concept_ask", lambda *a: '{"kind":"required","reason":"复查缺失"}')
+    patch_everywhere(monkeypatch, "_concept_ask", lambda *a: '{"kind":"required","reason":"复查缺失"}')
     d = post(client, "profile", column="margin", table="orders", model=True).get_json()
     assert d["candidates"][0]["model"] and not client.get("/api/governance").get_json()["items"]
     for k, v, wanted in [

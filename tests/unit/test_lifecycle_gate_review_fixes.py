@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 import server
+import srv_graph_edits
+import srv_graph_store
 
 import asset_lifecycle
 from ontology_assets.lifecycle import LifecycleService
@@ -70,8 +72,8 @@ def linked(qa_http, monkeypatch):
     link = work.parent / 'linked-work'
     link.symlink_to(work, target_is_directory=True)
     patch_everywhere(monkeypatch, "WORK", str(link))
-    monkeypatch.setattr(server, 'FORGED_DIR', str(link / 'forged'))
-    monkeypatch.setattr(server, 'IR_SOURCES', {'demo': {'name': '示例', 'paths': [str(link / 'demo.json')]}})
+    patch_everywhere(monkeypatch, "FORGED_DIR", str(link / 'forged'))
+    patch_everywhere(monkeypatch, "IR_SOURCES", {'demo': {'name': '示例', 'paths': [str(link / 'demo.json')]}})
     return link
 
 
@@ -81,11 +83,11 @@ def test_symlinked_workdir_edit_and_rewrite_publish_new_versions(qa_http, monkey
     activate(qa_http)
     client = qa_http[0]
     alias(client, '链接别称')
-    assert server.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['链接别称']
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['链接别称']
     ir = json.loads((qa_http[1] / 'forged' / 'onto_test.json').read_text())
     ir['objects'][0]['cn'] = '新名称'
-    server._atomic_json(server._forged_path('onto_test'), ir)
-    assert server.load_ir_edited('forged_onto_test')['objects'][0]['cn'] == '新名称'
+    server._atomic_json(srv_graph_store._forged_path('onto_test'), ir)
+    assert srv_graph_edits.load_ir_edited('forged_onto_test')['objects'][0]['cn'] == '新名称'
 
 
 # ── 2/3. 生命周期查询不取 RDF 锁;检查服务不在 RDF 锁内回调解析器 ──
@@ -94,7 +96,7 @@ def test_lifecycle_lookups_complete_while_rdf_lock_is_held_elsewhere(qa_http):
     release = hold(_RDF_LOCK)
     try:
         done, out = finishes(lambda: (asset_lifecycle.deleted(server._QA_HOST, 'built_scope'),
-                                      server.load_ir_edited('built_scope')['objects'][0]['id'],
+                                      srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['id'],
                                       qa_http[0].get('/api/graphs').status_code))
     finally:
         release()
@@ -270,9 +272,9 @@ def test_startup_rebinds_graph_changed_outside_lifecycle_writer(qa_http):
     activate(qa_http)
     ir['objects'][0]['cn'] = '外部改写'
     (work / 'built_scope.json').write_text(json.dumps(ir))
-    assert server.load_ir_edited('built_scope')['objects'][0]['cn'] == '客户'
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['cn'] == '客户'
     server.init_asset_lifecycle()
-    assert server.load_ir_edited('built_scope')['objects'][0]['cn'] == '外部改写'
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['cn'] == '外部改写'
 
 
 # ── 8. 基线 IR 按内容寻址只存一份,旧格式仍可读 ──
@@ -295,7 +297,7 @@ def test_edit_versions_reference_one_content_addressed_baseline(qa_http):
     assert len({p['base_ir_sha256'] for p in saved}) == 1
     assert sorted(bases.glob('*.json')) == before      # 编辑不新增基线副本
     assert client.post('/api/ont/undo', json={'graph': 'built_scope'}).status_code == 200
-    assert server.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['二']
+    assert srv_graph_edits.load_ir_edited('built_scope')['objects'][0]['aliases'] == ['二']
 
 
 def test_inline_baseline_from_older_versions_still_loads(qa_http):

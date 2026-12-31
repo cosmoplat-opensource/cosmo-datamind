@@ -5,6 +5,7 @@ import pathlib
 import pytest
 
 import server
+import srv_graph_store
 import usage_stat
 from tests.ui_page import page_source
 from tests.patching import patch_everywhere
@@ -76,7 +77,7 @@ def test_selected_ontology_strict_gate_rejects_other_catalog_table():
 
 def test_fallback_answers_customer_ranking_instead_of_monthly_sales():
     # 维度与连接路径取自图谱登记的关系,不在代码里写表名
-    plan = server.fallback_plan("各客户的销售订单金额排名", server.load_ir("demo"))
+    plan = server.fallback_plan("各客户的销售订单金额排名", srv_graph_store.load_ir("demo"))
     assert len(plan["analyses"]) == 1
     analysis = plan["analyses"][0]
     assert analysis["title"] == "客户销售额排名（默认范围：全部订单）"

@@ -2,13 +2,14 @@
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
 def sales(make_sqlite, monkeypatch):
     path = make_sqlite({"sales": ("stamp TEXT, amount REAL", [("2024-02-01", 3.0), ("2024-02-02", 7.0)])})
     ir = {"objects": [{"table": "sales", "attrs": [{"col": "stamp", "type": "DATE"}]}], "metric_layers": {"atomic": []}}
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: ir)
     monkeypatch.setattr(server, "_source_graph_path", lambda data: path)
     return ir["metric_layers"]["atomic"]
 

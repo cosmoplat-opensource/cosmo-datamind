@@ -137,7 +137,7 @@ def test_eval_job_is_released_when_the_run_raises(monkeypatch):
 
 
 def test_skill_compare_job_is_released_when_the_run_raises(monkeypatch):
-    monkeypatch.setattr(server, "_gather_evidence", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("boom")))
+    patch_everywhere(monkeypatch, "_gather_evidence", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("boom")))
     bp_skills.SKILL_CMP_JOB.update(running=True)
     bp_skills._run_skill_compare("需求", [["ontology-semi-auto"]])
     assert bp_skills.SKILL_CMP_JOB["running"] is False

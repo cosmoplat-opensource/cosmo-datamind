@@ -11,6 +11,7 @@ import metric_contract as mc
 import osi_export
 import query_evidence
 import server
+from tests.patching import patch_everywhere
 from tests.unit.test_governance import sales_ir, post
 from tests.unit import test_governance as fixtures
 from tests.unit.test_governance_cycle import save
@@ -26,7 +27,7 @@ def amount(**kw):
 def test_multi_model_contract(monkeypatch):
     one = sales_ir()
     two = {"objects": [{"id": "products", "table": "products"}]}
-    monkeypatch.setattr(server, "load_ir_edited", {"orders": one, "catalog": two}.get)
+    patch_everywhere(monkeypatch, "load_ir_edited", {"orders": one, "catalog": two}.get)
     for order in (["orders"], ["orders", "catalog"], ["catalog", "orders"]):
         ir = server._anchor_ir(order)[0]
         matches = query_evidence.contracts("已交付金额", ir)
@@ -41,7 +42,7 @@ def test_same_name_two_ids(monkeypatch):
     layers, counts = mc.upsert_layers(sales_ir(), [other])
     assert counts["added"] == 1
     assert len(layers["atomic"]) == 2
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: {"metric_layers": {"atomic": [amount(id=key)]}})
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: {"metric_layers": {"atomic": [amount(id=key)]}})
     matches = query_evidence.contracts("已交付金额", server._anchor_ir(["a", "b"])[0])
     assert len(matches) == 2
     assert query_evidence.contract_problem(mc.compile_sql(amount()), matches)
@@ -55,7 +56,7 @@ def test_suspended_metric_preserves_history_and_blocks_reads(shop, monkeypatch, 
     ir = sales_ir()
     item = ir["metric_layers"]["atomic"][0]
     item.update(change)
-    monkeypatch.setattr(server, "_metric_graph_ir", lambda: ir)
+    patch_everywhere(monkeypatch, "_metric_graph_ir", lambda: ir)
     name = item["name"]
     assert client.get("/api/metric/quick", query_string={"name": name}).status_code == 409
     assert client.get("/api/metric/lineage", query_string={"name": name}).json["metric"]["status"] == item["status"]
@@ -199,7 +200,7 @@ def test_snapshot_and_current_units(shop, monkeypatch):
     code = publish(client)
     first = post(client, "publish", id=code, reviewer="乙").json["item"]
     gm.attach(ir, [first])
-    monkeypatch.setattr(server, "_metric_graph_ir", lambda: ir)
+    patch_everywhere(monkeypatch, "_metric_graph_ir", lambda: ir)
     monkeypatch.setattr(server, "_source_graph_path", lambda x: db)
     url = "/api/metric/quick?name=已交付金额"
     assert client.get(url).status_code == 200
@@ -266,7 +267,7 @@ def test_role_bindings_survive_selection_order_and_review(monkeypatch):
                 )
             ],
         }
-    monkeypatch.setattr(server, "load_ir_edited", models.get)
+    patch_everywhere(monkeypatch, "load_ir_edited", models.get)
     keys = list(models)
     ir = server._anchor_ir(keys)[0]
     assert ir == server._anchor_ir(keys[::-1])[0]
@@ -326,7 +327,7 @@ def test_reconciliation_blocks_and_recovers_from_real_reference(shop, monkeypatc
     item = mc.adjudicate(db, m, references=[ref])
     assert item["status"] == "certified" and item["evidence"]["match"] is False
     ir["metric_layers"]["atomic"] = [item]
-    monkeypatch.setattr(server, "_metric_graph_ir", lambda: ir)
+    patch_everywhere(monkeypatch, "_metric_graph_ir", lambda: ir)
     monkeypatch.setattr(server, "_source_graph_path", lambda _: db)
     url = "/api/metric/quick?name=已交付金额"
     assert client.get(url).status_code == 409
@@ -351,7 +352,7 @@ def test_automatic_period_end_calculation(shop, monkeypatch):
         status="certified",
     )
     ir = dict(objects=[dict(id="stock", name="stock", table="stock")], metric_layers={"atomic": [m]})
-    monkeypatch.setattr(server, "_metric_graph_ir", lambda: ir)
+    patch_everywhere(monkeypatch, "_metric_graph_ir", lambda: ir)
     monkeypatch.setattr(server, "_source_graph_path", lambda _: db)
     result = client.get("/api/metric/quick?name=qty")
     assert result.json["data"]["rows"] == [{"期间": "2024-02", "期末库存": 40}]

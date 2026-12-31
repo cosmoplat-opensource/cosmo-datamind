@@ -9,6 +9,7 @@ import pytest
 
 import qa_decision as qd
 import server
+from tests.patching import patch_everywhere
 
 RULES = [
     {"id": "r_late", "cn": "工序任务拖期", "on": "工序任务", "when": [{"field": "late_days", "op": ">", "value": 0}],
@@ -212,7 +213,7 @@ def test_lookup_card_names_constraints_used_and_flags_weak_spots(world):
 @pytest.fixture
 def wired(world, monkeypatch):
     monkeypatch.setattr(server, "_qa_db", lambda: world["db"])
-    monkeypatch.setattr(server, "_load_rules", lambda key: RULES)
+    patch_everywhere(monkeypatch, "_load_rules", lambda key: RULES)
     import srv_actions
     monkeypatch.setattr(srv_actions, "load_action_types", lambda: ACTIONS)
     return world

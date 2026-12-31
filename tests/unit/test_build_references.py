@@ -5,6 +5,9 @@ import pytest
 import build_quality
 import build_references as refs
 import server
+from tests.patching import patch_everywhere
+import ontology_turtle
+import graph_view
 import agent_runtime
 
 
@@ -66,8 +69,8 @@ def test_server_extraction_prompt_obeys_explicit_none(monkeypatch):
             captured["prompt"] = prompt_text
             return True, '{"objects":[{"name":"local_record","cn":"本地记录","kind":"ice"}],"relations":[]}'
 
-    monkeypatch.setattr(server, "_drv_order", lambda: ["test"])
-    monkeypatch.setattr(server, "_rejected_patterns", lambda: [])
+    patch_everywhere(monkeypatch, "_drv_order", lambda: ["test"])
+    patch_everywhere(monkeypatch, "_rejected_patterns", lambda: [])
     monkeypatch.setattr(agent_runtime, "available", lambda: ["test"])
     monkeypatch.setattr(agent_runtime, "get_runtime", lambda _name: Runtime())
     result = server._llm_extract_ontology(
@@ -129,10 +132,10 @@ def test_explicit_non_bfo_selection_is_respected_by_graph_and_owl_export():
         "build_manifest": {"references": chosen},
     }
     refs.apply_profile(ir, chosen)
-    graph = server.ir_to_graph("built_test", ir)
+    graph = graph_view.ir_to_graph("built_test", ir)
     assert graph["nodes"][0]["bfo"] is None
     assert graph["nodes"][0]["standard_alignment"]["candidate"] == "Equipment"
-    ttl = server._ir_to_turtle("built_test", ir)
+    ttl = ontology_turtle._ir_to_turtle("built_test", ir)
     assert "spec.industrialontologies.org" not in ttl
     assert ':standardCandidate "isa95::Equipment"' in ttl
 

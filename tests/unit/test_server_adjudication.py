@@ -2,6 +2,7 @@
 """会话式 LLM 构建分支必须与 quick_build 共用同一数据裁决规则。"""
 import relation_adjudication
 import server
+from tests.patching import patch_everywhere
 import cq_check
 import pytest
 
@@ -27,7 +28,7 @@ def test_llm_branch_verifies_with_replayable_core_signals(make_sqlite, monkeypat
         "customers": ("id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
         "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1), (11, 1), (12, 2)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "test", _proposal("customer_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}))
     relation = ir["relations"][0]
@@ -45,8 +46,7 @@ def test_semantic_rejection_is_separate_from_data_verification_and_blocks_cq(mak
         "customers": ("id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
         "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1), (11, 2)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review",
-                        lambda relations, ev: {("orders", "customers"): False})
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: {("orders", "customers"): False})
     ir = server._adjudicate_ir(db, "test", _proposal("customer_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}))
     relation = ir["relations"][0]
@@ -59,7 +59,7 @@ def test_semantic_rejection_is_separate_from_data_verification_and_blocks_cq(mak
 
 def test_llm_action_kind_is_preserved_but_not_made_invocable_without_registry_binding(make_sqlite, monkeypatch):
     db = make_sqlite({"equipment": ("id INTEGER PRIMARY KEY", [(1,)])})
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     extracted = {"objects": [
         {"name": "equipment", "cn": "设备", "kind": "object", "table": "equipment"},
         {"name": "request_repair", "cn": "申请维修", "kind": "action", "action_id": "fabricated",
@@ -75,7 +75,7 @@ def test_llm_action_kind_is_preserved_but_not_made_invocable_without_registry_bi
 
 def test_llm_branch_normalizes_record_kind_and_rejects_synthetic_example(make_sqlite, monkeypatch):
     db = make_sqlite({"maintenance_record": ("id INTEGER PRIMARY KEY", [(1,)])})
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     extracted = {"objects": [{
         "name": "maintenance_record", "cn": "维修记录", "kind": "event",
         "table": "maintenance_record", "definition": "设备修复过程中发生的活动",
@@ -94,7 +94,7 @@ def test_llm_branch_normalizes_record_kind_and_rejects_synthetic_example(make_sq
 
 def test_llm_branch_keeps_only_example_found_in_uploaded_evidence(make_sqlite, monkeypatch):
     db = make_sqlite({"orders": ("id INTEGER PRIMARY KEY", [(1,)])})
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     evidence = _evidence({"orders": ["id"]})
     evidence["docs"] = "业务记录：订单 SO-17 已下达。"
     extracted = {"objects": [{"name": "orders", "cn": "销售订单", "kind": "ice",
@@ -110,7 +110,7 @@ def test_llm_branch_suppresses_reverse_direction(make_sqlite, monkeypatch):
         "customers": ("id INTEGER", [(1,), (1,), (2,)]),
         "orders": ("order_id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "test", _proposal("order_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id"]}))
     relation = ir["relations"][0]
@@ -124,7 +124,7 @@ def test_generic_id_does_not_turn_unrelated_key_into_verified(make_sqlite, monke
         "customers": ("id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
         "orders": ("order_id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "test", _proposal("order_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id"]}))
     relation = ir["relations"][0]
@@ -144,7 +144,7 @@ def test_three_column_composite_key_is_adjudicated_as_a_tuple(make_sqlite, monke
             [(10, "CN", "E", 1), (11, "CN", "E", 1), (12, "JP", "K", 1)],
         ),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(
         db,
         "test",
@@ -173,7 +173,7 @@ def test_composite_uniqueness_does_not_use_delimiter_concatenation(make_sqlite, 
             [(1, f"a{separator}b", "c"), (2, "a", f"b{separator}c")],
         ),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(
         db,
         "test",
@@ -192,7 +192,7 @@ def test_overlap_uses_entire_domain_not_first_8000_values(make_sqlite, monkeypat
         "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER",
                    [(i, i) for i in range(20000)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "test", _proposal("customer_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}))
     relation = ir["relations"][0]
@@ -210,7 +210,7 @@ def test_overlap_is_independent_of_parent_row_order(make_sqlite, monkeypatch):
         "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER",
                    [(i, i + 9000) for i in range(1000)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "test", _proposal("customer_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}))
     assert ir["relations"][0]["status"] == "verified"
@@ -223,7 +223,7 @@ def test_failed_grounding_releases_read_snapshot(make_sqlite, monkeypatch):
                       "orders": ("customer_id INTEGER", [(1,)])})
     con = server.ro_connect(db)
     monkeypatch.setattr(relation_adjudication, "ro_connect", lambda _db: con)
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda *_: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda *_: None)
 
     def broken(*_args):
         raise ValueError("invalid model annotation")
@@ -248,7 +248,7 @@ def test_wide_explicit_pk_does_not_expand_automatic_combination_search(make_sqli
         return original(values, width)
 
     monkeypatch.setattr(relation_adjudication, "combinations", bounded)
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda *_: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda *_: None)
     result = server._adjudicate_ir(db, "wide", _proposal("", ""),
                                    _evidence({"customers": columns, "orders": columns}))
     assert result["relations"][0]["status"] == "candidate"
@@ -278,7 +278,7 @@ class TestIterativeEndpoints:
             "customers": ("id INTEGER PRIMARY KEY", [(1,), (2,), (3,)]),
             "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1), (11, 2)]),
         })
-        monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+        patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
         ir = server._adjudicate_ir(db, "t", self._new_round(),
                                    _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}),
                                    base_ir=self._base())
@@ -289,7 +289,7 @@ class TestIterativeEndpoints:
 
     def test_relation_to_base_object_outside_this_source_stays_candidate_with_reason(self, make_sqlite, monkeypatch):
         db = make_sqlite({"orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1)])})
-        monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+        patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
         ir = server._adjudicate_ir(db, "t", self._new_round(),
                                    _evidence({"orders": ["order_id", "customer_id"]}), base_ir=self._base())
         rel = next(r for r in ir["relations"] if r["target_concept"] == "customers")
@@ -299,7 +299,7 @@ class TestIterativeEndpoints:
 
     def test_unknown_endpoints_are_counted_not_silently_dropped(self, make_sqlite, monkeypatch):
         db = make_sqlite({"orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1)])})
-        monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+        patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
         ir = server._adjudicate_ir(db, "t", self._new_round(),
                                    _evidence({"orders": ["order_id", "customer_id"]}), base_ir=self._base())
         diag = ir["scenario"]["adjudication_diagnostics"]
@@ -308,7 +308,7 @@ class TestIterativeEndpoints:
 
     def test_without_base_behaviour_is_unchanged(self, make_sqlite, monkeypatch):
         db = make_sqlite({"orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", [(10, 1)])})
-        monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+        patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
         ir = server._adjudicate_ir(db, "t", self._new_round(), _evidence({"orders": ["order_id", "customer_id"]}))
         assert ir["relations"] == []
         assert ir["scenario"]["adjudication_diagnostics"]["dropped_unknown_endpoint"] == 2
@@ -320,7 +320,7 @@ def test_empty_tables_are_diagnosed_as_no_data_not_as_failed_criteria(make_sqlit
         "customers": ("id INTEGER PRIMARY KEY", []),
         "orders": ("order_id INTEGER PRIMARY KEY, customer_id INTEGER", []),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "t", _proposal("customer_id", "id"),
                                _evidence({"customers": ["id"], "orders": ["order_id", "customer_id"]}))
     diag = ir["scenario"]["adjudication_diagnostics"]
@@ -336,7 +336,7 @@ def test_no_candidate_keys_is_not_reported_as_empty_tables(make_sqlite, monkeypa
         "customers": ("title TEXT", [("A",)]),
         "orders": ("amount REAL", [(1.0,)]),
     })
-    monkeypatch.setattr(server, "_llm_semantic_review", lambda relations, ev: None)
+    patch_everywhere(monkeypatch, "_llm_semantic_review", lambda relations, ev: None)
     ir = server._adjudicate_ir(db, "t", _proposal("", ""),
                                _evidence({"customers": ["title"], "orders": ["amount"]}))
     assert ir["scenario"]["adjudication_diagnostics"]["no_data_relations"] == 0

@@ -38,8 +38,11 @@ from build_assembly import (_attach_arithmetic, _attach_build_manifest, _attach_
                             _fill_uncovered_tables, _keep_reviewed,
                             _mark_sample_limited, _merge_ir, _overlap_probe,
                             _stability_annotate, _used_child_keys, _value_link_proposals)
+from graph_view import ir_to_graph
 from key_values import _column_comments, _table_comments
 from srv_context import HERE, WORK, _WRITE_LOCK, confine
+from srv_graph_edits import _reviewed_relations
+from srv_graph_store import load_ir
 from srv_state import _load_json, _public_error, _safe_argv, _stat_sig
 
 _host: Any = SimpleNamespace()          # 主应用传入的函数,见 configure_build
@@ -213,7 +216,7 @@ class BuildRun:
         base_graph = self.req.base_graph
         if base_graph:
             self.base_sig = _stat_sig(confine(WORK, base_graph + ".json"))
-            self.base_ir = _host.load_ir(base_graph)
+            self.base_ir = load_ir(base_graph)
             if not self.base_ir:
                 yield self.push("scope_base", False, f"本体「{base_graph}」不存在,无法迭代")
                 yield from self.fail("待迭代的本体不存在")
@@ -539,7 +542,7 @@ class BuildRun:
             return
         self.ir, mg = _merge_ir(self.base_ir, self.ir)
         # DR-097 人工做过决定的关系:留一份并入后的副本,后续步骤不得把它们移出图谱或改写
-        decided = _host.reviewed_relations(self.req.base_graph)
+        decided = _reviewed_relations(self.req.base_graph)
         self.reviewed = {ir_shape.rel_id(r): json.loads(json.dumps(r)) for r in _dicts(self.ir.get("relations"))
                          if ir_shape.rel_id(r) in decided}
         mg["cn_disambiguated"] = _disambiguate_cn(self.ir)
@@ -757,7 +760,7 @@ class BuildRun:
 
     def summarize(self):
         ir, req, quality = self.ir, self.req, self.quality
-        graph = _host.ir_to_graph(self.key, ir)
+        graph = ir_to_graph(self.key, ir)
         kinds = [o.get("kind") for o in ir.get("objects", [])]
         relations = ir.get("relations", [])
         events, actions = kinds.count("event"), kinds.count("action")

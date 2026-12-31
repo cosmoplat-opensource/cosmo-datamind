@@ -98,11 +98,11 @@ def test_graph_snapshot_failure_and_empty_projection(shop, monkeypatch):
     snapshot.write_text("{}")
     assert client.get(url).status_code == 422
     snapshot.write_text('{"objects": []}', encoding="utf-8-sig")
-    monkeypatch.setattr(server, "ir_to_graph", lambda *_: {"nodes": [], "edges": []})
+    patch_everywhere(monkeypatch, "ir_to_graph", lambda *_: {"nodes": [], "edges": []})
     assert client.get(url).get_json() == {"nodes": [], "edges": []}
     approve(client, kind="required")
     monkeypatch.setattr(server, "_source_graph_path", lambda ir: db)
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: {"objects": [{"table": "other"}]})
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: {"objects": [{"table": "other"}]})
     assert client.get(url).get_json() == {"nodes": [], "edges": []}
 
 

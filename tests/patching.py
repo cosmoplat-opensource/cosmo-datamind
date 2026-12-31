@@ -7,11 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def holders(name):
-    """主应用和 srv_*、bp_* 里定义或导入了这个名字的模块。"""
+    """仓库根目录下定义或导入了这个名字的模块。"""
     importlib.import_module("server")
-    found = [m for key, m in list(sys.modules.items())
-             if (key == "server" or key.startswith(("srv_", "bp_"))) and hasattr(m, name)
-             and Path(getattr(m, "__file__", "") or "").parent == ROOT]
+    found = [m for m in list(sys.modules.values())
+             if Path(getattr(m, "__file__", None) or "").parent == ROOT and name in vars(m)]
     assert found, f"没有模块定义 {name}"
     return found
 

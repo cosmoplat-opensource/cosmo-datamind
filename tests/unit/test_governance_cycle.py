@@ -4,6 +4,8 @@ import sqlite3
 from pathlib import Path
 
 import server
+from tests.patching import patch_everywhere
+import graph_view
 import data_governance as gov
 from tests.unit import test_governance as helpers
 from tests.unit.test_governance import plan, post, sales_ir
@@ -181,9 +183,9 @@ def test_governance_layers_and_build_provenance(shop, monkeypatch, tmp_path):
         dict(name="弃用词", table="orders", column="amount", binding_status="stale"),
     ]
     monkeypatch.setattr(server, "_active_ir", lambda: ir)
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: ir)
     before = client.get("/api/graph/demo").get_json()
-    assert before == server.ir_to_graph("demo", ir)
+    assert before == graph_view.ir_to_graph("demo", ir)
     card = save(
         client,
         name="已完成订单价款",
@@ -255,7 +257,7 @@ def test_revision_preserves_reviewed_lineage_and_revalidates_binding(shop):
 
 def test_metric_input_is_not_overwritten_by_its_own_aggregate(shop, monkeypatch):
     client, _ = shop
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: sales_ir())
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: sales_ir())
     approve(
         client,
         name="已完成订单金额",
@@ -306,7 +308,7 @@ def test_same_domain_scope_needs_corresponding_sql_predicate(shop):
 def test_quality_refresh_reconciles_alerts_and_graph_including_upstream(shop, monkeypatch):
     client, db = shop
     ir = sales_ir()
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: ir)
     approve(client, name="工单数量", table="production", column="pid", kind="minimum", value=1)
     approve(client, name="订单计划量", sql="SELECT SUM(pid) AS amount FROM production")
 
@@ -338,7 +340,7 @@ def test_metric_paths_include_nested_metrics_and_flag_unbound_inputs(shop, monke
         {"name": "销售汇总", "inputs": [{"id": "metric.01"}]},
         {"name": "日均汇总", "inputs": ["销售汇总", "未知分母", "日均汇总"]},
     ]
-    monkeypatch.setattr(server, "_metric_graph_ir", lambda: ir)
+    patch_everywhere(monkeypatch, "_metric_graph_ir", lambda: ir)
     monkeypatch.setattr(server, "_active_ir", lambda: ir)
     resp = client.get("/api/metric/lineage", query_string={"name": "日均汇总"}).get_json()
     assert set(resp["upstream_fields"]) == {"orders.amount", "orders.state"}
@@ -378,7 +380,7 @@ def test_offline_domain_followup_and_listing_limits(shop, monkeypatch):
     approve(client, name="销售单号", column="id", aliases=["单号"], domain="销售")
     approve(client, name="工单号", table="production", column="id", aliases=["单号"], domain="生产")
     monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **kw: None)
-    monkeypatch.setattr(server, "_drv_order", lambda: [])
+    patch_everywhere(monkeypatch, "_drv_order", lambda: [])
     for domain, label, table in [("销售", "销售单号", "orders"), ("生产", "工单号", "production")]:
         data = client.post("/api/chat", json={"q": domain, "history": [{"q": "查单号"}], "nocache": True}).get_json()
         result = data["results"][0]

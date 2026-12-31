@@ -4,6 +4,8 @@
 只取一个分析;SELECT 只含问题要求的列;不额外加分组列、ROUND 与 LIMIT。"""
 from __future__ import annotations
 
+from tests.patching import patch_everywhere
+
 import server
 
 
@@ -20,7 +22,7 @@ def _capture_prompt(monkeypatch):
     import agent_runtime
     monkeypatch.setattr(agent_runtime, "available", lambda: ["openai"])
     monkeypatch.setattr(agent_runtime, "get_runtime", lambda d: _RT())
-    monkeypatch.setattr(server, "_drv_order", lambda: ["openai"])
+    patch_everywhere(monkeypatch, "_drv_order", lambda: ["openai"])
     monkeypatch.setattr(server, "_llm_turn", fake_turn)
     return seen
 

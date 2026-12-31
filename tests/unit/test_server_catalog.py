@@ -8,7 +8,7 @@ from tests.patching import patch_everywhere
 def test_table_list_includes_case_insensitive_chinese_name(make_sqlite, monkeypatch):
     db = make_sqlite({"fact_sales_order": ("id INTEGER PRIMARY KEY", [(1,), (2,)])})
     patch_everywhere(monkeypatch, "DB", db)
-    monkeypatch.setattr(server, "load_ir_edited", lambda _key: {
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda _key: {
         "objects": [{"table": "FACT_SALES_ORDER", "cn": "销售订单"}],
     })
 
@@ -30,8 +30,8 @@ def test_table_list_closes_connection_when_introspection_fails(monkeypatch):
             self.closed = True
 
     con = BrokenConnection()
-    monkeypatch.setattr(server, "ro_connect", lambda _db: con)
-    monkeypatch.setattr(server, "load_ir_edited", lambda _key: {"objects": []})
+    patch_everywhere(monkeypatch, "ro_connect", lambda _db: con)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda _key: {"objects": []})
 
     with pytest.raises(RuntimeError, match="introspection failed"):
         server.table_list("ignored.db")

@@ -41,7 +41,7 @@ def test_file_write_failure_rolls_back_csv_replacement(uploads, monkeypatch):
     def fail(*args):
         raise OSError("simulated disk failure")
 
-    monkeypatch.setattr(server, "_atomic_bytes", fail)
+    patch_everywhere(monkeypatch, "_atomic_bytes", fail)
     result = send(b"id,amount\n2,20\n")
     assert result["tables"][0].get("error")
     assert (directory / "uploads_orders.csv").read_bytes() == original

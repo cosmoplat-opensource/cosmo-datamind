@@ -5,6 +5,7 @@
 设计文档共 41 万字,模型只看得到开头约 2%,排在后面的表的中文含义、枚举与关系说明
 全部丢失。
 """
+import server
 import pytest
 
 import doc_chunks as dc
@@ -108,7 +109,7 @@ class TestSelect:
 
 def test_gather_evidence_reads_whole_document_via_chunks(make_sqlite, tmp_path, monkeypatch):
     """集成:长文档尾部描述的表,经 _gather_evidence 进入提示词证据。"""
-    server = pytest.importorskip("server")
+    pytest.importorskip("server")
     work = tmp_path / "work"; work.mkdir()
     (work / "uploads_design.md").write_text(_design_doc(150), encoding="utf-8")
     patch_everywhere(monkeypatch, "WORK", str(work))

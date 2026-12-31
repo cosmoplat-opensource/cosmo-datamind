@@ -3,6 +3,7 @@
 import pathlib
 
 import server
+from tests.patching import patch_everywhere
 from tests.ui_page import page_source
 
 
@@ -31,7 +32,7 @@ def test_chat_ui_refreshes_session_and_audit_after_mutation():
 
 
 def test_chat_sessions_are_created_and_filtered_by_graph(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
     client = server.app.test_client()
 
     created = client.post("/api/ont/chats/new", json={"graph": "built_regress"})
@@ -47,7 +48,7 @@ def test_chat_sessions_are_created_and_filtered_by_graph(tmp_path, monkeypatch):
 def test_legacy_chat_without_scope_is_treated_as_demo(tmp_path, monkeypatch):
     chats_file = tmp_path / "chats.json"
     chats_file.write_text('{"legacy":{"title":"旧会话","messages":[]}}', encoding="utf-8")
-    monkeypatch.setattr(server, "CHATS_F", str(chats_file))
+    patch_everywhere(monkeypatch, "CHATS_F", str(chats_file))
     client = server.app.test_client()
     rows = client.get("/api/ont/chats?graph=demo").get_json()
     assert rows[0]["graph"] == "demo"

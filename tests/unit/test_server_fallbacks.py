@@ -10,6 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import srv_graph_edits
+import graph_view
+import srv_graph_store
 import srv_fetch
 import srv_state
 from tests.patching import patch_everywhere
@@ -93,9 +96,9 @@ def test_pinned_sources_bypass_cached_associations(monkeypatch):
     resolve = Mock(return_value=["live"])
     monkeypatch.setattr(server, "_source_graph_keys_uncached", resolve)
     assert server._source_graph_keys(server.DB) == ["live"] and len(server._SOURCE_KEYS_CACHE) == 1
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: {"objects": []})
-    monkeypatch.setattr(server, "_pinned", lambda key: True)
-    pin = server._IR_PIN.set({"demo": 1})
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: {"objects": []})
+    patch_everywhere(monkeypatch, "_pinned", lambda key: True)
+    pin = srv_graph_store._IR_PIN.set({"demo": 1})
     try:
         resolve.return_value = ["old"]
         monkeypatch.setattr(server, "_describes", lambda ir, path: False)
@@ -103,7 +106,7 @@ def test_pinned_sources_bypass_cached_associations(monkeypatch):
         monkeypatch.setattr(server, "_describes", lambda ir, path: True)
         assert server._active_graph_key(server.DB) == "demo"
     finally:
-        server._IR_PIN.reset(pin)
+        srv_graph_store._IR_PIN.reset(pin)
     assert server._source_graph_keys(server.DB) == ["live"]
 
 
@@ -165,7 +168,7 @@ def test_unknown_uploads_and_fallback_table_parsing(monkeypatch):
 
 def test_invalid_plan_replies_and_readonly_probe(monkeypatch, runtime_queue):
     monkeypatch.setenv("DATAMIND_LLM_TIMEOUT", "wrong")
-    monkeypatch.setattr(server, "_load_engine_cfg", Mock(side_effect=OSError()))
+    patch_everywhere(monkeypatch, "_load_engine_cfg", Mock(side_effect=OSError()))
     assert server._llm_timeout() == 180 and server._task_model("plan") is None
     runtime_queue("invalid", "{oops}", (False, "offline"), TimeoutError())
     steps = []
@@ -175,7 +178,7 @@ def test_invalid_plan_replies_and_readonly_probe(monkeypatch, runtime_queue):
     assert server._plan_once("q", steps) is None
     assert steps[-1]["step"] == "agent_runtime" and not steps[-1]["ok"]
     assert "0 行" in server._probe_runner()("SELECT 1 WHERE 0")
-    titles = {p["title"] for p in server.fallback_plan("利润和产量", server.load_ir("demo"))["analyses"]}
+    titles = {p["title"] for p in server.fallback_plan("利润和产量", srv_graph_store.load_ir("demo"))["analyses"]}
     assert titles == {"月度毛利", "月度产量"}
     assert not server.fallback_plan("利润和产量")["analyses"]            # 没有本体登记的指标就没有模板
 
@@ -190,7 +193,7 @@ def test_optional_files_and_missing_tables_return_structured_responses(monkeypat
         "/api/table/missing",
     ):
         assert client.get(path).status_code == 404
-    monkeypatch.setattr(server, "HERE", str(tmp_path))
+    patch_everywhere(monkeypatch, "HERE", str(tmp_path))
     assert client.get("/api/uiver").json["v"] == 0
     monkeypatch.setattr(server, "table_list", Mock(side_effect=OSError()))
     assert client.get("/api/overview").json["warning"]
@@ -223,7 +226,7 @@ def test_unavailable_metadata_does_not_pollute_other_catalogs(monkeypatch, tmp_p
     assert not server._uploads_schema()
     monkeypatch.setattr(server, "_qa_graph_profile", Mock(side_effect=ValueError()))
     assert server._describes({}, str(bad))
-    monkeypatch.setattr(server, "ro_connect", Mock(side_effect=OSError("offline")))
+    patch_everywhere(monkeypatch, "ro_connect", Mock(side_effect=OSError("offline")))
     assert server._sole_column_owners(["a"]) == {}
     assert server._qa_prepare_check("SELECT 1")[0]
     assert server.app.test_client().get("/api/db/check").status_code == 500
@@ -245,7 +248,7 @@ def test_grouped_graph_selection_and_followups(monkeypatch):
     names = ["物料编号", "产品编号", "库存数量", "订单编号"]
     objs = [dict(cn=name, table="t" + str(i), id=str(i)) for i, name in enumerate(names)]
     ir = {"objects": objs, "links": [{"source": "0", "target": "1"}]}
-    monkeypatch.setattr(server, "load_ir_edited", lambda k: ir)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda k: ir)
     merged, keys, _ = server._anchor_ir(["", "a", "a", "..", "b"])
     assert keys == ["a", "b"] and len(merged["links"]) == 1
     assert server._qa_source_for(["..", ""]) is None
@@ -271,16 +274,16 @@ def test_metadata_with_incomplete_objects_and_links(monkeypatch):
     assert not server._metric_cards("金额", {"metric_layers": {"atomic": [None]}})
     monkeypatch.setitem(sys.modules, "translate_cn", None)
     assert server._glossary_block([{"table": "orders"}]) == []
-    assert not server._bfo_enabled_for_ir({"scenario": {"build_references": {"mode": "unknown", "standards": "bad"}}})
+    assert not graph_view._bfo_enabled_for_ir({"scenario": {"build_references": {"mode": "unknown", "standards": "bad"}}})
     for field, rels in [
         ("relations", [{}, {"source_concept": "a", "target_concept": "b", "status": "rejected"}]),
         ("links", [{}]),
     ]:
-        graph = server.ir_to_graph("a", {"objects": [{"id": "a", "name": "a"}], field: rels})
+        graph = graph_view.ir_to_graph("a", {"objects": [{"id": "a", "name": "a"}], field: rels})
         assert not graph.get("edges") and not graph.get("links")
-    assert server._find_rel_any({}, "bad") is None
+    assert srv_graph_edits._find_rel_any({}, "bad") is None
     default = {"source": "a", "target": "b"}
-    assert server._find_rel_any({"links": [default, dict(default, role="owner")]}, "a->b") == default
+    assert srv_graph_edits._find_rel_any({"links": [default, dict(default, role="owner")]}, "a->b") == default
 
 
 def test_health_agents_and_diagnosis_are_available_without_saved_files(tmp_path, monkeypatch):
@@ -308,7 +311,7 @@ def test_invalid_metadata_and_driver_output_do_not_affect_next_request(monkeypat
         assert ctx.run(server._QA_DB.get) is None and server._QA_DB.get() == "bound"
     finally:
         server._reset_qa_source(token)
-    assert not server._bfo_enabled_for_ir({"build_manifest": {"references": {"industry": "unknown"}}})
+    assert not graph_view._bfo_enabled_for_ir({"build_manifest": {"references": {"industry": "unknown"}}})
     assert server._aggregate_calls("SUM(a") == []
     monkeypatch.setattr(server, "_QA_ROUTE_CACHE", {})
     runtime_queue("select", "HTTP 429")
@@ -368,7 +371,7 @@ def test_negative_metric_observations_are_not_automatically_anomalies(monkeypatc
 def test_ui_version_includes_nested_resources_and_deletions(tmp_path, monkeypatch):
     import os
 
-    monkeypatch.setattr(server, "HERE", str(tmp_path))
+    patch_everywhere(monkeypatch, "HERE", str(tmp_path))
     root = tmp_path / "ui"
     client = server.app.test_client()
 

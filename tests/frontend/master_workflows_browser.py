@@ -49,7 +49,7 @@ def test_unknown_action_can_be_resolved_from_the_status_filter(page, site, actio
 
 @pytest.mark.parametrize("surface,endpoint,textarea,button_text,cell", [
     ("sqldev", "query", "#sd_q", "运行", "#sd_out td"),
-    ("sparql", "sparql", "#sq_q", "执行", "#sq_out td"),
+    ("sparql", "sparql.sparql", "#sq_q", "执行", "#sq_out td"),
     ("viz", "viz_run", "#vz_sql", "运行取数", "#vz_prev td"),
 ])
 @pytest.mark.parametrize("late", [False, True], ids=["ordered", "out-of-order"])
@@ -145,7 +145,7 @@ def test_keyboard_user_can_identify_the_selected_table_and_cancel(page, site):
 
 @pytest.mark.parametrize("double_click", [False, True])
 def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypatch, tmp_path, double_click):
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     page.goto(site + "/#viz")
     page.wait_for_load_state("networkidle")
     page.locator("#vz_type").select_option("table")

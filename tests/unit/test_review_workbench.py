@@ -6,6 +6,7 @@ import json
 import pytest
 
 import server
+import srv_graph_edits
 from tests.scenarios import bench, fixtures
 
 PAIR = ("计量关系", "计量器具")          # 候选:80 个引用里 60 个指向不存在的设备
@@ -78,7 +79,7 @@ def test_batch_review_records_every_decision_with_reviewer_and_source(graph):
     assert r.status_code == 200 and r.get_json()["applied"] == 2
     d = _review(graph)
     assert _row(d)["human_review"] == "approved" and _row(d, ("计量器具", "企业"))["human_review"] == "rejected"
-    log = server._load_edits(graph)["ops"]
+    log = srv_graph_edits._load_edits(graph)["ops"]
     assert [o["source"] for o in log] == ["review", "review"] and {o["reviewer"] for o in log} == {"审核人"}
 
 
@@ -87,7 +88,7 @@ def test_batch_review_is_all_or_nothing(graph):
            {"op": "confirm_relation", "target": "rel:不存在->企业"}]
     r = _batch(graph, ops)
     assert r.status_code == 400 and r.get_json()["failed_index"] == 1
-    assert server._load_edits(graph)["ops"] == [] and _row(_review(graph))["human_review"] == ""
+    assert srv_graph_edits._load_edits(graph)["ops"] == [] and _row(_review(graph))["human_review"] == ""
 
 
 def test_batch_review_needs_a_reviewer_and_a_bounded_list(graph):

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import server
+import srv_graph_edits
 from tests.patching import patch_everywhere
 
 
@@ -17,7 +18,7 @@ def test_object_and_relation_edit_lifecycle(ir_healthy):
     ir_healthy["relations"].clear()
 
     def edit(kind, ref, **params):
-        return server.apply_any(ir_healthy, dict(op=kind, target=ref, params=params, reviewer="销售组"))
+        return srv_graph_edits.apply_any(ir_healthy, dict(op=kind, target=ref, params=params, reviewer="销售组"))
 
     for item in [a, b]:
         edit("confirm", "obj:" + item["id"])
@@ -62,20 +63,20 @@ def test_rename_historical_id_does_not_rewrite_graph_keys(monkeypatch):
         return "部门"
 
     monkeypatch.setitem(sys.modules, "serve_claw", SimpleNamespace(apply_op=rename))
-    monkeypatch.setattr(server, "_graph_uses_object_names", lambda graph: True)
-    assert server.apply_any(ir, {"op": "rename", "target": "obj:old"}) == "部门"
+    patch_everywhere(monkeypatch, "_graph_uses_object_names", lambda graph: True)
+    assert srv_graph_edits.apply_any(ir, {"op": "rename", "target": "obj:old"}) == "部门"
     assert ir["objects"] == [dict(name="dept", id="old", cn="组织", evidence="人事部")]
     with pytest.raises(ValueError, match="不存在"):
-        server.apply_any(ir, {"op": "rename", "target": "obj:missing"})
+        srv_graph_edits.apply_any(ir, {"op": "rename", "target": "obj:missing"})
 
 
 @pytest.fixture
 def chat(tmp_path, monkeypatch, runtime_queue, ir_healthy):
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: ir_healthy if key == "demo" else None)
+    patch_everywhere(monkeypatch, "CHATS_F", str(tmp_path / "chats.json"))
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: ir_healthy if key == "demo" else None)
     rt, calls = runtime_queue("EDIT_OP:{bad}", 'EDIT_OP:{"op":"confirm"}', TimeoutError("private"))
-    monkeypatch.setattr(server, "runtime_cached", lambda name: rt)
+    patch_everywhere(monkeypatch, "runtime_cached", lambda name: rt)
     return server.app.test_client(), calls
 
 
@@ -127,7 +128,7 @@ def test_chat_discard_and_engine_selection(chat, tmp_path, monkeypatch):
         server._chats_w({})
         return True, "已处理"
 
-    monkeypatch.setattr(server, "runtime_cached", lambda name: SimpleNamespace(run_turn=delete))
+    patch_everywhere(monkeypatch, "runtime_cached", lambda name: SimpleNamespace(run_turn=delete))
     assert client.post("/api/ont/chat", json={"id": cid, "message": "员工", "graph": "demo"}).json["discarded"]
     assert not server._chats()
     monkeypatch.setitem(sys.modules, "agent_runtime", None)
@@ -152,7 +153,7 @@ def test_invalid_chat_and_edit_requests_are_rejected_before_model_call(chat, mon
     for data in (dict(op=op), dict(ops=[op], reviewer="审核人")):
         assert client.post("/api/ont/apply", json=dict(data, graph="missing")).status_code == 404
     assert client.post("/api/ont/apply", json=dict(op={"op": "invalid"}, graph="demo")).status_code == 400
-    assert not calls and not server._reviewed_relations("missing")
+    assert not calls and not srv_graph_edits._reviewed_relations("missing")
     monkeypatch.setitem(sys.modules, "agent_runtime", None)
     assert client.get("/api/ont/runtimes").status_code == 500
 
@@ -169,15 +170,14 @@ def test_stream_preserves_validation_errors_and_masks_internal_detail(chat, monk
     def broken(key):
         raise OSError("private path")
 
-    monkeypatch.setattr(server, "load_ir_edited", broken)
+    patch_everywhere(monkeypatch, "load_ir_edited", broken)
     result = final("查找订单")
     assert result["type"] == "done" and result["error"] and "private" not in str(result)
 
 
 def test_unavailable_chat_returns_offline_without_a_suggested_operation(chat, monkeypatch):
     client, _ = chat
-    monkeypatch.setattr(
-        server, "runtime_cached", lambda name: SimpleNamespace(run_turn=lambda *a, **kw: (False, "busy"))
+    patch_everywhere(monkeypatch, "runtime_cached", lambda name: SimpleNamespace(run_turn=lambda *a, **kw: (False, "busy"))
     )
     result = client.post("/api/ont/chat", json={"graph": "demo", "message": "工单"}).json
     assert "离线" in result["reply"] and result["suggested_op"] is None

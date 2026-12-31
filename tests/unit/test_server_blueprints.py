@@ -1,5 +1,6 @@
 """拆出的路由文件不反向依赖 server,主应用仍提供原来的接口(DR-259)。"""
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,9 @@ ROUTES = {
         ("/api/eval/set", "GET"), ("/api/eval/coverage", "GET"), ("/api/eval/run", "POST"),
         ("/api/eval/status", "GET"), ("/api/eval/results", "GET"),
     },
+    "bp_sparql": {
+        ("/api/sparql", "POST"),
+    },
     "bp_connections": {
         ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),
         ("/api/build/connect/full_table", "POST"), ("/api/build/connect/delete", "POST"),
@@ -26,7 +30,7 @@ ROUTES = {
 }
 
 
-@pytest.mark.parametrize("module", [*ROUTES, "srv_connections", "srv_fetch", "srv_state"])
+@pytest.mark.parametrize("module", [*ROUTES, "srv_connections", "srv_fetch", "srv_state", "ontology_shacl", "graph_view", "ontology_turtle", "srv_graph_edits", "srv_graph_store"])
 def test_module_does_not_import_server(module):
     tree = ast.parse((ROOT / f"{module}.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
@@ -40,3 +44,19 @@ def test_routes_are_served_by_the_module(module):
               if server.app.view_functions[rule.endpoint].__module__ == module
               for method in rule.methods - {"HEAD", "OPTIONS"}}
     assert served == ROUTES[module]
+
+
+def test_functions_passed_to_modules_exist():
+    """configure_* 按名字登记的函数,调用时才取;名字不存在要在测试里发现,不能等到接口报错。"""
+    source = (ROOT / "server.py").read_text(encoding="utf-8")
+    names = [n for block in re.findall(r"\*\*_late\(([^)]*)\)", source) for n in re.findall(r'"(\w+)"', block)]
+    assert names and not [n for n in names if not callable(getattr(server, n, None))]
+
+
+def test_endpoint_names_used_by_request_guards_exist():
+    """接口搬到 blueprint 后端点名带前缀;按端点名判断的代码写错名字时会悄悄失效。"""
+    import ast
+    source = (ROOT / "server.py").read_text(encoding="utf-8")
+    groups = re.findall(r"(?:_ENDPOINTS = |request\.endpoint in )(\{[^}]*\})", source)
+    used = {name for group in groups for name in ast.literal_eval(group)}
+    assert used and used <= set(server.app.view_functions)

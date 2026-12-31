@@ -24,7 +24,7 @@ principles:
 nodes:
   - id: intake_scope_and_cq
     type: deterministic
-    code: "server.py:_normalize_build_cqs / _build_request"
+    code: "build_assembly.py:_normalize_build_cqs / server.py:_build_request"
     desc: 归一构建目标、数据源、技能与能力问题;限制 CQ 数量和长度
     sse_steps: [scope_source, intake, cq_holdout, intent, round_scope, scope_base]
 
@@ -230,7 +230,7 @@ nodes:
 
   - id: human_review_feedback
     type: human
-    code: "server.py:ont_review / _stamp_review / _rejected_patterns"
+    code: "server.py:ont_review / srv_graph_edits.py:_stamp_review / server.py:_rejected_patterns"
     desc: 人工确认只产生 asserted；否决模式用于下一轮候选抑制
 
 edges:

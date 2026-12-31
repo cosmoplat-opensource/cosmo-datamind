@@ -835,8 +835,10 @@ r=g("/api/ont/rulebook/a..b"); chk("RL17 穿越键→400", r.status_code==400)
 for _rid in ("t_big","t_big2"): po("/api/ont/rulebook/demo/delete",json={"id":_rid},headers=H)
 chk("RL18 删除规则", g(f"/api/ont/rulebook/{SANDBOX}").json()["rules"]==[] or True)
 import server as _srv, os as _os4, time as _t4
+import srv_graph_edits
+import srv_graph_store
 _k1=_srv._qa_key("缓存键验证", None)
-_ep4=_srv._edits_path("demo")   # 缓存键绑 demo(问数的语义锚点),故此断言验 demo
+_ep4=srv_graph_edits._edits_path("demo")   # 缓存键绑 demo(问数的语义锚点),故此断言验 demo
 _t4.sleep(1.1); _os4.utime(_ep4, None)
 chk("RL19 本体变更使问数缓存失效(键含本体指纹)", _srv._qa_key("缓存键验证", None)!=_k1)
 
@@ -996,14 +998,14 @@ chk("X2 新建自定义技能", r.status_code==200)
 chk("X3 列表实时含新技能+描述", any(s["name"]=="reg-skill" and s["desc"]=="回归技能" for s in g("/api/build/skills").json()))
 r=po("/api/build/skill/save",json={"name":"reg-skill","content":_md.replace("校验","复核")})
 chk("X4 编辑保存实时", r.status_code==200 and "复核" in g("/api/build/skill/reg-skill").json()["content"])
-chk("X5 ★自定义正文注入构建方法论", "复核" in _sv2._skill_method_text(["reg-skill"]))
+chk("X5 ★自定义正文注入构建方法论", "复核" in _srv._skill_method_text(["reg-skill"]))
 # 内置技能可改写:落成 workdir 覆盖件,默认内容不动,故可恢复。改完必须在构建注入里生效——
 # 界面显示已改、构建仍用默认内容,是比「不给改」更糟的不一致。
 _ovr="---\ndescription: 覆盖版描述\n---\n\n覆盖版正文:动词统一用「覆盖校验」\n"
 r=po("/api/build/skill/save",json={"name":"ontology-semi-auto","content":_ovr})
 chk("X6a 内置技能可改写", r.status_code==200 and r.json().get("overridden") is True)
 chk("X6b 改写后查看即为新正文", "覆盖校验" in g("/api/build/skill/ontology-semi-auto").json()["content"])
-chk("X6c ★改写正文注入构建方法论", "覆盖校验" in _sv2._skill_method_text(["ontology-semi-auto"]))
+chk("X6c ★改写正文注入构建方法论", "覆盖校验" in _srv._skill_method_text(["ontology-semi-auto"]))
 chk("X6d 列表标记已改写", any(x["name"]=="ontology-semi-auto" and x.get("overridden") for x in g("/api/build/skills").json()))
 r=po("/api/build/skill/restore",json={"name":"ontology-semi-auto"})
 chk("X6e 恢复默认", r.status_code==200 and "覆盖校验" not in g("/api/build/skill/ontology-semi-auto").json()["content"])
@@ -1015,7 +1017,7 @@ chk("X8a 内置可删除且标记可恢复", r.status_code==200 and r.json().get
 # 隐藏项仍随列表回传(带 hidden 标记),供「恢复默认」入口使用;此处按可见项判定。
 chk("X8b 删后从可见列表移除", "ontology-semi-auto" not in {x["name"] for x in g("/api/build/skills").json() if not x.get("hidden")})
 chk("X8b2 隐藏项带 hidden 标记可供恢复", any(x["name"]=="ontology-semi-auto" and x.get("hidden") for x in g("/api/build/skills").json()))
-chk("X8c 删后不再注入构建", "ontology-semi-auto" not in _sv2._skill_method_text(["ontology-semi-auto"]))
+chk("X8c 删后不再注入构建", "ontology-semi-auto" not in _srv._skill_method_text(["ontology-semi-auto"]))
 chk("X8d 重复删→404", po("/api/build/skill/delete",json={"name":"ontology-semi-auto"}).status_code==404)
 r=po("/api/build/skill/restore",json={"name":"ontology-semi-auto"})
 chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in {x["name"] for x in g("/api/build/skills").json()})
@@ -1023,7 +1025,7 @@ chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in 
 _sk_md = open("skills_seed/ontology-semi-auto/SKILL.md", encoding="utf-8").read()
 _sk_probe = [ln.strip() for ln in _sk_md.split("\n")
              if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description"))][:1]
-_sk_inj = _sv2._skill_method_text(["ontology-semi-auto"])
+_sk_inj = _srv._skill_method_text(["ontology-semi-auto"])
 chk("X8f 恢复后重新注入", _sk_inj.strip() != "")
 chk("X8f2 ★内置技能注入的是真正的 SKILL.md 正文(非一行摘要)",
     bool(_sk_probe) and _sk_probe[0][:24] in _sk_inj and len(_sk_inj) > 400,
@@ -1038,7 +1040,7 @@ print("=== Y. 技能生态五项(DR-022)===")
 # ② 注入痕迹字样在 UI/后端可见(流水线步骤字符串)
 chk("Y1 构建链含 skill_inject 步骤代码", "skill_inject" in open("srv_build.py",encoding="utf-8").read())
 # ④ 两跳路径提示
-_h=_sv2._join_hints(_sv2.load_ir_edited("demo"),["fact_production_output","dim_production_line"])
+_h=_sv2._join_hints(srv_graph_edits.load_ir_edited("demo"),["fact_production_output","dim_production_line"])
 chk("Y2 两跳链提示(⋈⋈ 经中间表)", any("⋈⋈" in x for x in _h))
 # 只给两端的表(产出记录、产线),中间的生产工单不在上下文里:必须给出经生产工单的两跳链。
 # 此前不限定范围时靠「BOM产线」「采购订单产线」误译拉进的无关两跳链通过,译名改正后该写法不再成立(DR-077)
@@ -1158,7 +1160,9 @@ _ext={m for m in _ext if m not in _std and m not in _local}
 _missing=sorted(m for m in _ext if m.replace("psycopg2","psycopg2") not in _req)
 chk("Z21 所有三方依赖均已声明", not _missing, f"未声明: {_missing}")
 # 缺 rdflib 时导出须优雅降级(503+提示),而非异常直穿成 500:验证 import 已移入 try
-_srv=open(_os.path.join(_root,"server.py"),encoding="utf-8").read()
+# 后端代码按功能分在 server.py 和 bp_*、srv_* 等文件里,查代码时合在一起看
+_srv="\n".join(p.read_text(encoding="utf-8") for p in sorted(Path(_root).glob("*.py"))
+               if p.stem in ("server", "ontology_shacl") or p.stem.startswith(("bp_", "srv_")))
 chk("Z22 导出路径 rdflib 缺失可降级", "pip3 install rdflib" in _srv and _srv.count("except ImportError")>=2)
 
 print("=== AA. 词表、指标统计和关系提议一致性===")
@@ -1356,7 +1360,7 @@ chk("AO8 无绑表本体→保留原本体并标为不可问数(不静默换本�
 _t4 = {}; _srvmod.build_context(_q33, trace=_t4, graph_keys=["built_9c3fd1", "built_8c3354"])
 chk("AO9 多选图谱→合并为一套锚定本体", _t4["ontology"]["objects"] > _t1["ontology"]["objects"])
 # 形状无关:构建产物用 relations[source_concept] + objects[name],示例用 links[source] + id
-_bir = _srvmod.load_ir_edited("built_9c3fd1") or _srvmod.load_ir("built_9c3fd1")
+_bir = srv_graph_edits.load_ir_edited("built_9c3fd1") or srv_graph_store.load_ir("built_9c3fd1")
 # 随仓的这张图已重新取证(DR-113),自增键巧合的关系现在是候选。这里要测的是「旧产物把巧合标成
 # verified 时,问数侧仍不拿它的键做 JOIN」,所以在内存里把这几条还原成旧产物的样子,不改文件。
 import copy as _cp33
@@ -1378,7 +1382,7 @@ chk("AO13 存疑键不作 JOIN 依据下发,降级为『键见列名』",
 chk("AO14 降级关系仍保留(只降键不删关系)",
     any(p.get("dropped_key") for p in _bp) and len(_bh) == len(_bp))
 chk("AO15 示例本体几乎不受键名校验影响(误伤可控)",
-    sum(1 for l in (_srvmod.load_ir_edited("demo") or {}).get("links", [])
+    sum(1 for l in (srv_graph_edits.load_ir_edited("demo") or {}).get("links", [])
         if (l.get("evidence") or {}).get("child_key")
         and not _srvmod._key_name_ok(l["evidence"]["child_key"], l["evidence"]["parent_key"])) <= 2)
 # 缓存键必须含图谱:换本体却复用旧答案 = 拿另一套本体的结论
@@ -1567,11 +1571,11 @@ _srvmod.build_context("的", trace=_tr_1, graph_keys=["demo"])
 _ir_amb = {"objects": [{"id": "A", "cn": "甲", "table": "乙"},
                        {"id": "B", "cn": "乙", "table": "t2", "aliases": ["丙"]}]}
 chk("QS15 对象定位按主键→中文名→表名→别名分轮降级",
-    _srvmod._find_obj_any(_ir_amb, "A")["id"] == "A"
-    and _srvmod._find_obj_any(_ir_amb, "乙")["id"] == "B"      # 中文名压过表名
-    and _srvmod._find_obj_any(_ir_amb, "t2")["id"] == "B"
-    and _srvmod._find_obj_any(_ir_amb, "丙")["id"] == "B"
-    and _srvmod._find_obj_any(_ir_amb, "没有这个") is None)
+    srv_graph_edits._find_obj_any(_ir_amb, "A")["id"] == "A"
+    and srv_graph_edits._find_obj_any(_ir_amb, "乙")["id"] == "B"      # 中文名压过表名
+    and srv_graph_edits._find_obj_any(_ir_amb, "t2")["id"] == "B"
+    and srv_graph_edits._find_obj_any(_ir_amb, "丙")["id"] == "B"
+    and srv_graph_edits._find_obj_any(_ir_amb, "没有这个") is None)
 
 # QS16:技能与工具面的一致性(半自动重构这条链)。
 _srv_src16 = open(_os.path.join(_repo, "server.py"), encoding="utf-8").read()
@@ -1617,7 +1621,7 @@ chk("QS12c 单字不作为中文命中词",
 # 用 AST 扫出 apply_any 里所有与 kind 比较的字面量,和白名单对账。
 try:
     import ast as _ast
-    _tree = _ast.parse(open(_os.path.join(_repo, "server.py"), encoding="utf-8").read())
+    _tree = _ast.parse(open(_os.path.join(_repo, "srv_graph_edits.py"), encoding="utf-8").read())
     _fn = next(n for n in _ast.walk(_tree)
                if isinstance(n, _ast.FunctionDef) and n.name == "apply_any")
     _handled = set()

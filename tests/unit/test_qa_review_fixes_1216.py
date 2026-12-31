@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 import server
+import srv_graph_store
 import build_assembly
 import bp_eval
 from tests.patching import patch_everywhere
@@ -116,21 +117,21 @@ def test_unverified_or_mismatched_unit_is_stated_next_to_the_number(plant, monke
     ("每月销量", "月度销量"), ("每月生产量", "月度产量"),
 ])
 def test_offline_templates_answer_common_monthly_wordings(question, title):
-    result = server.fallback_plan(question, server.load_ir("demo"))
+    result = server.fallback_plan(question, srv_graph_store.load_ir("demo"))
     assert [a["title"] for a in result["analyses"]] == [title] and not result["unavailable"]
     assert server.q(result["analyses"][0]["sql"])["rows"]
 
 
 def test_margin_wordings_ask_which_basis_and_range_first():
     # 示例本体把实际、标准毛利率登记为「毛利率」口径族,订单范围没有默认项(DR-204)
-    asked = server.fallback_plan("利润率", server.load_ir("demo"))
+    asked = server.fallback_plan("利润率", srv_graph_store.load_ir("demo"))
     assert not asked["analyses"] and "实际毛利率或标准毛利率" in asked["unavailable"]
     assert "全部订单或已交付订单" in asked["unavailable"]
 
 
 @pytest.mark.parametrize("question", ["3月销售额", "上月销售额", "近三个月销售额", "华东区每月销售额", "2025年华东区销售额"])
 def test_offline_templates_still_refuse_filters_they_cannot_apply(question):
-    result = server.fallback_plan(question, server.load_ir("demo"))
+    result = server.fallback_plan(question, srv_graph_store.load_ir("demo"))
     assert not result["analyses"] and "未覆盖" in result["unavailable"]
 
 
@@ -214,7 +215,7 @@ def test_join_evidence_check_runs_only_for_real_multi_source_statements(monkeypa
     assert server._multi_source(None, "select sum(a) from t, (select 1 x) s") and not server._multi_source(None, "select a, b from t")
     seen = Mock(return_value="")
     monkeypatch.setattr(server.query_evidence, "join_problem", seen)
-    ir = server.load_ir("demo")
+    ir = srv_graph_store.load_ir("demo")
     assert server._validate_sql_ontology("SELECT substr(order_date,1,7) m, sum(amount) total FROM fact_sales_order GROUP BY 1", ir, strict=True)[0]
     seen.assert_not_called()
     server._validate_sql_ontology(

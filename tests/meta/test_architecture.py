@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # Web / 接口层:可以依赖一切;其余模块都是领域或基础设施
 APPLICATION = {"asset_lifecycle", "server", "wsgi", "srv_actions", "srv_engine", "srv_hardening", "openai_runtime",
                "mcp_action_server", "mcp_build_server", "gunicorn.conf", "test_all", "test_ui", "test_ui_ops"}
+# srv_* 是主应用的组成部分;这几个只提供路径、文件读写和联网核对,领域模块可以使用
+SHARED = {"srv_context", "srv_state", "srv_fetch"}
 WEB = {"flask", "werkzeug", "gunicorn"}
 
 
@@ -27,11 +29,12 @@ def _imports(path):
 
 
 def _domain_modules():
-    return [p for p in ROOT.glob("*.py") if p.stem not in APPLICATION and not p.stem.startswith("bp_")]
+    return [p for p in ROOT.glob("*.py") if p.stem not in APPLICATION and not p.stem.startswith(("bp_", "srv_"))
+            or p.stem in SHARED]
 
 
 def test_domain_modules_do_not_depend_on_the_web_layer():
-    web_modules = APPLICATION | {p.stem for p in ROOT.glob("bp_*.py")}
+    web_modules = (APPLICATION | {p.stem for p in ROOT.glob("*.py") if p.stem.startswith(("bp_", "srv_"))}) - SHARED
     bad = []
     for p in _domain_modules():
         deps = _imports(p) & (WEB | web_modules)

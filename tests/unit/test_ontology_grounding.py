@@ -3,7 +3,7 @@ import rdflib
 
 import build_quality
 import ontology_grounding as grounding
-import server
+import ontology_turtle
 
 
 def test_only_official_relation_and_compatible_categories_are_mapped():
@@ -56,7 +56,7 @@ def test_turtle_uses_official_namespaces_and_omits_unsafe_subproperty():
              "founded_relation": "relatedToAtSomeTime", "temporal": "atSomeTime"},
         ],
     }
-    ttl = server._ir_to_turtle("test", ir)
+    ttl = ontology_turtle._ir_to_turtle("test", ir)
     assert "<https://spec.industrialontologies.org/ontology/construct/>" in ttl
     assert "<https://spec.industrialontologies.org/ontology/annotation/>" in ttl
     assert "rdfs:subPropertyOf iof:describes" in ttl

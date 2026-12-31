@@ -140,9 +140,8 @@ def test_null_text_is_distinguishable_from_an_empty_string(page, site, source, s
 
 @pytest.mark.parametrize("many", [False, True], ids=["single-row", "two-periods"])
 def test_saved_kpi_identifies_the_same_observation_as_its_preview(page, site, monkeypatch, tmp_path, many):
-    import server
 
-    monkeypatch.setattr(server, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
+    patch_everywhere(monkeypatch, "_VIZ_BOARDS_F", str(tmp_path / "boards.json"))
     open_page(page, site, "viz")
     expect(page.locator("#vz_src")).to_have_value("demo")
     sql = "SELECT '2026-Q1' AS period, 41 AS total"

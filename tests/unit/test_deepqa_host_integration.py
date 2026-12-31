@@ -1,4 +1,5 @@
 """T05 supplemental host bridges and atomic admission, no frozen RED edits — DR-156."""
+from tests.patching import patch_everywhere
 from concurrent.futures import ThreadPoolExecutor
 import json
 import threading
@@ -264,7 +265,7 @@ def test_cache_rejects_invalid_entries_and_unknown_mode(qa_http, monkeypatch):
     def unavailable(path):
         raise OSError("offline")
 
-    monkeypatch.setattr(server, "ro_connect", unavailable)
+    patch_everywhere(monkeypatch, "ro_connect", unavailable)
     assert host._catalog(server) != before
 
 

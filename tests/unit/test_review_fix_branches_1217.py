@@ -6,6 +6,7 @@ import pytest
 import bp_engine
 import bp_skills
 import server
+import bp_sparql
 import bp_eval
 from tests.patching import patch_everywhere
 import srv_connections
@@ -29,8 +30,8 @@ def test_derived_tables_listed_with_a_comma_count_as_several_sources_and_unparsa
 
 def test_sparql_route_reports_busy_instead_of_queueing_forever(client, monkeypatch):
     def busy(*args, **kwargs):
-        raise server._SparqlBusy()
-    monkeypatch.setattr(server, "_run_sparql", busy)
+        raise bp_sparql._SparqlBusy()
+    patch_everywhere(monkeypatch, "_run_sparql", busy)
     response = client.post("/api/sparql", json={"query": "ASK { ?s ?p ?o }", "graph": "demo"})
     assert response.status_code == 503 and response.json["code"] == "sparql_busy"
 
@@ -84,7 +85,7 @@ def test_saved_key_is_not_offered_to_an_unsaved_endpoint(monkeypatch):
 
 def test_escaped_service_keyword_is_refused_before_the_query_runs(client, monkeypatch):
     ran = []
-    monkeypatch.setattr(server, "_run_sparql", lambda *a, **k: ran.append(a))
+    patch_everywhere(monkeypatch, "_run_sparql", lambda *a, **k: ran.append(a))
     for query in ("SELECT ?o WHERE { \\u0053ERVICE <http://127.0.0.1:9/x> { ?s ?p ?o } }",
                   "SELECT * \\U00000046ROM <file:///etc/passwd> WHERE { ?s ?p ?o }"):
         response = client.post("/api/sparql", json={"query": query, "graph": "demo"})
@@ -117,12 +118,12 @@ def test_query_process_cannot_reach_the_network_even_if_the_text_check_is_bypass
     try:
         graph = "<http://datamind.local/ont#A> a <http://www.w3.org/2002/07/owl#Class> ."
         port = upstream.server_address[1]
-        out, err, timed_out = server._run_sparql(
+        out, err, timed_out = bp_sparql._run_sparql(
             graph, "SELECT ?o WHERE { SERVICE <http://127.0.0.1:%d/internal> { ?s ?p ?o } }" % port)
         assert out is None and err and not timed_out
-        out, err, _ = server._run_sparql(graph, "SELECT ?s WHERE { GRAPH <http://127.0.0.1:%d/g> { ?s ?p ?o } }" % port)
+        out, err, _ = bp_sparql._run_sparql(graph, "SELECT ?s WHERE { GRAPH <http://127.0.0.1:%d/g> { ?s ?p ?o } }" % port)
         assert hits == [] and "SECRET" not in json.dumps([out, err])
-        assert server._run_sparql(graph, "ASK { ?s ?p ?o }")[0][3] is True
+        assert bp_sparql._run_sparql(graph, "ASK { ?s ?p ?o }")[0][3] is True
     finally:
         upstream.shutdown()
 

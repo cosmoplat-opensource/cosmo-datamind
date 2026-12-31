@@ -151,13 +151,13 @@ def test_replay_handles_deleted_records_or_changed_source(monkeypatch, tmp_path)
 
 
 def test_replay_requires_readable_edit_history(monkeypatch):
-    monkeypatch.setattr(server, "_load_edits", Mock(side_effect=OSError("unavailable")))
+    patch_everywhere(monkeypatch, "_load_edits", Mock(side_effect=OSError("unavailable")))
     version = server._graph_version("forged_missing")
     assert not version["ops"]
     for versions in [[{"key": ".."}], [version]]:
         pin, error = server._pin_for(versions)
         assert pin is None and error
-    monkeypatch.setattr(server, "ro_connect", Mock(side_effect=OSError()))
+    patch_everywhere(monkeypatch, "ro_connect", Mock(side_effect=OSError()))
     assert not bp_eval._ctx_naive()
     monkeypatch.setitem(sys.modules, "translate_cn", None)
     assert "error" in server.app.test_client().get("/api/glossary").json

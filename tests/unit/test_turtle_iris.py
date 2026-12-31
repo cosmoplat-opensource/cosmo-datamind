@@ -3,7 +3,8 @@
 中文命名的对象全部落到同一个类上。"""
 import pytest
 
-import server
+import ontology_shacl
+import ontology_turtle
 
 rdflib = pytest.importorskip("rdflib")
 OWL_CLASS = rdflib.URIRef("http://www.w3.org/2002/07/owl#Class")
@@ -12,7 +13,7 @@ RDF_TYPE = rdflib.RDF.type
 
 def _graph(ir):
     g = rdflib.Graph()
-    g.parse(data=server._ir_to_turtle("demo", ir), format="turtle")
+    g.parse(data=ontology_turtle._ir_to_turtle("demo", ir), format="turtle")
     return g
 
 
@@ -54,7 +55,7 @@ def test_export_scopes_equivalent_names_and_separates_candidate_evidence():
     ir["links"][0]["status"] = "candidate"
     ir["links"][1]["semantic_status"] = "disputed"
     def read(key):
-        return rdflib.Graph().parse(data=server._ir_to_turtle(key, ir), format="turtle")
+        return rdflib.Graph().parse(data=ontology_turtle._ir_to_turtle(key, ir), format="turtle")
     a, b = read("built_orders"), read("built_stock")
     def orders(graph):
         return graph.value(predicate=RDFS.label, object=rdflib.Literal("orders"))
@@ -73,15 +74,15 @@ def test_local_definition_and_structured_diagnostics():
     pytest.importorskip("pyshacl")
     ir = {"objects":[{"name":"客户","definition":"与企业订立销售合同的组织或个人"}],
           "build_manifest":{"references":{"unsupported":True}}}
-    report = server._shacl_report("built_local", ir)
+    report = ontology_shacl._shacl_report("built_local", ir)
     assert report["status"] == "conforms" and report["targets"] == 1
     ir["objects"][0]["definition"] = ""
-    report = server._shacl_report("built_local", ir)
+    report = ontology_shacl._shacl_report("built_local", ir)
     assert report["status"] == "violations" and report["violations"] == 1
     assert report["results"][0]["focus"].endswith("#客户")
     assert report["results"][0]["severity"].endswith("Violation")
     assert report["results"][0]["component"]
-    assert server._validate_shacl(rdflib.Graph())["status"] == "uncovered"
+    assert ontology_shacl._validate_shacl(rdflib.Graph())["status"] == "uncovered"
 
 
 def test_quick_build_freezes_physical_fields_and_unreviewed_definitions(tmp_path):
@@ -104,7 +105,7 @@ def test_quick_build_freezes_physical_fields_and_unreviewed_definitions(tmp_path
         assert result["ont_relation"] == 6
     g = _graph(ir)
     assert len(list(g.subjects(RDF_TYPE, OWL.DatatypeProperty))) == 30
-    assert server._validate_shacl(g)["targets"] == 6
+    assert ontology_shacl._validate_shacl(g)["targets"] == 6
 
 
 @pytest.mark.parametrize("table,kind", [("dim_production_line","object"),("dim_downtime_reason","ice"),

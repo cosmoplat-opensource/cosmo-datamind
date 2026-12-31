@@ -1,4 +1,5 @@
 """按数据命名与术语接地(DR-136,移植自对比实验分支):取值画像、问题用语 → 列、按取值反查、按画像起候选名。"""
+import server
 import sqlite3
 
 import data_grounding as G
@@ -106,7 +107,6 @@ def test_grounded_terms_become_candidate_concepts_in_the_product_shape():
 
 def test_the_build_step_profiles_grounds_and_names_opaque_tables(make_sqlite):
     import json
-    import server
     db = make_sqlite({"tb001": ("cl0001 TEXT, cl0002 TEXT, cl0003 INTEGER",
                                 [("a", "Alameda", 1), ("b", "Fresno", 0), ("c", "Alameda", 1), ("d", "Los Angeles", 0)])})
     ir = {"objects": [{"name": "tb001", "cn": "tb001", "table": "tb001", "attrs": [{"col": "cl0002"}]}], "relations": []}
@@ -120,7 +120,6 @@ def test_the_build_step_profiles_grounds_and_names_opaque_tables(make_sqlite):
 
 
 def test_without_opaque_names_or_questions_the_step_does_not_call_the_model(make_sqlite):
-    import server
     db = make_sqlite({"orders": ("order_id TEXT, amount REAL", [("a", 1.0)])})
     ir = {"objects": [{"name": "orders", "cn": "销售订单", "table": "orders", "attrs": []}], "relations": []}
     calls = []
@@ -208,7 +207,6 @@ def _opaque_db(make_sqlite, n=8):
 
 def test_naming_stops_starting_batches_once_cancelled(make_sqlite):
     import threading
-    import server
     db = _opaque_db(make_sqlite)
     ir = {"objects": [{"name": f"tb{i:03d}", "cn": f"tb{i:03d}", "table": f"tb{i:03d}", "attrs": []} for i in range(8)],
           "relations": []}
@@ -271,7 +269,6 @@ def test_closing_the_stream_early_also_cancels():
 # ── DR-140 对比基准重测时发现的移植偏差:画像与重提在有画像时就用,不以「有表需要起名」为前提 ─────────────
 
 def test_the_concept_step_gets_the_profile_even_when_no_table_needs_a_name(make_sqlite):
-    import server
     db = make_sqlite({"tb001": ("cl0001 TEXT, cl0003 INTEGER", [("a", 1), ("b", 0), ("c", 1)])})
     ir = {"objects": [{"name": "tb001", "cn": "学校", "table": "tb001", "attrs": []}], "relations": []}
     out = server._data_grounding(db, ir, ["有多少所磁石学校?\n说明:磁石学校指 cl0003 = 1"], ask=lambda _p: "{}")

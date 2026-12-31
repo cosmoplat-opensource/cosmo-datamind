@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
@@ -41,8 +42,8 @@ def test_coverage_names_the_relations_without_a_standard_mapping(monkeypatch):
              "edges": [{"s": "a", "t": "b", "verb": "属于", "grounding_status": "unmapped"},
                        {"s": "b", "t": "a", "verb": "下单", "grounding_status": "mapped"},
                        {"s": "a", "t": "missing", "grounding_status": "unmapped"}]}
-    monkeypatch.setattr(server, "load_ir_edited", lambda key: {"k": 1})
-    monkeypatch.setattr(server, "ir_to_graph", lambda key, ir: graph)
+    patch_everywhere(monkeypatch, "load_ir_edited", lambda key: {"k": 1})
+    patch_everywhere(monkeypatch, "ir_to_graph", lambda key, ir: graph)
     data = server.app.test_client().get("/api/ont/completeness/x").get_json()
     assert data["relation_gaps"] == [{"source": "订单", "target": "客户", "verb": "属于"}, {"source": "订单", "target": "missing", "verb": ""}]
     assert data["relations"]["grounded"] == 1 and data["gaps"] == ["客户"]
