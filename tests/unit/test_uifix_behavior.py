@@ -30,6 +30,7 @@ CASES = [
     "evaluation_records_saved_before_the_health_check_still_open",
     "results_without_data_are_stored_and_summarised_as_empty",
     "steps_without_an_applicable_check_are_neutral_not_failed",
+    "copy_sql_preserves_original_text_for_each_result",
     "copy_uses_the_clipboard_api_and_falls_back_on_plain_http",
     "charts_are_disposed_before_their_container_is_cleared",
     "a_finished_answer_scrolls_to_its_question_not_to_the_last_chart",

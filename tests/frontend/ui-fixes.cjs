@@ -492,6 +492,46 @@ const cases = {
     assert.equal(f.ctx.dqStepSummary([steps[0], asking]), '执行 2 步 · 成功 1 · 待确认 1');
     assert.match(f.ctx.dqStepHTML(asking), /class="ck na" title="待确认">\?</);
   },
+  async copy_sql_preserves_original_text_for_each_result() {
+    const statements = [
+      "SELECT 'O''Brien' AS name\nWHERE amount < 100",
+      'SELECT "price"\nFROM products\nWHERE price < 50',
+    ];
+    const written = [];
+
+    const f = fixture(['ui/modules/qa-result.js'], {
+      navigator: {
+        clipboard: {
+          writeText: async text => written.push(text),
+        },
+      },
+    });
+
+    const card = {
+      _d: {
+        results: statements.map(sql => ({sql})),
+      },
+    };
+
+    const button = {
+      closest: selector => {
+        assert.equal(selector, '.dq-card');
+        return card;
+      },
+    };
+
+    for (let i = 0; i < statements.length; i++) {
+      const html = f.ctx.dqCopySqlButton(i);
+
+      assert.match(html, /<button\b[^>]*type="button"/);
+      assert.ok(html.includes(`onclick="dqCopySql(this,${i})"`));
+      assert.ok(html.includes(f.ctx.tx('qa.card.copy_sql')));
+      assert.equal(await f.ctx.dqCopySql(button, i), true);
+    }
+
+    assert.deepEqual(written, statements);
+    assert.ok(read('ui/index.html').includes('${dqCopySqlButton(i)}'));
+  },
   async copy_uses_the_clipboard_api_and_falls_back_on_plain_http() {
     const mk = (navigator, exec) => {
       const made = [], doc = {body: {appendChild: el => made.push(el)}, execCommand: exec,
