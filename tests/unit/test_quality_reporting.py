@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 import server
+import bp_system
+import bp_catalog
 from tests.patching import patch_everywhere
 
 
@@ -50,7 +52,7 @@ def test_reconciliation_by_period_compares_only_shared_periods(make_sqlite):
     ir = {"metric_layers": {"atomic": [_contract("产出", "q", unit="件", reconcile=[
         {"sql": "SELECT y, SUM(total) FROM rollup GROUP BY y", "table": "rollup", "grain": "year", "tol": 2},
         {"sql": "SELECT nope FROM rollup", "table": "rollup"}])]}}
-    checks, flagged = server._contract_quality(ir, db)
+    checks, flagged = bp_system._contract_quality(ir, db)
     assert [(c["level"], c["detail"]) for c in checks] == [("ok", "2025 汇总层 20.0，明细口径 20.0，差异率 0.00%")]
     # 页面按 code 和 values 组成当前语言的文字(DR-256)
     assert checks[0]["code"] == "reconcile"
@@ -68,10 +70,10 @@ def test_overview_charts_group_registered_metrics_by_table_and_unit(make_sqlite)
         on("other", "丙", "v"), on("fact", "丁", "q", unit="%"), on("fact", "缺列", "nope"),
         {**on("fact", "期末", "q"), "time": {}},
     ]}}
-    charts = server._overview_charts(ir, db)
+    charts = bp_catalog._overview_charts(ir, db)
     assert [(c["title"], c["series"]) for c in charts] == [("甲、乙月度趋势（件）", ["甲", "乙"]), ("丙月度趋势", ["丙"])]
     assert charts[0]["rows"] == [{"m": "2025-01", "甲": 1.5, "乙": 2}, {"m": "2025-02", "甲": 2.0, "乙": None}]
-    assert server._overview_charts({"metric_layers": {"atomic": []}}, db) == []
+    assert bp_catalog._overview_charts({"metric_layers": {"atomic": []}}, db) == []
 
 
 def test_runtime_errors_are_reported_without_fabricated_database_results(monkeypatch):

@@ -103,6 +103,7 @@ class TestExtract:
 
 import srv_graph_store
 import build_evidence
+import bp_catalog
 server = pytest.importorskip("server")
 
 
@@ -152,7 +153,7 @@ def test_qa_runs_on_the_ontologys_source_database(make_sqlite, tmp_path, monkeyp
                          "evidence": {"child_key": "zone_sn", "parent_key": "zone_id"}}],
           "build_manifest": {"source": {"id": "conn_l", "name": "湖仓抽样"}}}
     (tmp_path / "built_lake01.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
-    server._GRAPH_ROW_CACHE.clear()
+    bp_catalog._GRAPH_ROW_CACHE.clear()
     client = server.app.test_client()
     row = next(g for g in client.get("/api/graphs").get_json() if g["id"] == "built_lake01")
     assert row["queryable"] is True

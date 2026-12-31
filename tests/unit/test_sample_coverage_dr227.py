@@ -18,6 +18,7 @@ import quick_build
 import relation_triage
 import runtime_join
 import server
+import bp_metric_view
 import build_assembly
 import srv_connections
 from scripts import test_deployed_ontology as deployed
@@ -527,9 +528,9 @@ def test_the_model_is_not_told_that_partial_data_is_complete(sampled_graph, monk
 def test_quick_metrics_state_their_scope(sampled_graph):
     metric = {"name": "合计", "table": "orders", "layer": "atomic"}
     with server.app.test_request_context("/"):
-        partial = server._execute_metric(sampled_graph, metric, "SELECT SUM(v) AS n FROM orders", "sum", "按月求和", "certified", "v",
+        partial = bp_metric_view._execute_metric(sampled_graph, metric, "SELECT SUM(v) AS n FROM orders", "sum", "按月求和", "certified", "v",
                                          {"table": "orders", "measure": {"col": "v"}}).get_json()
-        whole = server._execute_metric(sampled_graph, {**metric, "table": "store"}, "SELECT SUM(v) AS n FROM store", "sum", "按月求和", "certified",
+        whole = bp_metric_view._execute_metric(sampled_graph, {**metric, "table": "store"}, "SELECT SUM(v) AS n FROM store", "sum", "按月求和", "certified",
                                        "v", {"table": "store", "measure": {"col": "v"}}).get_json()
     assert partial["agg_note"].startswith("按月求和；基于部分数据") and partial["data_coverage"][0]["table"] == "orders"
     assert whole["agg_note"] == "按月求和" and "data_coverage" not in whole
@@ -543,7 +544,7 @@ def test_quick_metrics_still_answer_when_coverage_cannot_be_read(sampled_graph, 
     monkeypatch.setattr(ext_sample, "incomplete_tables", broken)
     monkeypatch.setattr(server.observability, "count", lambda name, **_k: counted.append(name))
     with server.app.test_request_context("/"):
-        got = server._execute_metric(sampled_graph, {"name": "合计", "table": "store", "layer": "atomic"}, "SELECT SUM(v) AS n FROM store",
+        got = bp_metric_view._execute_metric(sampled_graph, {"name": "合计", "table": "store", "layer": "atomic"}, "SELECT SUM(v) AS n FROM store",
                                      "sum", "按月求和", "certified", "v", {"table": "store", "measure": {"col": "v"}}).get_json()
     assert got["data"]["rows"] == [{"n": 15}] and "data_coverage" not in got
     assert got["agg_note"].startswith("按月求和；未能核对") and "disk" not in got["agg_note"]

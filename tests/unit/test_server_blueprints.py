@@ -28,9 +28,21 @@ ROUTES = {
         ("/api/build/upload", "POST"), ("/api/build/asset/delete", "POST"), ("/api/build/prep", "POST"),
         ("/api/build/defaults", "GET"), ("/api/build/references", "GET"),
     },
+    "bp_catalog": {
+        ("/api/overview", "GET"), ("/api/tables", "GET"), ("/api/table/<name>", "GET"),
+        ("/api/graphs", "GET"), ("/api/graph/<key>", "GET"), ("/api/table/<name>/info", "GET"),
+    },
+    "bp_metric_view": {
+        ("/api/metrics", "GET"), ("/api/metric/lineage", "GET"), ("/api/metric/quick", "GET"),
+    },
     "bp_ontology_annotate": {
         ("/api/ont/enrich", "POST"), ("/api/ont/reground", "POST"), ("/api/ont/maturity", "POST"),
         ("/api/ont/metadata", "GET"), ("/api/ont/rebuild", "POST"),
+    },
+    "bp_ontology_chat": {
+        ("/api/ont/runtimes", "GET"), ("/api/ont/chats", "GET"), ("/api/ont/chats/new", "POST"),
+        ("/api/ont/chat", "POST"), ("/api/ont/chat/stream", "POST"), ("/api/ont/runtime", "POST"),
+        ("/api/ont/chats/<cid>", "GET"), ("/api/ont/chats/delete", "POST"),
     },
     "bp_ontology_check": {
         ("/api/ont/chain", "POST"), ("/api/ont/drift/<key>", "GET"), ("/api/ont/drift/<key>/downgrade", "POST"),
@@ -43,11 +55,30 @@ ROUTES = {
         ("/api/ont/accuracy", "GET"), ("/api/ont/rejected-patterns", "GET"), ("/api/ont/review", "GET"),
         ("/api/ont/apply", "POST"), ("/api/ont/undo", "POST"), ("/api/ont/edits", "GET"),
     },
+    "bp_ontology_forge": {
+        ("/api/graph/<key>/export.<fmt>", "GET"), ("/api/ont/forged", "GET"), ("/api/ont/forged/<fid>", "GET"),
+        ("/api/ont/save", "POST"), ("/api/ont/forged/delete", "POST"), ("/api/ont/forge", "POST"),
+    },
     "bp_ontology_view": {
         ("/api/ont/object/<key>/<oid>", "GET"), ("/api/ont/relation/<key>", "GET"),
     },
+    "bp_pages": {
+        ("/", "GET"), ("/simple", "GET"), ("/api/uiver", "GET"),
+        ("/vendor/<path:f>", "GET"), ("/assets/<path:f>", "GET"),
+    },
+    "bp_release": {
+        ("/api/ont/release", "GET"), ("/api/ont/release", "POST"), ("/api/build/history/<key>", "GET"),
+    },
     "bp_sparql": {
         ("/api/sparql", "POST"),
+    },
+    "bp_system": {
+        ("/api/glossary", "GET"), ("/api/routes", "GET"), ("/api/quality", "GET"),
+        ("/api/sysinfo", "GET"), ("/api/agents", "GET"),
+    },
+    "bp_viz": {
+        ("/api/viz/run", "POST"), ("/api/viz/boards", "GET"), ("/api/viz/delete", "POST"),
+        ("/api/viz/save", "POST"),
     },
     "bp_connections": {
         ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),

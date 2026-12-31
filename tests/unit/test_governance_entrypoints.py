@@ -12,6 +12,7 @@ import cq_check
 import data_governance as gov
 import governance_worker
 import server
+import bp_metric_view
 import srv_state
 from tests.patching import patch_everywhere
 from tests.unit import test_governance as base
@@ -70,7 +71,7 @@ def test_table_focus_and_unavailable_source_restrict_plans(shop, monkeypatch):
 
 def test_quick_metrics_apply_the_same_quality_restrictions(shop):
     client, db = shop
-    ir = server._metric_graph_ir()
+    ir = bp_metric_view._metric_graph_ir()
     with sqlite3.connect(db) as con:
         con.execute("ALTER TABLE orders ADD COLUMN order_date DATE DEFAULT '2026-02-10'")
     ir["objects"][0]["attrs"] = [{"col": "order_date", "type": "DATE"}]

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import bp_system
 import server
 import bp_ontology_edit
 import srv_graph_edits
@@ -294,7 +295,7 @@ def test_health_agents_and_diagnosis_are_available_without_saved_files(tmp_path,
     path = tmp_path / "saved.json"
     path.write_text('[{"question":"当日销量","analyses":[]}]')
     monkeypatch.setattr(server, "_QA_SKILLS_F", str(path))
-    monkeypatch.setattr(server.skill_registry, "discover", Mock(side_effect=OSError()))
+    monkeypatch.setattr(bp_system.skill_registry, "discover", Mock(side_effect=OSError()))
     assert client.get("/api/agents").json["agents"][-1]["name"] == "当日销量"
     path.write_text("invalid")
     assert client.get("/api/agents").json["count"] == 1

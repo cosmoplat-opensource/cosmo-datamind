@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import server
+import bp_ontology_chat
 import srv_graph_edits
 from tests.patching import patch_everywhere
 
@@ -118,19 +119,19 @@ def test_chat_discard_and_engine_selection(chat, tmp_path, monkeypatch):
     assert blocked.status_code == 503 and os.environ["CLAW_DRIVER"] == "none" and saved.read_text() == "{broken"
     # 对话记录损坏:展示时按空处理,但新建会话不得拿空表覆盖它
     (tmp_path / "chats.json").write_text("incomplete")
-    assert server._chats() == {}
+    assert bp_ontology_chat._chats() == {}
     assert client.post("/api/ont/chats/new", json={"graph": "demo"}).status_code == 503
     assert (tmp_path / "chats.json").read_text() == "incomplete"
     (tmp_path / "chats.json").write_text('\ufeff{}', encoding="utf-8")
     cid = client.post("/api/ont/chats/new", json={"graph": "demo"}).json["id"]
 
     def delete(*args, **kw):
-        server._chats_w({})
+        bp_ontology_chat._chats_w({})
         return True, "已处理"
 
     patch_everywhere(monkeypatch, "runtime_cached", lambda name: SimpleNamespace(run_turn=delete))
     assert client.post("/api/ont/chat", json={"id": cid, "message": "员工", "graph": "demo"}).json["discarded"]
-    assert not server._chats()
+    assert not bp_ontology_chat._chats()
     monkeypatch.setitem(sys.modules, "agent_runtime", None)
     assert client.post("/api/ont/runtime", json={}).status_code == 500
 

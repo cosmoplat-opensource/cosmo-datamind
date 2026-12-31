@@ -5,6 +5,7 @@ import threading
 
 import pytest
 import server
+import bp_catalog
 
 from ontology_assets.lifecycle import LifecycleService
 from tests.unit.test_deepqa_application_http import qa_http, ask
@@ -73,7 +74,7 @@ def test_catalog_scan_and_changed_raw_file_cannot_resurrect_deleted_binding(qa_h
     (work / 'built_scope.json').write_text('{"objects":[]}')
     assert 'built_scope' not in [g['id'] for g in client.get('/api/graphs').json]
     assert oid not in [a.get('ontology_id') for a in client.get('/api/ontology-assets').json['items']]
-    server._QA_CACHE.clear(); server._GRAPH_ROW_CACHE.clear()
+    server._QA_CACHE.clear(); bp_catalog._GRAPH_ROW_CACHE.clear()
     server.init_asset_lifecycle()
     assert service.resolve_legacy('built_scope')['lifecycle']['state'] == 'deleted'
     answer, _, _ = ask(qa_http, '/api/chat'); assert answer['code'] == 'ontology_deleted'

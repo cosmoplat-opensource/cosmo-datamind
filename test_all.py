@@ -1252,7 +1252,7 @@ chk("AC8 流水线 opt-in 不改默认行为", 'pipeline = bool((request.json or
 chk("AC9 诊断空问句仍拒答", po("/api/diagnose/stream",json={"q":""},headers=H).status_code==200)
 # Z16:error 键在全站统一表示"失败"。/api/overview 的优雅降级(库不可用时返回零值 KPI)
 # 必须用 warning 而非 error,否则前端 44 处 `if(d.error)` 守卫会把一次成功的降级误判为失败。
-_ovsrc=open(_os.path.join(_os.path.dirname(__file__),"server.py"),encoding="utf-8").read()
+_ovsrc=open(_os.path.join(_os.path.dirname(__file__),"bp_catalog.py"),encoding="utf-8").read()
 chk("Z16 overview 降级用 warning 不占用 error 键",
     '"warning": _public_error(e, "数据库不可用")' in _ovsrc and '"error": _public_error(e, "数据库不可用")' not in _ovsrc)
 # Z17/Z18:核心页在后端故障时必须给提示而非白屏。用 node 复现 J() 返回 {error} 时的取值路径。

@@ -1,5 +1,4 @@
 """按数据命名与术语接地(DR-136,移植自对比实验分支):取值画像、问题用语 → 列、按取值反查、按画像起候选名。"""
-import server
 import sqlite3
 import srv_build_proposals
 
@@ -225,6 +224,7 @@ def test_naming_stops_starting_batches_once_cancelled(make_sqlite):
 def test_the_concept_call_is_not_made_after_cancel(monkeypatch):
     import threading
     import time
+    import server
     cancel = threading.Event()
     cancel.set()
     monkeypatch.setattr(server, "_llm_turn", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不应调用模型")))
@@ -232,6 +232,7 @@ def test_the_concept_call_is_not_made_after_cancel(monkeypatch):
 
 
 def test_the_cancellable_runner_signals_the_worker_when_it_stops_waiting():
+    import server
     seen = {}
 
     def work(_log, cancel):
@@ -249,6 +250,7 @@ def test_the_cancellable_runner_signals_the_worker_when_it_stops_waiting():
 
 def test_closing_the_stream_early_also_cancels():
     import time
+    import server
     seen = {}
 
     def work(_log, cancel):

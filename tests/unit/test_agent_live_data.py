@@ -6,6 +6,7 @@ import pytest
 
 import agent_data
 import server
+import bp_ontology_chat
 from tests.patching import patch_everywhere
 
 IR = {"objects": [
@@ -48,7 +49,7 @@ def test_chat_answers_from_query_results(plant, monkeypatch, runtime_queue):
     assert "line_id(产线编号)" in first and "⋈ jobs.line_id = lines.id" in first
     assert "甲线 | 16" in second and "424242" not in second and "拒绝:" in second
     assert server.q("SELECT COUNT(*) AS n FROM jobs")["rows"] == [{"n": 3}]
-    assert server._chats()["a"]["messages"][-1]["text"] == "甲线 16，乙线 1。"
+    assert bp_ontology_chat._chats()["a"]["messages"][-1]["text"] == "甲线 16，乙线 1。"
 
 
 def test_chat_without_data_needs_one_call(plant, monkeypatch, runtime_queue):
@@ -90,7 +91,7 @@ def test_diagnosis_can_rewrite_a_rejected_query_once(plant, runtime_queue):
 
 
 def test_quality_blocks_apply_to_agent_queries(plant, monkeypatch):
-    run = server._agent_runner(IR)
+    run = bp_ontology_chat._agent_runner(IR)
     assert "甲线 | 16" in run(GOOD["sql"])
     monkeypatch.setattr(server, "_governance", lambda: SimpleNamespace(blocking=lambda **kw: "不良数未通过质量检查"))
     assert run(GOOD["sql"]) == "拒绝:不良数未通过质量检查"

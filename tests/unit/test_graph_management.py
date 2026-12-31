@@ -5,6 +5,7 @@ import sys
 from unittest.mock import Mock
 
 import pytest
+import bp_ontology_forge
 import server
 import bp_ontology_annotate
 import ontology_shacl
@@ -49,7 +50,7 @@ def test_copy_and_delete_never_change_original(graph, tmp_path, monkeypatch):
     assert get("forged").status_code == 200
     monkeypatch.setattr("asset_lifecycle.legacy_delete", lambda *a: None)
     with monkeypatch.context() as patch:
-        patch.setattr(server, "qa_record_delete", Mock(side_effect=OSError()))
+        patch.setattr(bp_ontology_forge, "qa_record_delete", Mock(side_effect=OSError()))
         assert post("forged/delete", id=fid).status_code == 503
         assert get("forged/" + fid).status_code == 200
     assert post("forged/delete", id=fid).json["ok"]
