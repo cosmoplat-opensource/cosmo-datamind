@@ -117,7 +117,7 @@ def mount_detail(browser, detail, *, width=1440, status=200):
     # New rendering modules must also be declared in the shipped index to be loaded here.
     sources = re.findall(r'<script[^>]+src="(/assets/modules/[^"?]+)(?:\?[^"]*)?"', index)
     for source in sources:
-        if Path(source).name in ('robotics-assets.js', 'ontology-detail.js', 'robotics-detail.js'):
+        if Path(source).name in ('i18n.js', 'robotics-assets.js', 'ontology-detail.js', 'robotics-detail.js'):
             page.add_script_tag(content=(ROOT / 'ui' / source.removeprefix('/assets/')).read_text())
     page.evaluate("RoboticsAssets.page('library')")
     page.wait_for_function("document.querySelector('[data-testid=robotics-version]')?.dataset.versionId === 'ver_fixed'"

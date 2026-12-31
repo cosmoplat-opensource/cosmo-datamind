@@ -519,7 +519,7 @@
   function importButton(host){
     if(host.querySelector('[data-rt-import]'))return;
     const wrap=global.document.createElement('div');wrap.className='rt-import';
-    wrap.innerHTML='<button type="button" data-rt-import>导入机器人 OWL</button><form hidden><label>本体名称<input name="name" required></label><label>OWL 文件<input name="file" type="file" accept=".owl" required></label><button>导入</button><p role="alert" hidden></p></form>';
+    wrap.innerHTML=`<button type="button" data-rt-import>${tx('lib.import')}</button><form hidden><label>${tx('lib.import_name')}<input name="name" required></label><label>${tx('lib.import_file')}<input name="file" type="file" accept=".owl" required></label><button>${tx('lib.import_go')}</button><p role="alert" hidden></p></form>`;
     host.prepend(wrap);wrap.querySelector('button').onclick=()=>{wrap.querySelector('form').hidden=false;};
     wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=new FormData(e.currentTarget);form.set('mode','real');form.set('request_id',global.dmRequestId());try{const r=await json(global.fetch.bind(global),'/api/robotics/imports',{method:'POST',body:form});global.location.hash=link(r.ontology_id,r.version_id,r.mode);}catch(err){const p=wrap.querySelector('[role=alert]');p.hidden=false;p.textContent=err.message;}};
   }

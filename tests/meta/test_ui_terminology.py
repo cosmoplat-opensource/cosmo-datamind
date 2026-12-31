@@ -122,5 +122,5 @@ def test_ontology_summary_and_review_use_distinct_terms():
     for term in ("术语层", "断言层", "类断言", "对象属性断言", "数据属性断言", "定义域"):
         assert f"'{term}'" in detail
     for value in ("asserted", "verified", "candidate"):
-        assert f"{value}: '{MUST_TRANSLATE[value]}'" in review
-        assert f"n:RV_STATUS.{value}" in UI.read_text(encoding="utf-8")
+        assert f"{value}: tx('graph.st.{value}')" in review
+        assert f"'graph.st.{value}': '{MUST_TRANSLATE[value]}'" in (modules / "i18n.js").read_text(encoding="utf-8")

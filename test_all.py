@@ -248,6 +248,8 @@ r=po("/api/sparql",json={"query":"BADSPARQL","graph":"demo"}); chk("sparql 语�
 # DR-012: 页面内置的默认 SPARQL 示例必须可跑(防再混入 `>?var` 缺空格等非法 SPARQL 回归)
 import re as _re, os as _os
 _ui=open(_os.path.join(_os.path.dirname(__file__),"ui","index.html"),encoding="utf-8").read()
+_ui_mod=lambda n:open(_os.path.join(_os.path.dirname(__file__),"ui","modules",n),encoding="utf-8").read()   # 页面脚本已移到模块(DR-256)
+_eg_ui=_ui+_ui_mod("engine-settings.js")
 _graph_render=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","graph-render.js"),encoding="utf-8").read()
 _qa_anchor=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","qa-anchor.js"),encoding="utf-8").read()
 _i18n=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","i18n.js"),encoding="utf-8").read()
@@ -257,7 +259,7 @@ _defq=_m.group(1).strip() if _m else ""
 r=po("/api/sparql",json={"query":_defq,"graph":"demo"}); chk("sparql 页面默认示例可跑", r.status_code==200 and len(r.json().get("rows",[]))>0)
 # 数据格子去浮点噪声:统一 cell() 定义存在,且数据预览值格用 cell()(防再退回 esc() 露出 14.74000…02)
 chk("前端 cell() 去浮点噪声助手存在", "const cell=" in _ui and "toPrecision(15)" in _ui)   # 15 位:去噪且不改动双精度能保真的值(DR-164)
-chk("数据预览值格统一走 cell()", _ui.count("<td>${cell(")>=5)
+chk("数据预览值格统一走 cell()", (_ui+_ui_mod("charts.js")).count("<td>${cell(")>=5)
 # 错误信息如实:语法错报"查询错误"而非伪装成"超时"(_bounded_ex 区分异常/超时)
 r=po("/api/sparql",json={"query":"SELECT ?x WHERE { ?x <p>?y }","graph":"demo"}); chk("sparql 语法错报『查询错误』非『超时』", r.status_code==400 and "超时" not in r.json().get("error",""))
 # 同时发起 12 个请求，检查 _RDF_LOCK 保护下的 SPARQL 解析结果。
@@ -1485,16 +1487,16 @@ _m1 = po("/api/engine/llm/models", json={"base": "", "key": ""})
 chk("EG8 模型列表:缺参时回落已保存配置或如实报错",
     _m1.status_code in (200, 400) and ("models" in _m1.json() or "error" in _m1.json()))
 chk("EG9 前端有端点配置卡与测试/保存/清除三个动作",
-    'id="eg_llm"' in _ui and "egLLMTest" in _ui and "egLLMSave" in _ui and "egLLMClear" in _ui)
-chk("EG10 前端能拉取模型列表并填进可见下拉", "egFetchModels" in _ui and 'id="eg_l_pick"' in _ui)
-chk("EG11 env 注入项在界面置灰(以部署配置为准)", "env_locked" in _ui and "环境变量注入" in _ui)
+    'id="eg_llm"' in _eg_ui and "egLLMTest" in _eg_ui and "egLLMSave" in _eg_ui and "egLLMClear" in _eg_ui)
+chk("EG10 前端能拉取模型列表并填进可见下拉", "egFetchModels" in _eg_ui and 'id="eg_l_pick"' in _eg_ui)
+chk("EG11 env 注入项在界面置灰(以部署配置为准)", "env_locked" in _eg_ui and "环境变量注入" in _ui_mod("i18n.js"))
 # IR-011:引擎路由已迁至 bp_engine blueprint,配置层在 srv_engine。
 # 以下「引擎实现含某特征」类断言改查 server + bp_engine + srv_engine 的合并源,
 # 断言意图不变(特征仍须存在于引擎实现中),只是实现位置由单体拆成了模块。
 _eng_all = "\n".join(open(f, encoding="utf-8").read()
                      for f in ("server.py", "bp_engine.py", "srv_engine.py"))
 chk("EG12 端点配好后自动切换运行时(免去『配了没反应』)",
-    "switched_from" in _eng_all and "switched_from" in _ui)
+    "switched_from" in _eng_all and "switched_from" in _eg_ui)
 chk("EG13 报错详情里的 Key 被掩码", "_mask_in_text" in _eng_all)
 # env_locked 只能按「启动时该环境变量是否存在」判定:原先拿配置文件与 env 比对,
 # 值恰好相同就漏判为未锁定,界面会让人误以为可改
@@ -1508,9 +1510,9 @@ chk("EG21 连通测试的额度可配,不写死小值", '"max_tokens": _mt' in _
 chk("EG22 按 finish_reason 归因截断,不误判为模型无正文",
     'finish_reason' in _srv2 and "回复被额度截断" in _srv2)
 
-chk("EG19 全站不再使用 datalist(无可见入口,用户找不到候选)", "datalist" not in _ui)
+chk("EG19 全站不再使用 datalist(无可见入口,用户找不到候选)", "datalist" not in _eg_ui)
 chk("EG20 模型下拉在拉取成功后才显示,并回填输入框",
-    'id="eg_l_pick"' in _ui and "egPickModel" in _ui and "sel.style.display=''" in _ui)
+    'id="eg_l_pick"' in _eg_ui and "egPickModel" in _eg_ui and "sel.style.display=''" in _eg_ui)
 
 
 chk("EG14 env_locked 按启动时快照判定,不与配置值比对",

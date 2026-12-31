@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+const moduleSource = name => fs.readFileSync(path.join(root, 'ui/modules', name), 'utf8');
 const ui = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
 
 class Element {
@@ -49,7 +50,7 @@ function fixture() {
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/i18n.js'), 'utf8'), ctx);   // 界面文字词典(DR-207),缺省中文
   const streamPath = path.join(root, 'ui/modules/build-stream.js');
   if (fs.existsSync(streamPath)) vm.runInContext(fs.readFileSync(streamPath, 'utf8'), ctx);
-  vm.runInContext(ui.slice(ui.indexOf('function rvSemanticHTML('),ui.indexOf('function rvWho()')),ctx);
+  vm.runInContext(moduleSource('review-page.js'),ctx);
   vm.runInContext(ui.slice(ui.indexOf("const BC={"), ui.indexOf('// ══════ 数据连接 ══════')), ctx);
   state.renderResult = ctx.bcRenderResult;
   state.loadBuilt = ctx.bcBuilt;
@@ -277,7 +278,7 @@ const cases = {
   },
   async engine_config_update() {
     const f=fixture(), button=new Element(), calls=[];
-    f.run('let EG=null;'+ui.slice(ui.indexOf('async function egPost('),ui.indexOf('async function egSaveModel(')));
+    f.run(moduleSource('engine-settings.js'));
     let refreshes=0;
     f.ctx.egLoad=async()=>{refreshes++;};
     f.ctx.J=async(url,options)=>{
@@ -335,9 +336,9 @@ const cases = {
     }
   },
   async engine_empty_registry() {
-    const f=fixture();f.ctx.egRenderLLM=()=>{};
+    const f=fixture();f.ctx.showRuntime=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});
-    vm.runInContext(ui.slice(ui.indexOf('let EG=null;'),ui.indexOf('async function egPost')),f.ctx);
+    vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
     assert.match(f.$('#eg_runtimes').innerHTML,/没有已注册的运行时/);
     assert.ok(!f.$('#eg_runtimes').innerHTML.includes('仅 OpenAI 兼容端点一种运行时'));
@@ -347,8 +348,8 @@ const cases = {
     const f=fixture();
     f.ctx.J=async()=>({driver:'hermes',effective_driver:'openai',runtimes:['openai'],models:{},model_options:{},task_models:{},keys:{},
       llm:{ready:true,key_unused_reason:'已保存的 API Key 属于端点 <a.example>',env_locked:[]},llm_presets:[]});
-    vm.runInContext(ui.slice(ui.indexOf('let EG=null;'),ui.indexOf('async function egPost')),f.ctx);
-    vm.runInContext(ui.slice(ui.indexOf('function egRenderLLM(){'),ui.indexOf('function egPreset(')),f.ctx);
+    f.ctx.showRuntime=()=>{};
+    vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
     const runtimes=f.$('#eg_runtimes').innerHTML, llm=f.$('#eg_llm').innerHTML;
     assert.match(runtimes,/当前:hermes — 未注册 · 实际调用:openai/);

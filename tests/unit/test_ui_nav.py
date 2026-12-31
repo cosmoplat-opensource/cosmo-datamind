@@ -159,7 +159,8 @@ def test_revisiting_graph_pages_refreshes_the_graph_lists():
     assert "graphs($('#g_sel').value)" in block
     assert "reviewInit()" in block
     assert "ontQualityLoad()" in block
-    load = UI[UI.index("async function ontQualityLoad"):UI.index("async function ontQualityRender")]
+    coverage = (UI_DIR / "modules/ontology-coverage.js").read_text(encoding="utf-8")
+    load = coverage[coverage.index("async function ontQualityLoad"):coverage.index("async function ontQualityRender")]
     assert "const cur=$('#oq_sel').value" in load        # 重取列表后保留原选中项
 
 
