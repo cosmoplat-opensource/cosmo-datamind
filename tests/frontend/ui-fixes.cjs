@@ -535,7 +535,7 @@ const cases = {
     }
 
     assert.deepEqual(written, statements);
-    assert.ok(read('ui/index.html').includes('${dqCopySqlButton(i)}'));
+    assert.ok(require('./ui-page.cjs').pageSource().includes('${dqCopySqlButton(i)}'));
   },
   async copy_uses_the_clipboard_api_and_falls_back_on_plain_http() {
     const mk = (navigator, exec) => {

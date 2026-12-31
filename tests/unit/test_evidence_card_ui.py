@@ -4,6 +4,7 @@ import shutil
 import subprocess
 
 import pytest
+from tests.ui_page import page_source
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,6 +26,6 @@ def test_evidence_card_behavior(case):
 
 
 def test_the_module_is_loaded_and_rendered_under_answers():
-    html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+    html = page_source()
     assert "/assets/modules/evidence-card.js" in html
     assert "renderEvidenceCard(d.evidence_card,'dq')" in html and "EVC_HOSTS" in html

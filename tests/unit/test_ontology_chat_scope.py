@@ -3,10 +3,11 @@
 import pathlib
 
 import server
+from tests.ui_page import page_source
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "ui"
-UI = (ROOT / "index.html").read_text(encoding="utf-8")
+UI = page_source()
 CLAW = (ROOT / "modules" / "claw.js").read_text(encoding="utf-8")
 
 

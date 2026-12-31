@@ -6,9 +6,10 @@
 """
 import pathlib
 import re
+from tests.ui_page import page_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-INDEX = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+INDEX = page_source()
 # 递归收集:子目录里的模块(如 interactive-ontology-graph/)同样要过这些检查;顶层模块仍按文件名取用。
 _MODULE_DIR = ROOT / "ui" / "modules"
 MODULES = {(p.name if p.parent == _MODULE_DIR else p.relative_to(_MODULE_DIR).as_posix()): p.read_text(encoding="utf-8")

@@ -8,6 +8,7 @@ import subprocess
 
 import pytest
 
+from tests.ui_page import page_scripts, page_source
 from tests.unit.ui_source_limits import INDEX_HTML_MAX_LINES
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -25,7 +26,8 @@ CASES = ["main_database_is_named_after_its_file_in_both_languages",
          "metric_center_uses_the_current_language_and_preserves_data",
          "result_csv_holds_the_rows_on_the_page_in_both_languages"]
 # 首页与问数页的脚本:其中 tx('...') 用到的 key 必须两种语言都有
-SCRIPTS = [UI / "index.html", *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
+SCRIPTS = [UI / "index.html", *(UI / f"modules/{name}.js" for name in page_scripts()),
+           *(UI / "modules").glob("qa-*.js"), UI / "modules/database-scope.js",
            UI / "modules/evidence-card.js", UI / "modules/agent-studio.js", UI / "modules/action-log.js",
            UI / "modules/catalog.js", UI / "modules/metrics.js", UI / "modules/review.js",
            UI / "modules/governance-views.js", UI / "modules/simple.js", UI / "modules/home.js",
@@ -104,7 +106,7 @@ def test_page_loads_the_dictionary_before_other_modules_and_shows_the_toggle():
     toggle = re.search(r'<button[^>]*id="lang_toggle"[^>]*>(.*?)</button>', index)
     assert toggle and 'onclick="I18N.toggle()"' in toggle.group(0)
     assert 'data-lang-option="zh"' in toggle.group(1) and 'data-lang-option="en"' in toggle.group(1)
-    assert "addEventListener('datamind:langchange'" in index
+    assert "addEventListener('datamind:langchange'" in page_source()
 
 
 def test_backend_data_is_not_passed_through_the_dictionary():
@@ -115,26 +117,22 @@ def test_backend_data_is_not_passed_through_the_dictionary():
                                    "origin===", "bad?", "d.cached?", "coverage.basis===")), (path.name, arg)
 
 
-def test_translated_scripts_still_parse(tmp_path):
+def test_translated_scripts_still_parse():
     # 引号写错(单引号字符串里放 ${tx(...)})只会在浏览器里整段脚本失效,这里先用 node 检查语法
-    index = (UI / "index.html").read_text(encoding="utf-8")
-    start = index.index("<script>const $=")
-    inline = tmp_path / "inline.js"
-    inline.write_text(index[start + len("<script>"):index.index("</script>", start)], encoding="utf-8")
-    for path in (inline, UI / "modules/i18n.js", *SCRIPTS[1:]):
+    for path in (UI / "modules/i18n.js", *SCRIPTS[1:]):
         result = subprocess.run([node(), "--check", str(path)], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, (path.name, result.stderr)
 
 
 def test_the_graph_page_follows_the_language():
     # 图谱页(DR-246):静态文字都有词条,脚本里只剩注释是中文,切换语言时按新语言重画当前图谱
-    index = (UI / "index.html").read_text(encoding="utf-8")
+    index = page_source()
     page = re.sub(r"<!--.*?-->", "", index[index.index('id="p_graph"'):index.index('id="p_review"')], flags=re.S)
     for tag, text in re.findall(r"<([^<>]+)>([^<>]*)", page):
         assert not re.search(r"[一-鿿]", text) or "data-i18n=" in tag, text
         for attr in ("title", "aria-label"):
             assert not re.search(rf'(?<![-\w]){attr}="[^"]*[一-鿿]', tag) or f"data-i18n-{attr}=" in tag, tag
-    for start, end in (("async function graphs(pref)", "// 业务分类"), ("function showNodeDetail(n)", "let CHAT_HIST"),
+    for start, end in (("async function graphs(pref)", "// 业务分类"), ("function showNodeDetail(n)", "const matName"),
                        ("async function showEdgeDetail(e)", "function gEdgeOp")):
         code = re.sub(r"(?m)(?:^|\s)//.*$", "", index[index.index(start):index.index(end, index.index(start))])
         assert not re.search(r"[一-鿿]", code), re.findall(r".{0,20}[一-鿿]+", code)[:3]

@@ -12,9 +12,10 @@ import re
 import pathlib
 
 from ui_source_limits import INDEX_HTML_MAX_LINES
+from tests.ui_page import page_source
 
 UI_DIR = pathlib.Path(__file__).resolve().parents[2] / "ui"
-UI = (UI_DIR / "index.html").read_text(encoding="utf-8")
+UI = page_source()
 CSS = (UI_DIR / "styles" / "base.css").read_text(encoding="utf-8")
 CATALOG = (UI_DIR / "modules" / "catalog.js").read_text(encoding="utf-8")
 RESPONSIVE = (UI_DIR / "styles" / "responsive.css").read_text(encoding="utf-8")
@@ -110,7 +111,7 @@ class TestCatalogAndResponsiveBehavior:
         assert "<div class=\"scroll\"><table" in (UI_DIR / "modules" / "claw.js").read_text(encoding="utf-8")
 
     def test_frontend_domains_are_external_modules(self):
-        assert len(UI.splitlines()) < INDEX_HTML_MAX_LINES
+        assert len((UI_DIR / "index.html").read_text(encoding="utf-8").splitlines()) < INDEX_HTML_MAX_LINES
         assert '/assets/modules/catalog.js' in UI
         assert '/assets/styles/responsive.css' in UI
         assert "function catRender" not in UI

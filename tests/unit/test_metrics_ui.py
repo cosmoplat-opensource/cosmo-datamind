@@ -6,9 +6,10 @@
 """
 import pathlib
 import re
+from tests.ui_page import page_source
 
 UI_DIR = pathlib.Path(__file__).resolve().parents[2] / "ui"
-UI = (UI_DIR / "index.html").read_text(encoding="utf-8")
+UI = page_source()
 I18N = (UI_DIR / "modules" / "i18n.js").read_text(encoding="utf-8")
 METRICS = (UI_DIR / "modules" / "metrics.js").read_text(encoding="utf-8")
 

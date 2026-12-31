@@ -519,3 +519,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 本体构建页面
 
 [DR-257 本体构建页面整理并提供英文](decisions/DR-257-build-page.md)（proposed；implemented） ／ [BUILD-PAGE-01 验收映射](acceptance.json)。
+
+## 页面脚本拆分
+
+[DR-258 页面脚本从 index.html 拆成模块](decisions/DR-258-ui-page-scripts.md)（proposed；implemented） ／ [UI-SPLIT-01 验收映射](acceptance.json)。

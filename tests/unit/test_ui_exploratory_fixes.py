@@ -5,9 +5,10 @@ import re
 from pathlib import Path
 
 import server
+from tests.ui_page import page_source
 
 ROOT = Path(__file__).resolve().parents[2]
-UI = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+UI = page_source()
 REVIEW = (ROOT / "ui/modules/review-page.js").read_text(encoding="utf-8")
 CSS = (ROOT / "ui/styles/responsive.css").read_text(encoding="utf-8")
 

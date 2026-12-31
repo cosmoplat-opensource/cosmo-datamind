@@ -34,7 +34,7 @@ function load({href = 'http://localhost/#home', store = new Map(), language = 'z
 
 const cases = {
   action_center_filters_and_prompts_in_both_languages() {
-    const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+    const index = require('./ui-page.cjs').pageSource();
     const log = fs.readFileSync(path.join(root, 'ui/modules/action-log.js'), 'utf8');
     for (const [lang, label, status, message] of [
       ['zh', '状态筛选', '待审批', '当前筛选无记录'],
@@ -52,7 +52,7 @@ const cases = {
         ],
       });
       vm.runInContext(log, ctx);
-      vm.runInContext(index.slice(index.indexOf('function acStatusText('), index.indexOf('function goReview(')), ctx);
+      vm.runInContext(index.slice(index.indexOf('function acStatusText('), index.indexOf('let AC_TYPES=')), ctx);
       vm.runInContext(index.slice(index.indexOf('function acLogRender('), index.indexOf('async function acOpen(')), ctx);
       ctx.acLogRender();
       assert.ok(view.innerHTML.includes(`aria-label="${label}"`));
@@ -153,7 +153,7 @@ const cases = {
     assert.equal(ctx.sourceLabel(sample, [sample]), '示例主库');                // 示例库的名称由服务端决定
   },
   async catalog_uses_the_current_language_and_preserves_selection() {
-    const index = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+    const index = require('./ui-page.cjs').pageSource();
     const pCatalog = index.slice(index.indexOf('id="p_catalog"'), index.indexOf('id="p_conn"'));
     assert.ok(pCatalog.includes('<h2 data-i18n="catalog.title">数据目录</h2>'));
     assert.ok(pCatalog.includes('data-i18n-placeholder="catalog.search"'));

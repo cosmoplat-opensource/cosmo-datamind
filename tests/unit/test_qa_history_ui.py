@@ -2,17 +2,18 @@
 """深度问数实时会话与历史回放必须显式分离。"""
 import re
 from pathlib import Path
+from tests.ui_page import page_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
-UI = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+UI = page_source()
 STREAM = (ROOT / "ui" / "modules" / "qa-stream.js").read_text(encoding="utf-8")
 HISTORY = (ROOT / "ui" / "modules" / "qa-history.js").read_text(encoding="utf-8")
 I18N = (ROOT / "ui" / "modules" / "i18n.js").read_text(encoding="utf-8")   # 界面文字词典(DR-207)
 
 
 def test_history_module_loads_before_main_chat_script():
-    entry = UI[:UI.index("<script>const $=")]
+    entry = UI[:UI.index("const $=s=>")]
     for module in ("qa-stream", "qa-history"):
         assert re.search(rf'<script src="/assets/modules/{module}\.js\?v=\d+"></script>', entry)
     assert "async function ask()" in STREAM and "async function ask()" not in UI
