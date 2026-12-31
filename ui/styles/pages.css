@@ -31,6 +31,9 @@
 .vz-board select,.vz-board #vz_board_name{width:170px}
 .oq-bar{margin-bottom:12px;flex-wrap:wrap}
 .oq-bar select{width:340px;max-width:100%}
+#p_quality .kpis{grid-template-columns:repeat(4,1fr)}
+#p_quality #quality_list{max-height:320px;margin-bottom:16px}
+#p_quality #quality_fields{margin:0 0 8px}
 .oq-cols{columns:3 300px;column-gap:12px}
 .oq-cols .card{break-inside:avoid;margin:0 0 12px}
 .gl-bar{margin-bottom:10px;flex-wrap:wrap}

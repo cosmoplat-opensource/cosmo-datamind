@@ -10,12 +10,12 @@ import server
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
-PAGES = ("review", "enginecfg", "viz", "ontquality", "library", "glossary")
+PAGES = ("review", "enginecfg", "viz", "ontquality", "library", "glossary", "quality")
 
 
 @pytest.mark.parametrize("case", [
     "review_page_is_english", "engine_settings_are_english_and_keep_typed_values", "coverage_lists_relations_without_a_mapping",
-    "first_chart_is_drawn_without_interrupting_the_user", "glossary_types_follow_the_language"])
+    "first_chart_is_drawn_without_interrupting_the_user", "glossary_types_follow_the_language", "quality_page_is_english"])
 def test_page_behaviour(case):
     node = shutil.which("node")
     if not node:

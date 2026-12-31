@@ -75,6 +75,32 @@ const cases = {
     f.$('#gl_type').value = '表名'; f.ctx.glRender(); assert.match(f.$('#gl_info').textContent, /1 shown/);
   },
 };
+Object.assign(cases, {
+  async quality_page_is_english() {
+    const card = {id: 'c1', state: 'draft', name: 'Amount', table: 't', column: 'a', kind: 'minimum', value: 0, domain: 'Sales', cde_code: 'S.A', data_type: '金额', asset_type: '物理表', owner: 'Ops', aliases: ['x', 'y'], actions: [],
+      suggested_aliases: ['z'], technical: 'sum', definition: 'd', history: [{state: 'failed', rows: 9, invalid: 2, reasons: {below: 2}, checked_at: 'now'}], check: {state: 'failed', rows: 9, invalid: 2}};
+    const kinds = {minimum: '最小值', reference: '仅登记定义'};
+    const f = fixture(['governance.js', 'governance-views.js', 'governance-register.js'], {'/api/governance': {items: [card, {...card, id: 'c2', state: 'published', check: {state: 'passed', rows: 9, invalid: 0}}], kinds, assets: ['物理表'], data_types: ['金额'],
+        monitor: {interval: 5, next_run: 1, last_run: 1}, alerts: [{id: 'a', state: 'open', name: 'Amount', field: 't.a', owner: 'Ops', opened_at: 'now', check: {state: 'failed', rows: 9, invalid: 2, reasons: {below: 2}}, impact: []}, {id: 'b', state: 'acknowledged', ack_by: 'x', check: {state: 'unchecked'}}, {id: 'd', state: 'resolved', name: 'n'}]},
+      '/api/tables': [{name: 't', cn: 'T'}], '/api/actions': {types: [{id: 'act', cn: 'Act'}]},
+      '/api/quality': {scanned: 3, passed: 2, checked_fields: 1, failed_fields: 1, levels: {warn: 1, error: 1}, checks: [
+        {target: 't', rule: '分层对账(x)', detail: '汇总层', level: 'ok', code: 'reconcile', values: {name: 'x', period: '', summary: '1', base: '1', gap: '0%'}},
+        {target: 't', rule: '空表检测', detail: '0 行', level: 'warn', code: 'empty', values: {name: 't'}},
+        {target: 't.a', rule: 'Amount', detail: '最小值', level: 'error', code: 'field_failed', values: {name: 'Amount', kind: 'minimum', n: 2}},
+        {target: 'u', rule: 'custom rule', detail: 'custom detail', level: 'warn'}]}});
+    const names = ['#gv_records', '#gv_total', '#gv_schedule', '#gv_alerts', '#gv_kind', '#gv_asset_type', '#gv_data_type', '#gv_table', '#gvr_state', '#gvr_outcome', '#gvr_asset_type', '#gvr_result'];
+    f.ctx.document.querySelector = f.$; f.$('#gv_interval'); f.ctx.document.querySelectorAll = () => [];
+    // 首次进入时页面骨架还不存在,之后各控件按同一份数据填写
+    const lookup = f.ctx.$; let built = false; f.ctx.$ = sel => sel === '#gv_records' && !built ? null : lookup(sel);
+    const load = f.ctx.govLoad; f.ctx.gvRows = (orig => d => { built = true; return orig(d); })(f.ctx.gvRows);
+    await load(); await f.ctx.qualityLoad(false);
+    const text = id => (f.$(id).innerHTML + ' ' + f.$(id).textContent).replace(/value="[^"]*"/g, '').replace(/\u3000/g, ' ');
+    for (const id of [...names, '#gov_workspace', '#quality_list', '#quality_kpis', '#quality_fields']) { assert.ok(text(id).trim(), id); assert.doesNotMatch(text(id), CJK, id); }
+    assert.match(text('#quality_list'), /Summary against detail \(x\)/); assert.match(text('#quality_list'), /Minimum · 2 rows with problems/); assert.match(text('#quality_list'), /custom detail/);
+    assert.match(f.$('#gv_data_type').innerHTML, /value="金额">Amount</);                   // 提交给接口的取值不变
+    assert.match(text('#gv_records'), /2 of 9 rows with problems/); assert.match(text('#gv_alerts'), /below minimum 2/);
+  },
+});
 const run = cases[process.argv[2]];
 if (!run) throw new Error('unknown case ' + process.argv[2]);
 Promise.resolve(run()).catch(e => { console.error(e); process.exit(1); });

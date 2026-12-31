@@ -7003,7 +7003,7 @@
       "id": "PAGE-LANG-01",
       "decision": "DR-256",
       "status": "implemented",
-      "criterion": "切到英文后，本体评审、本体库、元数据覆盖、术语管理、数据可视化和引擎设置的界面文字都是英文，未保存的输入保留；元数据覆盖列出没有标准映射的关系；起始图不打断正在进行的操作",
+      "criterion": "切到英文后，本体评审、本体库、元数据覆盖、术语管理、数据质量、数据可视化和引擎设置的界面文字都是英文，未保存的输入保留；元数据覆盖列出没有标准映射的关系；起始图不打断正在进行的操作",
       "tests": [
         "tests/unit/test_pages_ui.py::test_page_behaviour",
         "tests/unit/test_pages_ui.py::test_static_text_of_the_page_has_an_entry_in_the_dictionary",
