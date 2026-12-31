@@ -107,7 +107,7 @@ def test_incremental_build_preserves_graph_and_reports_stability(catalog, monkey
     )
     runtime_queue({"name": "人事"}, PROPOSAL, PROPOSAL if repeat else "bad", {"0": True}, "员工归属部门。")
     if not repeat:
-        monkeypatch.setattr(server.key_links, "propose", broken)
+        monkeypatch.setattr(srv_build.key_links, "propose", broken)
     output = events(base_graph="built_base", stability=True, tables=["emp", "dept", "post"])
     steps = {e["step"]: e["ok"] for e in output if e["type"] == "step"}
     assert output[-1]["type"] == "done" and output[-1]["graph_key"] == "built_base"
@@ -237,7 +237,7 @@ def test_upload_query_enriches_scope_and_filters_weak_inferred_keys(catalog, mon
             source="post", target="dept", child_table="post", child_key="code", parent_key="dept_id", origin="key_match"
         ),
     ]
-    monkeypatch.setattr(server.key_links, "propose", lambda *a, **kw: keys)
+    monkeypatch.setattr(srv_build.key_links, "propose", lambda *a, **kw: keys)
     clean = server.build_cleaning
     monkeypatch.setattr(clean, "available", lambda _: True)
     monkeypatch.setattr(clean, "run_after_build", lambda *a: {})
