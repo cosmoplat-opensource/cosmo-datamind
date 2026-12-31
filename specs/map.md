@@ -507,3 +507,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 评测实际问数
 
 [DR-254 评测实际问数，可以用自己的题](decisions/DR-254-evaluate-real-answers.md)（proposed；implemented） ／ [EVAL-REAL-01 验收映射](acceptance.json)。
+
+## 页面内容取自当前数据
+
+[DR-255 页面内容取自当前数据，不预设表名](decisions/DR-255-pages-follow-current-data.md)（proposed；implemented） ／ [PAGE-DATA-01 验收映射](acceptance.json)。

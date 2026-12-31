@@ -7257,7 +7257,7 @@ def ont_audit(key):
         "risky": risky,
         "recent": [{"idx": i, "op": o.get("op"), "target": o.get("target"),
                     "by": o.get("reviewer") or "(未署名)", "ts": o.get("ts"),
-                    "source": o.get("source", "api"), "reason": o.get("reason", "")}
+                    "source": o.get("source", "api"), "reason": o.get("reason", ""), "params": o.get("params") or {}}
                    for i, o in list(enumerate(ops))[-20:]][::-1],
         # DR-103 构建记录与编辑记录并列:谁、经什么渠道、凭哪个请求号发起了每一轮构建
         "builds": [{"round": h.get("round"), "at": h.get("at"), "request": str(h.get("request") or "")[:200],

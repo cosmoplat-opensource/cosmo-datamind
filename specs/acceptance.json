@@ -6987,6 +6987,17 @@
         "tests/unit/test_eval_product.py::test_a_product_run_scores_rows_and_is_added_to_the_history",
         "tests/unit/test_eval_product.py::test_the_groups_to_run_are_checked"
       ]
+    },
+    {
+      "id": "PAGE-DATA-01",
+      "decision": "DR-255",
+      "status": "implemented",
+      "criterion": "SQL 工作台和数据可视化的起始语句按当前数据源的表和列拼出，使用者写过的内容不改动；数据目录只列出当前库里实际存在的表名前缀；本体对话的变更记录用文字列出每次修改，不显示 JSON。",
+      "tests": [
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior",
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
+        "tests/unit/test_ontology_chat_scope.py::test_chat_ui_refreshes_session_and_audit_after_mutation"
+      ]
     }
   ],
   "planned_requirements": []

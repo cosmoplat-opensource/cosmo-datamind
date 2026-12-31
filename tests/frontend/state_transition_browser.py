@@ -89,7 +89,7 @@ def test_chat_mutation_keeps_transcript_until_success(page, site, tmp_path, monk
     path = "/api/ont/chats/" + operation
     if fail:
         page.route("**" + path + "*", lambda r: r.fulfill(status=503, json={"error": "暂时无法保存"}), times=1)
-    button = page.locator("#p_claw").get_by_role("button", name="新会话" if operation == "new" else "清空会话")
+    button = page.locator("#p_claw").get_by_role("button", name="新会话" if operation == "new" else "删除会话")
     with page.expect_response(lambda r: path in r.url) as completed:
         button.click()
     assert completed.value.status == (503 if fail else 200)
@@ -112,7 +112,7 @@ def test_chat_mutation_keeps_transcript_until_success(page, site, tmp_path, monk
     ("qaeval", "/api/eval/results", "#qe_body", "尚未运行评测"),
     ("viz", "/api/viz/boards", "#vz_board_sel", "新建看板"),
     ("actioncenter", "/api/action/log", "#ac_log", "动作记录"),
-    ("claw", "/api/ont/chats", "#claw_sessions", "无会话"),
+    ("claw", "/api/ont/chats", "#claw_sessions", "还没有会话"),
 ], ids=["quality", "qaeval", "viz", "actioncenter", "claw"])
 def test_list_distinguishes_service_failure_from_empty_and_recovers(
     page, site, name, path, panel, recovered_text, tmp_path, monkeypatch

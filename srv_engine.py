@@ -94,10 +94,9 @@ ENGINE_KEY_VARS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZHIPU_API_KEY",
 _ENV_LOCKED_AT_BOOT = {v for v in (*LLM_ENV.values(), *ENGINE_KEY_VARS) if os.environ.get(v)}
 ENGINE_MODEL_OPTS = {
     # 以下是界面候选项。实际可用的模型和别名取决于本机运行时、账号和服务端配置。
-    "claude-code": ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-fable-5",
-                    "claude-haiku-4-5-20251001", "opus", "sonnet", "haiku"],
-    "hermes": ["gpt-5.5", "gpt-5.3-codex", "glm-4.6", "deepseek-v3", "kimi-k2"],
-    "openclaw": ["openai/gpt-5.5", "openai/gpt-5.3-codex"],
+    "claude-code": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2", "opus", "sonnet", "haiku"],
+    "hermes": ["gpt-6.3-astra", "glm-5.3-flash", "deepseek-flash"],
+    "openclaw": ["openai/gpt-5.5", "openai/gpt-5.3-codex", "deepseek/deepseek-v4-flash"],
 }
 ENGINE_HERMES_PROVIDERS = ["", "openai-codex", "zai", "deepseek", "moonshot", "qwen-oauth"]
 # B4 按任务选模:每个环节可配独立模型(空=跟随当前引擎缺省)。SQL 计划/叙述可用轻量模型提速,诊断可用强模型保质。

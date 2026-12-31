@@ -370,6 +370,39 @@ const cases = {
     assert.doesNotMatch(body, /未执行/);
     assert.match(kpis, />2\/2</); assert.match(kpis, /答错<\/dt><dd>0\.0%.*能答却拒答<\/dt><dd>0\.0%.*应拒答时拒答<\/dt><dd>100\.0%/);
   },
+  a_starting_query_is_written_from_the_tables_at_hand() {
+    const f = fixture(['ui/modules/query-starters.js']), days = c => ({columns: ['id', c], rows: [{id: 1, [c]: '2026-01-05'}, {id: 2, [c]: null}, {id: 3, [c]: '2026-02-01 08:00'}]});
+    assert.match(f.ctx.starterSql([{name: 'a'}, {name: 'visits'}], {a: {columns: ['id'], rows: [{id: 1}]}, visits: days('seen at')}, 'sqlite'),
+      /substr\("seen at",1,7\) AS month, count\(\*\) AS n\nFROM "visits"/);
+    assert.equal(f.ctx.starterSql([{name: 'we"ird'}], {}, 'sqlite'), 'SELECT * FROM "we""ird" LIMIT 50');
+    assert.equal(f.ctx.starterSql([{name: 'visits'}], {visits: days('d')}, 'mysql'), 'SELECT * FROM `visits` LIMIT 50');
+    assert.equal(f.ctx.starterSql([], {}, 'sqlite'), '');
+  },
+  async a_starting_query_never_replaces_what_was_typed() {
+    const box = new El('sd_q'), doc = {getElementById: () => box, activeElement: null}, f = fixture(['ui/modules/query-starters.js'], {document: doc});
+    f.state.replies['/api/conn/tables'] = {tables: [{name: 'small', rows: 1}, {name: 'big', rows: 9}, {name: 'none', rows: 0}]};
+    f.state.replies['/api/conn/preview'] = {columns: ['id'], rows: [{id: 1}]};
+    await f.ctx.starterFill('sd_q', 'demo');
+    assert.equal(box.value, 'SELECT * FROM "big" LIMIT 50');
+    f.state.replies['/api/conn/tables'] = {tables: [{name: 'other', rows: 1}]};
+    await f.ctx.starterFill('sd_q', 'conn_a');                                       // 没有改过,随数据源更新
+    assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
+    const typing = f.ctx.starterFill('sd_q', 'demo');
+    doc.activeElement = box; await typing; doc.activeElement = null;                 // 刚点进输入框
+    assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
+    const pending = f.ctx.starterFill('sd_q', 'demo');
+    box.value = 'SELECT 7';
+    await pending; await f.ctx.starterFill('sd_q', 'demo');
+    assert.equal(box.value, 'SELECT 7');
+  },
+  ontology_edits_are_described_in_words() {
+    const f = fixture(['ui/modules/claw.js'], {jsAttr: v => escHtml(JSON.stringify(v))});
+    assert.equal(f.ctx.clawOp({op: 'set_alias', target: 'obj:orders', params: {aliases: '订单,单据'}}), '设置别名 orders 订单,单据');
+    assert.equal(f.ctx.clawOp({op: 'something_new', target: 'a->b'}), 'something_new a → b');
+    f.run("CLAW_AUDIT={total:1,unsigned:1,no_reason:0,risky:[],recent:[{op:'remove_object',target:'obj:<x>',by:'(未署名)',source:'chat',ts:'t'}]};clawAuditDraw()");
+    const html = f.$('#claw_audit').innerHTML;
+    assert.match(html, /删除对象 &lt;x&gt;/); assert.match(html, /1 条没有写修改人/); assert.match(html, />对话</); assert.doesNotMatch(html, /[{]"/);
+  },
   evaluation_can_show_only_the_questions_with_problems() {
     const f = fixture(['ui/modules/qa-evaluation.js']), ok = {sql: 'SELECT 1', exec: true, correct: true, scope_match: true};
     const items = [{id: 'Q1', q: '答对的题', gold: 1, arms: {D: ok}}, {id: 'Q2', q: '答错的题', gold: 1, arms: {D: {...ok, correct: false, value: 1234.5678}}},
