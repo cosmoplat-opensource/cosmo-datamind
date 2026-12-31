@@ -112,7 +112,7 @@ def test_backend_data_is_not_passed_through_the_dictionary():
     for path in SCRIPTS:
         for arg in re.findall(r"\btx\(\s*([^'\s][^,)]*)", path.read_text(encoding="utf-8")):
             assert arg.startswith(("inp.getAttribute(", "'home.kpi.'", "c.builtin?", "i ?",
-                                   "origin===", "d.cached?", "coverage.basis===")), (path.name, arg)
+                                   "origin===", "bad?", "d.cached?", "coverage.basis===")), (path.name, arg)
 
 
 def test_translated_scripts_still_parse(tmp_path):
@@ -139,3 +139,12 @@ def test_the_graph_page_follows_the_language():
         code = re.sub(r"(?m)(?:^|\s)//.*$", "", index[index.index(start):index.index(end, index.index(start))])
         assert not re.search(r"[一-鿿]", code), re.findall(r".{0,20}[一-鿿]+", code)[:3]
     assert "if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value)" in index
+
+
+def test_both_pages_load_the_same_version_of_shared_scripts():
+    """两个页面共用的脚本版本号要一致,否则其中一页会用浏览器缓存里的旧文件。"""
+    versions = {page: dict(re.findall(r'/assets/modules/([\w-]+\.js)\?v=(\d+)', (UI / page).read_text(encoding="utf-8")))
+                for page in ("index.html", "simple.html")}
+    shared = versions["index.html"].keys() & versions["simple.html"].keys()
+    assert "i18n.js" in shared
+    assert {n: versions["index.html"][n] for n in shared} == {n: versions["simple.html"][n] for n in shared}

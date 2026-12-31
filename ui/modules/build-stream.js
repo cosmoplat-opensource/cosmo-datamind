@@ -214,11 +214,12 @@ function bcTraceStart(q,baseName,refsText,resumed){
  const trace=document.createElement('div');trace.className='bc-trace';
  trace.innerHTML=(baseName?`<div style="margin:0 0 7px;padding:5px 9px;border-left:3px solid var(--acc);background:#f2f7ff;border-radius:0 5px 5px 0;font-size:12px;color:#24406e">${tx('build.st.into',{s:esc(baseName)})}</div>`:'')
   +`<div style="margin:0 0 7px;font-size:12px;color:var(--sub)">${resumed?tx('build.st.resumed'):tx('build.st.refs',{s:esc(refsText||'—')})}</div>`
-  +'<div class="bc-steps"></div><div class="bc-status" role="status" aria-live="polite"><span class="bc-spin"></span> '+tx('build.st.start')+'</div>'
+  +'<details class="bc-proc bc-stepbox" open><summary><span class="ar">▶</span>'+tx('build.st.steps')+' <span class="muted sn"></span></summary><div class="bc-steps"></div></details><div class="bc-status" role="status" aria-live="polite"><span class="bc-spin"></span> '+tx('build.st.start')+'</div>'
   +'<details class="bc-proc" style="display:none"><summary><span class="ar">▶</span>'+tx('build.st.log')+' <span class="muted pn">'+tx('build.st.lines0')+'</span></summary><div class="bc-proclog"></div></details>';
  log.appendChild(trace);log.scrollTop=1e9;
  const stepsEl=trace.querySelector('.bc-steps'),statusEl=trace.querySelector('.bc-status'),
-       procEl=trace.querySelector('.bc-proc'),procLog=trace.querySelector('.bc-proclog'),procN=trace.querySelector('.pn');
+       procEl=trace.querySelector('.bc-proc'),procLog=trace.querySelector('.bc-proclog'),procN=trace.querySelector('.pn'),
+       stepBox=trace.querySelector('.bc-stepbox'),stepN=trace.querySelector('.sn');
  const steps=[];let status='',elapsed=0,nlog=0;
  const draw=()=>{stepsEl.innerHTML=steps.map(s=>`<div class="st">${BC_IC[!!s.ok]}<span class="tx">${esc(s.info||s.step)}</span><span class="tm">${esc(s.ts||'')}</span></div>`).join('');
   statusEl.style.display=status?'flex':'none';
@@ -244,7 +245,10 @@ function bcTraceStart(q,baseName,refsText,resumed){
     cancelEl.style.cssText='margin:6px 0 0;font-size:12px;padding:3px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--sub);cursor:pointer';
     cancelEl.onclick=bcCancelJob;trace.appendChild(cancelEl);}
    if(cancelEl)cancelEl.style.display=show?'':'none';},
-  finish(){status='';draw();if(nlog)procN.textContent=tx('build.st.lines_kept',{n:nlog});},
+  // 完成后收起过程,结果直接可见;失败时保持展开,便于看停在哪一步
+  finish(){status='';draw();const bad=steps.filter(s=>!s.ok).length;
+   stepN.textContent=tx(bad?'build.st.steps_bad':'build.st.steps_n',{n:steps.length,bad});stepBox.open=false;
+   if(nlog)procN.textContent=tx('build.st.lines_kept',{n:nlog});},
   fail(error,hint){status='';draw();
    trace.insertAdjacentHTML('beforeend',`<div class="bc-failure" role="alert">${esc(error)}<div>${esc(hint)}</div></div>`);}};
 }
@@ -255,6 +259,7 @@ function bcSettle(ui,q,done){
  BC_CONV.turns.push({q,done});if(!BC_CONV.title)BC_CONV.title=q.slice(0,40);BC_CONV.ts=Date.now();bcSaveConv();
  BC.turns=BC_CONV.turns.length;$('#bc_conv_n').textContent=tx('build.turn',{n:BC.turns});
  loaded.graph=0;bcBuilt();ui.log.scrollTop=1e9;
+ ui.trace.scrollIntoView?.({block:'start',behavior:'smooth'});
  return done;
 }
 /* 进入构建页时调用:本机记着一个没看完的作业就接着看——仍在运行则跟到结束,已结束则给出结果或失败原因。 */

@@ -368,6 +368,19 @@ const cases = {
     f.run("I18N.set('en')");
     assert.equal(f.ctx.listTextForTest('fact、org 等'),'fact, org …'); assert.equal(f.ctx.listTextForTest(null),'');
   },
+  async steps_are_folded_when_the_build_finishes() {
+    const f=fixture(), parts=new Map(), trace=new Element();
+    trace.querySelector=k=>{if(!parts.has(k))parts.set(k,new Element());return parts.get(k);};
+    f.ctx.document.createElement=()=>trace;
+    parts.set('.bc-stepbox',Object.assign(new Element(),{open:true}));
+    let ui=f.ctx.bcTraceStart('诉求','','',false);
+    ui.on({type:'step',ok:true,info:'一'}); ui.on({type:'step',ok:false,info:'二'});
+    ui.finish();
+    assert.equal(parts.get('.bc-stepbox').open,false); assert.match(parts.get('.sn').textContent,/共 2 步，其中 1 步未完成/);
+    parts.get('.bc-stepbox').open=true;
+    ui=f.ctx.bcTraceStart('诉求','','',false); ui.fail('出错','重试');
+    assert.equal(parts.get('.bc-stepbox').open,true);                 // 失败时保持展开
+  },
   async engine_empty_registry() {
     const f=fixture();f.ctx.showRuntime=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});

@@ -13886,7 +13886,8 @@ def build_inquire():
                 try:
                     for line in iter(proc.stdout.readline, ""):
                         line = line.strip()
-                        if line: yield push("construct", True, line[:120])
+                        if line and _bp not in line:      # 临时文件的路径不发给页面
+                            yield push("construct", True, line[:120])
                     if proc.wait(timeout=10) == 0:
                         ir = _load_json(_bp)
                 finally:

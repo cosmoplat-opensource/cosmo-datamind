@@ -11,7 +11,8 @@ INDEX = (ROOT / "ui/index.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("case", ["build_page_follows_the_language_and_keeps_typed_text", "skill_summary_follows_the_language",
-                                  "comparison_accepts_both_comma_styles", "round_plan_uses_english_punctuation"])
+                                  "comparison_accepts_both_comma_styles", "round_plan_uses_english_punctuation",
+                                  "steps_are_folded_when_the_build_finishes"])
 def test_build_page_behaviour(case):
     node = shutil.which("node")
     if not node:

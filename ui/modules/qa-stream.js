@@ -5,10 +5,10 @@ let DQ_ABORT = null;
 function agentQueries(list) {
   if (!(list || []).length) return '';
   return (
-    `<details class="agent-queries" style="margin:8px 0"><summary>查询过的数据（${list.length} 条）</summary>` +
+    `<details class="agent-queries" style="margin:8px 0"><summary>${tx('qa.queries',{n:list.length})}</summary>` +
     list
       .map(
-        (x) => `<div class="step" style="margin-top:6px"><b>查询 ${esc(x.n)}</b> ${esc(x.why)}${x.ok ? '' : ' <span class="tag warn">未执行</span>'}
+        (x) => `<div class="step" style="margin-top:6px"><b>${tx('qa.query_n',{n:esc(x.n)})}</b> ${esc(x.why)}${x.ok ? '' : ' <span class="tag warn">'+tx('qa.not_run')+'</span>'}
         <pre class="code" style="white-space:pre-wrap;font-size:12px">${esc(x.sql)}</pre>
         <pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto">${esc(x.result)}</pre></div>`,
       )
@@ -121,9 +121,9 @@ async function diagAsk(q, ac) {
       } else if (d.type === 'error') {
         res.innerHTML = `<div class="step" style="color:#b91c1c;margin-top:8px">${esc(d.error)}</div>`;
       } else if (d.type === 'done') {
-        const CB = { verified: ['ok', '关系已验证'], candidate: ['warn', '候选'] };
+        const CB = { verified: ['ok', tx('qa.diag.verified')], candidate: ['warn', tx('qa.diag.candidate')] };
         res.innerHTML =
-          `<h3 style="margin:10px 0 6px">候选根因 <span class="muted" style="font-weight:400;font-size:12px">实体:${esc(d.entity)} · 沿 ${d.relations_used} 条本体关系召回${(d.metrics || []).length ? ' · 指标:' + d.metrics.map(esc).join('、') : ''}</span></h3>` +
+          `<h3 style="margin:10px 0 6px">${tx('qa.diag.causes')} <span class="muted" style="font-weight:400;font-size:12px">${tx('qa.diag.scope',{e:esc(d.entity),n:d.relations_used})}${(d.metrics || []).length ? tx('qa.diag.metrics', {s: d.metrics.map(esc).join(tx('qa.bar.sep'))}) : ''}</span></h3>` +
           (d.causes || [])
             .map(
               (
@@ -131,19 +131,19 @@ async function diagAsk(q, ac) {
                 i,
               ) => `<div class="step" style="border-left:3px solid ${c.confidence === 'verified' ? '#16a34a' : '#d97706'};padding-left:10px;margin-bottom:6px">
         <b>${'①②③'[i] || i + 1} ${esc(c.cause)}</b> <span class="tag ${(CB[c.confidence] || CB.candidate)[0]}">${(CB[c.confidence] || CB.candidate)[1]}</span>
-        <div class="muted" style="font-size:12px">路径:${esc(c.path)}${c.in_bounds ? '' : ' <span style="color:#d97706">(路径越界，已降候选)</span>'}</div>
-        <div class="muted" style="font-size:12px">依据:${esc(c.evidence)}</div>
-        <div class="muted" style="font-size:12px">${(c.queries || []).length ? '数据:查询 ' + c.queries.map(esc).join('、') : '<span style="color:#d97706">没有查询数据支持</span>'}</div></div>`,
+        <div class="muted" style="font-size:12px">${tx('qa.diag.path')}${esc(c.path)}${c.in_bounds ? '' : ' <span style="color:#d97706">'+tx('qa.diag.outside')+'</span>'}</div>
+        <div class="muted" style="font-size:12px">${tx('qa.diag.why')}${esc(c.evidence)}</div>
+        <div class="muted" style="font-size:12px">${(c.queries || []).length ? tx('qa.diag.data', {s: c.queries.map(esc).join(tx('qa.bar.sep'))}) : '<span style="color:#d97706">'+tx('qa.diag.no_data')+'</span>'}</div></div>`,
             )
             .join('') +
           agentQueries(d.queries) +
           (d.checklist && d.checklist.length
-            ? `<h3 style="margin:10px 0 6px">现场检查清单</h3>` +
+            ? `<h3 style="margin:10px 0 6px">${tx('qa.diag.checklist')}</h3>` +
               d.checklist.map((x) => `<div class="step">□ ${esc(x)}</div>`).join('') +
-              `<div style="margin-top:8px"><button class="ghost" onclick='acOpen("dispatch_inspection",{line:${jsAttr(d.entity)},items:${jsAttr((d.checklist || []).join('\n'))}})'>按清单发起检查工单(派工)↗</button></div>`
+              `<div style="margin-top:8px"><button class="ghost" onclick='acOpen("dispatch_inspection",{line:${jsAttr(d.entity)},items:${jsAttr((d.checklist || []).join('\n'))}})'>${tx('qa.diag.dispatch')}</button></div>`
             : '') +
-          `<div class="dq-foot" style="margin-top:8px"><span>仅使用本体内的对象与字段</span><span style="flex:1"></span>
-        <span class="dq-react"><span title="有帮助" onclick="dqFb(this,${jsAttr(q)},'useful','diagnose')">有用</span><span title="待改进" onclick="dqFb(this,${jsAttr(q)},'needs_work','diagnose')">待改进</span></span></div>`;
+          `<div class="dq-foot" style="margin-top:8px"><span>${tx('qa.diag.scope_note')}</span><span style="flex:1"></span>
+        <span class="dq-react"><span title="${tx('qa.diag.useful_t')}" onclick="dqFb(this,${jsAttr(q)},'useful','diagnose')">${tx('qa.diag.useful')}</span><span title="${tx('qa.diag.improve')}" onclick="dqFb(this,${jsAttr(q)},'needs_work','diagnose')">${tx('qa.diag.improve')}</span></span></div>`;
       }
       if (d.type === 'done' || d.type === 'error') {
         stream.scrollTop = 1e9;

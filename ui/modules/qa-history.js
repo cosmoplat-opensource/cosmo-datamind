@@ -29,9 +29,9 @@ function dqRowSummary(data) {
   data = dqData({ data });
   const shown = data.rows.length;
   const returned = Number.isSafeInteger(data.total_rows) && data.total_rows > shown ? data.total_rows : shown;
-  const notes = [data.truncated ? '仅返回前 ' + returned + ' 行，结果未全部列出' : String(returned)];
-  if (returned > shown) notes.push('回放仅保留前 ' + shown + ' 行');
-  if (data.truncated_cells > 0) notes.push('查询结果中有 ' + data.truncated_cells + ' 个单元格的内容被截短');
+  const notes = [data.truncated ? tx('qa.hist.first', {n: returned}) : String(returned)];
+  if (returned > shown) notes.push(tx('qa.hist.kept', {n: shown}));
+  if (data.truncated_cells > 0) notes.push(tx('qa.hist.cells', {n: data.truncated_cells}));
   return notes.join(' · ');
 }
 

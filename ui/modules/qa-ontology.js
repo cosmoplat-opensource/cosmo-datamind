@@ -37,7 +37,7 @@ function dqScopeAvailable(scope) {
 
 function dqScopeReportName(scope) {
   const names = dqScopeNames(scope || dqScopeSnapshot());
-  return names.length ? names.map(n => `「${n}」`).join('、') : tx('qa.scope_sample');
+  return names.length ? names.map(n => `「${n}」`).join(tx('qa.bar.sep')) : tx('qa.scope_sample');
 }
 
 function dqUpdateSourceLabel() {
@@ -83,7 +83,7 @@ function dqHeroScoped() {
   }
   const names = dqScopeNames(DQ_DS);
   const title = names.length === 1 ? tx('qa.hero.title_one', {name: esc(names[0])}) : tx('qa.hero.title');
-  const source = names.length ? names.map(esc).join('、') : tx('qa.scope_sample');
+  const source = names.length ? names.map(esc).join(tx('qa.bar.sep')) : tx('qa.scope_sample');
   const usable = dqScopeAvailable(DQ_DS);
   const status = names.length
     ? `<div class="step" style="display:inline-block;text-align:left;margin:8px auto 14px"><b>${tx('qa.hero.current')}</b>${source}`
@@ -107,14 +107,17 @@ function gQaSync(id) {
 }
 
 async function dqStartFromOntology(id) {
-  const graphs = await dqEnsureGraphs();
-  const graph = graphs.find(g => g.id === id);
+  let graph = (await dqEnsureGraphs()).find(g => g.id === id);
+  if (!graph) {                                  // 刚建好的本体不在先前取回的列表里,重新取一次
+    DQ_GRAPHS = null;
+    graph = (await dqEnsureGraphs()).find(g => g.id === id);
+  }
   if (!graph) {
-    toast('未找到该本体，请刷新本体列表后重试', false);
+    toast(tx('qa.ds.missing'), false);
     return false;
   }
   if (!graph.queryable) {
-    toast(graph.reason || '该本体尚未绑定当前可查询的数据表', false);
+    toast(graph.reason || tx('qa.ds.unbound'), false);
     return false;
   }
   DQ_DS = {graphs: [id], graphNames: [graph.name], availableCount: graph.available_table_count || 0,
@@ -124,11 +127,11 @@ async function dqStartFromOntology(id) {
   goPage('chat');
   if (location.hash.slice(1) !== 'chat') location.hash = 'chat';
   setTimeout(() => { const input = $('#chat_q'); if (input) input.focus(); }, 80);
-  toast(`已基于「${graph.name}」新建问数`, true);
+  toast(tx('qa.ds.started',{name:graph.name}), true);
   return true;
 }
 
-function dqDsToggleG(id){const g=(DQ_GRAPHS||[]).find(x=>x.id===id);if(g&&!g.queryable){toast(g.reason||'该本体没有可查询的数据表',false);return;}const i=DQ_DS.graphs.indexOf(id);if(i<0)DQ_DS.graphs.push(id);else DQ_DS.graphs.splice(i,1);
+function dqDsToggleG(id){const g=(DQ_GRAPHS||[]).find(x=>x.id===id);if(g&&!g.queryable){toast(g.reason||tx('qa.ds.no_tables'),false);return;}const i=DQ_DS.graphs.indexOf(id);if(i<0)DQ_DS.graphs.push(id);else DQ_DS.graphs.splice(i,1);
  const c=$('#dq_ds_body').querySelector(`.ds-card[data-g="${CSS.escape(id)}"]`);if(c)c.classList.toggle('sel');   // 原地切换，不重建(避免闪烁)
  const gc=$('#ds_gcount');if(gc)gc.textContent=DQ_DS.graphs.length;const all=$('#ds_all_g');if(all)all.checked=DQ_GRAPHS&&DQ_DS.graphs.length===DQ_GRAPHS.length;}
 function dqDsAllG(on){DQ_DS.graphs=on?DQ_GRAPHS.filter(g=>g.queryable).map(g=>g.id):[];$('#dq_ds_body').querySelectorAll('.ds-card[data-g]').forEach(c=>{const g=DQ_GRAPHS.find(x=>x.id===c.dataset.g);c.classList.toggle('sel',on&&g&&g.queryable)});const gc=$('#ds_gcount');if(gc)gc.textContent=DQ_DS.graphs.length;}
@@ -179,7 +182,7 @@ function dqDsCommit() {
   dqCloseModal('dq_dsmodal');
   if (before !== after && DQ_CONV && (DQ_CONV.turns || []).length) {
     dqNew();
-    toast('数据范围已变更，已新建对话，避免混用上一套本体的上下文', true);
+    toast(tx('qa.ds.changed'), true);
   } else if (!DQ_CONV) {
     const stream = $('#dq_stream');
     if (stream && stream.querySelector('.dq-hero')) stream.innerHTML = dqHero();

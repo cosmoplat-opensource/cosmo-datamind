@@ -46,6 +46,8 @@
 .bc-eg:hover{border-color:var(--acc);background:#F7F9FF;transform:translateX(2px)} .bc-eg b{color:var(--acc)}
 .bc-user{background:var(--acc);color:#fff;border-radius:12px 12px 3px 12px;padding:9px 13px;margin:6px 0 6px auto;max-width:82%;width:fit-content;font-size:13.5px}
 .bc-trace{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:#FbFcfe}
+.bc-trace{scroll-margin-top:64px}
+.bc-stepbox{margin-top:0;border-top:0;padding-top:0}
 .bc-trace .st{display:flex;gap:8px;align-items:baseline;font-size:12.5px;padding:3px 0;border-bottom:1px dashed #eef0f4}
 .bc-trace .st:last-child{border-bottom:0} .bc-trace .st .ic{flex:0 0 auto}
 .bc-trace .st .tm{color:#aab1bd;font-size:12px;flex:0 0 auto} .bc-trace .st .tx{flex:1}

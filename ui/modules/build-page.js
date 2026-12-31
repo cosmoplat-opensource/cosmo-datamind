@@ -270,6 +270,7 @@ function bcResultHTML(done,viewId='bcpreview_'+(++BC_VIZ_SEQ)){const s=done.stat
     <div class="bc-viz" id="${esc(viewId)}"></div>
     <div class="bc-vizdet" id="${esc(viewId)}_detail"><span class="k">${tx('build.r_pick')}</span></div></div>
    <div class="bc-acts"><button onclick="bcView(${jsAttr(done.graph_key)})">${tx('build.r_open')}</button>
+    <button onclick="dqStartFromOntology(${jsAttr(done.graph_key)})">${tx('build.r_ask')}</button>
     <button class="ghost" onclick="goReview(${jsAttr(done.graph_key)})">${tx('build.r_review')}</button></div></div>`;}
 function bcRenderResult(log,done){const viewId='bcpreview_'+(++BC_VIZ_SEQ);log.insertAdjacentHTML('beforeend',bcResultHTML(done,viewId));bcRenderViz(done.graph_key,viewId);}
 // ── 构建对话历史(localStorage，类比深度问数)──

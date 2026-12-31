@@ -90,7 +90,7 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
-- The Build ontology page is available in English, keeps optional inputs under More settings, and skills can carry an English summary
+- The Build ontology page is available in English, keeps optional inputs under More settings, and shows the result with a button to ask questions when a build finishes. Skills can carry an English summary
 - Review, Ontology library, Metadata coverage, Glossary, Data quality, Charts and Engine settings are available in English. Metadata coverage lists the relationships without a standard mapping, and the library shows how many objects and relationships each ontology has
 - Question evaluation tests the real answers, takes your own questions, compares answers with several rows and keeps a history
 - The SQL workbench, Charts and SPARQL pages start with a query for the current data, Ontology chat lists each edit in words, and the catalog filters by the table prefixes that exist

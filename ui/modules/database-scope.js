@@ -53,7 +53,7 @@ function appSourceChange(id) {
   if (!id || id === appSourceId()) return;
   if (typeof BC_BUSY !== 'undefined' && BC_BUSY) {
     document.getElementById('app_source').value = appSourceId();
-    toast('构建进行中，请待本轮结束后切换数据库', false);
+    toast(tx('side.source_busy'), false);
     return;
   }
   appSaveDraft();
@@ -113,10 +113,10 @@ async function appSourceInit() {
     // Bootstrap is independent of a stale saved source, so removed connections remain recoverable.
     const response = await fetch('/api/build/sources');
     const data = await response.json();
-    if (!response.ok || !Array.isArray(data.sources)) throw new Error(data.error || '数据源清单不可用');
+    if (!response.ok || !Array.isArray(data.sources)) throw new Error(data.error || tx('side.source_list_failed'));
     const ready = data.sources.filter(s => s.kind === 'sqlite' && s.ready);
     window.APP_DATA.sources=ready;
-    if (!ready.length) throw new Error('没有可用数据库，请在数据连接中检查或登记 SQLite 文件');
+    if (!ready.length) throw new Error(tx('side.source_none'));
     let wanted = new URL(location.href).searchParams.get('source');
     if (!wanted) { try { wanted = localStorage.getItem('datamind_source'); } catch (_) {} }
     const source = ready.find(s => s.id === (wanted || 'demo')) || ready[0];
@@ -129,7 +129,7 @@ async function appSourceInit() {
     appSourceStatus();
     select.value = source.id; select.disabled = false; select.title = sourceName(source);
     if (wanted && wanted !== source.id) {
-      toast('原数据源已不可用，当前已切换至「' + source.name + '」', false);
+      toast(tx('side.source_switched', {name: sourceName(source)}), false);
     }
     try { localStorage.setItem('datamind_source', source.id); } catch (_) {}
     if (typeof BC !== 'undefined') { BC.src = source.id; BC.srcName = source.name; }
@@ -191,7 +191,7 @@ function appOverviewCharts(data) {
 
 function appMetricChart(el, data) {
   const rows = data.data.rows || [], cols = data.data.columns || [];
-  if (!rows.length) { el.textContent = '当前查询没有返回数据'; return; }
+  if (!rows.length) { el.textContent = tx('side.no_rows'); return; }
   const time = cols.find(c=>c!==data.metric);
   if (!time) {
     const chart=echarts.getInstanceByDom(el); if(chart)chart.dispose();
