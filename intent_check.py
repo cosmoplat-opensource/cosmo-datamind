@@ -200,7 +200,11 @@ FUNCTION_WORDS = frozenset("""a an the and or nor but of in on at to for from by
 
 def name_words(name):
     """标识符或名称 → 小写英文词(拆下划线和驼峰,去掉复数 s)。"""
-    parts = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", str(name or ""))
+    parts: list[str] = []
+    for upper, lower in re.findall(r"([A-Z]*)([a-z]*)", str(name or "")):
+        # 连续大写后面跟小写时,最后一个大写字母属于后一个词:HTTPServer → HTTP、Server
+        parts += [upper[:-1], upper[-1:] + lower] if lower else [upper]
+    parts = [part for part in parts if part]
     return {w[:-3] + "y" if len(w) > 4 and w.endswith("ies") else
             w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in map(str.lower, parts)}
 
