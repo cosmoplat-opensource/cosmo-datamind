@@ -90,7 +90,7 @@ nodes:
 
   - id: data_adjudication
     type: deterministic_check
-    code: "server.py:_adjudicate_ir"
+    code: "relation_adjudication.py:RelationAdjudicator"
     desc: 验证真实候选列,在只读快照中计算完整 distinct 统计与唯一性,保存最佳尝试证据;60秒预算
     sse_steps: [verify, verify_diagnosis]
 
