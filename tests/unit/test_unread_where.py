@@ -47,7 +47,7 @@ def build(tmp_path, make_sqlite, monkeypatch, runtime_queue):
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     patch_everywhere(monkeypatch, "DB", make_sqlite({"orders": (DDL, ROWS)}))
     patch_everywhere(monkeypatch, "_load_conns", lambda: [])
-    monkeypatch.setattr(server, "_eval_items", lambda: [])
+    patch_everywhere(monkeypatch, "_eval_items", lambda: [])
     proposal = {"objects": [{"name": "orders", "cn": "订单", "table": "orders", "kind": "entity"}], "relations": []}
 
     def go(*statements):

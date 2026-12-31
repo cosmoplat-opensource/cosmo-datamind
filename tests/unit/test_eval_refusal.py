@@ -8,6 +8,8 @@ import pytest
 
 import qa_eval_stats as E
 import server
+import bp_eval
+from tests.patching import patch_everywhere
 import srv_state
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,13 +20,13 @@ ITEMS = [{"id": "Q", "q": "订单数", "gold_sql": GOLD, "gold_tables": ["fact_s
 
 @pytest.fixture
 def run(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "_eval_items", lambda: ITEMS)
-    monkeypatch.setattr(server, "_eval_result_file", lambda: str(tmp_path / "e.json"))
+    patch_everywhere(monkeypatch, "_eval_items", lambda: ITEMS)
+    patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(tmp_path / "e.json"))
     monkeypatch.setattr(server, "_validate_sql_ontology", lambda *a: (True, ""))
 
     def go(answers):
-        monkeypatch.setattr(server, "_eval_sql_gen", lambda q, ctx, model=None: answers[q])
-        server._run_eval()
+        patch_everywhere(monkeypatch, "_eval_sql_gen", lambda q, ctx, model=None: answers[q])
+        bp_eval._run_eval()
         return json.loads((tmp_path / "e.json").read_text(encoding="utf-8"))
     return go
 
@@ -34,7 +36,7 @@ def test_refusing_everything_shows_up_as_refused_answerable_questions(run):
     s = out["summary"]["arms"]["A"]
     assert (s["wrong_rate"], s["over_refusal"], s["refusal_hit"], s["accuracy"]) == (0, 1, 1, 0.5)
     assert out["items"][0]["arms"]["A"]["refused"] and out["items"][0]["arms"]["A"]["correct"] is False
-    assert out["unexecuted"] == 0 and out["scoring_version"] == server.EVAL_SCORING_VERSION == 4
+    assert out["unexecuted"] == 0 and out["scoring_version"] == bp_eval.EVAL_SCORING_VERSION == 4
 
 
 def test_answering_without_data_counts_as_wrong(run):
@@ -67,8 +69,8 @@ def test_rates_without_matching_questions_are_empty():
 def test_the_model_can_say_that_data_is_missing(runtime_queue, monkeypatch):
     monkeypatch.setattr(server, "_model_fits", lambda *a: True)
     runtime_queue({"refuse": " 没有年龄 "}, {"refuse": ""})
-    assert server._eval_sql_gen("q", "ctx") == ("", "没有年龄")
-    assert server._eval_sql_gen("q", "ctx")[0] is None
+    assert bp_eval._eval_sql_gen("q", "ctx") == ("", "没有年龄")
+    assert bp_eval._eval_sql_gen("q", "ctx")[0] is None
 
 
 def test_shipped_questions_to_refuse_have_no_matching_columns():
@@ -87,10 +89,10 @@ def test_own_question_file_replaces_the_generated_questions(monkeypatch, tmp_pat
     monkeypatch.setattr(server, "_active_source", lambda: {"id": "x"})
     monkeypatch.setattr(server, "_active_db", lambda: str(tmp_path / "own.db"))
     monkeypatch.delenv("DATAMIND_EVAL_SET", raising=False)
-    assert server._eval_generated() and server._eval_set_sha256() is None
+    assert bp_eval._eval_generated() and bp_eval._eval_set_sha256() is None
     monkeypatch.setenv("DATAMIND_EVAL_SET", str(own))
-    assert not server._eval_generated() and [it["id"] for it in server._eval_items()] == ["Q", "N"]
-    assert server._eval_set_sha256()
+    assert not bp_eval._eval_generated() and [it["id"] for it in bp_eval._eval_items()] == ["Q", "N"]
+    assert bp_eval._eval_set_sha256()
     monkeypatch.setenv("DATAMIND_EVAL_SET", str(tmp_path / "absent.json"))
     with pytest.raises(srv_state._ReadProblem):
-        server._eval_items()
+        bp_eval._eval_items()

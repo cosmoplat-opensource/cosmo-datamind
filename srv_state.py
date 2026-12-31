@@ -68,6 +68,9 @@ def _load_json(paths):
     return None
 
 
+_SQL_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"   # 标识符白名单(表名/列名),全站消毒共用
+
+
 def _quote_ident(name):
     """把任意串包成合法的 SQL 双引号标识符/别名:内嵌 " 按 SQL 规范成对转义(" → "")。
     用于**必须允许任意字符**的位置(如中文指标名做结果列别名),此处白名单太严会误杀;
