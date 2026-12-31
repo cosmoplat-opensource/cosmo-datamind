@@ -101,7 +101,7 @@ function lineageRender(el){
  const {name,d,c}=M_DETAIL;
  const m=d.metric||{},ly=m.layer,st=mStatus(m),ev=m.evidence||{},ref=ev.reference||{};
  const srcLine=d.source_table
-   ? `<b>${tx('metric.d.source')}</b>: ${esc(d.source_table)} . ${esc(d.source_col||'-')} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr((d.source_table||'').toLowerCase())}),400)">${tx('metric.d.open_table')}</a>`
+   ? `<b>${tx('metric.d.source')}</b>: ${esc([d.source_table,d.source_col].filter(Boolean).join('.'))} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr((d.source_table||'').toLowerCase())}),400)">${tx('metric.d.open_table')}</a>`
    : `<b>${tx('metric.d.source')}</b>: <span class="muted">${ly==='derived'?tx('metric.d.derived'):ly==='composite'?tx('metric.d.composite'):tx('metric.d.unbound')}</span>`;
  const isC=!!(c&&c.is_contract);
  const evLine=isC?`<div class="step"><b>${tx('metric.d.evidence')}</b>: ${ev.executed?`<span class="tag ok">${tx('metric.d.executed')}</span>`:`<span class="tag warn">${tx('metric.d.not_executed')}</span>`}`+
