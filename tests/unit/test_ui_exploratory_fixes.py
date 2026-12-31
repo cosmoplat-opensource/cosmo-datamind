@@ -8,6 +8,7 @@ import server
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = (ROOT / "ui/index.html").read_text(encoding="utf-8")
+REVIEW = (ROOT / "ui/modules/review-page.js").read_text(encoding="utf-8")
 CSS = (ROOT / "ui/styles/responsive.css").read_text(encoding="utf-8")
 
 
@@ -26,12 +27,12 @@ def test_review_reports_how_many_edits_can_be_undone(tmp_path, monkeypatch):
     c = server.app.test_client()
     d = c.get("/api/ont/review?graph=demo").get_json()
     assert isinstance(d["undoable"], int)
-    assert 'id="rv_undo"' in UI and re.search(r"rv_undo'\)\.disabled=!\(?d\.undoable", UI)
+    assert 'id="rv_undo"' in UI and re.search(r"rv_undo'\)\.disabled=!\(?d\.undoable", REVIEW)
 
 
 def test_object_table_is_folded_unless_something_needs_confirming():
-    assert "<details" in _fn("rvLoad") or "<details" in UI[UI.index("const ob=$('#rv_objs')"):UI.index("function rvSemanticHTML")]
-    seg = UI[UI.index("const ob=$('#rv_objs')"):UI.index("function rvSemanticHTML")]
+    seg = REVIEW[REVIEW.index("const ob=$('#rv_objs')"):REVIEW.index("function rvSemanticHTML")]
+    assert "<details" in seg
     assert "obj_candidate?' open'" in seg.replace(" ", "").replace("d.counts.", "") or "obj_candidate?'open'" in seg.replace(" ", "").replace("d.counts.", "")
     assert "color:#b91c1c" not in seg                      # 删除不再是页面上最显眼的操作
 
@@ -48,5 +49,6 @@ def test_reduced_motion_preference_is_honoured():
 
 
 def test_upload_feedback_mentions_files_that_were_only_archived():
-    seg = UI[UI.index("toast('上传中…')"):UI.index("async function bcSkillUpload")]
+    build = (ROOT / "ui/modules/build-page.js").read_text(encoding="utf-8")
+    seg = build[build.index("toast(tx('build.uploading'))"):build.index("async function bcSkillUpload")]
     assert "d.notes" in seg

@@ -6,6 +6,7 @@
                  columns 列容忍,模型结果可以多带列、列序可以不同,只要参考答案的每一列都能在模型结果里找到
                          一列与之对应,且按这种对应取出的行集合与参考相等。
                  数值统一保留 6 位小数后比较,整数与小数不区分。
+- rows_match     多行答案的判定:行的顺序不限,可以多带列,数值按相对误差比较。
 - paired_ci      两组按题配对的差值及其 95% 区间(按题有放回重抽样,固定种子,结果可复现)。
 - question_means 重复运行时,先在每道题内求平均,再做配对比较。
 - question_changes  两组之间逐题的变化:哪些题变好,哪些题变坏。
@@ -20,7 +21,7 @@ import itertools
 import random
 import re
 
-__all__ = ["compare", "paired_ci", "question_means", "question_changes", "run_health", "in_context",
+__all__ = ["compare", "rows_match", "paired_ci", "question_means", "question_changes", "run_health", "in_context",
            "reference_columns", "arm_summary", "NOT_RUN_LIMIT"]
 
 NOT_RUN_LIMIT = 0.05        # 一组里未运行的次数占比超过此值时,剩下的题不能代表整份题集
@@ -73,6 +74,43 @@ def compare(gold, pred):
                     columns = True
                     break
     return {"strict": strict, "columns": columns}
+
+
+def _near(a, b, tol):
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= max(tol * abs(a), 1e-6)
+    return a == b
+
+
+def rows_match(gold, pred, tol=0.0):
+    """多行答案是否相符:行数相同,参考的每一列都能在结果里找到对应的一列,且各行能一一对上。
+    数值允许 tol 的相对误差,文字须相等;行的顺序不限,结果可以多带列。参考为空时返回 False。"""
+    def cells(result):
+        cols, rows = _rows(result)
+        return cols, [tuple(float(v) if isinstance(v, (int, float)) else v for v in r) for r in rows]
+
+    def pairs(row, other, pick):
+        return all(_near(a, other[j], tol) for a, j in zip(row, pick, strict=True))
+    (gcols, grows), (pcols, prows) = cells(gold), cells(pred)
+    if not grows or len(grows) != len(prows) or len(pcols) > 12:
+        return False
+    key = lambda v: (v is None, isinstance(v, str), v if v is not None else 0)      # noqa: E731
+    column = lambda rows, i: sorted((r[i] for r in rows), key=key)                  # noqa: E731
+    right = [column(prows, j) for j in range(len(pcols))]
+    options = [[j for j in range(len(pcols)) if all(_near(a, b, tol) for a, b in zip(column(grows, i), right[j], strict=True))]
+               for i in range(len(gcols))]
+    for pick in itertools.islice(itertools.product(*options), 200):
+        if len(set(pick)) < len(pick):
+            continue
+        left = list(prows)
+        for row in grows:
+            hit = next((k for k, other in enumerate(left) if pairs(row, other, pick)), None)
+            if hit is None:
+                break
+            left.pop(hit)
+        else:
+            return True
+    return False
 
 
 def paired_ci(a, b, level=0.95):

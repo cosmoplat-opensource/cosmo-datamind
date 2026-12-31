@@ -3,6 +3,7 @@
 import io
 import json
 import threading
+from pathlib import Path
 
 import pytest
 import server
@@ -207,3 +208,12 @@ def test_skill_removed_during_listing_retains_builtin_fallback(client, tmp_path,
     assert result.status_code == 500 and str(tmp_path) not in result.text
     monkeypatch.setattr(server, "load_ir_edited", lambda key: None)
     assert client.post("/api/build/skill/from_graph", json={"graph": "absent"}).status_code == 404
+
+
+def test_builtin_skills_carry_an_english_summary():
+    """英文界面显示技能自带的英文摘要;改写过的内置技能只用改写版里的说明。"""
+    listed = {s["name"]: s for s in server.app.test_client().get("/api/build/skills").json if s["builtin"] and not s.get("hidden")}
+    for path in (Path(server.HERE) / "skills_seed").glob("*/SKILL.md"):
+        entry = listed[path.parent.name]
+        assert entry["desc_en"] and entry["desc_en"].isascii(), path.parent.name
+        assert entry["desc"] and not entry["desc"].isascii(), path.parent.name

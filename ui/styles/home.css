@@ -1,0 +1,14 @@
+/* 首页(DR-253) */
+.home-ask{display:flex;gap:10px;align-items:center;padding:12px 14px}
+.home-ask input{border:0;font-size:15px;padding:6px 4px} .home-ask:focus-within{border-color:var(--acc)}
+.home-ask button{flex:0 0 auto}
+.home-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.home-grid>*{min-width:0}
+#p_home a.kpi{text-decoration:none;color:inherit;display:block} #p_home a.kpi:hover{border-color:var(--acc)}
+#p_home .kpi .bad{color:#b91c1c}
+.home-list{list-style:none} .home-list li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0;border-bottom:1px solid #eef1f6;font-size:13.5px}
+.home-list li:last-child{border-bottom:0} .home-list small{flex:0 0 auto}
+.home-list a{text-decoration:none} .home-list a:hover{text-decoration:underline}
+.home-q{background:none;border:0;padding:0;color:var(--acc);font-size:13.5px;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-big{font-size:24px;font-weight:700;color:var(--acc)} .home-big small{font-size:13px;font-weight:400;color:var(--sub)}
+@media (max-width:1100px){.home-grid{grid-template-columns:minmax(0,1fr)}}

@@ -28,6 +28,7 @@ DATAMIND_MCP_LANG=en 时工具说明和固定文字用英文(DR-238),业务名�
 Agent 用 get_build 轮询或 wait_build 阻塞等待(单次至多 120s,可反复调用)。
 构建作业由 DataMind 服务端持有(DR-101):本进程退出不影响构建,作业号在另一个进程里同样可查。
 """
+import math
 import os
 import re
 import time
@@ -91,16 +92,20 @@ def start_job(payload):
     return (d or {}).get("job_id"), None
 
 
-def _fetch_job(job_id, wait=0):
-    """读取服务端作业并整理成渲染用的记录;返回 (job, 错误或 None)。"""
-    q = "?after=0" + ("&wait=%d" % wait if wait else "")
+def _fetch_job(job_id, wait=0, seen=None):
+    """读取服务端作业并整理成渲染用的记录;返回 (job, 错误或 None)。
+    seen 为上一次的记录:只取它之后的事件并接着累积。服务端在「没有新事件」时才真正等待,
+    每次都从头取会立即返回,等待就成了不停发请求(DR-251)。"""
+    after = seen["next"] if seen else 0
+    q = "?after=%d" % after + ("&wait=%d" % wait if wait else "")
     d, err = _http("GET", "/api/build/jobs/" + urllib.parse.quote(job_id, safe="") + q, timeout=max(20, wait + 10))
     if err:
         return None, err
-    job: dict = {"status": d.get("state") or "running", "events": [], "summary": None, "stats": None, "quality": None,
-           "graph_key": None, "name": None, "method": None, "error": None, "done": False,
-           "elapsed": d.get("elapsed") or 0}
-    for ev in d.get("events") or []:
+    job: dict = seen or {"events": [], "summary": None, "stats": None, "quality": None,
+                         "graph_key": None, "name": None, "method": None, "error": None, "done": False}
+    events = d.get("events") or []
+    job.update(status=d.get("state") or "running", elapsed=d.get("elapsed") or 0, next=after + len(events))
+    for ev in events:
         _record_event(job, ev)
     if job["status"] in ("cancelled", "interrupted"):
         # 已取消、服务重启时中断:都没有产物可确认,按失败报给 Agent,原因用服务端给的说明
@@ -397,11 +402,17 @@ def call_tool(name, args):
         except (TypeError, ValueError):
             wait = _WAIT_CAP_SECONDS
         deadline = time.time() + wait
+        seen = None
         while True:                                  # 服务端单次最多等 25 秒:分段长轮询直到结束或到时
             left = deadline - time.time()
-            job, err = _fetch_job(job_id, int(max(0, min(25, left))))
+            job, err = _fetch_job(job_id, min(25, max(0, math.ceil(left))), seen)
+            if job is None and seen:                 # 作业刚才还查得到:是这次没连上,不是作业不存在
+                return _text("等待构建时未能连上服务:%s\n构建在服务端继续进行,请稍后再调用 wait_build 或 get_build。",
+                             "Lost contact with the server while waiting: %s\nThe build continues on the server. "
+                             "Call wait_build or get_build again later.") % err, True
             if job is None or job["status"] != "running" or left <= 0:
                 return _render_job(job_id, job, err)
+            seen = job
     if name == "get_quality":
         g = str(args.get("graph") or "").strip()
         if not g:

@@ -37,6 +37,7 @@ def engine_config_get():
     # "只为副作用",既不留未使用绑定(静态检查干净),也让意图对读者显式。
     try: importlib.import_module("serve_claw")
     except Exception: pass
+    import agent_runtime
     from agent_runtime import available
     cfg = _load_engine_cfg()
     keys = cfg.get("keys") or {}
@@ -45,7 +46,7 @@ def engine_config_get():
         # 实际会被调用的引擎:没设 CLAW_DRIVER、只配了兼容端点时是 openai,而不是默认回显的 hermes
         "effective_driver": effective_driver(available()),
         "runtimes": available(),
-        "models": {"claude-code": os.environ.get("CLAUDE_MODEL") or "claude-opus-4-8",
+        "models": {"claude-code": os.environ.get("CLAUDE_MODEL") or getattr(agent_runtime, "CLAUDE_MODEL", ""),
                    "hermes": os.environ.get("HERMES_MODEL", ""),
                    "openclaw": os.environ.get("OPENCLAW_MODEL", "")},
         "hermes_provider": os.environ.get("HERMES_PROVIDER", ""),

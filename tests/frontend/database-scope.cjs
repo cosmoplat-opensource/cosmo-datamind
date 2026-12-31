@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('n
 const root=path.resolve(__dirname,'../..');
 function fixture(){
  const elements=new Map(),saved=new Map(),messages=[];
- const $=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',textContent:'',style:{},disabled:false,querySelectorAll:()=>[],removeAttribute(){}});return elements.get(id);};
+ const $=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',textContent:'',dataset:{},style:{},disabled:false,querySelectorAll:()=>[],removeAttribute(){}});return elements.get(id);};
  const c={console,Headers,URL,Response,document:{getElementById:id=>$('#'+id)},$,localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
   location:{href:'http://localhost/#catalog',assign(url){this.assigned=url;}},toast:(m)=>messages.push(m),
   esc:x=>String(x??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x])),
@@ -13,8 +13,10 @@ function fixture(){
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/i18n.js'),'utf8'),ctx);   // 界面文字词典(DR-207),缺省中文
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/database-scope.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/qa-history.js'),'utf8'),ctx);
+ vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/query-starters.js'),'utf8'),ctx);
  const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');
- vm.runInContext(ui.slice(ui.indexOf('let VZ_DATA=null'),ui.indexOf('let CLAW_ID=null;')),ctx);
+ vm.runInContext(ui.slice(ui.indexOf('async function library()'),ui.indexOf('// 初始寻址')),ctx);
+ vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/charts.js'),'utf8'),ctx);
  return {c,ctx,$,saved,messages,run:s=>vm.runInContext(s,ctx)};
 }
 const cases={

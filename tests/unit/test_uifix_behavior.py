@@ -7,6 +7,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
+    "home_lists_only_pending_work_and_links_to_the_page_that_handles_it",
+    "home_says_which_part_failed_instead_of_reporting_nothing_to_do",
+    "home_without_an_ontology_or_model_points_to_the_first_steps",
+    "home_ignores_replies_that_arrive_after_a_newer_visit",
     "action_log_csv_escapes_formula_prefixes",
     "viewing_the_unfinished_attempt_keeps_progress_polling",
     "starting_a_run_resets_the_attempt_toggle",
@@ -17,6 +21,11 @@ CASES = [
     "completed_results_with_a_few_unrun_attempts_are_scored_without_them",
     "questions_without_data_are_scored_by_refusal",
     "evaluation_pairs_list_the_questions_that_changed",
+    "evaluation_can_show_only_the_questions_with_problems",
+    "a_starting_query_is_written_from_the_tables_at_hand",
+    "a_starting_query_never_replaces_what_was_typed",
+    "ontology_edits_are_described_in_words",
+    "an_answer_is_added_to_the_question_set_with_its_query",
     "evaluation_results_unfit_to_quote_say_so_next_to_the_numbers",
     "evaluation_records_saved_before_the_health_check_still_open",
     "results_without_data_are_stored_and_summarised_as_empty",

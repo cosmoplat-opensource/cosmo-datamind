@@ -170,12 +170,14 @@ const cases = {
     Object.assign(ctx, {
       $: s => nodes[s],
       esc,
+      jsAttr: s => esc(JSON.stringify(s)),
       cell: s => `<td>${esc(s)}</td>`,
       KCOL: () => '#4A5FF3',
       JL: async url => { calls.push(url); return [
         {name: 'fact_sales', cn: '销售订单', rows: 12, cols: 2},
         {name: 'dim_customer', cn: '客户', rows: 3, cols: 1},
         {name: 'metadata_log', cn: '', rows: 1, cols: 1},
+        ...['a', 'b', 'c'].map(x => ({name: 'ods_' + x, cn: '', rows: 1234, cols: 1})),
       ]; },
       J: async url => { calls.push(url); return url.endsWith('/info')
         ? {rows: 12, cols: 2, objects: [{kind: 'entity', name: '订单对象'}], metrics: [{name: '销售收入'}]}
@@ -183,34 +185,19 @@ const cases = {
                      {col: 'amount', cn: '金额', type: 'REAL', pk: false}],
            preview: {columns: ['order_id', 'amount'], rows: [{order_id: 1, amount: 9.5}]}}; },
     });
-    let tags = [];
-    ctx.document.querySelectorAll = sel => {
-      if (sel !== '#cat_tags .tag') return [];
-      tags = [...nodes['#cat_tags'].innerHTML.matchAll(/<span ([^>]*)>/g)].map(([, attrs]) => {
-        const tag = {
-          dataset: {d: /data-d="([^"]+)"/.exec(attrs)[1]},
-          className: /class="([^"]*)"/.exec(attrs)[1],
-          onclick: /onclick="([^"]+)"/.exec(attrs)[1],
-        };
-        tag.click = () => { ctx.__tag = tag; vm.runInContext(`(function(){${tag.onclick}}).call(__tag)`, ctx); };
-        return tag;
-      });
-      return tags;
-    };
     vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/catalog.js'), 'utf8'), ctx);
 
     await ctx.catalog();
     assert.doesNotMatch(nodes['#cat_tags'].innerHTML, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/);
-    for (const s of ['All', 'Dimension (dim)', 'Fact (fact)', 'Summary (DWS)', 'Aggregate (agg)', 'Metadata'])
-      assert.ok(nodes['#cat_tags'].innerHTML.includes(s), s);
-    for (const s of ['3/3 tables', '<th>Table</th><th>Rows</th><th>Columns</th>', 'fact_sales', '销售订单'])
+    // 只列当前库里至少三张表共用的前缀,不预设命名规则
+    assert.deepEqual([...nodes['#cat_tags'].innerHTML.matchAll(/>([^<>]+) <span class="muted">(\d+)/g)].map(m => [m[1], m[2]]), [['All', '6'], ['ods', '3']]);
+    assert.equal(vm.runInContext('CAT_CUR', ctx), 'fact_sales');                      // 打开时先显示第一张表
+    for (const s of ['6/6 tables', '1,234', '<th>Table</th><th>Rows</th><th>Columns</th>', 'fact_sales', '销售订单'])
       assert.ok(nodes['#tbl_list'].innerHTML.includes(s), s);
 
     nodes['#cat_q'].value = 'sales';
-    ctx.catalog_tags();
-    tags.find(t => t.dataset.d === 'fact').click();
-    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
-    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/3 tables'));
+    ctx.catRender();
+    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/6 tables'));
     assert.ok(nodes['#tbl_list'].innerHTML.includes('fact_sales') && nodes['#tbl_list'].innerHTML.includes('销售订单'));
     assert.ok(!nodes['#tbl_list'].innerHTML.includes('dim_customer'));
     await ctx.tbl('fact_sales');
@@ -235,13 +222,12 @@ const cases = {
     ctx.catRefreshLang();
     assert.equal(calls.length, callsBefore);
     assert.equal(nodes['#cat_q'].value, 'sales');
-    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
-    ctx.catalog_tags();
-    assert.equal(tags.find(t => t.dataset.d === 'fact').className, 'tag ok');
-    assert.equal(tags.find(t => t.dataset.d === 'all').className, 'tag ');
-    for (const s of ['全部', '维度dim', '事实fact', '汇总DWS', '聚合agg', '元数据'])
+    vm.runInContext("CAT_DOM='ods';catTags()", ctx);
+    assert.match(nodes['#cat_tags'].innerHTML, /aria-pressed="true"[^>]*>ods/);
+    for (const s of ['全部', 'ods'])
       assert.ok(nodes['#cat_tags'].innerHTML.includes(s), s);
-    for (const s of ['1/3 张', '<th>表</th><th>行</th><th>列</th>', 'fact_sales', '销售订单'])
+    vm.runInContext("CAT_DOM='';catTags();catRender()", ctx);
+    for (const s of ['1/6 张', '<th>表</th><th>行</th><th>列</th>', 'fact_sales', '销售订单'])
       assert.ok(nodes['#tbl_list'].innerHTML.includes(s), s);
     for (const s of ['基本信息', '12 行 × 2 列', '所属对象', '支撑指标', '订单对象', '销售收入',
                      'fact_sales · 字段', '<th>列</th><th>中文</th><th>类型</th><th>PK</th>',
@@ -251,8 +237,7 @@ const cases = {
     I18N.set('en');
     ctx.catRefreshLang();
     assert.equal(nodes['#cat_q'].value, 'sales');
-    assert.equal(vm.runInContext('CAT_DOM', ctx), 'fact');
-    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/3 tables'));
+    assert.ok(nodes['#tbl_list'].innerHTML.includes('1/6 tables'));
     assert.ok(detail().includes('Data preview') && detail().includes('订单编号'));
 
     ctx.J = async () => ({error: 'BAD'});

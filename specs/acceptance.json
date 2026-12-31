@@ -6911,6 +6911,115 @@
         "tests/unit/test_metric_options.py::test_derived_metrics_accept_periods_and_conditions",
         "tests/unit/test_metric_options.py::test_a_whole_year_works_on_date_columns"
       ]
+    },
+    {
+      "id": "AGENT-CTX-01",
+      "decision": "DR-250",
+      "status": "implemented",
+      "criterion": "本体对话能看到问题提到的对象及其关系，没有列全时写明总数；诊断路径按段核对；文字说明与问题同一种语言并带上登记的单位；点选的问题不调用模型",
+      "tests": [
+        "tests/unit/test_agent_context.py::test_objects_in_the_question_and_their_relations_come_first",
+        "tests/unit/test_agent_context.py::test_small_graphs_are_listed_in_full",
+        "tests/unit/test_agent_context.py::test_the_prompt_carries_the_objects_asked_about",
+        "tests/unit/test_agent_context.py::test_diagnosis_paths_are_checked_segment_by_segment",
+        "tests/unit/test_agent_context.py::test_a_choice_is_answered_without_the_model",
+        "tests/unit/test_agent_context.py::test_units_come_from_the_registered_metric_when_the_column_has_none",
+        "tests/unit/test_agent_context.py::test_the_summary_uses_the_language_of_the_question",
+        "tests/unit/test_agent_context.py::test_a_dropped_analysis_does_not_contradict_the_answer_given",
+        "tests/unit/test_agent_context.py::test_a_long_reading_is_cut_between_clauses"
+      ]
+    },
+    {
+      "id": "WAIT-SCOPE-01",
+      "decision": "DR-251",
+      "status": "implemented",
+      "criterion": "等待构建时，没有新事件不重复请求，途中到达的事件保留；连不上服务时不说成作业不存在；上传库的变化只让读上传库的提问作废，所用库和本体的变化仍让提问作废。",
+      "tests": [
+        "tests/unit/test_wait_and_upload_scope.py::test_waiting_does_not_poll_in_a_loop",
+        "tests/unit/test_wait_and_upload_scope.py::test_events_that_arrive_while_waiting_are_kept_with_the_earlier_ones",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_lost_connection_is_not_reported_as_a_missing_job",
+        "tests/unit/test_wait_and_upload_scope.py::test_someone_elses_upload_does_not_discard_an_unrelated_question",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_change_in_the_questions_own_database_still_discards_it",
+        "tests/unit/test_wait_and_upload_scope.py::test_a_question_that_reads_an_uploaded_table_is_still_discarded"
+      ]
+    },
+    {
+      "id": "AGENT-DATA-01",
+      "decision": "DR-252",
+      "status": "implemented",
+      "criterion": "本体对话和根因诊断的查询经范围、连接和质量检查后只读执行，结果交给模型；原因只引用执行成功的查询；智能体不被指向其他服务",
+      "tests": [
+        "tests/unit/test_agent_live_data.py::test_chat_answers_from_query_results",
+        "tests/unit/test_agent_live_data.py::test_chat_without_data_needs_one_call",
+        "tests/unit/test_agent_live_data.py::test_chat_never_shows_an_unanswered_query_request",
+        "tests/unit/test_agent_live_data.py::test_chat_on_another_source_offers_no_queries",
+        "tests/unit/test_agent_live_data.py::test_diagnosis_cites_only_queries_that_ran",
+        "tests/unit/test_agent_live_data.py::test_diagnosis_can_rewrite_a_rejected_query_once",
+        "tests/unit/test_agent_live_data.py::test_quality_blocks_apply_to_agent_queries",
+        "tests/unit/test_agent_live_data.py::test_malformed_requests_are_ignored",
+        "tests/unit/test_agent_live_data.py::test_upstream_instructions_are_replaced"
+      ]
+    },
+    {
+      "id": "HOME-01",
+      "decision": "DR-253",
+      "status": "implemented",
+      "criterion": "打开首页时，列出待评审、待核验、待审批等事项并链接到处理它的页面，读取失败的部分单独注明；导航分五组，页面不增减。",
+      "tests": [
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
+    },
+    {
+      "id": "EVAL-REAL-01",
+      "decision": "DR-254",
+      "status": "implemented",
+      "criterion": "问数评测可以按提问页的完整流程作答并判分，需要先确认口径的提问按没有作答处理；使用者可以按数据源添加和删除自己的题，参考 SQL 须为只读查询并能查到数据；答案有多行时按行比对；每次完整的评测在历次成绩里增加一行。",
+      "tests": [
+        "tests/unit/test_eval_product.py::test_multi_row_answers_are_matched_row_by_row",
+        "tests/unit/test_eval_product.py::test_a_column_cannot_stand_in_for_two_reference_columns",
+        "tests/unit/test_eval_product.py::test_own_questions_are_checked_saved_and_removed",
+        "tests/unit/test_eval_product.py::test_questions_without_a_usable_reference_are_rejected",
+        "tests/unit/test_eval_product.py::test_the_number_of_own_questions_is_limited",
+        "tests/unit/test_eval_product.py::test_own_questions_replace_the_generated_count_questions",
+        "tests/unit/test_eval_product.py::test_the_answer_of_the_product_is_read_as_one_attempt",
+        "tests/unit/test_eval_product.py::test_a_crash_while_answering_is_not_counted_as_a_wrong_answer",
+        "tests/unit/test_eval_product.py::test_the_product_is_asked_on_the_selected_database",
+        "tests/unit/test_eval_product.py::test_a_product_run_scores_rows_and_is_added_to_the_history",
+        "tests/unit/test_eval_product.py::test_the_groups_to_run_are_checked"
+      ]
+    },
+    {
+      "id": "PAGE-DATA-01",
+      "decision": "DR-255",
+      "status": "implemented",
+      "criterion": "SQL 工作台和数据可视化的起始语句按当前数据源的表和列拼出，使用者写过的内容不改动；数据目录只列出当前库里实际存在的表名前缀；本体对话的变更记录用文字列出每次修改，不显示 JSON。",
+      "tests": [
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior",
+        "tests/unit/test_ui_i18n.py::test_language_switch_behaviour",
+        "tests/unit/test_ontology_chat_scope.py::test_chat_ui_refreshes_session_and_audit_after_mutation"
+      ]
+    },
+    {
+      "id": "PAGE-LANG-01",
+      "decision": "DR-256",
+      "status": "implemented",
+      "criterion": "切到英文后，本体评审、本体库、元数据覆盖、术语管理、数据质量、数据可视化和引擎设置的界面文字都是英文，未保存的输入保留；元数据覆盖列出没有标准映射的关系；起始图不打断正在进行的操作",
+      "tests": [
+        "tests/unit/test_pages_ui.py::test_page_behaviour",
+        "tests/unit/test_pages_ui.py::test_static_text_of_the_page_has_an_entry_in_the_dictionary",
+        "tests/unit/test_pages_ui.py::test_coverage_names_the_relations_without_a_standard_mapping"
+      ]
+    },
+    {
+      "id": "BUILD-PAGE-01",
+      "decision": "DR-257",
+      "status": "implemented",
+      "criterion": "构建页有完整的英文界面，切换语言时保留正在填写的内容；可选输入收在“更多设置”里；技能摘要、默认诉求和分轮计划按界面语言显示；技能对比识别中英文逗号。",
+      "tests": [
+        "tests/unit/test_build_page_ui.py::test_build_page_behaviour",
+        "tests/unit/test_build_page_ui.py::test_optional_inputs_are_kept_under_more_settings",
+        "tests/unit/test_build_page_ui.py::test_build_scripts_load_after_the_dictionary"
+      ]
     }
   ],
   "planned_requirements": []

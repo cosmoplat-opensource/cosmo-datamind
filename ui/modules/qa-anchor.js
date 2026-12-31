@@ -214,5 +214,5 @@ function dqAncHighlight(){
  if(!DQ_ANC_LAST)return;
  GRAPH_HL=dqGraphHighlight(DQ_ANC_LAST);
  const gk=GRAPH_HL.key;
- document.querySelector('[data-p=graph]').click();setTimeout(()=>{const sel=$('#g_sel');if(!sel)return;if(![...sel.options].some(o=>o.value===gk)){toast('该图谱不在图谱列表中，无法定位',false);return;}if(sel.value===gk){drawGraph(gk);return;}sel.value=gk;drawGraph(gk);},350);
+ document.querySelector('[data-p=graph]').click();setTimeout(()=>{const sel=$('#g_sel');if(!sel)return;if(![...sel.options].some(o=>o.value===gk)){toast(tx('qa.anc.no_graph'),false);return;}if(sel.value===gk){drawGraph(gk);return;}sel.value=gk;drawGraph(gk);},350);
 }

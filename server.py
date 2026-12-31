@@ -134,6 +134,7 @@ from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
 from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
+import agent_data
 import database_scope
 
 PLATFORM = configured_path("DATAMIND_ENGINE_DIR")
@@ -159,7 +160,8 @@ LISTEN_PORT = listen_port()
 # available() 返回空列表后,各处 `if drv not in available(): continue` 会自然跳过,
 # 深度问数/构建随之走内置模板与纯数据驱动的降级路径,行为与引擎离线时一致。
 try:
-    import agent_runtime  # noqa: F401
+    import agent_runtime
+    agent_data.attach(agent_runtime)
     ENGINE_AVAILABLE = True
 except Exception:
     import types as _types
@@ -3790,13 +3792,18 @@ def _aggregate_units(sql, columns, ir, tables):
                 col = str(attr.get("col") or attr.get("name") or "").lower()
                 if col:
                     attrs.setdefault(col, {}).setdefault(table, set()).add(_attr_unit(attr))
+    # 字段说明里没写单位时,用登记在这一列上的指标的单位;几个指标写的单位不同就不标
+    metric_units: dict = {}
+    for _raw, m in metric_contract.registered(ir or {}):
+        if m.get("unit") and (m.get("measure") or {}).get("col"):
+            metric_units.setdefault((str(m.get("table")).lower(), m["measure"]["col"].lower()), set()).add(m["unit"])
     wanted = {c.lower(): c for c in columns}
     out = {}
     for qual, col, alias in _AGG_ALIAS.findall(sql or ""):
         found = attrs.get(col.lower(), {})
         table = aliases.get(qual.lower(), qual.lower()) if qual else (next(iter(found)) if len(found) == 1 else None)
-        units = found.get(table or "", set())
-        if alias.lower() in wanted and len(units) == 1 and None not in units:
+        units = found.get(table or "", set()) - {None} or metric_units.get((table or "", col.lower()), set())
+        if alias.lower() in wanted and len(units) == 1:
             out[wanted[alias.lower()]] = next(iter(units))
     return out
 
@@ -3812,11 +3819,12 @@ class _GateReason(str):
         return reason
 
 
+_NO_ANSWER = "这个问题暂时没有可靠的答案："
 _HOW_TO_REASK = "请换一种更具体的问法（写明指标、时间范围和统计方式），或在数据源中选定要统计的表后再问。"
-_MEASURE_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
-_CONTRACT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
-_CONSTANT_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询没有读取任何数据，结果不能当作统计值。"
-_ANALYSIS_PUBLIC = "这个问题暂时没有可靠的答案：系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
+_MEASURE_PUBLIC = _NO_ANSWER + "系统生成的查询没有按所问指标的统计口径取数，自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONTRACT_PUBLIC = _NO_ANSWER + "系统生成的查询不符合登记的指标口径（定义、来源表与筛选范围），自动修正后仍未通过核对。" + _HOW_TO_REASK
+_CONSTANT_PUBLIC = _NO_ANSWER + "系统生成的查询没有读取任何数据，结果不能当作统计值。"
+_ANALYSIS_PUBLIC = _NO_ANSWER + "系统生成的查询与所问的统计方式不一致，自动修正后仍未通过核对。" + _HOW_TO_REASK
 
 
 def _public_reasons(blocked):
@@ -4379,6 +4387,8 @@ def _record_answer_status(resp, question, plan, blocked=(), ir=None):
     if issues:
         # 各条说明多以句号结尾,直接用句号相连会出现「。。」
         reason = "。".join(issue.rstrip("。") for issue in issues) + ("。" if issues[-1].endswith("。") else "")
+        if resp["results"]:                                # 其余分析已经给出结果,不能再说整个问题没有答案
+            reason = reason.replace(_NO_ANSWER, "另有一项分析没有列出：").replace(_HOW_TO_REASK, "")
         status.update(state="partial" if resp["results"] else "unanswered",reason=reason)
         resp["narrative"]=(resp["narrative"]+"\n\n" if resp["results"] else "")+status["reason"]
         resp["evidence_issues"]=issues
@@ -5101,7 +5111,9 @@ def narrative_llm(question, results, steps, emit=None):
                     "所查的数据表在本地只取到了一部分，数值只反映已取到的数据。不要写成全部、总计或全量，不要据此推断整体规模、趋势或占比，"
                     "也不要自行估算全量。数据范围由系统另行注明，不必重复。")
     prompt = (f"问题：{question}\n查询结果：{data_brief}\n"
-              "用简洁的中文直接回答所问指标，写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
+              + ("用简洁的英文直接回答所问指标（整段用英文，数值写完整数字，不用 million 等缩写），" if question_text.is_english(question)
+                 else "用简洁的中文直接回答所问指标，") +
+              "写明已知的期间、数值和计量单位。不要逐行重述表格或解释作答过程。"
               "查询返回行数和取样范围仅供核对。不要在回答中复述取样说明，也不要把返回行数当成业务总数。"
               + ("每项查询结果都是完整的" if whole else "每项查询返回的行都已列全") + "，行数即「查询返回行数」，没有遗漏。取样范围为「全部」时样本就是全部记录，可以直接汇总和比较；"
               "否则样本只摘录了其中几行，各数值列在全部行上的合计、最大、最小、首行和末行已算好列在「全部行的统计」里，"
@@ -5129,7 +5141,7 @@ def narrative_llm(question, results, steps, emit=None):
             if results and (len(text) > 1500 or _NARRATIVE_DRAFT.search(text)
                             or answer_record.check_narrative(text, results, question)["unverified"]):
                 steps.append({"step": "narrative_check", "ok": False, "info": "摘要未通过内容核对，改为展示查询记录。"})
-                text = _result_excerpt(results)
+                text = _rule_summary(results, question) if question_text.is_english(question) else _result_excerpt(results)
             else:
                 steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": True, "info": f"{len(text)}字符"})
             if emit is not None:
@@ -6154,6 +6166,63 @@ def ont_chat():
     return _ontology_reply(cid, msg, key)
 
 
+_CHAT_OBJECTS = 60
+_CHAT_QUERY_SECS = 120                 # 用时超过它就不再查询,直接作答
+_CHAT_SECS = 270
+
+
+def _chat_mentions(ir, text):
+    """文字里提到的对象,按图谱中的顺序。"""
+    said, names = question_text.squeeze(question_text.canonical(text)), metric_options.Names(ir, question_text.is_english(text))
+    def _mentioned(o):
+        table = ir_shape.single_table(o)
+        words = [*ir_shape.name_variants(o), o.get("id"), *(names.table_words(table) if table else [])]
+        return any(question_text.term(question_text.squeeze(str(w))).search(said) for w in words if w and len(str(w)) >= 2)
+    return [o for o in ir.get("objects", []) if isinstance(o, dict) and _mentioned(o)]
+
+
+def _chat_scope(ir, text):
+    """本体对话给模型看的对象和关系。对话里提到的对象排在最前,并附上它们的关系;放不下时写明总数,
+    否则模型会把没列出的对象当成不存在。"""
+    objects = [o for o in ir.get("objects", []) if isinstance(o, dict)]
+    hit = _chat_mentions(ir, text)
+    keys = {str(o.get("id") or o.get("name")) for o in hit}
+    label = {str(o.get("id") or o.get("name")): o.get("cn") or o.get("name") or o.get("id") for o in objects}
+    rels, a, b = _rels(ir)
+    lines = [f'{label.get(str(r.get(a)), r.get(a))} --{r.get("verb") or "关联"}({r.get("status") or "candidate"})--> {label.get(str(r.get(b)), r.get(b))}'
+             for r in rels if {str(r.get(a)), str(r.get(b))} & keys]
+    def _line(o):
+        al = "、".join(o.get("aliases") or [])
+        return f'{o.get("cn") or o.get("name")}({o.get("id")}{"|别称:" + al if al else ""})'
+    shown = [*hit, *(o for o in objects if o not in hit)][:_CHAT_OBJECTS]
+    rest = len(objects) - len(shown)
+    note = f"\n(共 {len(objects)} 个对象,另有 {rest} 个没有列出。问到没有列出的对象时说明清单不完整,不要说它不存在。)" if rest else ""
+    return "; ".join(map(_line, shown)) + note, lines[:40]
+
+
+def _agent_schema(ir, tables):
+    """给模型写查询用的表、列和关联键。"""
+    by_table = {ir_shape.single_table(o): o for o in ir.get("objects", []) if isinstance(o, dict)}
+    lines = []
+    for table in tables:
+        o = by_table.get(table)
+        cols = ", ".join(a["col"] + (f"({a['cn']})" if a.get("cn") and a["cn"] != a["col"] else "")
+                         for a in ((o or {}).get("attrs") or [])[:30] if isinstance(a, dict) and a.get("col"))
+        if cols:
+            lines.append(f"表 {table}({o.get('cn') or o.get('name') or table}): {cols}")
+    return "\n".join(lines + _join_hints(ir, tables)) if lines else ""
+
+
+def _agent_runner(ir):
+    """本体对话和诊断的查询执行器:只读,限于本体内的表,连接与重复计数按问数的规则核对,数据质量阻断同样生效。"""
+    def allowed(sql):
+        ok, why = _qa_validate_sql(sql, ir, strict=True)
+        if ok:
+            why = _governance().blocking(sql=sql, checks=[], upload=UPLOAD_DB, required=[])
+        return ok and not why, why or ""
+    return _probe_runner(build_cleaning.rules_by_table(ir), scope=allowed)
+
+
 def _ontology_reply(cid, msg, key):
     if not msg: return jsonify({"error": "empty"}), 400
     if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
@@ -6166,12 +6235,16 @@ def _ontology_reply(cid, msg, key):
     existed = sid in d                     # 本轮开始时会话已存在:期间被删除就不再写回
     sess = d.setdefault(sid, {"title": "", "messages": [], "graph": key})
     sess["graph"] = key
-    def _od(o):
-        al = "、".join(o.get("aliases") or [])
-        return f'{o.get("cn") or o.get("name")}({o.get("id")}{"|别称:" + al if al else ""})'
-    objs = "; ".join(_od(o) for o in ir.get("objects", [])[:60])
+    about = " ".join([msg, *(str(m.get("text") or "")[:400] for m in sess["messages"][-2:])])
+    objs, rels = _chat_scope(ir, about)
+    # 图谱属于另一个数据源时不提供取数:同名表的内容可能不同
+    same = database_scope.same_path(_source_graph_path(ir), _active_db())
+    schema = _agent_schema(ir, [t for t in map(ir_shape.single_table, _chat_mentions(ir, about)[:6]) if t]) if same else ""
+    ask = (f"\n\n可查询的表:\n{schema}\n回答需要实际数据时(如数量、金额、取值、日期范围),先只输出一个 JSON,不要其他文字:{agent_data.ASK_RULE}"
+           "\n只问定义、关系或要求修改本体时不用查询。") if schema else ""
     prompt = f"""你是本体治理助手。当前图谱[{key}]对象: {objs}
-历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[:800]}
+相关关系(括号内为状态): {"; ".join(rels) or "无"}
+历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[-800:]}
 用户: {msg}
 
 可用编辑算子(仅这些,不得杜撰):
@@ -6186,13 +6259,23 @@ def _ontology_reply(cid, msg, key):
 若业务用语与对象中文名不同(如业务说「产量」而对象叫「生产日汇总」),优先建议 set_alias。
 
 若用户要求修改本体,回答末尾附一行 EDIT_OP:{{"op":"...","target":"obj:<id>","params":{{...}},"reason":"改动依据"}} 供人确认后执行;
-否则直接中文回答(基于给出的对象,不编造)。"""
-    reply = None
+否则直接用提问的语言回答(只依据给出的对象、关系和查询结果,不编造)。引用数据时写明统计范围。{ask}"""
+    reply, found, t0 = None, [], time.monotonic()
+    runner = _agent_runner(ir)
     try:
         from agent_runtime import available
         for drv in _drv_order():
             if drv not in available(): continue
-            ok, r = runtime_cached(drv).run_turn(cid or "c_default", prompt, timeout=120)   # 缓存实例→多轮续接
+            for rnd in range(agent_data.MAX_ROUNDS + 1):
+                last = rnd == agent_data.MAX_ROUNDS or time.monotonic() - t0 > _CHAT_QUERY_SECS
+                ok, r = runtime_cached(drv).run_turn(cid or "c_default", prompt + agent_data.render(found, last), timeout=120)   # 缓存实例→多轮续接
+                wanted = agent_data.requested(llm_json.extract(r)) if ok and r else []
+                if not wanted or not schema:
+                    break
+                r = "(没有得到结论,请换个问法或缩小范围再试)"
+                if last:
+                    break
+                agent_data.run(wanted, runner, found)
             if ok and r: reply = r.strip(); break
     except Exception as e:
         _LOG.warning("本体对话引擎调用失败:%s", type(e).__name__)
@@ -6208,13 +6291,13 @@ def _ontology_reply(cid, msg, key):
     with _WRITE_LOCK:
         cur = _chats_for_write()
         if existed and sid not in cur:
-            return jsonify({"reply": reply, "suggested_op": op, "discarded": "会话已删除,本轮未保存"})
+            return jsonify({"reply": reply, "suggested_op": op, "queries": found, "discarded": "会话已删除,本轮未保存"})
         latest = cur.setdefault(sid, {"title": "", "messages": [], "graph": key})
         latest["graph"] = key
         latest["messages"] = list(latest.get("messages") or []) + [{"role": "user", "text": msg}, {"role": "ai", "text": reply}]
         latest["title"] = latest.get("title") or msg[:24]
         _chats_w(cur)
-    return jsonify({"reply": reply, "suggested_op": op})
+    return jsonify({"reply": reply, "suggested_op": op, "queries": found})
 
 @app.post("/api/ont/chat/stream")
 def ont_chat_stream():
@@ -6246,7 +6329,7 @@ def ont_chat_stream():
             response = app.make_response(_ontology_reply(cid, msg + att_note, key))
             return response.get_json()
 
-        for event in _worker_events(run, 150, 8):
+        for event in _worker_events(run, _CHAT_SECS, 8):
             if event[0] == "tick":
                 yield _sse_event({"type": "status", "text": f"引擎运行中 {int(event[1])}s…"})
                 continue
@@ -7174,7 +7257,7 @@ def ont_audit(key):
         "risky": risky,
         "recent": [{"idx": i, "op": o.get("op"), "target": o.get("target"),
                     "by": o.get("reviewer") or "(未署名)", "ts": o.get("ts"),
-                    "source": o.get("source", "api"), "reason": o.get("reason", "")}
+                    "source": o.get("source", "api"), "reason": o.get("reason", ""), "params": o.get("params") or {}}
                    for i, o in list(enumerate(ops))[-20:]][::-1],
         # DR-103 构建记录与编辑记录并列:谁、经什么渠道、凭哪个请求号发起了每一轮构建
         "builds": [{"round": h.get("round"), "at": h.get("at"), "request": str(h.get("request") or "")[:200],
@@ -7218,8 +7301,11 @@ def ont_completeness(key):
                          0.15 * frac(obj["withBFO"], nn) +
                          0.20 * frac(grounded, len(edges))), 1) if nn else 0.0
     gaps = [n["name"] for n in nodes if not (n.get("definition") or "").strip()][:20]   # 待补定义清单
+    names = {n["id"]: n["name"] for n in nodes}
+    relation_gaps = [{"source": names.get(e["s"], e["s"]), "target": names.get(e["t"], e["t"]), "verb": e.get("verb") or ""}
+                     for e in edges if e.get("grounding_status") != "mapped"][:20]     # 还没有标准映射的关系
     out = {"key": key, "metric": "metadata_coverage", "score": score,
-           "objects": obj, "relations": rel, "gaps": gaps,
+           "objects": obj, "relations": rel, "gaps": gaps, "relation_gaps": relation_gaps,
            "note": "覆盖率用于元数据补全排查，不等同于本体完备性或正确性"}
     if request.args.get("shacl"):                  # 形状校验按需执行:要生成并解析整张图,不随每次覆盖率请求跑
         out["shacl"] = _shacl_report(key, ir)
@@ -8410,7 +8496,7 @@ def _chat_impl():
                             **_compiled_from(a, sql)})
     if results:
         text = (qa_measure.unit_summary(results, review.output_unit, review.output_source) if review.output_unit is not None
-                else _rule_summary(results, question) if exact
+                else _rule_summary(results, question) if exact or body.get("pick") is not None
                 else _bounded(lambda: narrative_llm(question, results, steps), 50) or _rule_summary(results, question))
         text += _dimension_caveat(review.dimensions)
         text += _requirement_caveat(review.requirements, [r["sql"] for r in results])
@@ -8653,6 +8739,8 @@ def chat_stream():
             def summarize(emit):
                 if review.output_unit is not None:
                     return qa_measure.unit_summary(results, review.output_unit, review.output_source)
+                if body.get("pick") is not None:            # 点选的内容按契约计算,不需要模型解读
+                    return ""
                 return narrative_llm(question, results, steps, emit=emit)
 
             for event in _worker_events(summarize, 55, 55):
@@ -8836,7 +8924,7 @@ def diagnose_stream():
         yield push("recall", True, f"沿本体关系召回 · 关联对象 {len(rel_objs)} 个 · 关系 {len(used_links)} 条(2 跳)")
         # ③ schema 约束生成(LLM 只能在召回边界内作答)
         allowed = sorted({(o.get("cn") or o["id"]) for o in rel_objs})
-        schema = "\n".join(f"表 {o.get('table')}({o.get('cn')}): " + ", ".join(a_.get("cn") or a_["col"] for a_ in (o.get("attrs") or [])[:10]) for o in rel_objs if o.get("table"))
+        schema = _agent_schema(ir, [o["table"] for o in rel_objs if o.get("table")])
         yield _sse_event({"type": "status", "text": "正在所选本体范围内分析可能的原因…"})
         prompt = f"""你是制造业根因诊断专家。仅依据下面给定的本体对象、关系与表结构,诊断异常。
 异常现象:{q}
@@ -8844,11 +8932,12 @@ def diagnose_stream():
 [对象间关系(带验证状态)]:
 {chr(10).join(rel_lines)}
 [表结构]:
-{schema[:4000]}
-只输出一个 JSON(无其它文字):
-{{"causes":[{{"cause":"候选根因(一句话)","path":"对象A→对象B(只用白名单对象名)","evidence":"依据哪张表/字段/关系","confidence":"verified|candidate"}}],
+{schema[:9000]}
+先查数据再下结论。第一步只输出要查的数据(无其它文字):{agent_data.ASK_RULE}
+查询要能确认异常是否存在、发生在什么时间和范围,并逐一核对可能的原因。看到查询结果后,只输出一个 JSON(无其它文字):
+{{"causes":[{{"cause":"候选根因(一句话)","path":"对象A→对象B(只用白名单对象名)","evidence":"依据哪张表/字段/关系,查到的数值照抄查询结果","queries":[依据的查询编号],"confidence":"verified|candidate"}}],
   "checklist":["现场检查项(短句)"]}}
-要求:causes 至多 3 条;凡依据的关系状态非 verified、或仅单表佐证,confidence 必须为 candidate;checklist 3-5 条;不得引用白名单之外的对象或编造字段。"""
+要求:causes 至多 3 条;凡依据的关系状态非 verified、或仅单表佐证,confidence 必须为 candidate;checklist 3-5 条;不得引用白名单之外的对象或编造字段;查询结果不支持的原因不要列出,没有数据可查的原因 queries 写 [] 并在 evidence 里说明缺什么数据;查询结果显示异常不存在时,在 evidence 里写明。"""
         verified = set()
         for link in used_links:
             if link.get("status") == "verified":
@@ -8856,8 +8945,19 @@ def diagnose_stream():
                 verified.add(frozenset((o_by_id.get(left, {}).get("cn") or left,
                                         o_by_id.get(right, {}).get("cn") or right)))
         allow_set = set(allowed)
-        ans = _diagnosis_reply(prompt, "causes", 150)
-        causes = _dg_bounds(ans.get("causes"), allow_set, verified)[:3]
+        found, runner = [], _agent_runner(ir)
+        for rnd in range(agent_data.MAX_ROUNDS + 1):
+            last = rnd == agent_data.MAX_ROUNDS
+            ans = _diagnosis_reply(prompt + agent_data.render(found, last), ("causes",) if last else ("causes", "queries"), 150)
+            wanted = [] if ans.get("causes") else agent_data.requested(ans)
+            if not wanted:
+                break
+            before = len(found)
+            agent_data.run(wanted, runner, found)
+            done = sum(x["ok"] for x in found[before:])
+            yield push("query_data", done > 0, f"查询实际数据 · 第 {rnd + 1} 轮执行 {len(found) - before} 条,成功 {done} 条")
+            yield _sse_event({"type": "status", "text": "正在根据查询结果分析原因…"})
+        causes = _dg_bounds(ans.get("causes"), allow_set, verified, found)[:3]
         if not causes:
             yield push("llm_causes", False, "未取得可核对的诊断结果。")
             yield _sse_event({"type": "error", "error": "未收到有效的候选原因，请检查引擎连接或稍后重试。"})
@@ -8872,7 +8972,7 @@ def diagnose_stream():
                   "[已排序候选根因]\n" + _top + "\n[允许引用的对象]:" + "、".join(allowed) + "\n"
                   '只输出 JSON:{"checklist":["现场检查项(短句,只引用上面对象或真实表名)"]}  3-5 条。')
             yield _sse_event({"type": "status", "text": "正在根据候选原因生成检查清单…"})
-            plan = _diagnosis_reply(p2, "checklist", 90)
+            plan = _diagnosis_reply(p2, ("checklist",), 90)
             if plan:
                 checklist = plan["checklist"]
         tables = [o.get("table") for o in rel_objs if o.get("table")]
@@ -8885,7 +8985,7 @@ def diagnose_stream():
         yield _sse_event({"type": "done", "entity": "、".join(o.get("cn") or o["id"] for o in ents),
                    "metrics": [m["name"] for m in mets[:3]], "causes": causes, "checklist": checklist,
                    "relations_used": len(used_links), "pipeline": pipeline,
-                   "checklist_flagged": cl_flagged})
+                   "checklist_flagged": cl_flagged, "queries": found})
     from flask import Response
     return Response(gen(), mimetype="text/event-stream")
 
@@ -8904,8 +9004,9 @@ def _eval_generated():
 
 
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
-EVAL_SCORING_VERSION = 3          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);结果文件据此区分不可直接比较的旧成绩
+EVAL_SCORING_VERSION = 4          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);4:可评测实际问数、多行答案按行比对(DR-254);结果文件据此区分不可直接比较的旧成绩
 EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
+MAX_EVAL_ITEMS = 300
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
 _EVAL_START_LOCK = threading.Lock()
@@ -8926,7 +9027,33 @@ def _eval_result_file():
     if not _active_source() or database_scope.same_path(_active_db(), DB): return _EVAL_RES_F
     return os.path.join(WORK, "eval_" + _source_record_fields()["source_path_fp"][:16] + ".json")
 
+def _eval_store(kind):
+    """当前数据源自己添加的题(set)或历次成绩(history)。"""
+    return store.JsonStore(os.path.join(WORK, f"eval_{kind}_{_source_record_fields()['source_path_fp'][:16]}.json"), default=[], mode=0o600)
+
+
 def _eval_items():
+    """题集自带的题,加上当前数据源自己添加的题。自己的库添加了题目后,不再用按表自动生成的计数题。"""
+    own = [it for it in _eval_store("set").load() if isinstance(it, dict) and isinstance(it.get("q"), str) and it.get("id")]
+    if own and _eval_generated():
+        return own
+    return _eval_base_items() + own
+
+
+def _eval_check_sql(sql):
+    """参考 SQL 须为当前数据源上能执行的只读查询。→ (使用的表, 列名, 行)"""
+    if not sql_is_readonly(sql):
+        raise ValueError("参考 SQL 只能是一条只读查询")
+    try:
+        data = q(sql, attach_uploads=True)
+    except Exception as exc:                                    # noqa: BLE001 —— 错误原因返回给填写的人
+        raise ValueError("参考 SQL 无法执行：" + _strip_paths(exc)[:160]) from exc
+    names = {t["name"].lower(): t["name"] for t in table_list()}
+    used = [names[t] for t in dict.fromkeys(re.findall(r"[^\W\d]\w*", sql.lower())) if t in names]
+    return used, data["columns"], data["rows"]
+
+
+def _eval_base_items():
     if _eval_generated():
         # Source-specific smoke questions, not a replacement for a business benchmark.
         rows = [t for t in table_list() if t['name'].lower() in _qa_table_inventory()[0]][:5]
@@ -8957,12 +9084,16 @@ def _eval_items():
 
 def _eval_set_sha256():
     """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
+    own = _eval_store("set").load()
     if _eval_generated():
-        return None
+        return hashlib.sha256(json.dumps(own, ensure_ascii=False, sort_keys=True).encode()).hexdigest() if own else None
     try:
-        return hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes()).hexdigest()
+        digest = hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes())
     except OSError:
         return None
+    if own:
+        digest.update(json.dumps(own, ensure_ascii=False, sort_keys=True).encode())
+    return digest.hexdigest()
 
 
 def _ctx_naive():
@@ -9034,11 +9165,45 @@ def _eval_sql_gen(question, ctx, model=None):
                 return "", refusal.strip()[:200]
     return None, reason
 
-def _eval_value(data):
-    """结果 → 单值:首行第一个数值列;无数值取第一格字符串。"""
+def _eval_ask(question):
+    """按使用者提问的同一流程作答(DR-254),不读缓存,不计入问数质量的统计。→ (sql, err),含义同 _eval_sql_gen。
+    需要先确认口径的提问没有给出答案,按没有作答处理,err 写明。"""
+    scope, body = _active_source(), {"q": question, "cache_policy": "bypass"}
+    try:
+        with app.test_request_context("/api/chat", method="POST", json=body):
+            if scope:
+                _request_g.data_scope = scope
+            token = _with_qa_source(_qa_scope(body)[1])
+            try:
+                resp = _requested_chat(body)
+            finally:
+                _reset_qa_source(token)
+            data = resp.get_json(silent=True) or {}
+    except Exception as exc:                                    # noqa: BLE001 —— 一题失败不影响其余题目
+        return None, f"问数未完成（{type(exc).__name__}）"
+    if resp.status_code >= 500 or any(s.get("step") == "plan_timeout" for s in data.get("steps") or []):
+        return None, "问数没有取得模型的回复"
+    _EVAL_ANSWERED.update(_eval_model_id(rt, _task_model("plan")) for rt in _eval_runtime())
+    results = data.get("results") or []
+    if results and results[0].get("sql"):
+        return results[0]["sql"], ""
+    state = (data.get("answer_status") or {}).get("state")
+    return "", ("需要先确认口径：" if state == "awaiting_choice" else "") + str(data.get("narrative") or data.get("error") or "未给出查询")[:200]
+
+
+def _eval_runtime():
+    from agent_runtime import get_runtime
+    return [get_runtime(d) for d in _eval_drivers()[:1]]
+
+
+def _eval_value(data, text=None):
+    """结果 → 单值:首行第一个数值列;无数值取第一格字符串。text 是名称类题目的参考答案。"""
     rows = data.get("rows") or []
     if not rows: return None
     row = rows[0]
+    if text:                                    # 参考答案是名称时,结果里附带的数值不参与比较
+        cells = [v for v in row.values() if isinstance(v, str)]
+        return next((v for v in cells if v.strip() == text), cells[0] if cells else next(iter(row.values()), None))
     for v in row.values():
         if isinstance(v, (int, float)) and not isinstance(v, bool): return v
     for v in row.values():
@@ -9047,7 +9212,7 @@ def _eval_value(data):
 
 def _eval_judge(item, val):
     """判分:数值容差(万元题同时接受以元为单位、相差 10000 倍的数值);字符串等值/包含。"""
-    if val is None: return False
+    if val is None or not ({"gold", "gold_str"} & set(item)): return False
     if "gold_str" in item:
         return str(val).strip() == item["gold_str"] or item["gold_str"] in str(val)
     try: v = float(val)
@@ -9057,11 +9222,11 @@ def _eval_judge(item, val):
     def near(g): return abs(v - g) <= max(tol * abs(g), 1e-9) + (0.5 if tol == 0 else 0)
     return near(gold) or (item.get("unit") == "万元" and near(gold * 10000))
 
-def _run_eval_thread(model=None, limit=None, repeats=1):
+def _run_eval_thread(model=None, limit=None, repeats=1, groups=None):
     """评测线程入口。任何异常都要把任务标回未运行(DR-098):此前一次异常就让 running 一直为 True,
     之后每次启动都返回 409,只能重启服务。"""
     try:
-        _run_eval(model, limit, repeats)
+        _run_eval(model, limit, repeats, groups)
     except Exception as e:                                      # noqa: BLE001
         EVAL_JOB.update(running=False, progress=_public_error(e, "评测中断，已完成的题目保存在未完成记录中"))
 
@@ -9098,6 +9263,15 @@ def _eval_groups():
             ("C", "本体全量(语义+关系+指标+术语+本体约束校验)", lambda it: build_context(it["q"]), True)]
 
 
+# D 组走使用者提问的同一流程;上下文只用于核对参考表列是否齐全,查询已由该流程校验过,不再重复校验
+EVAL_PRODUCT = ("D", "实际问数", lambda it: build_context(it["q"]), False)
+
+
+def _eval_arms(keys=None):
+    groups = [*_eval_groups(), EVAL_PRODUCT]
+    return [g for g in groups if g[0] in keys] if keys else groups[:3]
+
+
 def _eval_covered(item, context):
     return query_evidence.in_context(str(context), item.get("gold_sql") or "", item.get("gold_tables") or [])
 
@@ -9116,13 +9290,13 @@ def eval_coverage():
     return jsonify(items=rows, n=len(rows), counts=counts)
 
 
-def _run_eval(model=None, limit=None, repeats=1):
-    """三组同题对照(DR-134 起):各组用同一套比对规则;可重复多次;报告候选上限与按题配对的组间差。
+def _run_eval(model=None, limit=None, repeats=1, groups=None):
+    """同题对照(DR-134 起),groups 缺省为 A、B、C 三组:各组用同一套比对规则;可重复多次;报告候选上限与按题配对的组间差。
     correct 沿用题集声明的判定(数值容差 / 字符串);另按参考 SQL 的结果集给出严格一致与列容忍两种口径。"""
-    items = _eval_items()[: (limit or 99)]
+    items = _eval_items()[: (limit or MAX_EVAL_ITEMS)]
     repeats = max(1, min(int(repeats or 1), 5))
     ir = _active_ir()
-    arms = _eval_groups()
+    arms = _eval_arms(groups)
     EVAL_JOB.update(running=True, done=0, incomplete=False, total=len(items) * len(arms) * repeats,
                     started=time.strftime("%Y-%m-%d %H:%M:%S"), progress="启动", **_source_record_fields())
     out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "model": model or (_task_model("plan") or "(引擎缺省)"),
@@ -9146,21 +9320,24 @@ def _run_eval(model=None, limit=None, repeats=1):
     path = _eval_result_file()
     for it in items:
         ref = _eval_reference(it, refs)
-        if ref and ref["rows"]:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
+        by_rows = bool(it.get("rows") and ref and ref["rows"])
+        if ref and ref["rows"] and not by_rows:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
             v = _eval_value({"rows": ref["rows"]})
             if v is not None:
                 it = {**{k: x for k, x in it.items() if k not in ("gold", "gold_str")}, **({"gold_str": v} if isinstance(v, str) else {"gold": v})}
         row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {},
+               **({"gold_rows": {"columns": ref["columns"], "rows": ref["rows"][:20], "total": len(ref["rows"])}} if by_rows and ref else {}),
                **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
             arm = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
-                EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
-                sql, err = _eval_sql_gen(it["q"], ctx, model=model)
+                EVAL_JOB["progress"] = " · ".join([str(it["id"]), *([key] if len(arms) > 1 else []), *([f"{rep + 1}/{repeats}"] if repeats > 1 else [])])
+                ask = (lambda q=it["q"]: _eval_ask(q)) if key == "D" else (lambda q=it["q"], c=ctx: _eval_sql_gen(q, c, model=model))
+                sql, err = ask()
                 if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
-                    sql, err = _eval_sql_gen(it["q"], ctx, model=model)
+                    sql, err = ask()
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
                        "gate_block": False, "strict": None, "columns": None, "refused": sql == ""}
                 gold_sql = it.get("gold_sql") or ""
@@ -9177,10 +9354,16 @@ def _run_eval(model=None, limit=None, repeats=1):
                     if not rec["gate_block"]:
                         try:
                             data = q(sql, attach_uploads=True)
-                            rec["exec"] = True; rec["value"] = _eval_value(data)
+                            rec["exec"] = True; rec["value"] = _eval_value(data, it.get("gold_str"))
+                            if ref and gold_sql:
+                                rec["scope_match"] = query_evidence.score_scope(sql, gold_sql, len(data["rows"]))
                             rec["correct"] = not it.get("refuse") and _eval_judge(it, rec["value"])
                             if ref:
                                 rec.update(qa_eval_stats.compare((ref["columns"], ref["rows"]), (data["columns"], data["rows"])))
+                            if by_rows and ref:
+                                rec["correct"] = qa_eval_stats.rows_match((ref["columns"], ref["rows"]), (data["columns"], data["rows"]),
+                                                                          float(it.get("tol") or 0))
+                                rec["rows"] = {"columns": data["columns"][:12], "rows": data["rows"][:20], "total": len(data["rows"])}
                         except Exception as e:
                             rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
@@ -9219,6 +9402,7 @@ def _run_eval(model=None, limit=None, repeats=1):
     # 少量未运行在容许范围内:照常出分,未运行的那几次单独标注、不进分母
     _eval_summarize(out, [k for k, *_r in arms])
     _atomic_json(path, out)
+    _eval_set.remember(out)
     Path(path + ".incomplete").unlink(missing_ok=True)      # 进度文件已被完整结果取代
     EVAL_JOB.update(running=False, progress=("完成" if not missing else f"完成（{missing} 次未生成 SQL，已标为未运行，不计入得分）")
                     + ("" if out["summary"]["healthy"] else "。本次结果不可引用"))
@@ -9252,7 +9436,7 @@ def _eval_summarize(out, keys):
                  references=round(mean("reference")), accepted=round(mean("accepted")))
     if summary["healthy"]:
         summary["pairs"] = {}
-        for x, y in (("C", "A"), ("C", "B"), ("B", "A")):
+        for x, y in (("C", "A"), ("C", "B"), ("B", "A"), ("D", "C"), ("D", "A")):
             if x in per_q and y in per_q:
                 # 配对只取两组都实际运行过的题,一组未运行的题没有可比的差值
                 ids = [row["id"] for row in rows if all((row["arms"].get(k) or {}).get("runs") for k in (x, y))]
@@ -9264,7 +9448,8 @@ def _eval_summarize(out, keys):
 @app.get("/api/eval/set")
 def eval_set():
     items = _eval_items()
-    return jsonify({"items": items, "n": len(items)})
+    return jsonify({"items": items, "n": len(items), "own": sum(bool(it.get("own")) for it in items),
+                    "origin": "file" if _eval_custom_set() else "tables" if items and items[0].get("dataset_type") else "own" if _eval_generated() else "sample"})
 
 @app.post("/api/eval/run")
 def eval_run():
@@ -9281,10 +9466,13 @@ def eval_run():
     repeats = body.get("repeats", 1)
     if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 5:
         return jsonify({"error": "repeats 须为 1 到 5 的整数", "field": "repeats"}), 400
+    groups = body.get("groups")
+    if groups is not None and (not isinstance(groups, list) or not groups or not set(map(str, groups)) <= set("ABCD")):
+        return jsonify({"error": "groups 须为 A、B、C、D 中的一项或几项", "field": "groups"}), 400
     if not _eval_drivers(model):
         return jsonify(error="没有可用的评测模型。请检查引擎设置和模型标识，原有成绩已保留。",
                        code="evaluation_unavailable"), 503
-    total = len(items[: (limit or 99)]) * 3 * repeats
+    total = len(items[: (limit or MAX_EVAL_ITEMS)]) * len(_eval_arms(groups)) * repeats
     ctx = contextvars.copy_context()
     with _EVAL_START_LOCK:
         if EVAL_JOB["running"]:
@@ -9292,7 +9480,7 @@ def eval_run():
         EVAL_JOB.update(running=True, progress="准备评测", incomplete=False, done=0, total=total,
                         **_source_record_fields())
         try:
-            threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats),
+            threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats, groups=groups),
                              daemon=True).start()
         except RuntimeError:
             EVAL_JOB.update(running=False, progress="评测线程启动失败")
@@ -9710,7 +9898,9 @@ def _contract_quality(ir, db):
                 for kind, limit in bounds:
                     if _number(value) is not None and (value < limit if kind == "below" else value > limit):
                         checks.append({"target": table, "rule": f"{name}预警({'<' if kind == 'below' else '>'}{limit}{unit})",
-                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}"})
+                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}",
+                                       "code": "alert", "values": {"name": name, "sign": "<" if kind == "below" else ">", "limit": f"{limit}{unit}",
+                                                                   "text": f"{period} {name} {round(value, 2)}{unit}"}})
                         flagged.add(table)
         for ref in (raw.get("reconcile") or [])[:5] if isinstance(raw.get("reconcile"), list) else []:
             if not isinstance(ref, dict) or not isinstance(ref.get("sql"), str):
@@ -9741,7 +9931,9 @@ def _contract_quality(ir, db):
                 detail = f"{period + ' ' if period else ''}汇总层 {av:,}，明细口径 {fv:,}，"
                 detail += (f"差异率 {difference / abs(fv):.2%}" if fv else f"绝对差额 {difference:,}")
                 checks.append({"target": target, "rule": f"分层对账({name})", "level": "warn" if warn else "ok",
-                               "detail": detail})
+                               "detail": detail, "code": "reconcile" if fv else "reconcile_zero",
+                               "values": {"name": name, "period": period, "summary": f"{av:,}", "base": f"{fv:,}",
+                                          "gap": f"{difference / abs(fv):.2%}" if fv else f"{difference:,}"}})
     return checks, flagged
 
 
@@ -9753,9 +9945,9 @@ def data_quality():
         tl = table_list(); scanned = len(tl)
         for t in tl:
             if t["rows"] == 0:
-                checks.append({"target": t["name"], "rule": "空表检测", "level": "warn", "detail": f'{t["name"]}: 0 行(源头无数据)'}); flagged.add(t["name"])
+                checks.append({"target": t["name"], "rule": "空表检测", "level": "warn", "detail": f'{t["name"]}: 0 行(源头无数据)', "code": "empty", "values": {"name": t["name"]}}); flagged.add(t["name"])
             elif t["cols"] == 0:
-                checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段'}); flagged.add(t["name"])
+                checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段', "code": "no_columns", "values": {"name": t["name"]}}); flagged.add(t["name"])
     except Exception as e:
         checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": _public_error(e, "数据库不可用")})
     contract_checks, contract_flags = _contract_quality(_active_ir(), _active_db())
@@ -9770,7 +9962,8 @@ def data_quality():
         checks.append({"target":result["field"],"rule":item["name"],"level":level,
                        "detail":data_governance.KINDS[item["kind"]]+" · "+
                           {"unchecked":"未检查，范围内无数据","passed":"通过","failed":f"异常 {result.get('invalid')} 行",
-                           "error":"执行失败，检查源表与字段"}[state]})
+                           "error":"执行失败，检查源表与字段"}[state],
+                       "code":"field_"+state,"values":{"name":item["name"],"kind":item["kind"],"n":result.get("invalid")}})
     lv = {"error": 0, "warn": 0, "ok": 0}
     for c in checks: lv[c["level"]] = lv.get(c["level"], 0) + 1
     # 旧 passed 字段仅代表未被基础检查标记的表，字段规则覆盖单列统计。
@@ -10671,11 +10864,14 @@ def build_skills():
         if n in tombs: continue                       # 用户已删除:列表里不再出现
         ov = _custom_skill_path(n)                    # 被改写则以覆盖件的描述为准
         desc = _BUILD_SKILL_DESC.get(n) or item["description"]
+        desc_en = (item.get("meta") or {}).get("description-en", "")
         if ov:
             txt = _read_skill_text(ov)
-            fm = skill_registry.front_matter(txt).get("description")
+            meta = skill_registry.front_matter(txt)
+            fm = meta.get("description")
             if fm: desc = fm[:140]
-        out.append({"name": n, "desc": desc, "builtin": True, "runnable": item["runnable"],
+            desc_en = meta.get("description-en", "")
+        out.append({"name": n, "desc": desc, "desc_en": desc_en[:300], "builtin": True, "runnable": item["runnable"],
                     "editable": True, "overridden": bool(ov)})
     for nm in sorted(_custom_skill_names() - builtin_names - tombs):
         f = _custom_skill_path(nm)
@@ -11492,8 +11688,8 @@ def _skill_method_text(skills):
                                              fallback_loader=lambda n: _SKILL_METHOD.get(n, ""))
     return text
 
-def _diagnosis_reply(prompt, field, timeout):
-    """逐一尝试可用引擎。输出结构不完整时继续使用下一引擎。"""
+def _diagnosis_reply(prompt, fields, timeout):
+    """逐一尝试可用引擎。回复里没有 fields 中任何一项时继续使用下一引擎。"""
     from agent_runtime import get_runtime, available
     for drv in _drv_order():
         try:
@@ -11505,29 +11701,31 @@ def _diagnosis_reply(prompt, field, timeout):
                 timeout + 20, (False, ""),
             ) or (False, "")
             data = llm_json.extract(reply) if ok and reply else None
-            items = (data or {}).get(field)
-            if isinstance(items, list) and items:
+            if any(isinstance((data or {}).get(f), list) and data[f] for f in fields):
                 return data
         except Exception:
             continue
     return {}
 
 
-def _dg_bounds(causes, allow_set, verified=None):
+def _dg_bounds(causes, allow_set, verified=None, found=()):
     """核对路径中的对象及相邻关系。单个对象或未核实的关系只能提供候选依据。"""
     out = []
     for c in (causes or [])[:5]:
         if not isinstance(c, dict) or not isinstance(c.get("cause"), str) or not c["cause"].strip():
             continue
         path = str(c.get("path") or "")
-        toks = [t for t in re.split(r"[→\->,、\s]+", path) if t]
-        inb = all(t in allow_set for t in toks) if toks else False
+        # 一个原因可以引用几段路径,只在同一段内核对相邻关系;名称里的空格和连字符保留
+        parts = [[t.strip() for t in re.split(r"→|-+>", part) if t.strip()] for part in re.split(r"[;；,，、\n]", path)]
+        parts = [p for p in parts if p]
+        inb = bool(parts) and all(t in allow_set for p in parts for t in p)
         conf = c.get("confidence") if c.get("confidence") in ("verified", "candidate") else "candidate"
-        if (not inb or len(toks) < 2 or
-                (verified is not None and any(frozenset(pair) not in verified for pair in zip(toks, toks[1:])))):
+        if (not inb or any(len(p) < 2 for p in parts) or
+                (verified is not None and any(frozenset(pair) not in verified for p in parts for pair in zip(p, p[1:])))):
             conf = "candidate"
         out.append({"cause": str(c.get("cause") or "")[:80], "path": path[:120],
-                    "evidence": str(c.get("evidence") or "")[:120], "confidence": conf, "in_bounds": inb})
+                    "evidence": str(c.get("evidence") or "")[:600], "confidence": conf, "in_bounds": inb,
+                    "queries": agent_data.used(c.get("queries"), found)})
     return out
 
 def _dg_rank(causes):
@@ -13688,7 +13886,8 @@ def build_inquire():
                 try:
                     for line in iter(proc.stdout.readline, ""):
                         line = line.strip()
-                        if line: yield push("construct", True, line[:120])
+                        if line and _bp not in line:      # 临时文件的路径不发给页面
+                            yield push("construct", True, line[:120])
                     if proc.wait(timeout=10) == 0:
                         ir = _load_json(_bp)
                 finally:
@@ -14632,6 +14831,10 @@ _configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_recor
                      graph_name=_graph_name, terms=_TERMS_STORE,
                      feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
 app.register_blueprint(_bp_qa_health)
+import bp_eval_set as _eval_set  # noqa: E402
+_eval_set.configure_eval_set(own=lambda: _eval_store("set"), history=lambda: _eval_store("history"), items=lambda: _eval_items(),
+                             check=lambda sql: _eval_check_sql(sql))
+app.register_blueprint(_eval_set.bp_eval_set)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402

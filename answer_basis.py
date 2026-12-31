@@ -66,6 +66,14 @@ _VIEWS = (
 )
 
 
+def _whole(text, limit):
+    """过长时在最后一个分句处截断,不留半个词或半个字段名。"""
+    if len(text) <= limit:
+        return text
+    cut = max(text.rfind(mark, 0, limit) for mark in "；;。，,")
+    return text[:cut] if cut > 0 else text[:limit]
+
+
 def judge(question, context, sqls, columns, ask_all, shared=None):
     """→ (是否就是所问的, 不是时各方的理由, 用词有出入时按什么理解)。
     shared:{表名小写: 与上位表共用主键的说明}。ask_all([提示词]) → [解析后的 JSON 或 None],各条互相独立。没有得到结论的一方不算反对。"""
@@ -88,5 +96,5 @@ def judge(question, context, sqls, columns, ask_all, shared=None):
            if isinstance(r, dict) and isinstance(r.get("score"), (int, float))]
     if got and all(r["score"] <= NOT_ASKED for r in got) and len(got) > len(_VIEWS) // 2:
         return False, [str(r["why"])[:160] for r in got if r.get("why")], ""
-    unsure = [str(r["reading"])[:160] for r in got if r["score"] < 90 and r.get("reading")]
+    unsure = [_whole(str(r["reading"]), 240) for r in got if r["score"] < 90 and r.get("reading")]
     return True, [], unsure[0] if unsure else ""

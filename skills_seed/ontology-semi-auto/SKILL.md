@@ -1,6 +1,7 @@
 ---
 name: ontology-semi-auto
 description: 从数据库结构、取值样本和可解析文档半自动构建可审计的企业本体。用于识别对象与事件、验证候选连接关系、生成定义、映射 BFO/IOF 上层术语、执行验收问题核验，以及整理人工复核队列。
+description-en: Proposes candidates, reviews their meaning, checks them against the data and leaves uncertain ones for review. Every relationship keeps its evidence.
 ---
 
 # 本体半自动构建

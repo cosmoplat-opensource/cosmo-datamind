@@ -107,8 +107,10 @@ def test_quality_result_has_chinese_names():
     assert build_quality.result_text("pass") == "通过"
     assert build_quality.result_text("review") == "待复核"
     assert build_quality.result_text("fail") == "不通过"
-    src = UI.read_text(encoding="utf-8")
+    src = (UI.parent / "modules/build-page.js").read_text(encoding="utf-8")
     assert "qrText(" in src, "界面应经 qrText 统一转换验收结果,而非直出字段值"
+    words = (UI.parent / "modules/i18n.js").read_text(encoding="utf-8")
+    assert all(f"'build.qr.{value}': '{build_quality.result_text(value)}'" in words for value in ("pass", "review", "fail"))
 
 
 def test_ontology_summary_and_review_use_distinct_terms():
@@ -122,5 +124,5 @@ def test_ontology_summary_and_review_use_distinct_terms():
     for term in ("术语层", "断言层", "类断言", "对象属性断言", "数据属性断言", "定义域"):
         assert f"'{term}'" in detail
     for value in ("asserted", "verified", "candidate"):
-        assert f"{value}: '{MUST_TRANSLATE[value]}'" in review
-        assert f"n:RV_STATUS.{value}" in UI.read_text(encoding="utf-8")
+        assert f"{value}: tx('graph.st.{value}')" in review
+        assert f"'graph.st.{value}': '{MUST_TRANSLATE[value]}'" in (modules / "i18n.js").read_text(encoding="utf-8")

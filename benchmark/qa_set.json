@@ -1,6 +1,6 @@
 {
- "version": "2026-12-29-v3",
- "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。",
+ "version": "2026-12-31-v4",
+ "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。v4 变更：增加 Q9-Q12(按月、排名、跨表分组和同比);rows 为 true 的题答案有多行,按行比对,没有 gold 字段。",
  "items": [
   {
    "id": "Q1",
@@ -84,6 +84,50 @@
     "fact_sales_order"
    ],
    "gold_sql": "SELECT round(sum(amount)/10000.0/count(DISTINCT substr(order_date,1,7)),1) FROM fact_sales_order WHERE substr(order_date,1,4)='2025'"
+  },
+  {
+   "id": "Q9",
+   "q": "2026年上半年每个月的销售订单总金额分别是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT substr(order_date,1,7) AS month, sum(amount) AS amount FROM fact_sales_order WHERE order_date>='2026-01-01' AND order_date<'2026-07-01' GROUP BY 1"
+  },
+  {
+   "id": "Q10",
+   "q": "销售订单总金额最高的前5个客户叫什么名字，各是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order",
+    "dim_customer"
+   ],
+   "gold_sql": "SELECT c.cust_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_customer c ON o.cust_id=c.cust_id GROUP BY c.cust_id, c.cust_name ORDER BY amount DESC LIMIT 5"
+  },
+  {
+   "id": "Q11",
+   "q": "按产品线名称统计，各产品线的销售订单总金额是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order",
+    "dim_product",
+    "dim_product_line"
+   ],
+   "gold_sql": "SELECT l.prod_line_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_product p ON o.prod_id=p.prod_id JOIN dim_product_line l ON p.prod_line_id=l.prod_line_id GROUP BY l.prod_line_name"
+  },
+  {
+   "id": "Q12",
+   "q": "2026年上半年的销售订单总金额比2025年上半年增长了百分之几?",
+   "tol": 0.02,
+   "unit": "%",
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT round(100.0*(sum(CASE WHEN order_date>='2026-01-01' AND order_date<'2026-07-01' THEN amount END)/sum(CASE WHEN order_date>='2025-01-01' AND order_date<'2025-07-01' THEN amount END)-1),2) FROM fact_sales_order",
+   "gold": 9.36
   },
   {
    "id": "N1",

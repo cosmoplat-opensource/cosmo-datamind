@@ -48,7 +48,7 @@ docker run -d --pull always --name datamind --network datamind-net \
   ghcr.io/cosmoplat-opensource/cosmo-datamind:latest
 ```
 
-打开 http://127.0.0.1:8092 ，进入“数据资产”的“数据连接”，点“新建连接”，类型选 PostgreSQL：
+打开 http://127.0.0.1:8092 ，进入“数据”的“数据连接”，点“新建连接”，类型选 PostgreSQL：
 
 | 字段 | 填写 |
 |---|---|
@@ -62,7 +62,7 @@ docker run -d --pull always --name datamind --network datamind-net \
 
 ## 4. 抽样并建本体
 
-1. 打开“本体工程”的“本体构建”，在数据源 `Northwind` 上点“只读抽样”，再点“开始抽样”。
+1. 打开“本体”的“本体构建”，在数据源 `Northwind` 上点“只读抽样”，再点“开始抽样”。
 2. 完成后点“使用该数据源”。
 3. 本体名称填 `Northwind`，建模范围写“客户、订单、订单明细、产品、供应商和承运商”，点“构建”。
 

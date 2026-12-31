@@ -37,7 +37,46 @@ function fixture(files, extra = {}) {
   return {ctx, $, state, live, fire, run: code => vm.runInContext(code, ctx)};
 }
 
+const HOME_PAGE = {document: {querySelectorAll: () => []}, dqAllConv: () => [], mStatus: m => m.status || 'heuristic', dqHistoryTime: () => '12-31', jsAttr: v => escHtml(JSON.stringify(v))};
+const HOME_REPLIES = {'/api/ont/runtimes': {current_ready: true}, '/api/ont/review': {graph: 'g', counts: {pending: 3, obj_candidate: 0}},
+  '/api/metrics': {atomic: [{status: 'candidate'}, {status: 'heuristic'}, {status: 'certified'}]}, '/api/actions': {pending: 2},
+  '/api/quality': {levels: {error: 0}}, '/api/qa/health': {total: 0, feedback: {open: 0}}, '/api/overview': {error: '总览暂不可用'}};
+const homeWith = async (replies, graphs = ['g']) => {
+  const f = fixture(['ui/modules/home.js'], {...HOME_PAGE, APP_DATA: {context: {graphs, graph_names: {g: '订单 <本体>'}}}});
+  Object.assign(f.state.replies, HOME_REPLIES, replies);
+  await f.ctx.home(); await flush();
+  return f;
+};
+
 const cases = {
+  async home_lists_only_pending_work_and_links_to_the_page_that_handles_it() {
+    const f = await homeWith({}), todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /href="#review">3 条关系待评审/); assert.match(todo, /href="#metrics">1 个指标待核验/); assert.match(todo, /href="#actioncenter">2 个动作待审批/);
+    assert.equal(todo.match(/<li>/g).length, 3);                          // 数量为 0 的不列
+    assert.equal(f.$('#home_scope').textContent, '当前本体：订单 <本体>');     // 作为文本写入,不当 HTML
+    assert.match(f.$('#kpis').innerHTML, /总览暂不可用/);
+  },
+  async home_says_which_part_failed_instead_of_reporting_nothing_to_do() {
+    const f = await homeWith({'/api/ont/review': new Error('x'), '/api/metrics': {error: '坏了'}, '/api/actions': {pending: 0}});
+    const todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /本体评审、指标中心 读取失败/); assert.doesNotMatch(todo, /没有待处理的事项/);
+    const calm = await homeWith({'/api/ont/review': {graph: 'g', counts: {pending: 0}}, '/api/metrics': {}, '/api/actions': {pending: 0}});
+    assert.match(calm.$('#home_todo').innerHTML, /没有待处理的事项/);
+  },
+  async home_without_an_ontology_or_model_points_to_the_first_steps() {
+    const f = await homeWith({'/api/ont/runtimes': {current_ready: false}}, []), todo = f.$('#home_todo').innerHTML;
+    assert.match(todo, /href="#enginecfg"/); assert.match(todo, /href="#build"/); assert.doesNotMatch(todo, /待评审/);
+  },
+  async home_ignores_replies_that_arrive_after_a_newer_visit() {
+    const f = fixture(['ui/modules/home.js'], {...HOME_PAGE, APP_DATA: {context: {graphs: ['g']}}});
+    Object.assign(f.state.replies, HOME_REPLIES);
+    let release; f.state.replies['/api/actions'] = () => new Promise(r => { release = r; });
+    const first = f.ctx.home(); await flush();
+    f.state.replies['/api/actions'] = {pending: 0};
+    await f.ctx.home(); await flush();
+    release({pending: 9}); await first; await flush();
+    assert.doesNotMatch(f.$('#home_todo').innerHTML, /9 个动作/);
+  },
   async agent_studio_duplicate_creates_independent_unsaved_draft() {
     const orig = {
       id: 'agent_orig01', name: '销售助手', description: '跟进线索', graph: 'g2',
@@ -329,7 +368,59 @@ const cases = {
     const body = f.$('#qe_body').innerHTML, kpis = f.$('#qe_kpis').innerHTML;
     assert.match(body, /应拒答/); assert.match(body, /正确拒答/); assert.match(body, /缺少数据仍给出结果/); assert.match(body, />拒答</);
     assert.doesNotMatch(body, /未执行/);
-    assert.match(kpis, />2\/2</); assert.match(kpis, /答错 0\.0% · 能答却拒答 0\.0% · 应拒答时拒答 100\.0%/);
+    assert.match(kpis, />2\/2</); assert.match(kpis, /答错<\/dt><dd>0\.0%.*能答却拒答<\/dt><dd>0\.0%.*应拒答时拒答<\/dt><dd>100\.0%/);
+  },
+  a_starting_query_is_written_from_the_tables_at_hand() {
+    const f = fixture(['ui/modules/query-starters.js']), days = c => ({columns: ['id', c], rows: [{id: 1, [c]: '2026-01-05'}, {id: 2, [c]: null}, {id: 3, [c]: '2026-02-01 08:00'}]});
+    assert.match(f.ctx.starterSql([{name: 'a'}, {name: 'visits'}], {a: {columns: ['id'], rows: [{id: 1}]}, visits: days('seen at')}, 'sqlite'),
+      /substr\("seen at",1,7\) AS month, count\(\*\) AS n\nFROM "visits"/);
+    assert.equal(f.ctx.starterSql([{name: 'we"ird'}], {}, 'sqlite'), 'SELECT * FROM "we""ird" LIMIT 50');
+    assert.equal(f.ctx.starterSql([{name: 'visits'}], {visits: days('d')}, 'mysql'), 'SELECT * FROM `visits` LIMIT 50');
+    assert.equal(f.ctx.starterSql([], {}, 'sqlite'), '');
+  },
+  async a_starting_query_never_replaces_what_was_typed() {
+    const box = new El('sd_q'), doc = {getElementById: () => box, activeElement: null}, f = fixture(['ui/modules/query-starters.js'], {document: doc});
+    f.state.replies['/api/conn/tables'] = {tables: [{name: 'small', rows: 1}, {name: 'big', rows: 9}, {name: 'none', rows: 0}]};
+    f.state.replies['/api/conn/preview'] = {columns: ['id'], rows: [{id: 1}]};
+    await f.ctx.starterFill('sd_q', 'demo');
+    assert.equal(box.value, 'SELECT * FROM "big" LIMIT 50');
+    f.state.replies['/api/conn/tables'] = {tables: [{name: 'other', rows: 1}]};
+    await f.ctx.starterFill('sd_q', 'conn_a');                                       // 没有改过,随数据源更新
+    assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
+    const typing = f.ctx.starterFill('sd_q', 'demo');
+    doc.activeElement = box; await typing; doc.activeElement = null;                 // 刚点进输入框
+    assert.equal(box.value, 'SELECT * FROM "other" LIMIT 50');
+    const pending = f.ctx.starterFill('sd_q', 'demo');
+    box.value = 'SELECT 7';
+    await pending; await f.ctx.starterFill('sd_q', 'demo');
+    assert.equal(box.value, 'SELECT 7');
+  },
+  ontology_edits_are_described_in_words() {
+    const f = fixture(['ui/modules/claw.js'], {jsAttr: v => escHtml(JSON.stringify(v))});
+    assert.equal(f.ctx.clawOp({op: 'set_alias', target: 'obj:orders', params: {aliases: '订单,单据'}}), '设置别名 orders 订单,单据');
+    assert.equal(f.ctx.clawOp({op: 'something_new', target: 'a->b'}), 'something_new a → b');
+    f.run("CLAW_AUDIT={total:1,unsigned:1,no_reason:0,risky:[],recent:[{op:'remove_object',target:'obj:<x>',by:'(未署名)',source:'chat',ts:'t'}]};clawAuditDraw()");
+    const html = f.$('#claw_audit').innerHTML;
+    assert.match(html, /删除对象 &lt;x&gt;/); assert.match(html, /1 条没有写修改人/); assert.match(html, />对话</); assert.doesNotMatch(html, /[{]"/);
+  },
+  evaluation_can_show_only_the_questions_with_problems() {
+    const f = fixture(['ui/modules/qa-evaluation.js']), ok = {sql: 'SELECT 1', exec: true, correct: true, scope_match: true};
+    const items = [{id: 'Q1', q: '答对的题', gold: 1, arms: {D: ok}}, {id: 'Q2', q: '答错的题', gold: 1, arms: {D: {...ok, correct: false, value: 1234.5678}}},
+      {id: 'N1', q: '编造的题', refuse: true, arms: {D: ok}}];
+    f.ctx.qeRender({items, arms: {D: {}}, summary: {healthy: true, arms: {D: {}}}});
+    assert.match(f.$('#qe_body').innerHTML, /答对的题/); assert.match(f.$('#qe_kpis').innerHTML, />实际问数</);
+    f.ctx.qeOnly(true);
+    const body = f.$('#qe_body').innerHTML;
+    assert.doesNotMatch(body, /答对的题/); assert.match(body, /答错的题/); assert.match(body, /编造的题/); assert.match(body, /1,234\.57/);
+  },
+  async an_answer_is_added_to_the_question_set_with_its_query() {
+    const f = fixture(['ui/modules/qa-evaluation.js']), sent = [];
+    f.state.replies['/api/eval/set'] = (url, o) => { sent.push(JSON.parse(o.body)); return {ok: true}; };
+    const card = d => ({closest: () => ({_d: d})});
+    await f.ctx.qeFromAnswer(card({results: []}), '没有查询');
+    assert.equal(sent.length, 0); assert.equal(f.state.toasts[0][1], false);
+    await f.ctx.qeFromAnswer(card({results: [{sql: 'SELECT 1'}]}), '订单数');
+    assert.deepEqual(sent, [{q: '订单数', gold_sql: 'SELECT 1'}]); assert.equal(f.state.toasts[1][1], true);
   },
   evaluation_pairs_list_the_questions_that_changed() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
@@ -357,9 +448,10 @@ const cases = {
   },
   evaluation_records_saved_before_the_health_check_still_open() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
-    f.ctx.qeRender(JSON.parse(read('workdir/eval_results.json')));                 // 随仓的历史记录，没有 summary
-    assert.equal((f.$('#qe_body').innerHTML.match(/<tr>/g) || []).length, 9);
     const ok = {sql: 'SELECT 1', exec: true, correct: true};
+    f.ctx.qeRender({ts: '2026-08-13', model: '(引擎缺省)', n: 1, items: [{id: 'Q1', q: '订单总数', gold: 62744.06213099999, arms: {A: ok, B: ok, C: ok}}],
+      arms: {A: {}, B: {}, C: {}}});                                                 // 早期记录没有 summary、ledger 和 repeats
+    assert.match(f.$('#qe_body').innerHTML, />62,744\.06</); assert.match(f.$('#qe_kpis').innerHTML, />1\/1</);
     const items = [1, 2].map(id => ({id, q: '题目', arms: {A: ok, B: ok, C: ok}}));
     f.ctx.qeRender({items, summary: {arms: {}, pairs: {'C-A': {n: 2, diff: 0.5, lo: 0, hi: 1}}}});
     const body = f.$('#qe_body').innerHTML;
@@ -620,9 +712,14 @@ const cases = {
     const row = (s, t) => ({s, t, sn: s, tn: t, verb: '引用', status: 'candidate', pending: true, human_review: '', overlap: 25, semantic: '', evidence: {}});
     f.ctx.rvRender({graph: 'g', counts: {pending: 2}, rows: [row('订单', '客户'), row('工单', '订单&产品')], set_aside: []});
     const html = body.innerHTML;
+    // 改动词和删除在展开的依据下面,行内只留依据和裁决(DR-256)
+    assert.ok(!html.includes('rvDelRel(') && !html.includes('rvVerb('));
+    f.ctx.rvToggle('订单->客户');
+    const opened = body.innerHTML;
+    f.ctx.rvToggle('订单->客户');
     for (const label of ['查看依据', '通过', '否决']) assert.match(html, new RegExp('<button class="ghost"[^>]*>' + label + '</button>'));
-    assert.match(html, /<button class="ghost rv-del" onclick="rvDelRel\([^)]*\)">删除<\/button>/);   // 仍是原生按钮、原处理函数
-    assert.match(html, /<button class="ghost rv-quiet" onclick="rvVerb\(/);
+    assert.match(opened, /<button class="ghost rv-del" onclick="rvDelRel\([^)]*\)">删除关系<\/button>/);   // 仍是原生按钮、原处理函数
+    assert.match(opened, /<button class="ghost rv-quiet" onclick="rvVerb\(/);
     assert.ok(!/style="color:#b91c1c"/.test(html));
     assert.deepEqual(boxes, []);                                 // 普通重绘不抢焦点
     f.ctx.rvPick('工单->订单&产品', true);

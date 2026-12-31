@@ -7,11 +7,12 @@
 **中文** · [English](README.en.md)
 
 [![持续集成](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
+[![最新版本](https://img.shields.io/github/v/release/cosmoplat-opensource/cosmo-datamind?label=release)](docs/releases/README.md)
 [![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
 [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama 收录](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**接自己的数据库**](docs/guides/own-database.md) · [**用 Excel 提问**](docs/guides/excel-csv.md) · [**MCP 服务**](docs/guides/mcp-clients.md) · [**常见问题**](docs/guides/faq.md) · [**Docker 镜像**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**版本记录**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**文档站**](https://cosmoplat-opensource.github.io/cosmo-datamind/) · [**快速入门**](QUICKSTART.md) · [**接自己的数据库**](docs/guides/own-database.md) · [**用 Excel 提问**](docs/guides/excel-csv.md) · [**MCP 服务**](docs/guides/mcp-clients.md) · [**已发布的版本**](docs/releases/README.md) · [**常见问题**](docs/guides/faq.md)
 
 </div>
 
@@ -19,73 +20,65 @@
 
 **先试一下，不需要模型密钥**：[在浏览器里打开示例工作台](https://codespaces.new/cosmoplat-opensource/cosmo-datamind?quickstart=1)（需要 GitHub 账号） · [用 Docker 一条命令启动](#docker) · [在 Claude Code、Cursor 里试用](#在智能体里用mcp)
 
-COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。先把订单、产品、产线等业务对象映射到源表和字段，登记对象之间的关系和每个指标的算法；之后业务人员用中文提问，答案里同时给出查询结果、实际执行的 SQL 和用到的数据表，数字可以复算。
+COSMO DataMind 是面向工业数据的开源本体建模与问数工作台。先把订单、产品、产线等业务对象对应到源表和字段，登记对象之间的关系和每个指标的算法；之后业务人员用中文或英文提问，答案里同时给出查询结果、实际执行的 SQL 和用到的数据表，数字可以复算。
 
 提供网页工作台、Docker 镜像，以及供 Claude Code、Cursor、VS Code 等智能体调用的 MCP 服务。仓库自带 108 张表的合成制造数据库，不配置模型密钥也能试用。
 
-## 亮点
+## 和只让模型写 SQL 相比
+
+| 情况 | 只让模型写 SQL | DataMind |
+|---|---|---|
+| 问“毛利率”，公司有几种算法 | 模型自己挑一种 | **先追问用哪种，按登记的口径算** |
+| 一对多关联后再求和 | 数字可能被重复计算 | **执行前拦下，提示先按键汇总** |
+| 想核对答案 | 只有一个数 | **附执行的 SQL、用到的表和选表理由** |
+| 智能体想把关系标成已验证 | 取决于你给它的权限 | **只能提议，认证和审批只能由人完成** |
+| 没有模型密钥 | 用不了 | **已登记的指标和模板问题照样能答** |
+
+## 功能
 
 **建模**
 
 - 浏览数据目录，按库结构和字段取值推断对象之间的关系，每条关系附验证依据；候选关系、名称和定义由人复核
-- 可接 SQLite、MySQL、Doris、PostgreSQL，以及 [CSV 和 Excel 文件](docs/guides/excel-csv.md)；外部库在只读会话中抽样到本地，不写源库
-- 可引入业务文档和行业标准辅助建模；导出 RDF、JSON-LD，用 SPARQL 查询图谱
+- 可接 SQLite、MySQL、Doris、PostgreSQL，以及 [CSV 和 Excel 文件](docs/guides/excel-csv.md)（Excel 需 1.2.8 或更高版本）。外部库在只读会话中抽样到本地，不写源库
+- 可引入业务文档、历史 SQL 和行业标准辅助建模，也可导入 Apache Ossie 语义模型；导出 RDF、OWL、JSON-LD，用 SPARQL 查询图谱
 
 **问数**
 
 - 指标的聚合、过滤条件和时间字段登记一次，问到时按登记的口径编译 SQL
 - 问题说得不清楚时先追问，比如用哪种毛利率、统计哪些订单，而不是自己挑一种
-- 执行前按本体检查取数范围、连接条件和重复计数风险；一对多关联后再求和会被拦下并提示先汇总
+- 执行前按本体检查取数范围、连接条件和重复计数风险；一对多关联后再求和会被拦下，并提示先汇总
+- 只抽样了一部分的 PostgreSQL 表，可以到源库全表上只读查询（默认关闭，见[教程](docs/guides/postgres.md)）
 
-**核对**
+**核对与治理**
 
-- 每个答案都能展开看执行的 SQL、选了哪些表、为什么选、怎么连接
+- 每个答案都能展开看执行的 SQL、选了哪些表、为什么选、怎么连接，结果可以下载为 CSV
+- 问数质量页按天列出没答成的问题和原因；本体里没有的常见说法，由人确认后登记为别名
 - 字段或口径要改时，先看哪些指标和数据产品依赖它；用同一组问题比较修改前后的结果
-- 人工判断、本体版本和动作审批都有记录
+- 从问数结果里选几行[发起动作](docs/guides/result-actions.md)，高风险动作要人工审批；人工判断、本体版本和审批都有记录
 
-**接入**
+**接入智能体**
 
-- 两个 MCP 服务：智能体可以查概念和指标、执行前检查 SQL、检索带出处的文档、发起本体构建、查看进度
-- 智能体工坊：在本体上勾选开放的工具、挂上文档、设定护栏，导出给 Claude Code、Cursor、VS Code 使用；限制由 MCP 服务执行，见[指南](docs/guides/agent-studio.md)
-- 智能体只能提议和读取，不能批准：关系的认证、指标的认定和动作的审批只来自可重放的数据证据或界面上的人
-- 界面支持中英文切换；制造、能碳和机器人领域有可选的建模技能
+- 两个 MCP 服务：智能体可以查概念和指标、执行前检查 SQL、检索带出处的文档、发起本体构建并查看进度
+- 智能体工坊：选本体、勾选开放的工具、挂上文档、设定护栏，导出给 Claude Code、Cursor、VS Code 使用；限制由 MCP 服务执行，见[指南](docs/guides/agent-studio.md)
+- 智能体只能提议和读取，不能批准：关系的认证、指标的认定和动作的审批，只来自可重放的数据证据或界面上的人
+
+界面可以切换中英文，部分页面目前只有中文。制造、能碳和机器人领域有可选的建模技能。
 
 ![在智能体工坊里选本体、勾选工具和文档、设定护栏，保存后得到 Claude Code 注册命令，并检索知识库看到带出处的片段](docs/img/agent-studio-demo.gif)
 
-## 示例
-
-<div align="center">
-<table width="100%">
-  <tr>
-    <td width="50%" valign="top">
-      <strong>六张表的本体图谱</strong><br />
-      <p>六个对象类型、六条关系。灰色实线是数据验证过的关系，橙色虚线是待复核的候选关系。</p>
-      <img src="docs/img/01-ontology-graph.png" alt="六表示例的本体图谱，灰色实线是已验证的关系，橙色虚线是待复核的候选关系" width="400" />
-    </td>
-    <td width="50%" valign="top">
-      <strong>问“按订单月份统计销售毛利率”</strong><br />
-      <p>不配置模型也能答：命中已登记的指标，给出月度结果，可展开查看 SQL。2026 年 3 月 34.10%，4 月 14.97%。</p>
-      <img src="docs/img/03-qa-result.png" alt="按订单月份统计的销售毛利率折线图，下方是数据概览和查看 SQL" width="400" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>这个答案用了哪些表</strong><br />
-      <p>从问题到本体范围、候选表、结果 SQL 逐步展开：每张表为什么被选中，哪些候选表没用上，表之间怎么连接。</p>
-      <img src="docs/img/04-anchor-chain.png" alt="取数依据：问题、本体范围、候选表和结果 SQL 四步，以及选表依据和表间连接" width="400" />
-    </td>
-    <td width="50%" valign="top">
-      <strong>改字段之前先看影响</strong><br />
-      <p>输入要变更的字段，列出依赖它们的已发布指标和数据产品，不修改表结构。</p>
-      <img src="docs/img/governance-batch-impact.png" alt="批量变更影响分析：两个字段对应的下游指标和数据产品" width="400" />
-    </td>
-  </tr>
-</table>
-</div>
-
-六表示例的建表脚本和数据在 [examples/sample_db.sql](examples/sample_db.sql)，构建和问数的完整步骤见[快速入门](QUICKSTART.md)。
-
 ## 用起来
+
+| 你想 | 用这种方式 |
+|---|---|
+| 先看看是什么样子 | [在浏览器里试用](#在浏览器里试用)，不用安装 |
+| 在本机或服务器上使用 | [Docker](#docker) |
+| 使用主分支的最新功能，或参与开发 | [从源码运行](#从源码运行) |
+| 让 Claude Code、Cursor 等智能体查数 | [在智能体里用（MCP）](#在智能体里用mcp) |
+
+工作台启动后有两个入口，共用同一套后端、本体和数据：
+
+- **简易版** [http://127.0.0.1:8092/simple](http://127.0.0.1:8092/simple)：适合第一次用。选数据或上传表格，一键构建本体，再输入或点选问题。需要 1.2.8 或更高版本，更早的镜像里没有这个页面
+- **专业版** [http://127.0.0.1:8092](http://127.0.0.1:8092)：完整功能。在“本体图谱”里选一个对象查看绑定的数据表，点击连线查看连接键与验证依据，再到“深度问数”提问
 
 ### 在浏览器里试用
 
@@ -103,9 +96,7 @@ docker run --rm --pull always -p 127.0.0.1:8092:8092 ghcr.io/cosmoplat-opensourc
 
 想让构建结果在重建容器后还在，用仓库里的 [docker-compose.yml](docker-compose.yml)：`docker compose up -d`。
 
-第一次用，先打开简易版 [http://127.0.0.1:8092/simple](http://127.0.0.1:8092/simple)（1.2.8 起）：选数据或上传 Excel，一键构建本体，再输入或点选问题，看结果和算法。
-
-完整的工作台在 [http://127.0.0.1:8092](http://127.0.0.1:8092)，也就是专业版：在“本体图谱”里选一个对象查看绑定的数据表，点击连线查看连接键与验证依据，再到“深度问数”提问。从源码构建镜像见[部署指南](INSTALL.md#用-docker-运行)。
+从源码构建镜像见[部署指南](INSTALL.md#用-docker-运行)。
 
 ### 从源码运行
 
@@ -146,7 +137,7 @@ claude mcp add --scope user datamind -- uvx cosmo-datamind-mcp
 claude mcp add --scope user datamind-build -- uvx --from cosmo-datamind-mcp cosmo-datamind-build-mcp
 ```
 
-工作台不在 `http://localhost:8092` 时设置环境变量 `DATAMIND_URL`。两个服务的工具：
+工作台不在 `http://localhost:8092` 时设置环境变量 `DATAMIND_URL`；`DATAMIND_MCP_LANG=en` 把工具说明和提示换成英文。两个服务的工具：
 
 - `datamind`：`check_readiness` 检查服务、数据源、本体和指标是否就绪，`search_concept` 查业务概念，`describe_metric` 和 `query_metric` 查看并计算已登记的指标，`check_sql` 在执行前检查 SQL，`search_docs` 检索上传文档和本体概念，`list_actions`、`invoke_action`、`get_action_status` 提交和跟踪动作，高风险动作进入人工审批
 - `datamind-build`：`list_build_sources`、`list_build_skills` 查看可用的数据源和构建技能，`start_build`、`wait_build`、`get_build` 发起和跟踪本体构建，`get_quality`、`review_queue` 查看质量和待复核项，`list_built_graphs` 列出已建图谱
@@ -157,17 +148,58 @@ Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里
 
 想给某个业务角色配一个只开放部分工具、带专属知识库的智能体，用工作台里的智能体工坊，见[用智能体工坊搭业务智能体](docs/guides/agent-studio.md)。
 
-### 和只让模型写 SQL 相比
+## 示例
 
-| 情况 | 只让模型写 SQL | DataMind |
+<div align="center">
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>六张表的本体图谱</strong><br />
+      <p>六个对象类型、六条关系。灰色实线是数据验证过的关系，橙色虚线是待复核的候选关系。</p>
+      <img src="docs/img/01-ontology-graph.png" alt="六表示例的本体图谱，灰色实线是已验证的关系，橙色虚线是待复核的候选关系" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>问“按订单月份统计销售毛利率”</strong><br />
+      <p>不配置模型也能答：命中已登记的指标，给出月度结果，可展开查看 SQL。2026 年 3 月 34.10%，4 月 14.97%。</p>
+      <img src="docs/img/03-qa-result.png" alt="按订单月份统计的销售毛利率折线图，下方是数据概览和查看 SQL" width="400" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>这个答案用了哪些表</strong><br />
+      <p>从问题到本体范围、候选表、结果 SQL 逐步展开：每张表为什么被选中，哪些候选表没用上，表之间怎么连接。</p>
+      <img src="docs/img/04-anchor-chain.png" alt="取数依据：问题、本体范围、候选表和结果 SQL 四步，以及选表依据和表间连接" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>改字段之前先看影响</strong><br />
+      <p>输入要变更的字段，列出依赖它们的已发布指标和数据产品，不修改表结构。</p>
+      <img src="docs/img/governance-batch-impact.png" alt="批量变更影响分析：两个字段对应的下游指标和数据产品" width="400" />
+    </td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary>简易版：上传表格，构建本体，点选或输入问题</summary>
+
+<img src="docs/img/simple-mode.png" alt="简易版页面：选好数据和本体后提问，结果下方写明计算方法、数据日期和用到的表" width="640" />
+
+</details>
+
+六表示例的建表脚本和数据在 [examples/sample_db.sql](examples/sample_db.sql)，构建和问数的完整步骤见[快速入门](QUICKSTART.md)。
+
+## 已发布的版本
+
+工作台和 MCP 服务一起发布，用同一个版本号。
+
+| 内容 | 最新版本 | 获取方式 |
 |---|---|---|
-| 问“毛利率”，公司有几种算法 | 模型自己挑一种 | **先追问用哪种，按登记的口径算** |
-| 一对多关联后再求和 | 数字可能被重复计算 | **执行前拦下，提示先按键汇总** |
-| 想核对答案 | 只有一个数 | **附执行的 SQL、用到的表和选表理由** |
-| 智能体想把关系标成已验证 | 取决于你给它的权限 | **只能提议，认证和审批只能由人完成** |
-| 没有模型密钥 | 用不了 | **已登记的指标和模板问题照样能答** |
+| 工作台 | [![GitHub 发布版本](https://img.shields.io/github/v/release/cosmoplat-opensource/cosmo-datamind?label=)](https://github.com/cosmoplat-opensource/cosmo-datamind/releases) | Docker 镜像 [`ghcr.io/cosmoplat-opensource/cosmo-datamind`](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) |
+| MCP 服务 | [![PyPI 版本](https://img.shields.io/pypi/v/cosmo-datamind-mcp?label=)](https://pypi.org/project/cosmo-datamind-mcp/) | PyPI 包 [`cosmo-datamind-mcp`](https://pypi.org/project/cosmo-datamind-mcp/)，在 MCP 官方注册表中登记为 `io.github.cosmoplat-opensource/cosmo-datamind` |
 
-## 两种运行方式
+每一版的主要变化、升级命令、已知问题，以及 MCP 各项能力从哪一版开始提供，见 **[已发布的版本](docs/releases/README.md)**。
+
+## 要不要配置模型
 
 不配置模型时，可以构建本体、浏览图谱、执行只读 SQL，命中内置模板或已登记指标的问题照样能答。需要按其他问题生成 SQL 时，在“引擎设置”里配置 OpenAI 兼容端点，模型生成的 SQL 同样要经过上面的检查。也可通过 `DATAMIND_ENGINE_DIR` 接入兼容的上游本体引擎。[上游引擎配置](INSTALL.md#上游本体引擎可选) · [功能与接入文档](docs/guide/README.md)
 
@@ -180,7 +212,15 @@ Claude Desktop、Codex 等其他客户端的配置见[在各个 MCP 客户端里
 | 源码 | 上面的步骤；`./start.sh` 后台运行 |
 | 对其他用户开放 | 工作台没有内置登录，需放在配置了身份认证和 TLS 的反向代理后面，见[部署指南](INSTALL.md)和[安全说明](SECURITY.md) |
 
-更多文档：[文档目录](docs/guide/README.md) · [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md)
+## 文档
+
+| 主题 | 文档 |
+|---|---|
+| 入门 | [快速入门](QUICKSTART.md) · [配置模型并提问](docs/TUTORIAL-llm-build-qa.md) · [常见问题](docs/guides/faq.md) |
+| 接数据 | [自己的数据库](docs/guides/own-database.md) · [PostgreSQL](docs/guides/postgres.md) · [Excel 和 CSV](docs/guides/excel-csv.md) |
+| 智能体 | [各 MCP 客户端接入](docs/guides/mcp-clients.md) · [Claude Code 演练](docs/guides/mcp-claude-code.md) · [智能体工坊](docs/guides/agent-studio.md) |
+| 口径与治理 | [本体术语和指标口径](docs/guides/ontology-contracts.md) · [字段标准、质量检查与指标溯源](docs/guides/field-governance.md) · [治理台账与变更影响分析](docs/guides/governance-review.md) |
+| 部署与开发 | [安装部署](INSTALL.md) · [系统架构](ARCHITECTURE.md) · [文档目录](docs/guide/README.md) |
 
 ## 软件入选与相关项目获奖
 

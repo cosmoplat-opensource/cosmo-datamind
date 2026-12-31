@@ -7,7 +7,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # 规范值(集中定义)。改动路由/断言数时,必须同步改这里 + ARCHITECTURE.md/specs/map.md。
-EXPECT_ROUTES = 228
+EXPECT_ROUTES = 231
 EXPECT_ASSERTIONS = 547
 
 
@@ -118,3 +118,20 @@ def test_design_index_matches_documents_and_source_counts():
             assert f"]({group}/{page.name})" in index, f"索引缺少 {page.name}"
     assert f"{EXPECT_ROUTES} 个路由声明" in index
     assert f"{EXPECT_ASSERTIONS} 个集成检查点" in index
+
+
+def test_release_pages_list_the_current_version_first():
+    """发版时要在两份版本页里补上新版本;版本页与包的版本号不一致就失败。"""
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)
+    assert version
+    for name in ("docs/releases/README.md", "docs/releases/README.en.md"):
+        doc = (ROOT / name).read_text(encoding="utf-8")
+        rows = re.findall(r"^\| \[([\d.]+)\]\(\S+/releases/tag/v([\d.]+)\) \|", doc, re.M)
+        assert rows and rows[0][0] == version[1], f"{name} 没有列出当前版本 {version[1]}"
+        assert all(shown == linked for shown, linked in rows)
+        assert f"**{version[1]}**" in doc and f"cosmo-datamind-mcp=={version[1]}" in doc
+
+
+def test_readmes_link_to_the_release_pages():
+    for name, target in (("README.md", "docs/releases/README.md"), ("README.en.md", "docs/releases/README.en.md")):
+        assert f"]({target})" in (ROOT / name).read_text(encoding="utf-8")

@@ -45,10 +45,12 @@ def test_governance_journey():
         expect(page.locator("#gl_list")).to_contain_text("销单金额")
         page.locator(".nav[data-p=qaeval]").click()
         page.select_option("#qe_repeats", "1")
+        page.click("#qe_t_set")
         page.click("#qe_check")
         expect(page.locator("#qe_coverage")).to_contain_text("当前参考表列覆盖情况")
+        page.click("#qe_t_results")
         expect(page.locator("#qe_body")).to_contain_text("范围待核对")
-        assert page.locator("#qe_body td").count() == 5
+        assert page.locator("#qe_body tr:not(.qe-detail) td").count() == 5
         expect(page.locator("#qe_kpis .n").last).to_have_text("0/1")
         expect(page.locator("#qe_body")).not_to_contain_text("✓")
         if os.environ.get("DATAMIND_PROOF_DIR"):

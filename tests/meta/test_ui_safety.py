@@ -31,16 +31,17 @@ def test_server_strings_are_escaped_before_reaching_innerhtml():
     review = MODULES["review.js"]
     assert "(rd.sources||[]).map(esc).join('、')" in review
     assert "esc(rvStatusName(rd.status))" in review
-    assert "esc(RV_STATUS[r.status] || r.status" in review
+    assert "esc(rvStatusName(r.status)" in review
     assert "jsAttr(target)" in INDEX and "esc(rd.role)" in review
     for value in ("action.name||rd.source", "action.action_id||rd.source", "target?.name||rd.target"):
         assert "esc(" + value + ")" in review
-    assert ".map(([v,n])=>esc(v)+'×'+n)" in INDEX and ".map(([k,n])=>esc(KNM(k))+':'+n)" in INDEX
+    skills = MODULES["build-skills.js"]
+    assert ".map(([v,n])=>esc(v)+'×'+n)" in skills and ".map(([k,n])=>esc(KNM(k))+':'+n)" in skills
 
 
 def test_failed_requests_are_not_rendered_as_empty_success():
     assert re.search(r"async function qualityLoad\(loadCards=true\)\{const d=await J\('/api/quality'\);\s*if\(d\.error\)", MODULES["governance.js"])
-    assert re.search(r"async function glossaryLoad\(\)\{const d=await J\('/api/glossary'\);\s*if\(d\.error\)", INDEX)
+    assert re.search(r"async function glossaryLoad\(\)\{const d=await J\('/api/glossary'\);\s*if\(d\.error\)", MODULES["glossary.js"])
     upload = INDEX[INDEX.index("async function dqUpload"):][:1200]
     assert "if(d.error)" in upload and "catch(e)" not in upload
     assert "const JL=" in INDEX                      # 列表接口失败时给出提示并按空列表处理
@@ -53,8 +54,9 @@ def test_unknown_confidence_does_not_break_the_diagnosis_card():
 
 
 def test_style_variables_and_grids_match_their_use():
-    root = re.search(r":root\{[^}]*\}", INDEX).group(0)
-    for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX)):
+    base = (ROOT / "ui" / "styles" / "base.css").read_text(encoding="utf-8")
+    root = re.search(r":root\{[^}]*\}", base).group(0)
+    for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX + base)):
         assert var + ":" in root, var
     kpis = INDEX[INDEX.index("tx('action.enabled_types')") - 200:INDEX.index("acStatusText('failed'))}</div>")]
     assert kpis.count('class="kpi"') == 5 and "repeat(5,1fr)" in kpis
@@ -107,27 +109,29 @@ def test_no_text_is_smaller_than_12_pixels():
 def test_file_upload_inputs_and_controls_have_names_and_edges_have_a_legend():
     """DR-133:附件上传用键盘能打开;没有 label 的输入框补上可读名称;关系状态的线型有图例。"""
     assert 'id="dq_file"' in INDEX and 'id="dq_file" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none"' not in INDEX
-    assert 'class="vh"' in INDEX and ".vh{" in INDEX and "label:focus-within" in INDEX
+    assert 'class="vh"' in INDEX and ".vh{" in UI_FILES["base.css"] and "label:focus-within" in UI_FILES["base.css"]
     scan = INDEX[INDEX.index("function a11yScan"):][:1400]
     assert "input,select,textarea" in scan and "placeholder" in scan and "aria-label" in scan
     legend = INDEX[INDEX.index("$('#g_legend').innerHTML"):][:900]
     assert "EST[" in legend and "<svg" in legend
-    assert INDEX.count('<span class="dot ${dot}" aria-hidden="true"></span>') == 2
+    assert (INDEX + MODULES["build-page.js"]).count('<span class="dot ${dot}" aria-hidden="true"></span>') == 2
 
 
 def test_attachment_chips_replay_polling_and_feedback_wording():
     """附件的行数只在是数字时加「行」;批量回放的轮询失败时显示错误而不是 undefined;反馈去向用评审页上的名称。"""
     chips = INDEX[INDEX.index("function dqRenderAtts"):][:400]
     assert "typeof a.rows==='number'" in chips and "按期间展开的长表,'" not in INDEX
-    poll = INDEX[INDEX.index("async function rvFbRegression"):][:900]
+    page = MODULES["review-page.js"]
+    poll = page[page.index("async function rvFbRegression"):][:900]
     assert "j.error||!j.result" in poll
-    assert "本体迭代候选队列" not in INDEX and "问数反馈待处理列表" in INDEX
+    assert "本体迭代候选队列" not in INDEX and "tx('review.fb.title')" in page
 
 
 def test_paired_replay_controls_are_present():
     """DR-140:单条「修改前后对比」只在记录了版本且保存了答案时出现;批量配对回放显示差值、区间与未配对原因。"""
-    assert "rvFbReplay(${jsAttr(x.id)},this,true)" in INDEX and "x.versions&&x.versions.length" in INDEX
-    assert "rvFbRegression(this,true)" in INDEX and "p.verdict" in INDEX and "未配对" in INDEX
+    page = MODULES["review-page.js"]
+    assert "rvFbReplay(${jsAttr(x.id)},this,true)" in page and "x.versions&&x.versions.length" in page
+    assert "rvFbRegression(this,true)" in page and "p.verdict" in page and "tx('review.fb.unpaired')" in page
 
 
 # ── PR #1 审查修复:机器人与本体生命周期界面 ─────────────────────────────────────────────────────
@@ -161,7 +165,7 @@ def test_request_id_helper_falls_back_without_random_uuid():
 def test_ontology_library_reports_failures_and_deletes_through_one_confirmation():
     lib = INDEX[INDEX.index("async function library()"):][:900]
     assert "d.error" in lib and "${esc(o.objects" in lib and "${esc(o.links" in lib
-    assert "if(confirm('删除 '" not in lib                     # 生命周期对话框已有确认,不再先弹原生确认框
+    assert "if(confirm(" not in lib                     # 生命周期对话框已有确认,不再先弹原生确认框
     dele = INDEX[INDEX.index("async function libDel("):][:700]
     assert "try{" in dele and "catch(" in dele and "confirm(" in dele   # 迁移前的旧路径仍要确认一次
 

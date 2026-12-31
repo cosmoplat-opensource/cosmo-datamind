@@ -53,7 +53,7 @@ function appSourceChange(id) {
   if (!id || id === appSourceId()) return;
   if (typeof BC_BUSY !== 'undefined' && BC_BUSY) {
     document.getElementById('app_source').value = appSourceId();
-    toast('构建进行中，请待本轮结束后切换数据库', false);
+    toast(tx('side.source_busy'), false);
     return;
   }
   appSaveDraft();
@@ -113,10 +113,10 @@ async function appSourceInit() {
     // Bootstrap is independent of a stale saved source, so removed connections remain recoverable.
     const response = await fetch('/api/build/sources');
     const data = await response.json();
-    if (!response.ok || !Array.isArray(data.sources)) throw new Error(data.error || '数据源清单不可用');
+    if (!response.ok || !Array.isArray(data.sources)) throw new Error(data.error || tx('side.source_list_failed'));
     const ready = data.sources.filter(s => s.kind === 'sqlite' && s.ready);
     window.APP_DATA.sources=ready;
-    if (!ready.length) throw new Error('没有可用数据库，请在数据连接中检查或登记 SQLite 文件');
+    if (!ready.length) throw new Error(tx('side.source_none'));
     let wanted = new URL(location.href).searchParams.get('source');
     if (!wanted) { try { wanted = localStorage.getItem('datamind_source'); } catch (_) {} }
     const source = ready.find(s => s.id === (wanted || 'demo')) || ready[0];
@@ -129,7 +129,7 @@ async function appSourceInit() {
     appSourceStatus();
     select.value = source.id; select.disabled = false; select.title = sourceName(source);
     if (wanted && wanted !== source.id) {
-      toast('原数据源已不可用，当前已切换至「' + source.name + '」', false);
+      toast(tx('side.source_switched', {name: sourceName(source)}), false);
     }
     try { localStorage.setItem('datamind_source', source.id); } catch (_) {}
     if (typeof BC !== 'undefined') { BC.src = source.id; BC.srcName = source.name; }
@@ -164,6 +164,9 @@ async function appSourceInit() {
 
 // 首页两张趋势图来自本体登记的指标(服务端按来源表与单位分组、按月计算);
 // 图谱没有可计算的指标时,改为展示各表记录数与字段数。
+// 纵轴用「万、亿」或 K、M 缩写,完整数值在提示框里
+const appCompact = v => new Intl.NumberFormat(I18N.lang === 'en' ? 'en' : 'zh-CN', {notation: 'compact', maximumFractionDigits: 1}).format(v);
+const appValueAxis = () => ({type: 'value', ...AX, axisLabel: {...(AX.axisLabel || {}), formatter: appCompact}});
 function appOverviewCharts(data) {
   const charts = data.charts || [], rows = data.table_distribution || [];
   const colors = ['#4A5FF3', '#4ade80', '#f59e0b'];
@@ -173,7 +176,7 @@ function appOverviewCharts(data) {
     if (chart && (chart.rows || []).length) {
       document.getElementById(title).textContent = chart.title;
       mk($(selector), {grid:{top:30,left:12,right:20,bottom:30,containLabel:true},legend:{textStyle:{color:'#64748b'}},tooltip:{trigger:'axis'},
-        xAxis:{type:'category',data:chart.rows.map(r=>r.m),...AX},yAxis:{type:'value',...AX},
+        xAxis:{type:'category',data:chart.rows.map(r=>r.m),...AX},yAxis:appValueAxis(),
         series:chart.series.map((name, j) => ({name, type:j ? 'line' : (i ? 'line' : 'bar'), areaStyle:i && !j ? {opacity:.15} : undefined,
           data:chart.rows.map(r=>r[name] ?? null), itemStyle:{color:colors[(i + j) % colors.length]}}))});
       return;
@@ -182,13 +185,13 @@ function appOverviewCharts(data) {
     document.getElementById(title).textContent = tx(i ? 'home.chart.cols' : 'home.chart.rows');
     mk($(selector), {grid:{top:20,left:12,right:20,bottom:12,containLabel:true},tooltip:{trigger:'axis'},
       xAxis:{type:'category',data:rows.map(r=>r.cn||r.name),axisLabel:{rotate:35,fontSize:11}},
-      yAxis:{type:'value',...AX},series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
+      yAxis:appValueAxis(),series:[{type:'bar',data:rows.map(r=>r[field]),itemStyle:{color:colors[i]}}]});
   });
 }
 
 function appMetricChart(el, data) {
   const rows = data.data.rows || [], cols = data.data.columns || [];
-  if (!rows.length) { el.textContent = '当前查询没有返回数据'; return; }
+  if (!rows.length) { el.textContent = tx('side.no_rows'); return; }
   const time = cols.find(c=>c!==data.metric);
   if (!time) {
     const chart=echarts.getInstanceByDom(el); if(chart)chart.dispose();
@@ -202,7 +205,7 @@ function appMetricChart(el, data) {
 /* 数据源下拉项的显示名:与列表里其他数据源重名时附上文件名(仍相同则附连接编号),
    否则两个同名数据库在下拉框里无法区分,选中的未必是想要的那个(DR-161)。 */
 // 主库是使用者自己的文件时,服务端另给 file,名称按界面语言拼(DR-237)
-function sourceName(s) { return s.file ? tx('side.source_main', {file: s.file}) : String(s.name || s.id || ''); }
+function sourceName(s) { return s.file ? tx('side.source_main', {file: s.file}) : s.builtin && s.id === 'uploads' ? tx('side.source_uploads') : String(s.name || s.id || ''); }
 function sourceLabel(s, all) {
   const name = sourceName(s);
   const peers = (all || []).filter(x => x !== s && sourceName(x) === name);

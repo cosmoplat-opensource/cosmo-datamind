@@ -7,11 +7,12 @@
 [中文](README.md) · **English**
 
 [![CI](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cosmoplat-opensource/cosmo-datamind/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Latest release](https://img.shields.io/github/v/release/cosmoplat-opensource/cosmo-datamind?label=release)](docs/releases/README.en.md)
 [![PyPI](https://img.shields.io/pypi/v/cosmo-datamind-mcp)](https://pypi.org/project/cosmo-datamind-mcp/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Glama MCP server](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind/badges/score.svg)](https://glama.ai/mcp/servers/cosmoplat-opensource/cosmo-datamind)
 
-[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Quick Start**](QUICKSTART.en.md) · [**Your Own Database**](docs/guides/own-database.en.md) · [**Excel Files**](docs/guides/excel-csv.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**FAQ**](docs/guides/faq.en.md) · [**Docker Image**](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) · [**Releases**](https://github.com/cosmoplat-opensource/cosmo-datamind/releases)
+[**Docs**](https://cosmoplat-opensource.github.io/cosmo-datamind/en/) · [**Quick Start**](QUICKSTART.en.md) · [**Your Own Database**](docs/guides/own-database.en.md) · [**Excel Files**](docs/guides/excel-csv.en.md) · [**MCP Server**](docs/guides/mcp-clients.en.md) · [**Published Versions**](docs/releases/README.en.md) · [**FAQ**](docs/guides/faq.en.md)
 
 </div>
 
@@ -23,73 +24,63 @@ COSMO DataMind is an open-source workbench for modelling industrial data as an o
 
 It comes as a web app, a Docker image, and an MCP server for agents such as Claude Code, Cursor and VS Code. The repository ships a synthetic manufacturing database with 108 tables, so you can try it without a model key.
 
-## Highlights
+## Compared with asking a model for SQL
+
+| Situation | Model writes SQL on its own | DataMind |
+|---|---|---|
+| "Gross margin", and the company has several definitions | The model picks one | **Asks which one, then uses the registered definition** |
+| Summing after a one-to-many join | Numbers can be counted twice | **Stopped before it runs, with a hint to aggregate first** |
+| You want to check the answer | You get a number | **SQL, tables used and why they were chosen** |
+| An agent wants to mark a relationship as verified | Depends on the permissions you gave it | **It can only propose; a person verifies and approves** |
+| No model key | Does not work | **Registered metrics and template questions still answer** |
+
+## Features
 
 **Model**
 
 - Browse the data catalog and infer relationships between objects from the schema and the values in it; each relationship carries the evidence that verified it, and people review candidates, names and definitions
-- Connect SQLite, MySQL, Doris or PostgreSQL, or upload [CSV and Excel files](docs/guides/excel-csv.en.md). External databases are sampled to a local copy in a read-only session; the source is never written to
-- Business documents and industry standards can inform the model; export RDF and JSON-LD, and query the graph with SPARQL
+- Connect SQLite, MySQL, Doris or PostgreSQL, or upload [CSV and Excel files](docs/guides/excel-csv.en.md) (Excel needs 1.2.8 or later). External databases are sampled to a local copy in a read-only session; the source is never written to
+- Business documents, past SQL and industry standards can inform the model, and Apache Ossie semantic models can be imported; export RDF, OWL and JSON-LD, and query the graph with SPARQL
 
 **Ask**
 
 - Register a metric's aggregation, filters and time column once; questions about it compile to SQL with that definition
 - When a question is ambiguous, it asks first (which margin, which orders) instead of picking one silently
 - Before SQL runs, it is checked against the ontology for scope, join conditions and double counting; summing after a one-to-many join is stopped with a hint to aggregate first
+- PostgreSQL tables that were only partly sampled can be queried in full on the source, read-only (off by default; see the [walkthrough](docs/guides/postgres.en.md))
 
-**Check**
+**Check and govern**
 
-- Every answer expands to the SQL that ran, the tables it chose, why it chose them and how they were joined
+- Every answer expands to the SQL that ran, the tables it chose, why it chose them and how they were joined; results download as CSV
+- The Answer quality page lists unanswered questions by day with the reasons. Words people use that the ontology lacks can be registered as aliases once a person confirms them
 - Before changing a column or a definition, see which metrics and data products depend on it; compare results for the same questions before and after
-- Human decisions, ontology versions and action approvals are recorded
+- Select rows of an answer to [start an action](docs/guides/result-actions.en.md); high-risk actions need a person's approval. Human decisions, ontology versions and approvals are recorded
 
-**Connect**
+**Connect agents**
 
 - Two MCP servers: agents can look up concepts and metrics, check SQL before it runs, search documents with citations, start ontology builds and follow their progress
-- Agent studio: pick the tools to expose, attach documents and set guardrails on an ontology, then export the agent to Claude Code, Cursor or VS Code; the MCP server enforces the limits (see the [guide](docs/guides/agent-studio.en.md))
+- Agent studio: choose an ontology, pick the tools to expose, attach documents and set guardrails, then export the agent to Claude Code, Cursor or VS Code; the MCP server enforces the limits (see the [guide](docs/guides/agent-studio.en.md))
 - Agents can propose and read, but not approve: verified relationships, certified metrics and approved actions come only from replayable data evidence or a person in the UI
-- The UI switches between Chinese and English; optional modelling skills cover manufacturing, energy and carbon, and robotics
+
+Optional modelling skills cover manufacturing, energy and carbon, and robotics.
 
 The menu, overview, data catalog, ontology graph, question page with its run log, metric center, answer quality, agent studio and action center are in English, and so are the quick start and most user guides. Building, reviewing, connections and settings pages are still in Chinese. Help with English is welcome.
 
 ![In the agent studio: choose an ontology, tools and documents, set guardrails, save to get the Claude Code command, then search the knowledge base and see cited passages](docs/img/agent-studio-demo.gif)
 
-## Examples
-
-These screenshots use the English UI and the English sample database. The agent studio recording above uses the Chinese sample.
-
-<div align="center">
-<table width="100%">
-  <tr>
-    <td width="50%" valign="top">
-      <strong>Overview</strong><br />
-      <p>What is in the sample: 108 tables, 114 metrics and an ontology of 108 objects and 60 relationships, with two registered metrics charted by month.</p>
-      <img src="docs/img/en-overview.png" alt="Overview page with counts of tables, rows, metrics, objects and relationships, and monthly charts of sales, gross profit and production volume" width="400" />
-    </td>
-    <td width="50%" valign="top">
-      <strong>"Gross profit by month in 2025"</strong><br />
-      <p>Answered without a model: the question matches a registered metric. The SQL, the row count and the metric definition come with the chart.</p>
-      <img src="docs/img/en-qa-result.png" alt="Bar chart of monthly gross profit in 2025 with the metric source and a data summary" width="400" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>Which tables the answer used</strong><br />
-      <p>From the question to the ontology scope, the candidate tables and the final SQL: which tables were read, why each was considered, and how they were joined.</p>
-      <img src="docs/img/en-qa-tables.png" alt="Data sources of an answer in four steps: question, ontology scope, candidates and result SQL" width="400" />
-    </td>
-    <td width="50%" valign="top">
-      <strong>Actions with approval</strong><br />
-      <p>Typed actions on business objects. Low-risk ones are recorded at once; high-risk ones wait for a person to approve them.</p>
-      <img src="docs/img/en-action-center.png" alt="Action center with seven action types, their risk level and target object" width="400" />
-    </td>
-  </tr>
-</table>
-</div>
-
-The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the build and question steps are in the [quick start](QUICKSTART.en.md).
-
 ## Use it
+
+| You want to | Use |
+|---|---|
+| See what it looks like | [Your browser](#try-it-in-your-browser), nothing to install |
+| Run it on your machine or a server | [Docker](#docker) |
+| Use the newest code on the main branch, or contribute | [From source](#from-source) |
+| Let Claude Code, Cursor or another agent query data | [MCP](#in-your-ai-agent-mcp) |
+
+Once the workbench is running it has two entrances, which share the same backend, ontologies and data:
+
+- **Simple version**, http://127.0.0.1:8092/simple?lang=en: best for a first visit. Choose the sample data or upload a spreadsheet, build the ontology with one click, then ask by typing or choosing from lists. It needs 1.2.8 or later; earlier images do not have this page
+- **Full workbench**, http://127.0.0.1:8092/?lang=en: everything. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page
 
 ### Try it in your browser
 
@@ -109,9 +100,7 @@ To keep what you build when the container is recreated, use the repository's [do
 
 `DATAMIND_SAMPLE_LANG=en` loads the English version of the sample database, with the same rows and figures (from 1.2.1; earlier versions ignore it and show the Chinese sample). It does not affect your own database.
 
-New here? Start with the simple version at http://127.0.0.1:8092/simple?lang=en (from 1.2.8): choose the sample data or upload an Excel file, build the ontology with one click, ask by typing or choosing from lists, and see the result and how it was calculated.
-
-The full workbench is at http://127.0.0.1:8092/?lang=en. On the Ontology graph page, select an object to see its tables, or click an edge to see the join keys and evidence; then ask a question on the question page. To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
+To build the image from source, run `docker build -t cosmo-datamind .` in a clean clone.
 
 ### From source
 
@@ -164,15 +153,58 @@ Instructions written for agents are in [skills/](skills/README.md) (in Chinese):
 
 To give a business role its own agent with a subset of tools and its own knowledge base, use the agent studio in the workbench; see [Build business agents in the agent studio](docs/guides/agent-studio.en.md).
 
-### Compared with asking a model for SQL
+## Examples
 
-| Situation | Model writes SQL on its own | DataMind |
+These screenshots use the English UI and the English sample database. The agent studio recording above uses the Chinese sample.
+
+<div align="center">
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Home</strong><br />
+      <p>What is in the sample: 108 tables, 114 metrics and an ontology of 108 objects and 60 relationships, with two registered metrics charted by month.</p>
+      <img src="docs/img/en-overview.png" alt="Home page with a question box, counts of tables, rows, metrics, objects and relations, monthly charts, open tasks and recent questions" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>"Gross profit by month in 2025"</strong><br />
+      <p>Answered without a model: the question matches a registered metric. The SQL, the row count and the metric definition come with the chart.</p>
+      <img src="docs/img/en-qa-result.png" alt="Bar chart of monthly gross profit in 2025 with the metric source and a data summary" width="400" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Which tables the answer used</strong><br />
+      <p>From the question to the ontology scope, the candidate tables and the final SQL: which tables were read, why each was considered, and how they were joined.</p>
+      <img src="docs/img/en-qa-tables.png" alt="Data sources of an answer in four steps: question, ontology scope, candidates and result SQL" width="400" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Actions with approval</strong><br />
+      <p>Typed actions on business objects. Low-risk ones are recorded at once; high-risk ones wait for a person to approve them.</p>
+      <img src="docs/img/en-action-center.png" alt="Action center with seven action types, their risk level and target object" width="400" />
+    </td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary>The simple version: upload a spreadsheet, build the ontology, then type or choose a question</summary>
+
+<img src="docs/img/en-simple-mode.png" alt="The simple version: after choosing data and an ontology, the answer shows how it was calculated, the dates covered and the tables used" width="640" />
+
+</details>
+
+The six-table sample is in [examples/sample_db.sql](examples/sample_db.sql); the build and question steps are in the [quick start](QUICKSTART.en.md).
+
+## Published versions
+
+The workbench and the MCP servers are released together under the same version number.
+
+| What | Latest | Where |
 |---|---|---|
-| "Gross margin", and the company has several definitions | The model picks one | **Asks which one, then uses the registered definition** |
-| Summing after a one-to-many join | Numbers can be counted twice | **Stopped before it runs, with a hint to aggregate first** |
-| You want to check the answer | You get a number | **SQL, tables used and why they were chosen** |
-| An agent wants to mark a relationship as verified | Depends on the permissions you gave it | **It can only propose; a person verifies and approves** |
-| No model key | Does not work | **Registered metrics and template questions still answer** |
+| Workbench | [![GitHub release](https://img.shields.io/github/v/release/cosmoplat-opensource/cosmo-datamind?label=)](https://github.com/cosmoplat-opensource/cosmo-datamind/releases) | Docker image [`ghcr.io/cosmoplat-opensource/cosmo-datamind`](https://github.com/cosmoplat-opensource/cosmo-datamind/pkgs/container/cosmo-datamind) |
+| MCP servers | [![PyPI version](https://img.shields.io/pypi/v/cosmo-datamind-mcp?label=)](https://pypi.org/project/cosmo-datamind-mcp/) | PyPI package [`cosmo-datamind-mcp`](https://pypi.org/project/cosmo-datamind-mcp/), listed in the official MCP Registry as `io.github.cosmoplat-opensource/cosmo-datamind` |
+
+For the changes in each version, upgrade commands, known issues, and which version introduced each MCP capability, see **[Published versions](docs/releases/README.en.md)**.
 
 ## With or without a model
 
@@ -186,6 +218,16 @@ Without a model, you can build ontologies, browse graphs, run read-only SQL, and
 | Docker Compose | `docker compose up -d`; the work directory lives in a volume, and `docker compose pull && docker compose up -d` upgrades |
 | Source | The steps above; `./start.sh` runs it in the background |
 | Open to other users | There is no built-in login. Put it behind a reverse proxy with authentication and TLS; see [INSTALL.md](INSTALL.md) and [SECURITY.md](SECURITY.md) |
+
+## Documentation
+
+| Topic | Guides |
+|---|---|
+| Start | [Quick start](QUICKSTART.en.md) · [FAQ](docs/guides/faq.en.md) |
+| Your data | [Your own database](docs/guides/own-database.en.md) · [PostgreSQL](docs/guides/postgres.en.md) · [Excel and CSV](docs/guides/excel-csv.en.md) |
+| Agents | [MCP clients](docs/guides/mcp-clients.en.md) · [Claude Code walkthrough](docs/guides/mcp-claude-code.en.md) · [Agent studio](docs/guides/agent-studio.en.md) |
+| Definitions and governance | [Ontology terms and metrics](docs/guides/ontology-contracts.en.md) · [Field standards and quality checks](docs/guides/field-governance.en.md) · [Governance and change impact](docs/guides/governance-review.en.md) |
+| Deploy and develop | [Installation](INSTALL.md) (in Chinese) · [Architecture](ARCHITECTURE.md) (in Chinese) · [Contributing](CONTRIBUTING.md) |
 
 ## Recognition
 

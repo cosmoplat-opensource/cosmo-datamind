@@ -10,7 +10,7 @@
 
 ## 数据治理与取数口径
 
-[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 228，历史版本的计数见下文。
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 231，历史版本的计数见下文。
 
 [DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
 
@@ -343,7 +343,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 228 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 231 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 
@@ -487,3 +487,35 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 简易版
 
 [DR-249 简易版与专业版](decisions/DR-249-simple-mode.md)（proposed；implemented） ／ [SIMPLE-01 验收映射](acceptance.json)。
+
+## 智能体的本体上下文
+
+[DR-250 智能体拿到问题涉及的本体内容](decisions/DR-250-agent-context.md)（proposed；implemented） ／ [AGENT-CTX-01 验收映射](acceptance.json)。
+
+## 等待构建与上传库范围（DR-251）
+
+[DR-251 等待构建不空转，别人上传表格不让提问作废](decisions/DR-251-wait-and-upload-scope.md)（proposed；implemented） ／ [WAIT-SCOPE-01 验收映射](acceptance.json)。
+
+## 智能体取数
+
+[DR-252 本体对话和根因诊断查询实际数据](decisions/DR-252-agent-live-data.md)（proposed；implemented） ／ [AGENT-DATA-01 验收映射](acceptance.json)。
+
+## 首页与导航
+
+[DR-253 首页、导航和统一的页面样式](decisions/DR-253-home-and-navigation.md)（proposed；implemented） ／ [HOME-01 验收映射](acceptance.json)。
+
+## 评测实际问数
+
+[DR-254 评测实际问数，可以用自己的题](decisions/DR-254-evaluate-real-answers.md)（proposed；implemented） ／ [EVAL-REAL-01 验收映射](acceptance.json)。
+
+## 页面内容取自当前数据
+
+[DR-255 页面内容取自当前数据，不预设表名](decisions/DR-255-pages-follow-current-data.md)（proposed；implemented） ／ [PAGE-DATA-01 验收映射](acceptance.json)。
+
+## 评审、可视化与设置页面
+
+[DR-256 评审、可视化、数据质量等页面更新并提供英文](decisions/DR-256-review-charts-settings-pages.md)（proposed；implemented） ／ [PAGE-LANG-01 验收映射](acceptance.json)。
+
+## 本体构建页面
+
+[DR-257 本体构建页面整理并提供英文](decisions/DR-257-build-page.md)（proposed；implemented） ／ [BUILD-PAGE-01 验收映射](acceptance.json)。

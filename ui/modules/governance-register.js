@@ -1,35 +1,34 @@
 /* Filter, export, compare and trace the reviewed records for the selected source. */
-const gvrLabels={missing:'缺失',type:'类型不符',below:'低于下限',above:'高于上限',date:'无效日期',enum:'超出允许值',duplicate:'重复'};
 const gvrKeys=['q','domain','asset_type','owner','state','outcome'];
 let gvrGeneration=0,gvrSnapshot='';
 function gvrReasons(check){
- const parts=Object.entries(check?.reasons||{}).map(([key,count])=>gvrLabels[key]+' '+count);
+ const parts=Object.entries(check?.reasons||{}).map(([key,count])=>tx('gov.why.'+key)+' '+count);
  return parts.join(' · ')||check?.reason||'';
 }
 function gvrCheck(check,reference=false){
- if(!check)return '未检查';
- if(check.state==='unchecked')return reference?'仅登记定义':'适用范围内无记录';
- const desc=check.rows!=null?'共 '+check.rows+' 行，异常 '+check.invalid+' 行':'';
- return [gvStates[check.state],desc,gvrReasons(check)].filter(Boolean).join(' · ');
+ if(!check)return tx('gov.st.unchecked');
+ if(check.state==='unchecked')return reference?tx('gov.kind.reference'):tx('gov.no_rows');
+ const desc=check.rows!=null?tx('gov.rows_bad',{n:check.rows,bad:check.invalid}):'';
+ return [gvState(check.state),desc,gvrReasons(check)].filter(Boolean).join(' · ');
 }
 function gvrPanel(){
- return `<details id="gv_register" class="gvr-panel"><summary>治理台账与导出</summary>
+ return `<details id="gv_register" class="gvr-panel"><summary>${tx('gov.reg.title')}</summary>
  <div class="gvr-fields">
-  <label>名称、编码、别名或字段<input id="gvr_q" type="search" maxlength="120" placeholder="输入关键词"></label>
-  ${[['domain','业务域'],['asset_type','资产类型'],['owner','责任方'],['state','发布状态'],['outcome','检查结果']].map(([key,label])=>
+  <label>${tx('gov.reg.q')}<input id="gvr_q" type="search" maxlength="120" placeholder="${tx('gov.reg.q_ph')}"></label>
+  ${[['domain',tx('gov.domain')],['asset_type',tx('gov.asset')],['owner',tx('gov.owner')],['state',tx('gov.reg.state')],['outcome',tx('gov.reg.outcome')]].map(([key,label])=>
    `<label>${label}<select id="gvr_${key}"></select></label>`).join('')}
  </div>
- <div class="gv-tools"><button id="gvr_filter">筛选</button><button class="ghost" id="gvr_reset">重置</button>
- <button class="ghost" id="gvr_export">导出筛选结果 CSV</button></div>
- <p id="gvr_result" role="status"></p><div class="gv-note">每个版本单列一行。导出内容包含责任方、规则与复核信息，请按资料使用范围保管。</div>
+ <div class="gv-tools"><button id="gvr_filter">${tx('gov.reg.filter')}</button><button class="ghost" id="gvr_reset">${tx('gov.reg.reset')}</button>
+ <button class="ghost" id="gvr_export">${tx('gov.reg.export')}</button></div>
+ <p id="gvr_result" role="status"></p><div class="gv-note">${tx('gov.reg.note')}</div>
  </details>
- <details id="gvr_impact" class="gvr-panel"><summary>批量变更影响分析</summary>
- <label>待变更字段（每行一个，最多 50 个）<textarea id="gvr_fields" rows="3" placeholder="表名.字段名"></textarea></label>
- <div class="gv-tools"><button id="gvr_analyze">查看下游依赖</button><span class="gv-note">按已发布记录和当前本体检查，不修改表结构。</span></div>
+ <details id="gvr_impact" class="gvr-panel"><summary>${tx('gov.imp.title')}</summary>
+ <label>${tx('gov.imp.fields')}<textarea id="gvr_fields" rows="3" placeholder="${tx('gov.imp.ph')}"></textarea></label>
+ <div class="gv-tools"><button id="gvr_analyze">${tx('gov.imp.go')}</button><span class="gv-note">${tx('gov.imp.note')}</span></div>
  <div id="gvr_paths" aria-live="polite"></div></details>`;
 }
 function gvrSelect(id,choices){
- $('#gvr_'+id).innerHTML=gvOption('','全部')+Object.entries(choices).map(([key,label])=>gvOption(key,label)).join('');
+ $('#gvr_'+id).innerHTML=gvOption('',tx('gov.reg.all'))+Object.entries(choices).map(([key,label])=>gvOption(key,label)).join('');
 }
 function gvrSetup(d){
  const panel=$('#gv_register');
@@ -41,18 +40,18 @@ function gvrSetup(d){
   const choices=Array.from(new Set(items.map(i=>i[attr]).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'zh-CN'));
   gvrSelect(attr,Object.fromEntries(choices.map(k=>[k,k])));
  }
- gvrSelect('asset_type',Object.fromEntries((d.assets||[]).map(k=>[k,k])));
- gvrSelect('state',{draft:'待复核',published:'已发布',retired:'已停用'});
- gvrSelect('outcome',{failed:'异常',error:'执行失败',unchecked:'未检查',passed:'通过',reference:'仅登记定义'});
+ gvrSelect('asset_type',Object.fromEntries((d.assets||[]).map(k=>[k,gvAsset(k)])));
+ gvrSelect('state',Object.fromEntries(['draft','published','retired'].map(k=>[k,gvState(k)])));
+ gvrSelect('outcome',{...Object.fromEntries(['failed','error','unchecked','passed'].map(k=>[k,gvState(k)])),reference:gvKind('reference')});
  const reset=()=>{
   for(const key of gvrKeys)$('#gvr_'+key).value='';
   for(const row of document.querySelectorAll('#gv_records > details'))row.hidden=false;
-  $('#gvr_result').textContent='共 '+items.length+' 条记录';
+  $('#gvr_result').textContent=tx('gov.reg.total',{n:items.length});
   $('#gvr_export').disabled=!items.length;
  };
  reset();
  let ticket=0;
- const clear=()=>{++ticket;$('#gvr_result').textContent='筛选条件已更改，请重新筛选。';};
+ const clear=()=>{++ticket;$('#gvr_result').textContent=tx('gov.reg.changed');};
  panel.oninput=clear;
  $('#gvr_reset').onclick=()=>{++ticket;reset();};
  $('#gvr_filter').onclick=()=>filter(false);
@@ -69,14 +68,14 @@ function gvrSetup(d){
   if(res.error){msg.textContent=res.error;return;}
   const ids=new Set(res.ids),available=new Set(items.map(i=>i.id));
   if(res.snapshot!==gvrSnapshot||res.total!==items.length||res.ids.some(id=>!available.has(id))){
-   msg.textContent='台账已更新，请刷新数据后重试。';return;
+   msg.textContent=tx('gov.reg.stale');return;
   }
   for(const row of document.querySelectorAll('#gv_records > details'))row.hidden=!ids.has(row.dataset.id);
-  const counts=Object.entries(res.summary).map(([k,n])=>(k==='reference'?'仅登记定义':gvStates[k])+' '+n);
-  msg.textContent=['筛选出 '+res.count+' / '+res.total+' 条记录',...counts].join('　');
+  const counts=Object.entries(res.summary).map(([k,n])=>(k==='reference'?tx('gov.kind.reference'):gvState(k))+' '+n);
+  msg.textContent=[tx('gov.reg.matched',{n:res.count,all:res.total}),...counts].join('　');
   if(download&&res.count){
    const url=URL.createObjectURL(new Blob([res.csv],{type:'text/csv;charset=utf-8'}));
-   const a=document.createElement('a');a.href=url;a.download='字段治理台账.csv';a.click();
+   const a=document.createElement('a');a.href=url;a.download=tx('gov.reg.file');a.click();
    setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
  }
@@ -87,21 +86,21 @@ function gvrSetup(d){
  $('#gvr_analyze').onclick=async()=>{
   const generation=gvrGeneration,request=++analysis;
   const names=fields.value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
-  if(!names.length||names.length>50){output.textContent='请填写 1 至 50 个字段。';return;}
+  if(!names.length||names.length>50){output.textContent=tx('gov.imp.limit');return;}
   const r=await gvRequest('impact',{fields:names});
   if(generation!==gvrGeneration||request!==analysis)return;
   if(r.error){output.textContent=r.error;return;}
-  output.innerHTML=`<p>已登记依赖的字段 ${r.affected_fields.length} 个　下游记录 ${r.dependents.length} 项　关联动作 ${r.actions.length} 项</p>`+
-   (r.unknown.length?'<p class="gv-warn">未查到已登记依赖　'+r.unknown.map(esc).join('、')+'</p>':'')+gvrPaths(r.dependents);
+  output.innerHTML=`<p>${tx('gov.imp.sum',{f:r.affected_fields.length,d:r.dependents.length,a:r.actions.length})}</p>`+
+   (r.unknown.length?'<p class="gv-warn">'+tx('gov.imp.unknown')+'　'+r.unknown.map(esc).join(tx('gov.sep'))+'</p>':'')+gvrPaths(r.dependents);
  };
 }
 function gvrPaths(impacts){
- return impacts.map(row=>`<section class="gvr-path"><strong>${esc(row.name)}</strong>　${[row.type,row.domain,row.owner,gvStates[row.state]||row.state].filter(Boolean).map(esc).join(' · ')}
+ return impacts.map(row=>`<section class="gvr-path"><strong>${esc(row.name)}</strong>　${[row.type,row.domain,row.owner,gvState(row.state)].filter(Boolean).map(esc).join(' · ')}
  ${row.paths.map(p=>'<div>'+p.map(esc).join(' → ')+'</div>').join('')}
- ${row.actions?.length?'关联动作　'+row.actions.map(esc).join('、'):''}</section>`).join('');
+ ${row.actions?.length?tx('gov.actions')+'　'+row.actions.map(esc).join(tx('gov.sep')):''}</section>`).join('');
 }
 function gvrValue(v){
- return v==null||v===''||(Array.isArray(v)&&!v.length)?'未填写':esc(Array.isArray(v)?v.join('、'):v);
+ return v==null||v===''||(Array.isArray(v)&&!v.length)?tx('gov.empty_value'):esc(Array.isArray(v)?v.join(tx('gov.sep')):v);
 }
 async function gvrReview(button){
  const row=button.closest('[data-id]'),box=row.querySelector('.gvr-review');
@@ -113,20 +112,20 @@ async function gvrReview(button){
   if(generation!==gvrGeneration||!row.isConnected)return;
   if(data.error){gvStatus(data.error);return;}
   const records=data.versions.map(v=>gvCards.find(c=>c.id===v.id));
-  if(data.snapshot!==gvrSnapshot||records.some(c=>!c)){gvStatus('版本记录已更新，请刷新后重试。');return;}
+  if(data.snapshot!==gvrSnapshot||records.some(c=>!c)){gvStatus(tx('gov.ver.changed'));return;}
   const [current,previous]=records;
   const diff=(name,before,after)=>`<div class="gvr-diff"><b>${esc(name)}</b><span>${gvrValue(before)}</span><span>${gvrValue(after)}</span></div>`;
-  box.innerHTML=(data.stale?'<p class="gv-warn">原版本已停用，请从当前生效版本重新修订。</p>':'')+
-    (previous?`<h4>版本对比</h4>${diff('项目',previous.version||'原版本',current.version||'当前版本')}
+  box.innerHTML=(data.stale?'<p class="gv-warn">'+tx('gov.ver.stale')+'</p>':'')+
+    (previous?`<h4>${tx('gov.ver.compare')}</h4>${diff(tx('gov.ver.item'),previous.version||tx('gov.ver.before'),current.version||tx('gov.ver.now'))}
       ${data.changes.map(v=>diff(v.label,v.before,v.after)).join('')}
-      ${diff('各版本最近一次检查',gvrCheck(previous.check,previous.kind==='reference'),gvrCheck(current.check,current.kind==='reference'))}
-      <div class="gv-note">两次检查的时间和数据范围可能不同，请核对各版本的检查记录。</div>`:'')+
-    '<h4>版本记录</h4>'+records.map(v=>`<section class="gvr-path"><b>${esc(v.version||v.name)}　${esc(gvStates[v.state])}</b>
-      ${[v.owner,v.technical_at?'技术复核 '+v.technical_reviewer:'',v.reviewer?'业务复核 '+v.reviewer:'',v.published_at,v.retired_at?'停用 '+v.retired_at:''].filter(Boolean).map(esc).join(' · ')}</section>`).join('')+
-    (data.conflicts.length?'<h4>同名术语</h4>'+data.conflicts.map(c=>`<div class="gvr-path"><b>${esc(c.term)}</b>　${c.pending?'待确认别名':'已登记名称或别名'} · 另见 ${[c.domain,c.name,c.field,c.scope_column?c.scope_column+' = '+c.scope_value:''].filter(Boolean).map(esc).join(' · ')}</div>`).join(''):'')+
-    (data.actions_added.length?'<p>新增动作　'+data.actions_added.map(esc).join('、')+'</p>':'')+
-    (data.actions_removed.length?'<p>解除关联　'+data.actions_removed.map(esc).join('、')+'</p>':'')+
-    '<h4>关联字段影响范围</h4>'+(gvrPaths(data.impact)||'当前未查到其他已登记依赖。');
+      ${diff(tx('gov.ver.checks'),gvrCheck(previous.check,previous.kind==='reference'),gvrCheck(current.check,current.kind==='reference'))}
+      <div class="gv-note">${tx('gov.ver.note')}</div>`:'')+
+    '<h4>'+tx('gov.ver.list')+'</h4>'+records.map(v=>`<section class="gvr-path"><b>${esc(v.version||v.name)}　${esc(gvState(v.state))}</b>
+      ${[v.owner,v.technical_at?tx('gov.ver.tech')+v.technical_reviewer:'',v.reviewer?tx('gov.ver.biz')+v.reviewer:'',v.published_at,v.retired_at?tx('gov.ver.retired')+v.retired_at:''].filter(Boolean).map(esc).join(' · ')}</section>`).join('')+
+    (data.conflicts.length?'<h4>'+tx('gov.same.title')+'</h4>'+data.conflicts.map(c=>`<div class="gvr-path"><b>${esc(c.term)}</b>　${c.pending?tx('gov.same.pending'):tx('gov.same.known')} · ${tx('gov.same.see')} ${[c.domain,c.name,c.field,c.scope_column?c.scope_column+' = '+c.scope_value:''].filter(Boolean).map(esc).join(' · ')}</div>`).join(''):'')+
+    (data.actions_added.length?'<p>'+tx('gov.act.added')+'　'+data.actions_added.map(esc).join(tx('gov.sep'))+'</p>':'')+
+    (data.actions_removed.length?'<p>'+tx('gov.act.removed')+'　'+data.actions_removed.map(esc).join(tx('gov.sep'))+'</p>':'')+
+    '<h4>'+tx('gov.imp.linked')+'</h4>'+(gvrPaths(data.impact)||tx('gov.imp.none'));
   box.hidden=false;
   button.setAttribute('aria-expanded','true');
  }finally{button.disabled=false;}

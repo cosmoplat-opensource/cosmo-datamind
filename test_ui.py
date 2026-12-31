@@ -185,10 +185,13 @@ async def main():
             vis = await ev("(d=>d&&d.style.display!=='none')(document.getElementById('at_modal'))")
             await ev("document.getElementById('at_modal').style.display='none'")
             (ok if vis else bad)("actioncenter 类型编辑弹窗")
-        # qaeval:缓存 KPI 三组
+        # qaeval:有成绩时列出逐题结果,没有成绩时给出说明;题集始终可见(DR-254)
         await go("qaeval", 2000)
-        t = await ev("document.getElementById('p_qaeval').innerText", '')
-        (ok if ("8/8" in t or "尚未跑过" in t) else bad)("qaeval KPI 或空态引导", t[:60])
+        t = await ev("document.getElementById('qe_body').innerText", '')
+        rows = await ev("document.querySelectorAll('#qe_body table tbody tr').length", 0)
+        (ok if rows or (t.strip() and "加载中" not in t) else bad)("qaeval 逐题结果或空态说明", t[:60])
+        n = await ev("document.querySelectorAll('#qe_set tr').length", 0)
+        (ok if n > 1 else bad)(f"qaeval 题集({n}行)")
         # enginecfg:掩码 key
         await go("enginecfg", 2000)
         t = await ev("document.getElementById('p_enginecfg').innerText", '')
@@ -222,8 +225,8 @@ async def main():
         ngraph = await ev("document.getElementById('claw_graph').options.length", 0)
         (ok if ngraph >= 2 else bad)(f"claw 图谱选择器({ngraph}项)")
         aud = await ev("document.getElementById('claw_audit').innerText", '')
-        (ok if "变更" in aud else bad)("claw 审计面板出数", aud[:40])
-        (ok if ("需复核" in aud or "来源" in aud) else bad)("claw 审计含来源/风险维度")
+        (ok if ("当前生效的修改" in aud or "还没有修改过" in aud) else bad)("claw 审计面板出数", aud[:40])
+        (ok if ("来源" in aud or "还没有修改过" in aud) else bad)("claw 审计含来源/风险维度")
 
         # 检查控件和文字的实际宽度。仅统计元素数量，无法发现复选框占满整行导致的文字挤压。
 

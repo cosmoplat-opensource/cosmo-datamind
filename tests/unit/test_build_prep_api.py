@@ -96,3 +96,11 @@ def test_ui_wires_prep_sampling_and_round_building():
     assert "request.tables=opts.tables" in stream and "return done;" in stream
     # 示例主库的默认诉求与默认名不能被带到别的数据源的分轮构建里(实测曾把本体命名为「示例企业本体」)
     assert "BC.def.build_query" in prep and "BC.def.build_name" in prep
+
+
+@pytest.mark.parametrize("comment, shown", [
+    ("Warehouse;Warehouses of the company", "Warehouse"), ("仓库，公司全部仓库", "仓库"), ("  销售区域  ", "销售区域"),
+    ("Daily expense records of the finance team", "Daily expense records…"), ("甲" * 30, "甲" * 24 + "…")])
+def test_round_hints_are_not_cut_inside_a_word(comment, shown):
+    import build_prep
+    assert build_prep._short_comment(comment) == shown

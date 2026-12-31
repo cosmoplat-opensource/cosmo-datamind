@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
+const moduleSource = name => fs.readFileSync(path.join(root, 'ui/modules', name), 'utf8');
 const ui = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
 
 class Element {
@@ -49,8 +50,8 @@ function fixture() {
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/modules/i18n.js'), 'utf8'), ctx);   // 界面文字词典(DR-207),缺省中文
   const streamPath = path.join(root, 'ui/modules/build-stream.js');
   if (fs.existsSync(streamPath)) vm.runInContext(fs.readFileSync(streamPath, 'utf8'), ctx);
-  vm.runInContext(ui.slice(ui.indexOf('function rvSemanticHTML('),ui.indexOf('function rvWho()')),ctx);
-  vm.runInContext(ui.slice(ui.indexOf("const BC={"), ui.indexOf('// ══════ 数据连接 ══════')), ctx);
+  vm.runInContext(moduleSource('review-page.js'),ctx);
+  for (const name of ['build-page.js', 'build-skills.js']) vm.runInContext(moduleSource(name), ctx);
   state.renderResult = ctx.bcRenderResult;
   state.loadBuilt = ctx.bcBuilt;
   ctx.bcRenderResult = (_log, done) => state.rendered.push(done);
@@ -277,7 +278,7 @@ const cases = {
   },
   async engine_config_update() {
     const f=fixture(), button=new Element(), calls=[];
-    f.run('let EG=null;'+ui.slice(ui.indexOf('async function egPost('),ui.indexOf('async function egSaveModel(')));
+    f.run(moduleSource('engine-settings.js'));
     let refreshes=0;
     f.ctx.egLoad=async()=>{refreshes++;};
     f.ctx.J=async(url,options)=>{
@@ -314,7 +315,7 @@ const cases = {
   async sampling_reports_incomplete_tables() {
     for (const [extra, expected, stays] of [
       [{incomplete_tables: 2, foreign_keys_unread: ['订单库']}, /2 张没有取全.*基于部分数据.*未能读取「订单库」的外键声明/, true],
-      [{incomplete_tables: 0, foreign_keys_unread: []}, /^完成:3 张表 · 9 行$/, false],
+      [{incomplete_tables: 0, foreign_keys_unread: []}, /^完成：3 张表 · 9 行$/, false],
     ]) {
       const f=fixture();
       const selected=[];                    // 切换数据源会整页刷新:有提示时不能自动切换,否则提示一闪而过
@@ -334,10 +335,56 @@ const cases = {
       assert.deepEqual(selected,['c']); assert.equal(modal.style.display,'none');
     }
   },
+  async build_page_follows_the_language_and_keeps_typed_text() {
+    const f=fixture();
+    f.ctx.J=async url=>url.endsWith('/sources')?{sources:[{id:'demo',name:'库',ready:true,tables:3}],kinds:[]}:url.endsWith('/built')?{built:[]}:[];
+    f.ctx.bcSkills=()=>{};
+    f.run("BC._query='从当前数据库识别对象';BC.def={build_query:BC._query}");
+    f.$('#bc_q').value='从当前数据库识别对象';
+    f.run("I18N.set('en')"); await f.ctx.bcRefreshLang();
+    assert.match(f.$('#bc_q').value,/^Find objects/);                 // 没改过的默认诉求换成英文
+    f.$('#bc_q').value='我的诉求'; f.$('#bc_cq').value='我的问题';
+    f.run("I18N.set('zh')"); await f.ctx.bcRefreshLang();
+    assert.equal(f.$('#bc_q').value,'我的诉求'); assert.equal(f.$('#bc_cq').value,'我的问题');
+    assert.equal(f.run('BC.def.build_query'),'从当前数据库识别对象');
+  },
+  async skill_summary_follows_the_language() {
+    const f=fixture(), pick=s=>f.run(`skDesc(${JSON.stringify(s)})`);
+    assert.equal(pick({desc:'中文',desc_en:'English'}),'中文');
+    f.run("I18N.set('en')");
+    assert.equal(pick({desc:'中文',desc_en:'English'}),'English'); assert.equal(pick({desc:'中文'}),'中文'); assert.equal(pick({}),'');
+  },
+  async comparison_accepts_both_comma_styles() {
+    const f=fixture(); let body;
+    f.ctx.J=async(url,opts)=>{if(opts)body=JSON.parse(opts.body);return {empty:true};};
+    f.$('#skc_a').value='one，two'; f.$('#skc_b').value='three, four';
+    await f.ctx.skcRun();
+    assert.deepEqual(body.skills_a,['one','two']); assert.deepEqual(body.skills_b,['three','four']);
+  },
+  async round_plan_uses_english_punctuation() {
+    const f=fixture();
+    vm.runInContext(moduleSource('build-prep.js').replace('const LV =','window.listTextForTest = s => listText(s); const LV ='),f.ctx);
+    assert.equal(f.ctx.listTextForTest('fact、org 等'),'fact、org 等');
+    f.run("I18N.set('en')");
+    assert.equal(f.ctx.listTextForTest('fact、org 等'),'fact, org …'); assert.equal(f.ctx.listTextForTest(null),'');
+  },
+  async steps_are_folded_when_the_build_finishes() {
+    const f=fixture(), parts=new Map(), trace=new Element();
+    trace.querySelector=k=>{if(!parts.has(k))parts.set(k,new Element());return parts.get(k);};
+    f.ctx.document.createElement=()=>trace;
+    parts.set('.bc-stepbox',Object.assign(new Element(),{open:true}));
+    let ui=f.ctx.bcTraceStart('诉求','','',false);
+    ui.on({type:'step',ok:true,info:'一'}); ui.on({type:'step',ok:false,info:'二'});
+    ui.finish();
+    assert.equal(parts.get('.bc-stepbox').open,false); assert.match(parts.get('.sn').textContent,/共 2 步，其中 1 步未完成/);
+    parts.get('.bc-stepbox').open=true;
+    ui=f.ctx.bcTraceStart('诉求','','',false); ui.fail('出错','重试');
+    assert.equal(parts.get('.bc-stepbox').open,true);                 // 失败时保持展开
+  },
   async engine_empty_registry() {
-    const f=fixture();f.ctx.egRenderLLM=()=>{};
+    const f=fixture();f.ctx.showRuntime=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});
-    vm.runInContext(ui.slice(ui.indexOf('let EG=null;'),ui.indexOf('async function egPost')),f.ctx);
+    vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
     assert.match(f.$('#eg_runtimes').innerHTML,/没有已注册的运行时/);
     assert.ok(!f.$('#eg_runtimes').innerHTML.includes('仅 OpenAI 兼容端点一种运行时'));
@@ -347,8 +394,8 @@ const cases = {
     const f=fixture();
     f.ctx.J=async()=>({driver:'hermes',effective_driver:'openai',runtimes:['openai'],models:{},model_options:{},task_models:{},keys:{},
       llm:{ready:true,key_unused_reason:'已保存的 API Key 属于端点 <a.example>',env_locked:[]},llm_presets:[]});
-    vm.runInContext(ui.slice(ui.indexOf('let EG=null;'),ui.indexOf('async function egPost')),f.ctx);
-    vm.runInContext(ui.slice(ui.indexOf('function egRenderLLM(){'),ui.indexOf('function egPreset(')),f.ctx);
+    f.ctx.showRuntime=()=>{};
+    vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
     const runtimes=f.$('#eg_runtimes').innerHTML, llm=f.$('#eg_llm').innerHTML;
     assert.match(runtimes,/当前:hermes — 未注册 · 实际调用:openai/);

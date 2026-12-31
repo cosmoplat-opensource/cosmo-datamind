@@ -17,6 +17,7 @@ function fixture(module='build') {
   const context = vm.createContext({console,URL,URLSearchParams,FormData,File,Blob,Response,AbortController,
     setTimeout,clearTimeout,crypto:require('node:crypto').webcrypto});
   context.window=context;
+  vm.runInContext(fs.readFileSync(path.join(ROOT,'ui/modules/i18n.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(source,'utf8'),context,{filename:source});
   const api=context[module==='build'?'RoboticsBuild':'RoboticsAssets'];
   assert.equal(typeof api?.createController,'function','Module must expose the reviewed controller boundary');
