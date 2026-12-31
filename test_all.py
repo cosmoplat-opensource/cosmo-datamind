@@ -1180,14 +1180,15 @@ chk("AA5 M4 指标基线含观测区间与单位", "指标基线" in _ctx2 and "
 # M1 一致性:Jaccard 与逐条 stable 标注(确定性,不依赖引擎)
 _r1={"relations":[{"source":"A","target":"B","verb":"归属"},{"source":"A","target":"C","verb":"包含"}]}
 _r2={"relations":[{"source":"a","target":" b ","verb":"归属"},{"source":"A","target":"D","verb":"触发"}]}
-_st,_bo=_srvmod._stability_annotate(_r1,_r2)
+import build_assembly
+_st,_bo=build_assembly._stability_annotate(_r1,_r2)
 chk("AA6 M1 Jaccard 计算正确(1/3)", _st["jaccard"]==round(1/3,4) and _bo==1)
 chk("AA7 M1 大小写空白归一", _st["both"]==1)
 chk("AA8 M1 逐条 stable 标注", [r["stable"] for r in _r1["relations"]]==[True,False])
-chk("AA9 M1 空输入不崩", _srvmod._stability_annotate({},{})[0]["jaccard"]==0.0)
+chk("AA9 M1 空输入不崩", build_assembly._stability_annotate({},{})[0]["jaccard"]==0.0)
 _first={"relations":[dict(_r1["relations"][0],role="售达方",status="verified")]}
 _second={"relations":[dict(_r1["relations"][0],role="送达方")]}
-_stats,_both=_srvmod._stability_annotate(_first,_second)
+_stats,_both=build_assembly._stability_annotate(_first,_second)
 chk("AA10 同名关系按角色比较，保留验证状态", _both==0 and _stats["union"]==2 and
     _first["relations"][0]["stable"] is False and _first["relations"][0]["status"]=="verified")
 
