@@ -31,11 +31,19 @@
 | 状态文件读写、错误文字、SQL 标识符 | `srv_state.py` |
 | 本体构建接口：已建图谱、范围预览、发起构建、作业查询与取消、验收检查 | `bp_build.py` |
 | 构建资料接口：上传文件建表、删除资料、构建前检查、默认值和参照标准 | `bp_build_inputs.py` |
+| 数据与图谱总览接口：总览、数据表、图谱清单和图谱内容 | `bp_catalog.py` |
+| 指标查看接口：指标清单、血缘和直接计算 | `bp_metric_view.py` |
 | 本体注释接口：补全定义、重新接地、成熟度、元数据和重建 | `bp_ontology_annotate.py` |
+| 本体对话接口：会话记录、智能体选择和流式回答 | `bp_ontology_chat.py` |
 | 本体检查接口：结构漂移、规则、健康度、兼容性、模块划分、验收问题、使用情况、审计和完备度 | `bp_ontology_check.py` |
 | 本体修改接口：审阅、应用修改、撤销和修改记录 | `bp_ontology_edit.py` |
+| 本体副本接口：生成、另存、查看、删除和按格式导出 | `bp_ontology_forge.py` |
 | 对象与关系的详情接口 | `bp_ontology_view.py` |
+| 页面与静态文件 | `bp_pages.py` |
+| 本体发布状态与构建记录接口 | `bp_release.py` |
 | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | `bp_sparql.py` |
+| 术语、质量、路由清单和系统信息接口 | `bp_system.py` |
+| 图表与看板接口 | `bp_viz.py` |
 | 构建取证：读取上传的文档、代码与指标定义，汇总库表结构 | `build_evidence.py` |
 | 按 SHACL 约束检查导出的本体 | `ontology_shacl.py` |
 | 本体图谱导出为 Turtle：OWL 类与属性、SHACL 约束和 BFO/IOF 对齐 | `ontology_turtle.py` |

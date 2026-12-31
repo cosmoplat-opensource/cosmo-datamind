@@ -13,37 +13,17 @@ import logging
 import ipaddress
 from typing import Any
 import dao_core   # DR-035/044:命名校验/词根等裁决原语的集中定义
-import build_quality
 import metric_contract
 import ir_shape
-from graph_view import _obj_key, _safe_fname, ir_to_graph
-import srv_graph_store
-from srv_graph_store import (FORGED_DIR, IR_SOURCES, PLATFORM, _IR_PIN, _bad_gkey, _forged_files, _forged_path,
-                             _graph_files, _pinned, load_ir)
-from srv_graph_store import _forged_dirs, _load_ir_original  # noqa: F401  _QAHost 按名字取用
-import srv_graph_edits
-from srv_graph_edits import _edits_path, _load_edits, _rels, load_ir_edited
-from srv_graph_edits import _replay_ir  # noqa: F401  _QAHost 按名字取用
-from ontology_turtle import _ir_to_turtle
-from ontology_shacl import _validate_shacl
-import bp_sparql
-import build_evidence
-from build_evidence import LONG_DOC_CAP, _TEXT_EXT, _gather_evidence, _glossary_rows, _read_asset_text
-import bp_build_inputs
-from bp_build_inputs import _uploaded_tables
+import bp_system
+import bp_catalog
+from bp_catalog import graphs
+import bp_pages
+import bp_metric_view
+import bp_build
 import srv_build_proposals
 from srv_build_proposals import _SKILL_METHOD, _concept_ask, _llm_extract_ontology, _llm_semantic_review
-import srv_build_jobs
-from srv_build_jobs import _BUILD_JOBS
-import bp_build
-import bp_ontology_annotate
-from bp_ontology_annotate import _open_writable
-import bp_ontology_check
-from bp_ontology_check import _load_rules
-import bp_ontology_edit
-import bp_ontology_view
 import ontology_release
-import skill_registry
 import contextvars
 from contextlib import closing, contextmanager
 import bp_governance
@@ -57,7 +37,42 @@ import qa_measure
 import question_text
 import step_text
 from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
-                            qa_contract_cache_key, qa_record_delete)
+                            qa_contract_cache_key)
+import bp_build_inputs
+from bp_build_inputs import _uploaded_tables
+import build_evidence
+from build_evidence import (LONG_DOC_CAP, _TEXT_EXT, _gather_evidence, _glossary_rows, _read_asset_text)
+import bp_release
+import bp_viz
+import srv_build_jobs
+import bp_ontology_chat
+from bp_ontology_chat import _agent_runner, _agent_schema, _chats
+import bp_ontology_annotate
+from bp_ontology_annotate import _open_writable
+import bp_ontology_forge
+from bp_ontology_forge import ont_forged
+import bp_ontology_view
+import bp_ontology_edit
+import bp_ontology_check
+from bp_ontology_check import _load_rules
+import bp_sparql
+import srv_graph_edits
+from srv_graph_edits import (_edits_path, _load_edits, _rels,
+                             load_ir_edited)
+from srv_graph_edits import _replay_ir  # noqa: F401  _QAHost 按名字取用
+import srv_graph_store
+from graph_view import _obj_key, _safe_fname
+from srv_graph_store import (
+    IR_SOURCES,
+    PLATFORM,
+    _IR_PIN,
+    _bad_gkey,
+    _forged_files,
+    _graph_files,
+    _pinned,
+    load_ir,
+)
+from srv_graph_store import _forged_dirs, _load_ir_original  # noqa: F401  _QAHost 按名字取用
 from build_assembly import (_head_noun, _scope_table_gaps)
 import ontology_domain  # DR-066:有效行规则(验收与问数共用)
 import observability    # DR-066:构建与问数的结构化追踪与指标(ODD)
@@ -134,22 +149,21 @@ for _h in logging.getLogger().handlers:        # basicConfig 建的 root handler
 _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
 from runtime_settings import configured_path, int_env, is_loopback_host, listen_port
-from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
-                         _atomic_bytes)
+from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json)
 # 引擎运行时与配置层(跨簇共享,故先于路由抽出;见 srv_engine 模块头)
 # engine 路由迁出后,server 仅用这几项:运行时选择、引擎回复语义、启动自举与按任务选模
-from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
+from srv_engine import (_drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
-from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _own_error_text, _strip_paths, _load_json, _ReadProblem,
-                       _read_record, _for_write, _stat_sig, _quote_ident, _sqlite_table, _json_safe_int,
+from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _strip_paths, _load_json, _ReadProblem,
+                       _read_record, _for_write, _stat_sig, _quote_ident, _json_safe_int,
                        _result_columns)
 import srv_build
 import srv_connections
 import workload_concepts
 from srv_connections import (_load_conns, _source_dialect, _conn_sqlite_path, _single_postgres, _migrate_conn_secrets, _single_statement, _ext_query, _ext_connect,
                              _find_conn, _resolve_src)
-from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
+from flask import Flask, jsonify, request, g as _request_g, has_request_context
 import agent_data
 import database_scope
 
@@ -2044,9 +2058,9 @@ def _active_ir(path=None):
 
 
 # 没有指定图谱时取当前数据库默认本体的端点。当前库没有本体时统一回 422,不落到「非法图谱键」(DR-133)。
-_DEFAULT_GRAPH_ENDPOINTS = {'ontology_edit.ont_apply', 'ontology_edit.ont_undo', 'ontology_edit.ont_edits', 'ont_save', 'ont_forge', 'ontology_annotate.ont_metadata', 'ontology_annotate.ont_rebuild',
-                            'ont_chats_new', 'ont_chat', 'ont_chat_stream', 'ontology_edit.ont_review', 'ont_release_get', 'sparql.sparql',
-                            'metrics', 'metric_quick', 'metric_lineage'}
+_DEFAULT_GRAPH_ENDPOINTS = {'ontology_edit.ont_apply', 'ontology_edit.ont_undo', 'ontology_edit.ont_edits', 'ontology_forge.ont_save', 'ontology_forge.ont_forge', 'ontology_annotate.ont_metadata', 'ontology_annotate.ont_rebuild',
+                            'ontology_chat.ont_chats_new', 'ontology_chat.ont_chat', 'ontology_chat.ont_chat_stream', 'ontology_edit.ont_review', 'release.ont_release_get', 'sparql.sparql',
+                            'metric_view.metrics', 'metric_view.metric_quick', 'metric_view.metric_lineage'}
 
 
 def _requested_graph_keys():
@@ -2063,7 +2077,7 @@ def _database_scope_guard():
     sid = request.headers.get('X-DataMind-Source')
     if not sid and request.endpoint in _DEFAULT_GRAPH_ENDPOINTS and not any(_requested_graph_keys()) and not _active_graph_key():
         return jsonify({'error': '当前数据库尚未构建本体，请先构建', 'code': 'ontology_unavailable'}), 422
-    if not sid and request.endpoint in {'overview', 'tables', 'table_detail', 'table_info', 'data_context', 'data_quality', 'db_check', 'glossary', 'sysinfo'}:
+    if not sid and request.endpoint in {'catalog.overview', 'catalog.tables', 'catalog.table_detail', 'catalog.table_info', 'data_context', 'system.data_quality', 'db_check', 'system.glossary', 'system.sysinfo'}:
         sid = request.args.get('src')
     if not sid: return None
     try:
@@ -2079,7 +2093,7 @@ def _database_scope_guard():
         if not default_key:
             return jsonify({'error': '当前数据库尚未构建本体，请先构建', 'code': 'ontology_unavailable'}), 422
         keys.append(default_key)
-    if request.endpoint in {'ont_chat', 'ont_chat_stream', 'ont_chat_get', 'ont_chat_del'}:
+    if request.endpoint in {'ontology_chat.ont_chat', 'ontology_chat.ont_chat_stream', 'ontology_chat.ont_chat_get', 'ontology_chat.ont_chat_del'}:
         cid = (request.view_args or {}).get('cid') or body.get('id')
         session = _chats().get(cid) if cid else None
         if session: keys.append(session.get('graph') or 'demo')
@@ -2096,7 +2110,7 @@ def _database_scope_guard():
         if not database_scope.same_path(_source_graph_path(ir), _request_g.data_scope['path']):
             return jsonify({'error': '所选本体属于另一数据源，请切换数据库或选择当前来源的本体',
                             'code': 'graph_source_mismatch'}), 409
-        if request.endpoint == "graph" and key == request.view_args["key"]:
+        if request.endpoint == "catalog.graph" and key == request.view_args["key"]:
             _request_g.checked_graph = ir
     return None
 
@@ -4688,649 +4702,6 @@ def narrative_llm(question, results, steps, emit=None):
             steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": False, "info": f"引擎报错,跳过: {reply.strip()[:80]}"})
     return None
 
-# ══════════ 路由 ══════════
-def _uncached_ui(response):
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    return response
-
-
-@app.get("/")
-def index():
-    response = send_from_directory(os.path.join(HERE, "ui"), "index.html")
-    # 单页应用与后端必须作为同一版本加载。曾出现旧进程仍在、index.html 已更新，
-    # 浏览器拿到新版 HTML 后却请求了旧进程尚未注册的模块路由，最终只剩一个不能
-    # 正常新建问数的半渲染页面。入口和自研模块都禁止中间缓存，重启后立即收敛。
-    return _uncached_ui(response)
-
-
-@app.get("/simple")
-def simple_index():
-    """简易版页面(DR-249):只换界面,构建、指标和问数都调用与专业版相同的接口。"""
-    return _uncached_ui(send_from_directory(os.path.join(HERE, "ui"), "simple.html"))
-
-
-@app.get("/api/uiver")
-def ui_version():
-    """检测整个界面的变更，包括子目录中的模块、样式和被删除的文件。"""
-    root = Path(HERE) / "ui"
-    version = 0
-    if (root / "index.html").is_file():
-        paths = sorted(str(p) for p in root.rglob("*") if p.suffix in (".js", ".css", ".html"))
-        # 保持正整数协议，限制在 JavaScript 的安全整数范围内。
-        digest = hashlib.blake2b(repr(_stat_sig(*paths)).encode(), digest_size=6)
-        version = int.from_bytes(digest.digest(), "big") or 1
-    response = jsonify({"v": version})
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@app.get("/vendor/<path:f>")
-def vendor(f):
-    """本地静态库(echarts 等),不依赖外网 CDN"""
-    # source map 一律不提供:压缩包里带着 //# sourceMappingURL 注释,浏览器会顺手来取。
-    # 本仓不含 .map,但只要有人把构建产物整目录拷进来,前端库(乃至将来自研前端)的
-    # 完整源码就会经这条路径泄露 —— 与其依赖"文件恰好不在",不如把这条路堵死。
-    if f.lower().endswith(".map"): return "not found", 404
-    base = os.path.join(HERE, "ui", "vendor")
-    rp = os.path.realpath(os.path.join(base, f))
-    if not rp.startswith(os.path.realpath(base) + os.sep) or not os.path.exists(rp): return "not found", 404
-    return send_file(rp)
-
-
-@app.get("/assets/<path:f>")
-def ui_asset(f):
-    """自研前端模块；仅开放 modules/*.js 与 styles/*.css，不暴露 ui 下其它文件。"""
-    if ".." in f or not re.match(r"^(modules|styles)/[A-Za-z0-9_./-]+\.(js|css)$", f):
-        return "not found", 404
-    base = os.path.realpath(os.path.join(HERE, "ui"))
-    path = os.path.realpath(os.path.join(base, f))
-    if not path.startswith(base + os.sep) or not os.path.isfile(path):
-        return "not found", 404
-    response = send_file(path)
-    return _uncached_ui(response)
-
-def _overview_charts(ir, db, limit=2, per_chart=3):
-    """首页趋势图:本体登记的、带时间列的指标按月计算;来源表与单位相同的指标画在同一张图。
-    列不存在或执行失败的指标不画;没有可画的指标时返回空列表,由页面改为展示表规模。"""
-    groups: dict[tuple, list] = {}
-    for _raw, c in metric_contract.registered(ir):
-        if (not (c.get("time") or {}).get("col") or c["measure"]["agg"] == "period_end"
-                or metric_contract.schema_missing(db, c)):
-            continue
-        key = (c["table"].lower(), c.get("unit") or "")
-        if key not in groups and len(groups) >= limit * 3:
-            continue
-        groups.setdefault(key, []).append(c)
-    charts = []
-    for (_table, unit), contracts in groups.items():
-        series, rows = [], {}
-        for c in contracts:
-            if len(series) >= per_chart or c["name"] in series:
-                continue
-            try:
-                res = metric_contract.execute(db, metric_contract.compile_sql(c, grain="month"), limit=600)
-            except ValueError:
-                continue
-            data = [r for r in res.get("rows") or [] if len(r) == 2 and r[0] is not None]
-            if res.get("error") or not data:
-                continue
-            series.append(c["name"])
-            for period, value in data:
-                rows.setdefault(str(period), {"m": str(period)})[c["name"]] = (
-                    round(value, 2) if isinstance(value, float) else value)
-        if series:
-            english = all(question_text.is_english(n) for n in series)          # 标题语言跟随登记的指标名
-            title = question_text.joined(series, english)
-            charts.append({"title": f"{title} by month" + (f" ({unit})" if unit else "") if english else
-                           title + "月度趋势" + (f"（{unit}）" if unit else ""),
-                           "unit": unit, "series": series, "rows": [rows[k] for k in sorted(rows)]})
-        if len(charts) >= limit:
-            break
-    return charts
-
-
-@app.get("/api/overview")
-def overview():
-    ir = _active_ir()
-    ml = ir.get("metric_layers") or {}
-    try:
-        tabs = table_list()
-    except Exception as e:
-        # 优雅降级:库不可用时仍返回零值 KPI 让看板可渲染。用 warning 而非 error——
-        # error 在全站约定中表示"请求失败",占用它会让前端守卫误判这次成功的降级响应。
-        return jsonify({"warning": _public_error(e, "数据库不可用"), "kpi": {"tables": 0, "rows": 0, "metrics": 0, "objects": len(ir.get("objects", [])), "links": len(ir.get("links", []))}, "charts": []}), 200
-    kpi = {"tables": len(tabs), "rows": sum(t["rows"] for t in tabs),
-           "metrics": sum(len(v) for v in ml.values()),
-           "objects": len(ir.get("objects", [])),
-           "links": sum(1 for l in (ir.get("links") or ir.get("relations") or []) if l.get("status") != "rejected")}
-    return jsonify({"kpi": kpi, "charts": _overview_charts(ir, _active_db()),
-                    'table_distribution': sorted(tabs, key=lambda t: (-t['rows'], t['name']))[:12]})
-
-@app.get("/api/tables")
-def tables(): return jsonify(table_list())
-
-@app.get("/api/table/<name>")
-def table_detail(name):
-    con = ro_connect(_active_db())
-    try:
-        real = _sqlite_table(con, name)
-        if not real:
-            return _missing_table(name)
-        name = real
-        ir = _active_ir()
-        cn_map = {}
-        for o in ir.get("objects", []):
-            if (o.get("table") or "").lower() == name.lower():
-                cn_map = {a["col"]: a.get("cn", "") for a in o.get("attrs", [])}
-        cols = [{"col": r[1], "type": r[2], "pk": bool(r[5]), "cn": cn_map.get(r[1], "")}
-                for r in con.execute(f'PRAGMA table_xinfo({_quote_ident(name)})') if r[6] in (0, 2, 3)]
-    finally:
-        con.close()
-    if not cols: return jsonify({"error": "表不存在"}), 404
-    prev = q(f'SELECT * FROM {_quote_ident(name)} LIMIT 20')
-    return jsonify({"columns": cols, "preview": prev})
-
-# /api/graphs 行级缓存:该端点被前端六处调用(首屏/图谱页/复核页/问数范围/编辑器),
-# 每次都对全部图谱源做 解析→净化→编辑回放→转图→执行画像 的完整流水线,耗时随
-# built_* 文件数线性增长。每行的输入完全由三样东西决定:IR 文件本身、该图的编辑栈、
-# 两个库文件(决定可执行画像),全部以 mtime 指纹作失效键——不引入 TTL,不会读到旧值。
-_GRAPH_ROW_CACHE: dict = {}
-
-def _graph_row(k, cat, src_paths, inventory, inv_sig, name=None):
-    base_sig = (_stat_sig(*src_paths), _stat_sig(_edits_path(k)), inv_sig, _stat_sig(srv_connections._BUILD_CONN_F))
-    hit = None if _pinned(k) else _GRAPH_ROW_CACHE.get(k)
-    if hit and hit[0][:4] == base_sig:
-        path = hit[2] if len(hit) > 2 else None
-        source_sig = _stat_sig(path, path + '-wal') if path else ()
-        if hit[0][4:] == (source_sig,): return hit[1]
-    ir = load_ir_edited(k)
-    if not isinstance(ir, dict): return None
-    source_path = _source_graph_path(ir) if _active_source() else _graph_source_db(ir)
-    if source_path: inventory = _qa_table_inventory(source_path)
-    source_sig = _stat_sig(source_path, source_path + '-wal') if source_path else ()
-    sig = base_sig + (source_sig,)
-    graph = ir_to_graph(k, ir)
-    row = {'id': k, 'name': name or ir_shape.scenario(ir).get('name') or k,
-           'nodes': len(graph['nodes']), 'edges': len(graph['edges']), 'cat': cat,
-           **_qa_graph_summary(ir, inventory)}
-    if not _pinned(k):
-        _GRAPH_ROW_CACHE[k] = (sig, row, source_path)
-    return row
-
-@app.get("/api/graphs")
-def graphs():
-    out = []
-    inventory = _qa_table_inventory()
-    inv_sig = _stat_sig(_active_db(), UPLOAD_DB)
-    seen = set()
-    def add(k, cat, paths, name=None):
-        import asset_lifecycle
-        if asset_lifecycle.deleted(_QA_HOST,k): return
-        try:
-            row = _graph_row(k, cat, paths, inventory, inv_sig, name=name)
-            if row and _active_source() and not database_scope.same_path(
-                _source_graph_path(load_ir_edited(k) or {}), _active_db()
-            ):
-                return
-        except (_ReadProblem, asset_lifecycle.LifecycleError):
-            # 全局目录仍需登记坏文件，供旧本体迁移与清理使用。无法确认来源时不进入分库列表。
-            if cat == "built" and not _active_source():
-                out.append({"id": k, "name": k, "cat": cat, "available": False, "error": "本体暂时无法读取，请检查文件结构、格式及访问权限。",
-                            "nodes": None, "edges": None})
-            return
-        if row: seen.add(k); out.append(row)
-    for k, v in IR_SOURCES.items():
-        add(k, "curated", v.get("paths", []), name=v["name"])
-    for fid, path in _forged_files().items():
-        add("forged_" + fid, "scenario", [path])
-    for p in sorted(glob.glob(os.path.join(WORK, "built_*.json")), key=os.path.getmtime, reverse=True):
-        add(os.path.basename(p)[:-5], "built", [p])
-    for stale in set(_GRAPH_ROW_CACHE) - seen:   # 文件删除后条目随之出清,缓存不无界增长
-        _GRAPH_ROW_CACHE.pop(stale, None)
-    return jsonify(out)
-
-@app.get("/api/graph/<key>")
-def graph(key):
-    # 使用本次请求已核对数据源的同一份快照，避免二次打开时读到另一版本。
-    ir = getattr(_request_g, "checked_graph", None) or load_ir_edited(key)
-    if ir is None and key.startswith("built_") and not _bad_gkey(key):
-        return jsonify(error="图谱文件不存在"), 404
-    data=ir_to_graph(key,ir)
-    if ir and isinstance(data,dict):
-        src=_source_graph_path(ir)
-        items=_governance(src).items(True) if src else []
-        # 未登记或仅有草稿时保留原图谱的响应结构。
-        if not items:
-            return jsonify(data)
-        overlay=governance_model.layers(items,governance_model.bindings(ir))
-        if not overlay["nodes"]:
-            return jsonify(data)
-        data["governance"]=overlay
-        for card in overlay["nodes"]:
-            if card.get("rule"):
-                card["rule_label"]=data_governance.KINDS.get(card["rule"])
-        for node in data.get("nodes",[]):
-            tables={str(t).lower() for t in node.get("tables",[])}
-            node.update(governance_model.node_quality(items,tables))
-    return jsonify(data)
-
-
-def _metric_graph_ir():
-    """指标类端点的图谱选择:``graph`` 参数缺省为示例;非法键返回 None(调用方回 400)。"""
-    key = (request.args.get("graph") or _active_graph_key()).strip()
-    if _bad_gkey(key): return None
-    return load_ir_edited(key) or load_ir(key) or {}
-
-@app.get("/api/metrics")
-def metrics():
-    ir = _metric_graph_ir()
-    if ir is None: return jsonify({"error": "非法图谱键"}), 400
-    version = metric_contract.model_version(ir)
-    return jsonify({layer:[{**m, "model_version":version, "suspension":metric_contract.suspension(m)}
-                           for m in entries or [] if isinstance(m,dict)]
-                    for layer,entries in (ir.get("metric_layers") or {}).items()})
-
-
-def _resolve_metric(ir, name):
-    version = metric_contract.model_version(ir)
-    if request.args.get("version", version) != version:
-        return None, (jsonify(error="指标版本已变化，请刷新后重试。", code="version_changed"), 409)
-    try:
-        layer, _, m = metric_contract.find_metric(ir, name)
-    except ValueError:
-        return None, (jsonify(error="指标标识或名称对应多个指标，请按唯一标识查询。", code="metric_ambiguous"), 409)
-    if not m: return None, (jsonify({"error": "指标不存在", "code": "metric_not_found"}), 404)
-    return {**m, "layer": layer, "model_version":version}, None
-
-
-@app.get("/api/metric/lineage")
-def metric_lineage():
-    name = request.args.get("name", "").strip()
-    ir = _metric_graph_ir()
-    if ir is None: return jsonify({"error": "非法图谱键"}), 400
-    # 先按指标主键找,再按名称;名称被多个指标共用时报错,不按排列顺序挑一个(与 /api/metric/contract 一致)
-    hit, err = _resolve_metric(ir, name)
-    if err: return err
-    name = hit.get("name") or name                       # 被引用关系按指标名称登记
-    refs = []
-    app_ir = (load_ir_edited("app") or {}) if database_scope.same_path(_active_db(), DB) else ir
-    for o in app_ir.get("objects", []):
-        if name in (o.get("indicators") or []):
-            refs.append({"object": o["name"], "kind": o.get("kind"), "tables": o.get("tables", [])})
-    # 派生/复合的输入指标
-    inputs = hit.get("inputs") or []
-    fields=data_governance.metric_fields(hit)
-    source=_source_graph_path(ir)
-    cards=_governance(source).items(True) if source else []
-    lineage=governance_model.metric_upstream(ir,hit,cards)
-    history = governance_model.standard_history(ir, lineage["upstream_fields"], cards)
-    codes = {r["cde_code"] for r in history["build_standards"] if r.get("cde_code")}
-    standards=[{k:r.get(k) for k in ("name","table","column","version","unit","owner","source","effective","expression",
-                   "inputs","check","domain","cde_code","technical","conditions_sql","reviewer","actions")}
-               for r in cards if data_governance.field(r) in lineage["upstream_fields"] or r.get("cde_code") in codes]
-    return jsonify({**lineage, **history, "version":hit["model_version"], "suspension": metric_contract.suspension(hit), "source_fields":sorted(fields),"standards":standards,"metric": hit,
-                    "source_table": hit.get("table"), "source_col": hit.get("value_col") or (hit.get("measure") or {}).get("col"),
-                    "referenced_by": refs, "inputs": inputs, "formula": hit.get("formula", "")})
-
-@app.get("/api/metric/quick")
-def metric_quick():
-    """即时问数:指标 → 自动生成月度聚合 SQL → 秒出数据(不走 LLM)
-
-    DR-054:契约指标按契约确定性编译(不猜聚合、不猜日期列);只有旧形状指标才走下面的
-    名称启发式,并在响应里标明 status=heuristic。"""
-    name = request.args.get("name", "").strip()
-    ir = _metric_graph_ir()
-    if ir is None: return jsonify({"error": "非法图谱键", "code": "invalid_graph_key"}), 400
-    metric_db = _source_graph_path(ir) or _active_db()
-    hit, err = _resolve_metric(ir, name)
-    if err: return err
-    problem = metric_contract.suspension(hit) or _standard_problem(ir, [hit], metric_db)
-    if problem: return jsonify({"error":problem, "code": "metric_not_usable"}), 409
-    if not hit.get("table"): return jsonify({"error": "指标未绑定表", "code": "metric_unbound"}), 404
-    name = hit.get("name") or name
-    if metric_contract.is_contract(hit):
-        try:
-            # 图谱里的粒度可能写成一个字符串("day"),先规范成列表再取;直接取 [0] 得到的是首字母
-            _grain = metric_contract.normalize(hit)["time"]["grain"]
-            english = request.args.get("lang") == "en"
-            sql = metric_contract.compile_sql(hit, grain=_grain[0] if _grain else None, period=question_text.period_name(english))
-        except ValueError:
-            return jsonify({"error": "指标契约无法编译，请核对度量字段、聚合方式和时间粒度。", "code": "contract_not_compilable"}), 400
-        measure = hit["measure"]
-        return _execute_metric(metric_db, hit, sql, measure["agg"],
-                               "registered metric definition" if english else "契约计算规则(确定性编译)",
-                               hit.get("status") or "candidate", measure.get("col") or "*")
-    tbl, vcol = _safe_ident(hit["table"]), _safe_ident(hit.get("value_col"))
-    if not tbl: return jsonify({"error": "指标绑定的表名非法", "code": "metric_unbound"}), 400
-    # 找该表日期列(IR attrs 中 DATE 类型优先,退而求 *date* 命名)
-    dcol = None
-    for o in ir.get("objects", []):
-        if (o.get("table") or "").lower() == tbl.lower():
-            dates = [a["col"] for a in o.get("attrs", []) if "DATE" in (a.get("type", "").upper())]
-            named = [a["col"] for a in o.get("attrs", []) if "date" in a["col"].lower()]
-            dcol = _safe_ident((dates or named or [None])[0])
-    if not (vcol and dcol):
-        return jsonify({"error": f"缺日期列或取值列(date={dcol}, value={vcol})", "code": "metric_unbound"}), 400
-    # 未登记比率和存量规则时，只有明确请求观测均值才计算。
-    mtype, unit = (hit.get("type") or ""), (hit.get("unit") or "")
-    is_ratio = ("比率" in mtype) or ("占比" in mtype) or unit.strip() == "%" or bool(re.search(r"率|占比|比率|均", name))
-    is_stock = bool(re.search(r"余额|库存|在册|期末|存量|头寸|人数|结存|在制", name))
-    if (is_ratio or is_stock) and request.args.get("preview") != "mean":
-        return jsonify(error="缺少分子、分母或统计对象。" if is_ratio else "缺少期末时点、对象键或缺测处理规则。", code="contract_missing"), 409
-    if is_ratio or is_stock:
-        name += "（观测均值）"
-        hit = {**hit, "name": name}
-        agg, agg_note = "avg", "月内各次观测值的算术平均值"
-    else:
-        agg, agg_note = "sum", "按月求和"
-    # 结果列别名直接来自 query string,可含任意字符(中文指标名合法,故不能套 _safe_ident);
-    # 用 _quote_ident 把内嵌的 " 成对转义,别名便无法越出引号边界闭合出新的 SQL 片段。
-    sql = (f'SELECT substr("{dcol}",1,7) 月, round({agg}("{vcol}"),2) {_quote_ident(name)} '
-           f'FROM "{tbl}" GROUP BY 1 ORDER BY 1')
-    binding = {"table": tbl, "measure": {"col": vcol}, "time": {"col": dcol}}
-    return _execute_metric(metric_db, hit, sql, agg, "启发式计算规则(未核验):" + agg_note,
-                           "heuristic", vcol, binding)
-
-
-def _execute_metric(db, metric, sql, agg, note, status, value_column, binding=None):
-    """先核对物理字段，避免 SQLite 将不存在的双引号列名解释为文本常量。"""
-    try:
-        missing = metric_contract.schema_missing(db, binding or metric)
-        if missing:
-            return jsonify({"error": "；".join(missing), "code": "column_missing"}), 400
-        problem = _governance(db).blocking(sql=sql)
-        if problem:
-            return jsonify({"error": problem, "code": "governance_blocked"}), 409
-        partial = _checked_partial_tables([sql], db)
-        if partial is None:                           # 核对不了不影响取数,但要写明(DR-227)
-            observability.count("qa.coverage_check_failed")
-            note += "；未能核对所查的表是否取全，可能不代表全量"
-        elif partial:                                 # DR-227 界面和 MCP 工具都展示计算规则说明,范围写在这里
-            note += "；基于部分数据：" + "；".join(f"{p['table']} {ext_sample.coverage_text(p)}" for p in partial) + "，不代表全量"
-        return jsonify({**({"data_coverage": partial} if partial else {}),
-                        "version":metric.get("model_version"), "metric_id":metric.get("id"),
-                        "metric": metric.get("name") or metric.get("id"), "unit": metric.get("unit") or "",
-                        "layer": metric["layer"], "status": status, "sql": sql, "agg": agg,
-                        "agg_note": note, "source": f"{metric['table']}.{value_column}", "data": q(sql, db=db)})
-    except Exception:
-        return jsonify({"error": "指标查询失败，请核对数据源和字段配置。", "code": "query_failed", "sql": sql}), 400
-
-
-@app.get("/api/table/<name>/info")
-def table_info(name):
-    """表基本信息:行/列 + 所属本体对象 + 支撑指标(字段组织参照平台的元数据详情页)"""
-    con = ro_connect(_active_db())
-    try:
-        real = _sqlite_table(con, name)
-        if not real:
-            return _missing_table(name)
-        name = real
-        rows = con.execute(f'SELECT count(*) FROM {_quote_ident(name)}').fetchone()[0]
-        ncols = sum(1 for r in con.execute(f'PRAGMA table_xinfo({_quote_ident(name)})') if r[6] in (0, 2, 3))
-    except Exception:
-        return jsonify({"error": "表不存在"}), 404
-    finally:
-        con.close()
-    app_ir = (load_ir_edited("app") or {}) if database_scope.same_path(_active_db(), DB) else _active_ir()
-    objs = [{"name": o["name"], "kind": o.get("kind")} for o in app_ir.get("objects", [])
-            if name.lower() in [t.lower() for t in (o.get("tables") or [o.get("table")]) if t]]
-    ir = _active_ir()
-    mets = [{"name": m.get("name"), "layer": k} for k, arr in (ir.get("metric_layers") or {}).items()
-            for m in arr if (m.get("table") or "").lower() == name.lower()]
-    return jsonify({"table": name, "rows": rows, "cols": ncols, "objects": objs, "metrics": mets})
-
-
-@app.get("/api/ont/runtimes")
-def ont_runtimes():
-    try:
-        from agent_runtime import available
-        av = available()
-        # 没设 CLAW_DRIVER、只配了 OpenAI 兼容端点的部署实际用的是 openai:显示实际会被调用的引擎,
-        # 而不是默认值 hermes 加一句「未就绪」
-        import srv_engine
-        cur = srv_engine.effective_driver(av)
-        # current 只是回显 CLAW_DRIVER,不代表它真的注册了。配错时(如把 CLAW_DRIVER 设成
-        # openai 却漏配端点)界面会显示「当前:openai」而实际不工作 —— 必须如实标注。
-        # 显式配置的引擎没注册而回退到了别的引擎时,同样要提示:否则配错会被回退悄悄掩盖。
-        configured = (os.environ.get("CLAW_DRIVER") or "").strip()
-        wrong = cur if cur not in av else (configured if configured and configured not in av else "")
-        return jsonify({"runtimes": av, "current": cur, "current_ready": cur in av, "configured": configured,
-                        "hint": ("" if not wrong else
-                                 "CLAW_DRIVER=%s 未注册;当前可用:%s。"
-                                 "接 OpenAI 兼容端点需同时配 DATAMIND_LLM_BASE 与 DATAMIND_LLM_KEY。"
-                                 % (wrong, "、".join(av) or "无"))})
-    except Exception as e: return jsonify({"error": _public_error(e, "无法读取问数引擎状态")}), 500
-
-# _atomic_json / _atomic_text 已收敛到 srv_context(见文件头 import)
-CHATS_F = os.path.join(WORK, "ont_chats.json")
-def _chats():
-    v = _load_json(CHATS_F)
-    return v if isinstance(v, dict) else {}
-def _chats_for_write():
-    return _for_write(CHATS_F, "本体对话记录", dict, _chats)
-def _chats_w(d):
-    _atomic_json(CHATS_F, d)
-
-@app.get("/api/ont/chats")
-def ont_chats():
-    key = (request.args.get("graph") or "").strip()
-    if key and _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
-    rows = [{"id": k, "title": v.get("title", ""), "n": len(v.get("messages", [])),
-             "graph": v.get("graph") or "demo"} for k, v in _chats().items()]
-    if _active_source():
-        rows = [row for row in rows if database_scope.same_path(
-            _source_graph_path(load_ir_edited(row['graph']) or {}), _active_db())]
-    return jsonify([row for row in rows if not key or row["graph"] == key])
-
-@app.post("/api/ont/chats/new")
-def ont_chats_new():
-    key = str((request.json or {}).get("graph") or _active_graph_key()).strip()
-    if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
-    cid = "c" + uuid.uuid4().hex[:10]
-    with _WRITE_LOCK:
-        d = _chats_for_write(); d[cid] = {"title": "", "messages": [], "graph": key}; _chats_w(d)
-    return jsonify({"id": cid, "graph": key})
-
-@app.post("/api/ont/chat")
-def ont_chat():
-    """原生对话式本体完善:agent_runtime(hermes/claude-code)+ 本体上下文;编辑建议以 op JSON 返回由前端确认执行"""
-    body = request.json or {}
-    cid, msg, key = body.get("id", ""), (body.get("message") or "").strip(), body.get("graph") or _active_graph_key()
-    return _ontology_reply(cid, msg, key)
-
-
-_CHAT_OBJECTS = 60
-_CHAT_QUERY_SECS = 120                 # 用时超过它就不再查询,直接作答
-_CHAT_SECS = 270
-
-
-def _chat_mentions(ir, text):
-    """文字里提到的对象,按图谱中的顺序。"""
-    said, names = question_text.squeeze(question_text.canonical(text)), metric_options.Names(ir, question_text.is_english(text))
-    def _mentioned(o):
-        table = ir_shape.single_table(o)
-        words = [*ir_shape.name_variants(o), o.get("id"), *(names.table_words(table) if table else [])]
-        return any(question_text.term(question_text.squeeze(str(w))).search(said) for w in words if w and len(str(w)) >= 2)
-    return [o for o in ir.get("objects", []) if isinstance(o, dict) and _mentioned(o)]
-
-
-def _chat_scope(ir, text):
-    """本体对话给模型看的对象和关系。对话里提到的对象排在最前,并附上它们的关系;放不下时写明总数,
-    否则模型会把没列出的对象当成不存在。"""
-    objects = [o for o in ir.get("objects", []) if isinstance(o, dict)]
-    hit = _chat_mentions(ir, text)
-    keys = {str(o.get("id") or o.get("name")) for o in hit}
-    label = {str(o.get("id") or o.get("name")): o.get("cn") or o.get("name") or o.get("id") for o in objects}
-    rels, a, b = _rels(ir)
-    lines = [f'{label.get(str(r.get(a)), r.get(a))} --{r.get("verb") or "关联"}({r.get("status") or "candidate"})--> {label.get(str(r.get(b)), r.get(b))}'
-             for r in rels if {str(r.get(a)), str(r.get(b))} & keys]
-    def _line(o):
-        al = "、".join(o.get("aliases") or [])
-        return f'{o.get("cn") or o.get("name")}({o.get("id")}{"|别称:" + al if al else ""})'
-    shown = [*hit, *(o for o in objects if o not in hit)][:_CHAT_OBJECTS]
-    rest = len(objects) - len(shown)
-    note = f"\n(共 {len(objects)} 个对象,另有 {rest} 个没有列出。问到没有列出的对象时说明清单不完整,不要说它不存在。)" if rest else ""
-    return "; ".join(map(_line, shown)) + note, lines[:40]
-
-
-def _agent_schema(ir, tables):
-    """给模型写查询用的表、列和关联键。"""
-    by_table = {ir_shape.single_table(o): o for o in ir.get("objects", []) if isinstance(o, dict)}
-    lines = []
-    for table in tables:
-        o = by_table.get(table)
-        cols = ", ".join(a["col"] + (f"({a['cn']})" if a.get("cn") and a["cn"] != a["col"] else "")
-                         for a in ((o or {}).get("attrs") or [])[:30] if isinstance(a, dict) and a.get("col"))
-        if cols:
-            lines.append(f"表 {table}({o.get('cn') or o.get('name') or table}): {cols}")
-    return "\n".join(lines + _join_hints(ir, tables)) if lines else ""
-
-
-def _agent_runner(ir):
-    """本体对话和诊断的查询执行器:只读,限于本体内的表,连接与重复计数按问数的规则核对,数据质量阻断同样生效。"""
-    def allowed(sql):
-        ok, why = _qa_validate_sql(sql, ir, strict=True)
-        if ok:
-            why = _governance().blocking(sql=sql, checks=[], upload=UPLOAD_DB, required=[])
-        return ok and not why, why or ""
-    return _probe_runner(build_cleaning.rules_by_table(ir), scope=allowed)
-
-
-def _ontology_reply(cid, msg, key):
-    if not msg: return jsonify({"error": "empty"}), 400
-    if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
-    ir = load_ir_edited(key)
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
-    d = _chats()
-    sid = cid or "c_default"
-    if sid in d and (d[sid].get("graph") or "demo") != key:
-        return jsonify({"error": "会话所属图谱与当前图谱不一致，请新建会话"}), 409
-    existed = sid in d                     # 本轮开始时会话已存在:期间被删除就不再写回
-    sess = d.setdefault(sid, {"title": "", "messages": [], "graph": key})
-    sess["graph"] = key
-    about = " ".join([msg, *(str(m.get("text") or "")[:400] for m in sess["messages"][-2:])])
-    objs, rels = _chat_scope(ir, about)
-    # 图谱属于另一个数据源时不提供取数:同名表的内容可能不同
-    same = database_scope.same_path(_source_graph_path(ir), _active_db())
-    schema = _agent_schema(ir, [t for t in map(ir_shape.single_table, _chat_mentions(ir, about)[:6]) if t]) if same else ""
-    ask = (f"\n\n可查询的表:\n{schema}\n回答需要实际数据时(如数量、金额、取值、日期范围),先只输出一个 JSON,不要其他文字:{agent_data.ASK_RULE}"
-           "\n只问定义、关系或要求修改本体时不用查询。") if schema else ""
-    prompt = f"""你是本体治理助手。当前图谱[{key}]对象: {objs}
-相关关系(括号内为状态): {"; ".join(rels) or "无"}
-历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[-800:]}
-用户: {msg}
-
-可用编辑算子(仅这些,不得杜撰):
-  rename        改中文名          params: {{"cn": "新名"}}
-  set_alias     设业务别名(重要)   params: {{"aliases": "别名1,别名2"}}
-  confirm       确认候选对象       params: {{}}
-  verb          改关系动词         target: "rel:<源>-><目标>", params: {{"verb": "动词"}}
-  add_relation  新增关系          target: "rel:<源>-><目标>", params: {{"verb": "动词"}}
-  remove_object / remove_relation  删除(不可逆,需谨慎)
-
-规范:人工确认只产生 asserted,**永不指定 verified**(verified 只能由数据裁决产生)。
-若业务用语与对象中文名不同(如业务说「产量」而对象叫「生产日汇总」),优先建议 set_alias。
-
-若用户要求修改本体,回答末尾附一行 EDIT_OP:{{"op":"...","target":"obj:<id>","params":{{...}},"reason":"改动依据"}} 供人确认后执行;
-否则直接用提问的语言回答(只依据给出的对象、关系和查询结果,不编造)。引用数据时写明统计范围。{ask}"""
-    reply, found, t0 = None, [], time.monotonic()
-    runner = _agent_runner(ir)
-    try:
-        from agent_runtime import available
-        for drv in _drv_order():
-            if drv not in available(): continue
-            for rnd in range(agent_data.MAX_ROUNDS + 1):
-                last = rnd == agent_data.MAX_ROUNDS or time.monotonic() - t0 > _CHAT_QUERY_SECS
-                ok, r = runtime_cached(drv).run_turn(cid or "c_default", prompt + agent_data.render(found, last), timeout=120)   # 缓存实例→多轮续接
-                wanted = agent_data.requested(llm_json.extract(r)) if ok and r else []
-                if not wanted or not schema:
-                    break
-                r = "(没有得到结论,请换个问法或缩小范围再试)"
-                if last:
-                    break
-                agent_data.run(wanted, runner, found)
-            if ok and r: reply = r.strip(); break
-    except Exception as e:
-        _LOG.warning("本体对话引擎调用失败:%s", type(e).__name__)
-        reply = "(引擎异常,请稍后重试)"           # 异常详情只记日志,不回给前端
-    reply = reply or "(引擎离线)"
-    op = None
-    m = re.search(r"EDIT_OP:(\{.*\})", reply, re.S)
-    if m:
-        try: op = json.loads(m.group(1))
-        except Exception: pass
-    # 模型作答期间同一会话可能已追加了别的轮次或被删除:写回时重读最新状态,只追加本轮的两条消息;
-    # 已删除的会话不复活。整体覆盖会丢掉并发轮次的问答。
-    with _WRITE_LOCK:
-        cur = _chats_for_write()
-        if existed and sid not in cur:
-            return jsonify({"reply": reply, "suggested_op": op, "queries": found, "discarded": "会话已删除,本轮未保存"})
-        latest = cur.setdefault(sid, {"title": "", "messages": [], "graph": key})
-        latest["graph"] = key
-        latest["messages"] = list(latest.get("messages") or []) + [{"role": "user", "text": msg}, {"role": "ai", "text": reply}]
-        latest["title"] = latest.get("title") or msg[:24]
-        _chats_w(cur)
-    return jsonify({"reply": reply, "suggested_op": op, "queries": found})
-
-@app.post("/api/ont/chat/stream")
-def ont_chat_stream():
-    """SSE 流式对话:阶段事件 + 最终回复(引擎仍阻塞,流式透出状态)"""
-    body = request.json or {}
-    cid, msg, key = body.get("id", ""), (body.get("message") or "").strip(), body.get("graph") or _active_graph_key()
-    atts = body.get("attachments") or []
-    from flask import Response, stream_with_context
-    def gen():
-        yield 'data: {"type":"status","text":"加载本体上下文…"}\n\n'
-        att_note = ""
-        updir = os.path.join(WORK, "chat_uploads"); os.makedirs(updir, exist_ok=True)
-        for a in atts[:5]:
-            try:
-                import base64
-                # 先按字符白名单洗一遍(去掉分隔符),再 _safe_fname 挡住 ".."/隐藏文件这类
-                # 白名单洗不掉的形态,最后 _confined 保证落点仍在 chat_uploads 内。
-                fn = _safe_fname(re.sub(r"[^\w.\-一-鿿]", "_", a.get("name", "f"))[:60])
-                raw = base64.b64decode(a.get("b64", ""))
-                _atomic_bytes(_confined(updir, fn), raw)
-                txt = ""
-                if fn.lower().endswith((".txt", ".md", ".csv", ".json", ".sql")):
-                    txt = raw.decode("utf-8", "replace")[:2000]
-                att_note += f"\n[附件 {fn}]{(':' + txt) if txt else '(二进制已存档)'}"
-            except Exception: pass
-        if att_note: yield 'data: {"type":"status","text":"附件已解析入上下文"}\n\n'
-        yield 'data: {"type":"status","text":"智能引擎分析中…"}\n\n'
-        def run(_emit):
-            response = app.make_response(_ontology_reply(cid, msg + att_note, key))
-            return response.get_json()
-
-        for event in _worker_events(run, _CHAT_SECS, 8):
-            if event[0] == "tick":
-                yield _sse_event({"type": "status", "text": f"引擎运行中 {int(event[1])}s…"})
-                continue
-            _, result, error, timed_out = event
-            if error or timed_out:
-                result = {"error": "本体对话超时，请稍后重试" if timed_out else "本体对话失败，请稍后重试"}
-            yield _sse_event({"type": "done", **result})
-    return Response(stream_with_context(gen()), mimetype="text/event-stream")
-
-@app.post("/api/ont/runtime")
-def ont_runtime_set():
-    name = (request.json or {}).get("name", "")
-    try:
-        from agent_runtime import available
-        if name not in available(): return jsonify({"error": "无此运行时", "available": available()}), 400
-    except Exception as e: return jsonify({"error": _public_error(e, "无法读取问数引擎状态")}), 500
-    # 与「引擎设置」走同一份配置:写入配置文件、再由它设环境变量并清运行时实例缓存。
-    # 原先只改本进程的环境变量:重启即丢,其余工作进程不知道,已缓存的旧运行时实例也照用。
-    import srv_engine
-    try:
-        # 读-改-写在配置文件锁内完成,与「引擎设置」并发保存时不丢更新
-        cfg = srv_engine._ENGINE_STORE.update(lambda current: {**(current or {}), "driver": name})
-    except Exception as e:                                      # noqa: BLE001
-        return jsonify({"error": _public_error(e, "引擎配置无法保存，运行时未切换")}), 503
-    _apply_engine_cfg(cfg)
-    return jsonify({"ok": True, "current": name})
 
 @app.get("/api/health")
 def health(): return jsonify({"ok": True, "ts": int(time.time()), "graphs": len(IR_SOURCES) + 1})
@@ -5352,149 +4723,6 @@ def db_check():
         return jsonify({"ok": True, "db": os.path.basename(_active_db()), "tables": n})
     # 打不开库时的异常原文带数据库文件的绝对路径,不回给调用方
     except Exception as e: return jsonify({"ok": False, "error": _public_error(e, "数据库不可用，请检查数据库文件和访问权限")}), 500
-
-@app.get("/api/ont/chats/<cid>")
-def ont_chat_get(cid):
-    d = _chats().get(cid)
-    return jsonify(d) if d else (jsonify({"error": "无此会话"}), 404)
-
-@app.post("/api/ont/chats/delete")
-def ont_chat_del():
-    cid = (request.json or {}).get("id", "")
-    with _WRITE_LOCK:
-        d = _chats_for_write()
-        if cid in d:
-            d.pop(cid); _chats_w(d); return jsonify({"ok": True})
-    return jsonify({"error": "无此会话"}), 404
-
-
-@app.get("/api/graph/<key>/export.<fmt>")
-def graph_export_fmt(key, fmt):
-    """OWL 多格式导出:ttl / jsonld / owl(rdfxml) —— 三格式对所有图谱一致可用"""
-    if fmt not in ("ttl", "jsonld", "owl", "rdf", "xml"):
-        return jsonify({"error": "格式仅支持 ttl/jsonld/owl/rdf/xml"}), 400
-    ir = load_ir_edited(key)
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
-    from flask import Response
-    ttl = _ir_to_turtle(key, ir)
-    if fmt == "ttl":
-        return Response(ttl, mimetype="text/turtle", headers={"Content-Disposition": f"attachment;filename={key}.ttl"})
-    try:
-        import rdflib                                    # 置于 try 内:缺依赖时给可操作提示,而非异常直穿成 500
-        g = rdflib.Graph(); g.parse(data=ttl, format="turtle")
-    except ImportError:
-        return jsonify({"error": "该格式需要 rdflib(pip3 install rdflib);Turtle 格式无此依赖,可直接导出"}), 503
-    except Exception as e:
-        return jsonify({"error": _public_error(e, "图谱序列化失败，请检查图谱结构")}), 400
-    if fmt == "jsonld":
-        return Response(g.serialize(format="json-ld"), mimetype="application/ld+json", headers={"Content-Disposition": f"attachment;filename={key}.jsonld"})
-    return Response(g.serialize(format="xml"), mimetype="application/rdf+xml", headers={"Content-Disposition": f"attachment;filename={key}.owl"})
-
-
-@app.get("/api/ont/forged")
-def ont_forged():
-    import asset_lifecycle
-    out = []
-    for fid, path in _forged_files().items():
-        if asset_lifecycle.deleted(_QA_HOST, 'forged_' + fid):
-            continue
-        doc = _load_json(path)
-        if not isinstance(doc, dict):
-            continue
-        rels, _, _ = ir_shape.rels(doc)
-        objects = doc.get("objects") or []
-        if isinstance(objects, list) and isinstance(rels, list):
-            out.append({"id": fid, "name": ir_shape.scenario(doc).get("name") or doc.get("name"),
-                        "objects": len(objects), "links": len(rels)})
-    return jsonify({"ontologies": out})
-
-@app.get("/api/ont/forged/<fid>")
-def ont_forged_one(fid):
-    if not re.match(r"^[\w\-\u4e00-\u9fff·]+$", fid): return jsonify({"error": "bad id"}), 400
-    p2 = _forged_path(fid)
-    if not os.path.exists(p2): return jsonify({"error": "不存在"}), 404
-    return jsonify(json.load(open(p2)))
-
-def _write_graph_copy(ir, name, ttl=None):
-    """JSON 文件用于发现副本。先写附属文件，最后发布 JSON。"""
-    fid = "onto_" + uuid.uuid4().hex[:8]
-    snapshot = {**ir, "scenario": {**ir_shape.scenario(ir), "name": name}}
-    os.makedirs(FORGED_DIR, exist_ok=True)
-    base = os.path.join(FORGED_DIR, fid)
-    with _WRITE_LOCK:
-        if ttl is not None:
-            _atomic_text(base + ".ttl", ttl)
-        try:
-            _atomic_json(base + ".json", snapshot)
-        except Exception:
-            if ttl is not None:
-                Path(base + ".ttl").unlink(missing_ok=True)
-            raise
-    return fid
-
-
-@app.post("/api/ont/save")
-def ont_save():
-    """保存当前(含编辑)IR 为版本 → 平台本体库 data/forged/(与 serve_claw 同存储)"""
-    body = request.json or {}
-    key, name = body.get("graph") or _active_graph_key(), (body.get("name") or "").strip()
-    if not name or len(name) > 40: return jsonify({"error": "需要 name(≤40字)"}), 400
-    ir = load_ir_edited(key)
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
-    fid = _write_graph_copy({**ir, "ontology_key": ir.get("ontology_key") or key}, name)
-    return jsonify({"ok": True, "id": fid, "name": name})
-
-@app.post("/api/ont/forged/delete")
-def ont_forged_delete():
-    fid = str((request.json or {}).get("id") or "")
-    import asset_lifecycle
-    with _WRITE_LOCK:
-        logical=asset_lifecycle.legacy_delete(_QA_HOST,'forged_'+str(fid),request.json or {})
-        if logical is not None:
-            return jsonify(logical)
-    if not re.match(r"^[\w\-]+$", fid): return jsonify({"error": "bad id"}), 400
-    p2 = _forged_path(fid)
-    if not os.path.exists(p2): return jsonify({"error": "不存在"}), 404
-    try:
-        with _WRITE_LOCK:
-            qa_record_delete(_QA_HOST, 'forged_' + fid)
-            os.remove(p2)
-    except (QAContractError, OSError):
-        return jsonify({"error": "删除记录保存失败，请稍后重试"}), 503
-    # 同删 .ttl 伴生文件,避免孤儿。按 json 的实际所在目录取 —— 产物可能在引擎目录,
-    # 而写入目录是 workdir,拿写入目录去拼会漏删
-    ttl = p2[:-5] + ".ttl"
-    if os.path.exists(ttl): os.remove(ttl)
-    return jsonify({"ok": True})
-
-@app.post("/api/ont/forge")
-def ont_forge():
-    """原生锻造:当前(含编辑)IR → OWL Turtle + 结构校验(+pyshacl 若装) → 存入本体库(IR+TTL)"""
-    body = request.json or {}
-    key, name = body.get("graph") or _active_graph_key(), (body.get("name") or "").strip()
-    if not name: return jsonify({"error": "需要 name"}), 400
-    ir = load_ir_edited(key)
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
-    ir = {**ir, "ontology_key": ir.get("ontology_key") or key,
-          "scenario": {**ir_shape.scenario(ir), "name": name}}
-    try:
-        ttl = _ir_to_turtle(key, ir)
-        import rdflib
-        g = rdflib.Graph(); g.parse(data=ttl, format="turtle")
-    except ImportError:
-        return jsonify({"error": "锻造需要 rdflib(pip3 install rdflib)"}), 503
-    except Exception:
-        return jsonify({"error": "OWL 生成失败，请检查图谱结构和命名空间。"}), 400
-    report = _validate_shacl(g)
-    shacl = report["status"]
-    if shacl == "unavailable":
-        shacl = "未安装 pyshacl（跳过）"
-    elif shacl == "error":
-        shacl = "shacl error: " + report["detail"][:60]
-    elif shacl == "violations":
-        shacl = f"{report['violations']} violations"
-    fid = _write_graph_copy(ir, name, ttl)
-    return jsonify({"ok": True, "id": fid, "triples": len(g), "shacl": shacl, "validation": report})
 
 
 @app.post("/api/query")
@@ -7057,199 +6285,6 @@ def chat_skills():
     return jsonify([x for x in _saved_queries() if not _active_source() or _source_record_matches(x)])
 
 
-@app.get("/api/glossary")
-def glossary():
-    published=governance_model.glossary(_governance().items(True))
-    """术语管理:英文↔中文业务词典(来自 translate_cn 词表,对齐平台『术语管理』)"""
-    try:
-        import translate_cn as T
-    except Exception as e:
-        return jsonify({"terms": [], "count": 0, "error": _public_error(e, "术语词表不可用")})
-    if _active_source():
-        import data_catalog
-        ir = _active_ir()
-        con = ro_connect(_active_db())
-        try:
-            schema = data_catalog.schema(con)
-            docs = data_catalog.doc_dictionary(con)
-        finally: con.close()
-        terms = list(published)
-        objects = {str(o.get('table') or '').lower(): o for o in ir.get('objects', [])}
-        for table, cols in schema.items():
-            obj = objects.get(table.lower(), {})
-            terms.append({'en': table, 'cn': obj.get('cn') or getattr(T, 'TABLE_PHRASE', {}).get(table.lower(), ''), 'type': '表名'})
-            attrs = {str(a.get('col') or '').lower(): a.get('cn') or '' for a in obj.get('attrs', [])}
-            terms += [{'en': table + '.' + col, 'cn': docs.get(table.lower(), {}).get(col.lower()) or attrs.get(col.lower()) or '', 'type': '列名'} for col, _ in cols]
-        return jsonify({'terms': terms, 'count': len(terms)})
-    terms = list(published)
-    for src, typ in ((getattr(T, "TABLE_PHRASE", {}), "表名"), (getattr(T, "COL_PHRASE", {}), "列名"),
-                     (getattr(T, "PHRASE", {}), "短语"), (getattr(T, "TOKEN", {}), "词元")):
-        for en, cn in src.items(): terms.append({"en": en, "cn": cn, "type": typ})
-    return jsonify({"terms": terms, "count": len(terms)})
-
-@app.get("/api/routes")
-def api_routes():
-    """API 服务目录(对齐平台『数据服务』):列出本系统全部 HTTP 接口"""
-    routes = []
-    for r in app.url_map.iter_rules():
-        if r.endpoint == "static": continue
-        methods = sorted(m for m in r.methods if m in ("GET", "POST", "PUT", "DELETE"))
-        grp = "页面/静态"
-        if r.rule.startswith("/api/ont"): grp = "本体治理"
-        elif r.rule.startswith("/api/chat") or r.rule.startswith("/api/metric"): grp = "智能问数/指标"
-        elif r.rule.startswith("/api/graph") or r.rule.startswith("/api/build"): grp = "建模/图谱"
-        elif r.rule.startswith("/api/table") or r.rule.startswith("/api/overview") or r.rule.startswith("/api/query"): grp = "数据资产"
-        elif r.rule.startswith("/api/skill") or r.rule.startswith("/api/tool") or r.rule.startswith("/api/job") or r.rule.startswith("/api/agent"): grp = "技能/作业"
-        elif r.rule.startswith("/api/"): grp = "系统/其它"
-        routes.append({"path": r.rule, "methods": methods, "group": grp})
-    routes.sort(key=lambda x: (x["group"], x["path"]))
-    return jsonify({"routes": routes, "count": len(routes)})
-
-def _number(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
-
-
-def _contract_quality(ir, db):
-    """按本体登记的指标契约做质量检查,不写死表或指标:
-    - alert {"below": x} / {"above": x}:按月计算指标,越界的月份告警;
-    - reconcile [{"sql", "table", "grain"?, "tol"?}]:与汇总层等参照对账,以契约口径为基准;
-      参照带 grain 时按期间逐一比对,只比两边都有数据的期间。任一侧无数据不比较,零值参与对账。"""
-    checks: list[dict] = []
-    flagged: set[str] = set()
-    for raw, c in metric_contract.registered(ir):
-        # 先查列:SQLite 会把不存在的双引号列名当成字符串,照样「算」出结果
-        if metric_contract.schema_missing(db, c):
-            continue
-        name, table, unit = c["name"], c["table"], c.get("unit") or ""
-        alert = raw.get("alert") if isinstance(raw.get("alert"), dict) else {}
-        bounds = [(k, alert[k]) for k in ("below", "above") if _number(alert.get(k)) is not None]
-        if bounds and (c.get("time") or {}).get("col"):
-            try:
-                res = metric_contract.execute(db, metric_contract.compile_sql(c, grain="month"))
-            except ValueError:
-                res = {}
-            for period, value in [r for r in res.get("rows") or [] if len(r) == 2]:
-                for kind, limit in bounds:
-                    if _number(value) is not None and (value < limit if kind == "below" else value > limit):
-                        checks.append({"target": table, "rule": f"{name}预警({'<' if kind == 'below' else '>'}{limit}{unit})",
-                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}",
-                                       "code": "alert", "values": {"name": name, "sign": "<" if kind == "below" else ">", "limit": f"{limit}{unit}",
-                                                                   "text": f"{period} {name} {round(value, 2)}{unit}"}})
-                        flagged.add(table)
-        for ref in (raw.get("reconcile") or [])[:5] if isinstance(raw.get("reconcile"), list) else []:
-            if not isinstance(ref, dict) or not isinstance(ref.get("sql"), str):
-                continue
-            grain = ref.get("grain") if ref.get("grain") in metric_contract.GRAINS else None
-            tol = _number(ref.get("tol"))
-            tol = tol if tol is not None and 0 <= tol < 1 else 0.05
-            target = str(ref.get("table") or table)[:120]
-            try:
-                mine = metric_contract.execute(db, metric_contract.compile_sql(c, grain=grain))
-            except ValueError:
-                continue
-            theirs = metric_contract.execute(db, ref["sql"])
-            if mine.get("error") or theirs.get("error"):
-                continue
-            ours = {(str(r[0]) if grain else ""): r[-1] for r in mine.get("rows") or [] if r}
-            for row in theirs.get("rows") or []:
-                if not row:
-                    continue
-                period = str(row[0]) if grain and len(row) > 1 else ""
-                fv, av = _number(ours.get(period)), _number(row[-1])
-                if fv is None or av is None:
-                    continue
-                difference = abs(fv - av)
-                warn = difference > abs(fv) * tol
-                if warn:
-                    flagged.add(target)
-                detail = f"{period + ' ' if period else ''}汇总层 {av:,}，明细口径 {fv:,}，"
-                detail += (f"差异率 {difference / abs(fv):.2%}" if fv else f"绝对差额 {difference:,}")
-                checks.append({"target": target, "rule": f"分层对账({name})", "level": "warn" if warn else "ok",
-                               "detail": detail, "code": "reconcile" if fv else "reconcile_zero",
-                               "values": {"name": name, "period": period, "summary": f"{av:,}", "base": f"{fv:,}",
-                                          "gap": f"{difference / abs(fv):.2%}" if fv else f"{difference:,}"}})
-    return checks, flagged
-
-
-@app.get("/api/quality")
-def data_quality():
-    """数据质量检查(对齐平台『数据治理/告警中心』):空表/行数/关键指标异常,基于真实数据"""
-    checks = []; scanned = 0; flagged = set()
-    try:
-        tl = table_list(); scanned = len(tl)
-        for t in tl:
-            if t["rows"] == 0:
-                checks.append({"target": t["name"], "rule": "空表检测", "level": "warn", "detail": f'{t["name"]}: 0 行(源头无数据)', "code": "empty", "values": {"name": t["name"]}}); flagged.add(t["name"])
-            elif t["cols"] == 0:
-                checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段', "code": "no_columns", "values": {"name": t["name"]}}); flagged.add(t["name"])
-    except Exception as e:
-        checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": _public_error(e, "数据库不可用")})
-    contract_checks, contract_flags = _contract_quality(_active_ir(), _active_db())
-    checks.extend(contract_checks); flagged |= contract_flags
-    published=[]
-    for item,result in _governance().refresh():
-        if item["kind"]=="reference" and result["state"]!="error": continue
-        published.append(result)
-        state=result["state"]
-        level={"unchecked":"warn","passed":"ok","failed":"error","error":"error"}[state]
-        if level!="ok": flagged.add(item["table"])
-        checks.append({"target":result["field"],"rule":item["name"],"level":level,
-                       "detail":data_governance.KINDS[item["kind"]]+" · "+
-                          {"unchecked":"未检查，范围内无数据","passed":"通过","failed":f"异常 {result.get('invalid')} 行",
-                           "error":"执行失败，检查源表与字段"}[state],
-                       "code":"field_"+state,"values":{"name":item["name"],"kind":item["kind"],"n":result.get("invalid")}})
-    lv = {"error": 0, "warn": 0, "ok": 0}
-    for c in checks: lv[c["level"]] = lv.get(c["level"], 0) + 1
-    # 旧 passed 字段仅代表未被基础检查标记的表，字段规则覆盖单列统计。
-    return jsonify({"checks": checks, "count": len(checks), "levels": lv,
-                    "published":published,
-                    "field_status":next((state for state in ("error","failed","unchecked","passed")
-                                         if any(x["state"]==state for x in published)),"unchecked"),
-                    "checked_fields":len({x["field"] for x in published if x["state"] in ("passed","failed")}),
-                    "failed_fields":len({x["field"] for x in published if x["state"]=="failed"}),
-                    "scanned": scanned, "passed": max(0, scanned - len(flagged))})
-
-@app.get("/api/sysinfo")
-def sysinfo():
-    """系统管理(对齐平台『系统管理』):健康/引擎/库/作业概况"""
-    import platform as _pf
-    # 端口取真实监听值(此前写死 8092,改了 DATAMIND_PORT 后这里会报出错误的端口)。
-    # 不回 platform() 全串:操作系统版本/内核版本属于对攻击者有用、对使用者无用的系统信息。
-    info = {"health": "ok", "port": LISTEN_PORT, "python": _pf.python_version(),
-            "platform": _pf.system()}
-    try: info["db_ok"] = os.path.exists(_active_db())
-    except Exception: info["db_ok"] = False
-    try:
-        from agent_runtime import available
-        info["runtimes"] = available()
-        info["current_driver"] = os.environ.get("CLAW_DRIVER") or "hermes"
-    except Exception: info["runtimes"] = []
-    info["jobs"] = sum(1 for j in _BUILD_JOBS.values() if j["state"] == "running")   # 正在执行的构建作业
-    info["qa_cache"] = len(_QA_CACHE)
-    try: info["tables"] = len(table_list())
-    except Exception: info["tables"] = 0
-    return jsonify(info)
-
-@app.get("/api/agents")
-def agents():
-    """智能体列表:深度问数内置体 + 已保存技能 + skills_seed(对齐平台『智能体列表』)"""
-    out = [{"name": "demo-deep-qa", "desc": "基于示例本体图谱的深度问数编排智能体", "type": "内置", "author": "系统", "ts": ""}]
-    try:
-        qs = _saved_queries()
-        for s in qs:
-            out.append({"name": (s.get("question") or s.get("id"))[:40], "desc": f'保存的问数 · {len(s.get("analyses",[]))} 条 SQL',
-                        "type": "保存", "author": "用户", "ts": s.get("ts", "")})
-    except Exception: pass
-    try:
-        # 与构建页共用注册表，确保本仓技能和可选上游技能的合并、去重与优先级一致。
-        for item in skill_registry.discover(_BUILTIN_SKILL_ROOTS):
-            out.append({"name": item["name"], "desc": "本体构建技能包", "type": "技能包",
-                        "author": "本仓" if item["directory"].startswith(LOCAL_SKILL_ROOT) else "上游",
-                        "ts": ""})
-    except Exception: pass
-    return jsonify({"agents": out, "count": len(out)})
-
-
 # ── 发布状态(DR-115):作业完成 ≠ 质量通过 ≠ 正式发布 ─────────────────────
 _QA_ENDPOINTS = {"chat", "chat_stream", "diagnose_stream"}        # 正式问数入口,同一条规则
 
@@ -7326,100 +6361,6 @@ def _release_header(resp):
     label = getattr(_request_g, "graph_release", None)
     if label: resp.headers["X-DataMind-Graph-Release"] = label
     return resp
-
-
-@app.get("/api/ont/release")
-def ont_release_get():
-    key = request.args.get("graph") or _active_graph_key()
-    if not key or _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
-    ir = load_ir(key)
-    if ir is None: return jsonify({"error": "图谱不存在"}), 404
-    return jsonify({"graph": key, **_release_state(key, ir)})
-
-
-@app.post("/api/ont/release")
-def ont_release_set():
-    """发布或撤回一张图谱。发布是人的决定:要署名。构建时的验收结论不通过不能发布;
-    构建之后有人工编辑时,对编辑后的内容重新做一次验收检查(DR-129),有阻断问题同样不能发布。"""
-    body = request.json or {}
-    key, action = str(body.get("graph") or ""), str(body.get("action") or "")
-    reviewer = str(body.get("reviewer") or "").strip()[:40]
-    if not key or _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
-    if action not in ("publish", "withdraw"): return jsonify({"error": "action 须为 publish 或 withdraw"}), 400
-    if not reviewer: return jsonify({"error": "需要署名(reviewer):发布与撤回由具体的人负责"}), 400
-    ir = load_ir(key)
-    if ir is None: return jsonify({"error": "图谱不存在"}), 404
-    if action == "publish":
-        quality = ontology_release.quality_of(ir)
-        if quality == "fail":
-            return jsonify({"error": "验收检查不通过,不能发布;请先处理阻断问题并重新构建",
-                            "code": "quality_failed", "release": _release_state(key, ir)}), 409
-        edited = load_ir_edited(key) or ir
-        if ontology_release.revision_of(edited) != ontology_release.revision_of(ir):
-            # 发布的是编辑后的内容,构建时的结论管不到它:只看阻断问题(待评审事项与验收问题覆盖不因编辑而重算)
-            recheck = build_quality.evaluate(edited)
-            if recheck["result"] == "fail":
-                return jsonify({"error": "人工编辑之后的内容验收检查不通过,不能发布;请先处理阻断问题",
-                                "code": "quality_failed", "release": _release_state(key, ir),
-                                "blocking_issues": [{"type": i.get("type"), "desc": i.get("desc"), "fix": i.get("fix")}
-                                                    for i in recheck["blocking_issues"][:10]]}), 409
-        rev = _graph_revision(key)
-        rec = {"state": "published", "by": reviewer, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-               "revision": rev, "quality": quality}
-        # 留一份所发布内容的副本:文件名带修订号,不再改写,供事后核对「当时发布的是什么」
-        snap = _confined(os.path.join(WORK, "releases"), f"{key}@{rev}.json")
-        os.makedirs(os.path.dirname(snap), exist_ok=True)
-        if not os.path.exists(snap):
-            _atomic_json(snap, edited)
-    else:
-        rec = {"state": "withdrawn", "by": reviewer, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
-               "revision": _graph_revision(key)}
-    with _WRITE_LOCK:
-        recs = _releases_for_write(); recs[key] = rec
-        _atomic_json(_releases_path(), recs)
-    observability.count("ont.release", action=action)
-    return jsonify({"ok": True, "graph": key, "release": _release_state(key, ir)})
-
-
-@app.get("/api/build/history/<key>")
-def build_history(key):
-    """一张本体的构建历程:每轮的诉求、数据源、技能与并入结果。
-
-    继续构建前先看得见「这张图是怎么建起来的」,才谈得上接着建;
-    历史存在产物里而非浏览器,换设备、换浏览器都还在。
-    """
-    k = re.sub(r"[^A-Za-z0-9_]", "", str(key or ""))[:40]
-    if not k.startswith("built_"):
-        return jsonify({"error": "仅支持自建本体(built_*)"}), 400
-    import asset_lifecycle
-    # 回收站中的本体只在显式请求删除视图(state=deleted)时可看构建历程。
-    if request.args.get("state") != "deleted" and asset_lifecycle.deleted(_QA_HOST, k):
-        raise asset_lifecycle.LifecycleError("ontology_deleted")
-    ir = _load_json(_confined(WORK, k + ".json"))
-    if not isinstance(ir, dict) or not ir.get("objects"):
-        return jsonify({"error": "本体不存在"}), 404
-    sc = ir_shape.scenario(ir)
-    hist = ir.get("build_history") if isinstance(ir.get("build_history"), list) else []
-    rounds = []
-    for h in hist:
-        if not isinstance(h, dict): continue
-        mg = h.get("merge") or {}
-        rounds.append({"round": h.get("round"), "at": h.get("at"),
-                       "request": str(h.get("request") or "")[:2000],
-                       "source": (h.get("source") or {}).get("name") or "",
-                       "skills": h.get("skills") or [], "method": h.get("method") or "",
-                       "references": h.get("references"),
-                       "cq_count": len(h.get("cqs") or []),
-                       "tables": (h.get("evidence") or {}).get("tables"),
-                       "documents": (h.get("evidence") or {}).get("documents"),
-                       "merged": {kk: mg.get(kk) for kk in
-                                  ("objects_added", "relations_added", "relations_upgraded")} if mg else None})
-    return jsonify({"key": k, "name": sc.get("name") or k,
-                    "iterations": sc.get("iterations") or (len(rounds) or 1),
-                    "objects": len(ir.get("objects") or []),
-                    "relations": len(ir_shape.rels(ir)[0] or []),
-                    "references": (ir.get("build_manifest") or {}).get("references"),
-                    "rounds": rounds})
 
 
 def _metric_inputs():
@@ -7670,72 +6611,6 @@ def _arithmetic_lines(ir, tables):
 _migrate_conn_secrets()
 
 
-@app.post("/api/viz/run")
-def viz_run():
-    """可视化取数:在指定数据源上执行只读 SELECT/WITH,返回列与行(供前端 ECharts 出图)"""
-    body = request.json or {}
-    src = body.get("src") or (_active_source() or {}).get('id') or 'demo'; sql = (body.get("sql") or "").strip()
-    if not sql: return jsonify({"error": "请输入查询 SQL"}), 400
-    if not sql_is_readonly(sql): return jsonify({"error": "仅允许只读 SELECT/WITH 查询"}), 400
-    # 本端点的 SQL 由使用者直接给出(SQL 工作台/看板取数是产品能力,不是注入),
-    # 因此防线不在"过滤参数"而在"限制能力":只读 + 单语句 + 只读连接三重约束。
-    if not _single_statement(sql): return jsonify({"error": "仅允许单条查询语句"}), 400
-    db, nm = _resolve_src(src)
-    if not db:
-        conn = _find_conn(src)
-        if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连取数
-            try:
-                return jsonify({"source": nm, "live": True, **_ext_query(conn, sql)})
-            except Exception as e:
-                return jsonify({"error": _own_error_text(e, "外部库取数失败，请检查连接和查询语句")})
-        return jsonify({"error": f"「{nm}」不可取数(外部库离线,需内网与驱动)"})
-    try:
-        data = q(sql, db=db)
-        return jsonify({"source": nm, **data})
-    except Exception as e:
-        return jsonify({"error": _sql_error_text(e)})
-
-_VIZ_BOARDS_F = os.path.join(WORK, "viz_boards.json")
-def _load_boards():
-    v = _load_json(_VIZ_BOARDS_F)
-    return v if isinstance(v, list) else []
-def _boards_for_write():
-    return _for_write(_VIZ_BOARDS_F, "看板记录", list, _load_boards)
-
-@app.get("/api/viz/boards")
-def viz_boards():
-    return jsonify(_load_boards())
-
-@app.post("/api/viz/delete")
-def viz_delete():
-    bid = (request.json or {}).get("id")
-    with _WRITE_LOCK:
-        _atomic_json(_VIZ_BOARDS_F, [b for b in _boards_for_write() if b.get("id") != bid])
-    return jsonify({"ok": True})
-
-MAX_BOARDS = 50
-
-
-@app.post("/api/viz/save")
-def viz_save():
-    """保存/更新数据看板(一组图表卡片规格)"""
-    body = request.json or {}
-    name = (body.get("name") or "").strip()
-    charts = body.get("charts") or []
-    if not name: return jsonify({"error": "需要看板名称"}), 400
-    if not isinstance(charts, list) or not charts: return jsonify({"error": "看板至少含一张图表"}), 400
-    if len(charts) > 24: return jsonify({"error": "每个看板最多可保存 24 张图表"}), 400
-    bid = body.get("id") or ("board_" + uuid.uuid4().hex[:6])
-    board = {"id": bid, "name": name, "charts": charts, "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
-    with _WRITE_LOCK:
-        existing = _boards_for_write()
-        boards = [b for b in existing if b.get("id") != bid]
-        # 新看板在已满时拒绝,不悄悄删掉最早的看板;更新已有看板不受上限影响
-        if len(boards) == len(existing) and len(existing) >= MAX_BOARDS:
-            return jsonify({"error": f"已保存 {MAX_BOARDS} 个看板(上限),请先删除不再使用的看板"}), 409
-        boards.insert(0, board); _atomic_json(_VIZ_BOARDS_F, boards)
-    return jsonify({"ok": True, "id": bid})
-
 def _late(*names):
     """给 blueprint 的函数表:调用时才按名字取本模块的函数,启动后被替换过的也取到新的。键名去掉开头的下划线。"""
     return {name.lstrip("_"): (lambda *a, _name=name, **k: globals()[_name](*a, **k)) for name in names}
@@ -7743,35 +6618,99 @@ def _late(*names):
 
 srv_graph_store.configure_graph_store(QA_HOST=_QA_HOST, **_late(
 ))
+
+
 srv_graph_edits.configure_graph_edits(QA_HOST=_QA_HOST, **_late(
 ))
+
+
 bp_sparql.configure_sparql(**_late(
     "_active_graph_key"))
 app.register_blueprint(bp_sparql.bp_sparql)
-build_evidence.configure_build_evidence(**_late(
-    "_governance"))
-bp_build_inputs.configure_build_inputs(**_late(
-    "_active_db", "_atomic_json"))
-app.register_blueprint(bp_build_inputs.bp_build_inputs)
-srv_build_proposals.configure_build_proposals(BUILTIN_SKILL_ROOTS=_BUILTIN_SKILL_ROOTS, **_late(
-    "_llm_turn"))
-srv_build_jobs.configure_build_jobs(**_late(
-    "_atomic_json"))
-bp_build.configure_build(QA_HOST=_QA_HOST, **_late(
-    "_active_db", "_active_source", "_release_state", "_source_graph_path"))
-app.register_blueprint(bp_build.bp_build)
-bp_ontology_annotate.configure_ontology_annotate(QA_HOST=_QA_HOST, **_late(
-    "_active_graph_key", "_atomic_json", "_atomic_json_before_lifecycle", "_bounded"))
-app.register_blueprint(bp_ontology_annotate.bp_ontology_annotate)
+
+
 bp_ontology_check.configure_ontology_check(**_late(
     "_active_db", "_active_graph_key", "_atomic_json", "_qa_anchor_ir", "_qa_scope",
     "_qa_scope_error", "_qa_validate_sql", "_reset_qa_source", "_source_graph_path",
     "_with_qa_source"))
 app.register_blueprint(bp_ontology_check.bp_ontology_check)
+
+
 bp_ontology_edit.configure_ontology_edit(**_late(
     "_active_graph_key", "_atomic_json", "_obj_table", "_source_graph_path"))
 app.register_blueprint(bp_ontology_edit.bp_ontology_edit)
+
+
 app.register_blueprint(bp_ontology_view.bp_ontology_view)
+
+
+bp_ontology_forge.configure_ontology_forge(QA_HOST=_QA_HOST, **_late(
+    "_active_graph_key", "_atomic_json"))
+app.register_blueprint(bp_ontology_forge.bp_ontology_forge)
+
+
+bp_ontology_annotate.configure_ontology_annotate(QA_HOST=_QA_HOST, **_late(
+    "_active_graph_key", "_atomic_json", "_atomic_json_before_lifecycle", "_bounded"))
+app.register_blueprint(bp_ontology_annotate.bp_ontology_annotate)
+
+
+bp_ontology_chat.configure_ontology_chat(app=app, **_late(
+    "_active_db", "_active_graph_key", "_active_source", "_atomic_json", "_governance", "_join_hints",
+    "_probe_runner", "_qa_validate_sql", "_source_graph_path", "_sse_event", "_worker_events"))
+app.register_blueprint(bp_ontology_chat.bp_ontology_chat)
+
+
+srv_build_jobs.configure_build_jobs(**_late(
+    "_atomic_json"))
+
+
+bp_viz.configure_viz(**_late(
+    "_active_source", "_atomic_json", "q"))
+app.register_blueprint(bp_viz.bp_viz)
+
+
+bp_release.configure_release(QA_HOST=_QA_HOST, **_late(
+    "_active_graph_key", "_atomic_json", "_graph_revision", "_release_state", "_releases_for_write",
+    "_releases_path"))
+app.register_blueprint(bp_release.bp_release)
+
+
+build_evidence.configure_build_evidence(**_late(
+    "_governance"))
+
+
+bp_build_inputs.configure_build_inputs(**_late(
+    "_active_db", "_atomic_json"))
+app.register_blueprint(bp_build_inputs.bp_build_inputs)
+
+
+srv_build_proposals.configure_build_proposals(BUILTIN_SKILL_ROOTS=_BUILTIN_SKILL_ROOTS, **_late(
+    "_llm_turn"))
+
+
+bp_build.configure_build(QA_HOST=_QA_HOST, **_late(
+    "_active_db", "_active_source", "_release_state", "_source_graph_path"))
+app.register_blueprint(bp_build.bp_build)
+
+
+bp_metric_view.configure_metric_view(**_late(
+    "_active_db", "_active_graph_key", "_checked_partial_tables", "_governance", "_source_graph_path",
+    "_standard_problem", "q"))
+app.register_blueprint(bp_metric_view.bp_metric_view)
+
+
+app.register_blueprint(bp_pages.bp_pages)
+
+
+bp_catalog.configure_catalog(QA_HOST=_QA_HOST, **_late(
+    "_active_db", "_active_ir", "_active_source", "_governance", "_graph_source_db", "_missing_table",
+    "_qa_graph_summary", "_qa_table_inventory", "_source_graph_path", "q", "table_list"))
+app.register_blueprint(bp_catalog.bp_catalog)
+
+
+bp_system.configure_system(LISTEN_PORT=LISTEN_PORT, LOCAL_SKILL_ROOT=LOCAL_SKILL_ROOT, QA_CACHE=_QA_CACHE, BUILTIN_SKILL_ROOTS=_BUILTIN_SKILL_ROOTS, **_late(
+    "_active_db", "_active_ir", "_active_source", "_governance", "_saved_queries", "table_list"))
+app.register_blueprint(bp_system.bp_system)
 
 
 # ── 指标契约 blueprint(DR-054):契约查看 / 人工确认计算规则 / 重跑核验 / 维度可达性 ──
@@ -7801,7 +6740,7 @@ _configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_recor
                      feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
 app.register_blueprint(_bp_qa_health)
 import bp_eval as _eval  # noqa: E402
-_eval.configure_eval(app=app, **_late("_active_source", "_active_db", "_drv_order", "_model_fits", "_source_record_fields", "q",
+_eval.configure_eval(app=app, **_late("_active_source", "_active_db", "_model_fits", "_source_record_fields", "q",
                                      "table_list", "_qa_table_inventory", "_schema_lines", "_active_ir", "_join_hints",
                                      "_task_model", "_llm_turn", "_with_qa_source", "_requested_chat", "_reset_qa_source",
                                      "_qa_scope", "build_context", "_atomic_json", "_active_graph_key", "_validate_sql_ontology",

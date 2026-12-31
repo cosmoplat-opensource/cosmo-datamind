@@ -16,6 +16,7 @@ from tests.patching import patch_everywhere
 import srv_state
 
 import srv_graph_edits
+import bp_catalog
 server = pytest.importorskip("server")
 
 
@@ -82,18 +83,18 @@ class TestGraphRowCache:
         p.write_text(json.dumps({"scenario": {"name": "缓存用例"}, "objects": objects,
                                  "relations": []}, ensure_ascii=False), encoding="utf-8")
         patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-        server._GRAPH_ROW_CACHE.clear()
+        bp_catalog._GRAPH_ROW_CACHE.clear()
         return p
 
     def test_hit_avoids_recomputation(self, tmp_path, monkeypatch):
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order"}, set())
         sig = srv_state._stat_sig(str(p))
-        first = server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
+        first = bp_catalog._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
         calls = []
         patch_everywhere(monkeypatch, "load_ir_edited", lambda k: calls.append(k) or {"objects": []})
-        second = server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
+        second = bp_catalog._graph_row("built_cachetest", "built", [str(p)], inv, sig)
         assert calls == [] and second == first
 
     def test_ir_change_invalidates(self, tmp_path, monkeypatch):
@@ -101,13 +102,13 @@ class TestGraphRowCache:
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order", "dim_customer"}, set())
         sig = srv_state._stat_sig(str(p))
-        assert server._graph_row("built_cachetest", "built", [str(p)], inv, sig)["nodes"] == 1
+        assert bp_catalog._graph_row("built_cachetest", "built", [str(p)], inv, sig)["nodes"] == 1
 
         p.write_text(json.dumps({"scenario": {"name": "缓存用例"},
                                  "objects": [{"name": "订单", "table": "fact_order"},
                                              {"name": "客户", "table": "dim_customer"}],
                                  "relations": []}, ensure_ascii=False), encoding="utf-8")
-        row = server._graph_row("built_cachetest", "built", [str(p)],
+        row = bp_catalog._graph_row("built_cachetest", "built", [str(p)],
                                 inv, srv_state._stat_sig(str(p)))
         assert row["nodes"] == 2
 
@@ -115,10 +116,10 @@ class TestGraphRowCache:
         """换了查询连接,同一本体的「可执行」判定会翻转,缓存必须跟着失效。"""
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         sig = srv_state._stat_sig(str(p))
-        off = server._graph_row("built_cachetest", "built", [str(p)], (set(), set()), sig)
+        off = bp_catalog._graph_row("built_cachetest", "built", [str(p)], (set(), set()), sig)
         assert off["queryable"] is False
 
-        on = server._graph_row("built_cachetest", "built", [str(p)],
+        on = bp_catalog._graph_row("built_cachetest", "built", [str(p)],
                                ({"fact_order"}, set()), ("changed",))
         assert on["queryable"] is True
 
@@ -127,7 +128,7 @@ class TestGraphRowCache:
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order"}, set())
         sig = srv_state._stat_sig(str(p))
-        server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
+        bp_catalog._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
         ep = srv_graph_edits._edits_path("built_cachetest")
         os.makedirs(os.path.dirname(ep), exist_ok=True)
@@ -137,13 +138,13 @@ class TestGraphRowCache:
             calls = []
             real = srv_graph_edits.load_ir_edited
             patch_everywhere(monkeypatch, "load_ir_edited", lambda k: (calls.append(k), real(k))[1])
-            server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
+            bp_catalog._graph_row("built_cachetest", "built", [str(p)], inv, sig)
             assert calls == ["built_cachetest"]      # 确实重算了
         finally:
             os.path.exists(ep) and os.unlink(ep)
 
     def test_missing_source_returns_none(self, tmp_path, monkeypatch):
         patch_everywhere(monkeypatch, "WORK", str(tmp_path))
-        server._GRAPH_ROW_CACHE.clear()
-        assert server._graph_row("built_nope", "built", [str(tmp_path / "x.json")],
+        bp_catalog._GRAPH_ROW_CACHE.clear()
+        assert bp_catalog._graph_row("built_nope", "built", [str(tmp_path / "x.json")],
                                  (set(), set()), ()) is None

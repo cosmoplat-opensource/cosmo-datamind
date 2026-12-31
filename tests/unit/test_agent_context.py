@@ -5,6 +5,7 @@ import pytest
 
 import answer_basis
 import server
+import bp_ontology_chat
 from tests.patching import patch_everywhere
 
 
@@ -16,17 +17,17 @@ def _big_ir():
 
 
 def test_objects_in_the_question_and_their_relations_come_first():
-    text, rels = server._chat_scope(_big_ir(), "买家和发货单是什么关系？")
+    text, rels = bp_ontology_chat._chat_scope(_big_ir(), "买家和发货单是什么关系？")
     assert text.startswith("发货单表(ship); 买家表(buyer|别称:收货方)") and "共 102 个对象,另有 42 个没有列出" in text
     assert rels == ["发货单表 --发往(verified)--> 买家表"]
-    assert server._chat_scope(_big_ir(), "收货方")[0].startswith("买家表")
+    assert bp_ontology_chat._chat_scope(_big_ir(), "收货方")[0].startswith("买家表")
 
 
 def test_small_graphs_are_listed_in_full():
     ir = {"objects": [{"name": "Order", "tables": ["a", "b"]}, {"name": "Buyer"}], "relations": [{"source_concept": "Order", "target_concept": "Buyer"}]}
-    text, rels = server._chat_scope(ir, "How are orders linked?")
+    text, rels = bp_ontology_chat._chat_scope(ir, "How are orders linked?")
     assert text == "Order(None); Buyer(None)" and rels == ["Order --关联(candidate)--> Buyer"]
-    assert server._chat_scope(ir, "无关")[1] == []
+    assert bp_ontology_chat._chat_scope(ir, "无关")[1] == []
 
 
 def test_the_prompt_carries_the_objects_asked_about(tmp_path, monkeypatch, runtime_queue):

@@ -16,6 +16,7 @@ import bp_skills
 import srv_context
 import server
 import bp_build_inputs
+import bp_viz
 import ontology_shacl
 import bp_sparql
 import srv_graph_edits
@@ -203,7 +204,7 @@ def test_boards_feedback_releases_and_skill_records_refuse_to_overwrite(stores, 
     assert (stores / "boards.json").read_text() == "{broken"
     (stores / "boards.json").write_text('﻿[{"id": "kept", "name": "旧", "charts": []}]', encoding="utf-8")
     saved = client.post("/api/viz/save", json=board).json["id"]
-    assert [b["id"] for b in server._load_boards()] == [saved, "kept"]
+    assert [b["id"] for b in bp_viz._load_boards()] == [saved, "kept"]
 
     (stores / "feedback.json").write_text("{broken")
     assert server._load_fb() == []

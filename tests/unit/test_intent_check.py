@@ -201,3 +201,10 @@ def test_the_end_of_a_case_expression_is_not_taken_for_a_column():
     assert intent_check.dimension_check("统计毛利率", "SELECT NULL AS 毛利率 FROM orders", ir) == []
     # 真正的列照常提示
     assert intent_check.dimension_check("按渠道统计", 'SELECT kind AS "渠道" FROM orders', ir)[0]["column"] == "kind"
+
+
+def test_identifier_words_split_camel_case_and_underscores():
+    words = intent_check.name_words
+    assert words("HTTPServerURL") == {"http", "server", "url"}
+    assert words("Breeding_Codes") == {"breeding", "code"} and words("orderID") == {"order", "id"}
+    assert words("order_categories") == {"order", "category"} and words(None) == set()

@@ -9,7 +9,7 @@
 对应检查项会失败。用法:pytest tests/scenarios,或 python3 scripts/scenario_bench.py 查看逐项结果。
 """
 from __future__ import annotations
-import server
+import bp_catalog
 import srv_graph_edits
 import srv_graph_store
 
@@ -48,13 +48,14 @@ def _patched(obj, **attrs):
 
 
 def _server():
+    import server
     return server
 
 
 def _register(server, work, db, name):
     (work / "build_connections.json").write_text(json.dumps(
         [{"id": "conn_bench", "name": name, "kind": "sqlite", "path": str(db)}], ensure_ascii=False), encoding="utf-8")
-    server._GRAPH_ROW_CACHE.clear()
+    bp_catalog._GRAPH_ROW_CACHE.clear()
     server._QA_CACHE.clear()
     return "conn_bench"
 

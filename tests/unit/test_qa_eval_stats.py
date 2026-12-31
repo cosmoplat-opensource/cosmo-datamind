@@ -5,7 +5,6 @@
 「领先 5–8 点」大半来自评分规则而不是方法本身。评测改为:各组用同一套比对规则,
 同时报告严格一致与列容忍两种口径;可重复多次,组间差给出按题配对的区间;
 另外统计参考答案所需的表和列是否进入了给模型的上下文(候选上限)。"""
-import server
 import json
 import sys
 from types import SimpleNamespace
@@ -78,6 +77,7 @@ def test_summary_reports_rates_ceiling_and_selection_given_ceiling():
 # ── 接入评测任务 ─────────────────────────────────────────────────────────────
 
 def test_an_evaluation_run_repeats_compares_by_one_rule_and_reports_intervals_and_ceiling(monkeypatch, tmp_path):
+    import server
     items = [{"id": "Q1", "q": "订单总金额", "gold": 216604.0, "tol": 0.01, "unit": "万元", "gold_tables": ["fact_sales_order"],
               "gold_sql": "SELECT round(sum(amount)/10000,1) FROM fact_sales_order"},
              {"id": "Q2", "q": "订单数", "gold": 4731, "tol": 0, "gold_tables": ["fact_sales_order"],
@@ -114,6 +114,7 @@ def test_an_evaluation_run_repeats_compares_by_one_rule_and_reports_intervals_an
 
 
 def test_the_run_endpoint_accepts_a_bounded_number_of_repeats(monkeypatch):
+    import server
     started = {}
     patch_everywhere(monkeypatch, "_eval_items", lambda: [{"id": "q", "q": "x", "gold": 1}])
     patch_everywhere(monkeypatch, "_run_eval_thread", lambda **kw: started.update(kw))
@@ -143,6 +144,7 @@ def test_the_reference_values_in_the_question_set_match_the_bundled_database():
 
 
 def test_the_run_judges_against_the_value_the_reference_sql_returns(monkeypatch, tmp_path):
+    import server
     items = [{"id": "Q", "q": "订单数", "gold": 1, "tol": 0, "gold_tables": ["fact_sales_order"],
               "gold_sql": "SELECT count(*) FROM fact_sales_order"}]            # 题集里写错的参考值:以参考 SQL 的结果为准
     patch_everywhere(monkeypatch, "_eval_items", lambda: items)
@@ -253,6 +255,7 @@ QUESTION_SET_SHA256 = "449813b53f0d8136b553ec79aab1dfbf1bc975a33522d477cbb9ee562
 @pytest.fixture
 def evaluated(monkeypatch, tmp_path):
     """用临时题集跑一轮评测。engines: {引擎名: (模型标识, 应答函数)},不调用真实模型。"""
+    import server
     (tmp_path / "set.json").write_text(QUESTION_SET, encoding="utf-8")
     patch_everywhere(monkeypatch, "_EVAL_SET_F", str(tmp_path / "set.json"))
     patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
@@ -278,6 +281,7 @@ def _answer(sid, prompt, **kw):
 
 
 def test_every_run_keeps_a_ledger_of_its_inputs_without_secrets_questions_or_sql(evaluated):
+    import server
     saved, partial = evaluated({"openai": ("model-default", _answer)}, repeats=2)
     ledger = json.loads(saved.read_text(encoding="utf-8"))["ledger"]
     assert set(ledger) == {"started_at", "finished_at", "models", "graph", "question_set_sha256", "repeats"}
@@ -304,6 +308,7 @@ def test_the_ledger_names_every_model_that_answered_an_arm(evaluated):
 
 
 def test_an_unfinished_run_also_keeps_its_ledger_and_the_share_of_each_arm(evaluated):
+    import server
     checkpoints = []
 
     def turn(sid, prompt, **kw):
@@ -328,6 +333,7 @@ def test_the_job_message_says_when_a_finished_run_must_not_be_quoted(evaluated, 
 
 
 def test_ledger_values_are_empty_when_there_is_no_question_file_or_graph(evaluated, monkeypatch, tmp_path):
+    import server
     monkeypatch.setattr(server, "_active_graph_key", lambda path=None: "")
     saved, _ = evaluated({"openai": ("m", _answer)})
     assert json.loads(saved.read_text(encoding="utf-8"))["ledger"]["graph"] == {"key": None, "model_version": None}
