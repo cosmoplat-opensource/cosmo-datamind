@@ -207,3 +207,19 @@ def _stat_sig(*paths):
         except OSError:
             sig.append((p, 0, -1))
     return tuple(sig)
+
+
+# ── 安全原语(防路径穿越 / SQL 标识符注入 / SSRF)──────────────────────
+# 集中放这几条裁决,供所有「用户可影响 → 落盘/拼 SQL / 外联」的调用点复用;
+# 即便上游已校验,在 sink 处再裁一次是纵深防御,也让静态分析能看见约束。
+# SQL 标识符白名单:字母/下划线/中文开头,后随字母数字下划线中文。
+# 表名/列名经此过滤后才可安全地拼进 "..." 引用——含双引号或路径符的值会越出标识符边界(SQL 注入)。
+_IDENT = re.compile(r"^[A-Za-z_一-鿿][A-Za-z0-9_一-鿿]*$")
+
+
+def _safe_ident(name):
+    """SQL 标识符(表/列)合法性:非法返 None。IR/上传等可被编辑的来源里的表名列名,
+    拼进 SQL 前必须过此关,否则一个含 " 的列名即可越出 "..." 注入任意 SQL 片段。"""
+    if isinstance(name, str) and _IDENT.match(name):
+        return name
+    return None

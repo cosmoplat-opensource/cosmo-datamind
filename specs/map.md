@@ -527,3 +527,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 后端路由拆分
 
 [DR-259 server.py 的路由按功能拆成独立文件](decisions/DR-259-server-route-blueprints.md)（proposed；implemented） ／ [SERVER-SPLIT-01 验收映射](acceptance.json)。
+
+## 构建流程拆分
+
+[DR-260 本体构建与关系裁决按步骤拆分](decisions/DR-260-build-run-steps.md)（proposed；implemented） ／ [BUILD-SPLIT-01 验收映射](acceptance.json)。

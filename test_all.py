@@ -393,6 +393,7 @@ _ir=_sv._adjudicate_ir(_db,"t",{"objects":[{"name":n,"cn":n,"kind":"object","tab
   "relations":[{"source":"movie","target":"director","verb":"归属"},{"source":"enroll","target":"grade","verb":"关联"}]},
   {"tab_cols":_tc,"schema":"","n_docs":0,"refs":[]})
 _r={(x["source_concept"],x["target_concept"]):x for x in _ir["relations"]}
+_adjudicated_keys=[x.get("evidence") or {} for x in _ir["relations"] if x["status"]=="verified"]
 chk("等值键(无后缀)verified", _r[("movie","director")]["status"]=="verified")
 chk("复合键二列 verified", _r[("enroll","grade")]["status"]=="verified" and "复合键" in _r[("enroll","grade")]["note"])
 chk("semantic 字段存在(离线=skipped)", all(x.get("semantic")=="skipped" for x in _ir["relations"]))
@@ -1383,8 +1384,7 @@ chk("AO15 示例本体几乎不受键名校验影响(误伤可控)",
 chk("AO16 问数缓存键随锚定本体变化",
     _srvmod._qa_key("q", [], [], ["demo"]) != _srvmod._qa_key("q", [], [], ["built_9c3fd1"]))
 chk("AO17 构建器落结构化 JOIN 键(不再只写进 note 文本)",
-    '"evidence": ev_keys' in open("server.py", encoding="utf-8").read().replace("rel_new[\"evidence\"] = ev_keys", '"evidence": ev_keys')
-    or "rel_new[\"evidence\"] = ev_keys" in open("server.py", encoding="utf-8").read())
+    len(_adjudicated_keys) == 2 and all(k.get("child_key") and k.get("parent_key") for k in _adjudicated_keys))
 chk("AO18 旧构建产物的键可从 note 回填并标来源",
     _srvmod._rel_keys({"note": "order_id→fact_delivery.order_id 重叠90%·父键唯一"})[:3]
     == ("order_id", "order_id", "note"))

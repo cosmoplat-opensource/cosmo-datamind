@@ -7042,6 +7042,21 @@
         "tests/unit/test_server_blueprints.py::test_module_does_not_import_server",
         "tests/unit/test_server_blueprints.py::test_routes_are_served_by_the_module"
       ]
+    },
+    {
+      "id": "BUILD-SPLIT-01",
+      "decision": "DR-260",
+      "status": "implemented",
+      "criterion": "关系裁决拆成独立步骤，不导入 server；相同提议的裁决输出与拆分前相同。",
+      "tests": [
+        "tests/unit/test_build_steps.py::test_modules_do_not_import_server",
+        "tests/unit/test_build_steps.py::test_without_reviewer_relations_are_marked_not_reviewed",
+        "tests/unit/test_build_steps.py::test_unreadable_database_keeps_candidates_and_records_the_error",
+        "tests/unit/test_build_steps.py::test_connection_is_closed_when_the_snapshot_cannot_start",
+        "tests/unit/test_build_steps.py::test_self_reference_needs_two_different_columns",
+        "tests/unit/test_build_steps.py::test_diagnosis_names_unbound_objects",
+        "tests/unit/test_build_steps.py::test_columns_without_values_are_reported_as_no_data"
+      ]
     }
   ],
   "planned_requirements": []
