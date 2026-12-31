@@ -93,4 +93,5 @@ These are on the main branch and will ship in 1.2.8. To use them now, [run from 
 - The simple version at `/simple`: upload a spreadsheet, build the ontology with one click, and ask by typing or choosing from lists. It shares its backend with the full workbench
 - Each sheet of an uploaded Excel file becomes a table you can query
 - An upload by someone else no longer interrupts questions that do not read uploaded data
+- Ontology chat and root-cause diagnosis can query the actual data, and the page lists each query with its result
 - Ontology chat and root-cause diagnosis receive all the objects a question mentions, and answers are explained in the language of the question

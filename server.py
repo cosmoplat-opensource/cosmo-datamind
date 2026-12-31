@@ -134,6 +134,7 @@ from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
 from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
+import agent_data
 import database_scope
 
 PLATFORM = configured_path("DATAMIND_ENGINE_DIR")
@@ -159,7 +160,8 @@ LISTEN_PORT = listen_port()
 # available() 返回空列表后,各处 `if drv not in available(): continue` 会自然跳过,
 # 深度问数/构建随之走内置模板与纯数据驱动的降级路径,行为与引擎离线时一致。
 try:
-    import agent_runtime  # noqa: F401
+    import agent_runtime
+    agent_data.attach(agent_runtime)
     ENGINE_AVAILABLE = True
 except Exception:
     import types as _types
@@ -6165,18 +6167,25 @@ def ont_chat():
 
 
 _CHAT_OBJECTS = 60
+_CHAT_QUERY_SECS = 120                 # 用时超过它就不再查询,直接作答
+_CHAT_SECS = 270
+
+
+def _chat_mentions(ir, text):
+    """文字里提到的对象,按图谱中的顺序。"""
+    said, names = question_text.squeeze(question_text.canonical(text)), metric_options.Names(ir, question_text.is_english(text))
+    def _mentioned(o):
+        table = ir_shape.single_table(o)
+        words = [*ir_shape.name_variants(o), o.get("id"), *(names.table_words(table) if table else [])]
+        return any(question_text.term(question_text.squeeze(str(w))).search(said) for w in words if w and len(str(w)) >= 2)
+    return [o for o in ir.get("objects", []) if isinstance(o, dict) and _mentioned(o)]
 
 
 def _chat_scope(ir, text):
     """本体对话给模型看的对象和关系。对话里提到的对象排在最前,并附上它们的关系;放不下时写明总数,
     否则模型会把没列出的对象当成不存在。"""
     objects = [o for o in ir.get("objects", []) if isinstance(o, dict)]
-    said, names = question_text.squeeze(question_text.canonical(text)), metric_options.Names(ir, question_text.is_english(text))
-    def _mentioned(o):
-        table = ir_shape.single_table(o)
-        words = [*ir_shape.name_variants(o), o.get("id"), *(names.table_words(table) if table else [])]
-        return any(question_text.term(question_text.squeeze(str(w))).search(said) for w in words if w and len(str(w)) >= 2)
-    hit = [o for o in objects if _mentioned(o)]
+    hit = _chat_mentions(ir, text)
     keys = {str(o.get("id") or o.get("name")) for o in hit}
     label = {str(o.get("id") or o.get("name")): o.get("cn") or o.get("name") or o.get("id") for o in objects}
     rels, a, b = _rels(ir)
@@ -6191,6 +6200,29 @@ def _chat_scope(ir, text):
     return "; ".join(map(_line, shown)) + note, lines[:40]
 
 
+def _agent_schema(ir, tables):
+    """给模型写查询用的表、列和关联键。"""
+    by_table = {ir_shape.single_table(o): o for o in ir.get("objects", []) if isinstance(o, dict)}
+    lines = []
+    for table in tables:
+        o = by_table.get(table)
+        cols = ", ".join(a["col"] + (f"({a['cn']})" if a.get("cn") and a["cn"] != a["col"] else "")
+                         for a in ((o or {}).get("attrs") or [])[:30] if isinstance(a, dict) and a.get("col"))
+        if cols:
+            lines.append(f"表 {table}({o.get('cn') or o.get('name') or table}): {cols}")
+    return "\n".join(lines + _join_hints(ir, tables)) if lines else ""
+
+
+def _agent_runner(ir):
+    """本体对话和诊断的查询执行器:只读,限于本体内的表,连接与重复计数按问数的规则核对,数据质量阻断同样生效。"""
+    def allowed(sql):
+        ok, why = _qa_validate_sql(sql, ir, strict=True)
+        if ok:
+            why = _governance().blocking(sql=sql, checks=[], upload=UPLOAD_DB, required=[])
+        return ok and not why, why or ""
+    return _probe_runner(build_cleaning.rules_by_table(ir), scope=allowed)
+
+
 def _ontology_reply(cid, msg, key):
     if not msg: return jsonify({"error": "empty"}), 400
     if _bad_gkey(key): return jsonify({"error": "非法图谱键"}), 400
@@ -6203,7 +6235,13 @@ def _ontology_reply(cid, msg, key):
     existed = sid in d                     # 本轮开始时会话已存在:期间被删除就不再写回
     sess = d.setdefault(sid, {"title": "", "messages": [], "graph": key})
     sess["graph"] = key
-    objs, rels = _chat_scope(ir, " ".join([msg, *(str(m.get("text") or "")[:400] for m in sess["messages"][-2:])]))
+    about = " ".join([msg, *(str(m.get("text") or "")[:400] for m in sess["messages"][-2:])])
+    objs, rels = _chat_scope(ir, about)
+    # 图谱属于另一个数据源时不提供取数:同名表的内容可能不同
+    same = database_scope.same_path(_source_graph_path(ir), _active_db())
+    schema = _agent_schema(ir, [t for t in map(ir_shape.single_table, _chat_mentions(ir, about)[:6]) if t]) if same else ""
+    ask = (f"\n\n可查询的表:\n{schema}\n回答需要实际数据时(如数量、金额、取值、日期范围),先只输出一个 JSON,不要其他文字:{agent_data.ASK_RULE}"
+           "\n只问定义、关系或要求修改本体时不用查询。") if schema else ""
     prompt = f"""你是本体治理助手。当前图谱[{key}]对象: {objs}
 相关关系(括号内为状态): {"; ".join(rels) or "无"}
 历史: {json.dumps(sess["messages"][-4:], ensure_ascii=False)[-800:]}
@@ -6221,13 +6259,23 @@ def _ontology_reply(cid, msg, key):
 若业务用语与对象中文名不同(如业务说「产量」而对象叫「生产日汇总」),优先建议 set_alias。
 
 若用户要求修改本体,回答末尾附一行 EDIT_OP:{{"op":"...","target":"obj:<id>","params":{{...}},"reason":"改动依据"}} 供人确认后执行;
-否则直接中文回答(只依据上面给出的对象和关系,不编造,不需要访问其他服务)。"""
-    reply = None
+否则直接用提问的语言回答(只依据给出的对象、关系和查询结果,不编造)。引用数据时写明统计范围。{ask}"""
+    reply, found, t0 = None, [], time.monotonic()
+    runner = _agent_runner(ir)
     try:
         from agent_runtime import available
         for drv in _drv_order():
             if drv not in available(): continue
-            ok, r = runtime_cached(drv).run_turn(cid or "c_default", prompt, timeout=120)   # 缓存实例→多轮续接
+            for rnd in range(agent_data.MAX_ROUNDS + 1):
+                last = rnd == agent_data.MAX_ROUNDS or time.monotonic() - t0 > _CHAT_QUERY_SECS
+                ok, r = runtime_cached(drv).run_turn(cid or "c_default", prompt + agent_data.render(found, last), timeout=120)   # 缓存实例→多轮续接
+                wanted = agent_data.requested(llm_json.extract(r)) if ok and r else []
+                if not wanted or not schema:
+                    break
+                r = "(没有得到结论,请换个问法或缩小范围再试)"
+                if last:
+                    break
+                agent_data.run(wanted, runner, found)
             if ok and r: reply = r.strip(); break
     except Exception as e:
         _LOG.warning("本体对话引擎调用失败:%s", type(e).__name__)
@@ -6243,13 +6291,13 @@ def _ontology_reply(cid, msg, key):
     with _WRITE_LOCK:
         cur = _chats_for_write()
         if existed and sid not in cur:
-            return jsonify({"reply": reply, "suggested_op": op, "discarded": "会话已删除,本轮未保存"})
+            return jsonify({"reply": reply, "suggested_op": op, "queries": found, "discarded": "会话已删除,本轮未保存"})
         latest = cur.setdefault(sid, {"title": "", "messages": [], "graph": key})
         latest["graph"] = key
         latest["messages"] = list(latest.get("messages") or []) + [{"role": "user", "text": msg}, {"role": "ai", "text": reply}]
         latest["title"] = latest.get("title") or msg[:24]
         _chats_w(cur)
-    return jsonify({"reply": reply, "suggested_op": op})
+    return jsonify({"reply": reply, "suggested_op": op, "queries": found})
 
 @app.post("/api/ont/chat/stream")
 def ont_chat_stream():
@@ -6281,7 +6329,7 @@ def ont_chat_stream():
             response = app.make_response(_ontology_reply(cid, msg + att_note, key))
             return response.get_json()
 
-        for event in _worker_events(run, 150, 8):
+        for event in _worker_events(run, _CHAT_SECS, 8):
             if event[0] == "tick":
                 yield _sse_event({"type": "status", "text": f"引擎运行中 {int(event[1])}s…"})
                 continue
@@ -8873,7 +8921,7 @@ def diagnose_stream():
         yield push("recall", True, f"沿本体关系召回 · 关联对象 {len(rel_objs)} 个 · 关系 {len(used_links)} 条(2 跳)")
         # ③ schema 约束生成(LLM 只能在召回边界内作答)
         allowed = sorted({(o.get("cn") or o["id"]) for o in rel_objs})
-        schema = "\n".join(f"表 {o.get('table')}({o.get('cn')}): " + ", ".join(a_.get("cn") or a_["col"] for a_ in (o.get("attrs") or [])[:10]) for o in rel_objs if o.get("table"))
+        schema = _agent_schema(ir, [o["table"] for o in rel_objs if o.get("table")])
         yield _sse_event({"type": "status", "text": "正在所选本体范围内分析可能的原因…"})
         prompt = f"""你是制造业根因诊断专家。仅依据下面给定的本体对象、关系与表结构,诊断异常。
 异常现象:{q}
@@ -8881,11 +8929,12 @@ def diagnose_stream():
 [对象间关系(带验证状态)]:
 {chr(10).join(rel_lines)}
 [表结构]:
-{schema[:4000]}
-只输出一个 JSON(无其它文字):
-{{"causes":[{{"cause":"候选根因(一句话)","path":"对象A→对象B(只用白名单对象名)","evidence":"依据哪张表/字段/关系","confidence":"verified|candidate"}}],
+{schema[:9000]}
+先查数据再下结论。第一步只输出要查的数据(无其它文字):{agent_data.ASK_RULE}
+查询要能确认异常是否存在、发生在什么时间和范围,并逐一核对可能的原因。看到查询结果后,只输出一个 JSON(无其它文字):
+{{"causes":[{{"cause":"候选根因(一句话)","path":"对象A→对象B(只用白名单对象名)","evidence":"依据哪张表/字段/关系,查到的数值照抄查询结果","queries":[依据的查询编号],"confidence":"verified|candidate"}}],
   "checklist":["现场检查项(短句)"]}}
-要求:causes 至多 3 条;凡依据的关系状态非 verified、或仅单表佐证,confidence 必须为 candidate;checklist 3-5 条;不得引用白名单之外的对象或编造字段。"""
+要求:causes 至多 3 条;凡依据的关系状态非 verified、或仅单表佐证,confidence 必须为 candidate;checklist 3-5 条;不得引用白名单之外的对象或编造字段;查询结果不支持的原因不要列出,没有数据可查的原因 queries 写 [] 并在 evidence 里说明缺什么数据;查询结果显示异常不存在时,在 evidence 里写明。"""
         verified = set()
         for link in used_links:
             if link.get("status") == "verified":
@@ -8893,8 +8942,19 @@ def diagnose_stream():
                 verified.add(frozenset((o_by_id.get(left, {}).get("cn") or left,
                                         o_by_id.get(right, {}).get("cn") or right)))
         allow_set = set(allowed)
-        ans = _diagnosis_reply(prompt, "causes", 150)
-        causes = _dg_bounds(ans.get("causes"), allow_set, verified)[:3]
+        found, runner = [], _agent_runner(ir)
+        for rnd in range(agent_data.MAX_ROUNDS + 1):
+            last = rnd == agent_data.MAX_ROUNDS
+            ans = _diagnosis_reply(prompt + agent_data.render(found, last), ("causes",) if last else ("causes", "queries"), 150)
+            wanted = [] if ans.get("causes") else agent_data.requested(ans)
+            if not wanted:
+                break
+            before = len(found)
+            agent_data.run(wanted, runner, found)
+            done = sum(x["ok"] for x in found[before:])
+            yield push("query_data", done > 0, f"查询实际数据 · 第 {rnd + 1} 轮执行 {len(found) - before} 条,成功 {done} 条")
+            yield _sse_event({"type": "status", "text": "正在根据查询结果分析原因…"})
+        causes = _dg_bounds(ans.get("causes"), allow_set, verified, found)[:3]
         if not causes:
             yield push("llm_causes", False, "未取得可核对的诊断结果。")
             yield _sse_event({"type": "error", "error": "未收到有效的候选原因，请检查引擎连接或稍后重试。"})
@@ -8909,7 +8969,7 @@ def diagnose_stream():
                   "[已排序候选根因]\n" + _top + "\n[允许引用的对象]:" + "、".join(allowed) + "\n"
                   '只输出 JSON:{"checklist":["现场检查项(短句,只引用上面对象或真实表名)"]}  3-5 条。')
             yield _sse_event({"type": "status", "text": "正在根据候选原因生成检查清单…"})
-            plan = _diagnosis_reply(p2, "checklist", 90)
+            plan = _diagnosis_reply(p2, ("checklist",), 90)
             if plan:
                 checklist = plan["checklist"]
         tables = [o.get("table") for o in rel_objs if o.get("table")]
@@ -8922,7 +8982,7 @@ def diagnose_stream():
         yield _sse_event({"type": "done", "entity": "、".join(o.get("cn") or o["id"] for o in ents),
                    "metrics": [m["name"] for m in mets[:3]], "causes": causes, "checklist": checklist,
                    "relations_used": len(used_links), "pipeline": pipeline,
-                   "checklist_flagged": cl_flagged})
+                   "checklist_flagged": cl_flagged, "queries": found})
     from flask import Response
     return Response(gen(), mimetype="text/event-stream")
 
@@ -11529,8 +11589,8 @@ def _skill_method_text(skills):
                                              fallback_loader=lambda n: _SKILL_METHOD.get(n, ""))
     return text
 
-def _diagnosis_reply(prompt, field, timeout):
-    """逐一尝试可用引擎。输出结构不完整时继续使用下一引擎。"""
+def _diagnosis_reply(prompt, fields, timeout):
+    """逐一尝试可用引擎。回复里没有 fields 中任何一项时继续使用下一引擎。"""
     from agent_runtime import get_runtime, available
     for drv in _drv_order():
         try:
@@ -11542,15 +11602,14 @@ def _diagnosis_reply(prompt, field, timeout):
                 timeout + 20, (False, ""),
             ) or (False, "")
             data = llm_json.extract(reply) if ok and reply else None
-            items = (data or {}).get(field)
-            if isinstance(items, list) and items:
+            if any(isinstance((data or {}).get(f), list) and data[f] for f in fields):
                 return data
         except Exception:
             continue
     return {}
 
 
-def _dg_bounds(causes, allow_set, verified=None):
+def _dg_bounds(causes, allow_set, verified=None, found=()):
     """核对路径中的对象及相邻关系。单个对象或未核实的关系只能提供候选依据。"""
     out = []
     for c in (causes or [])[:5]:
@@ -11566,7 +11625,8 @@ def _dg_bounds(causes, allow_set, verified=None):
                 (verified is not None and any(frozenset(pair) not in verified for p in parts for pair in zip(p, p[1:])))):
             conf = "candidate"
         out.append({"cause": str(c.get("cause") or "")[:80], "path": path[:120],
-                    "evidence": str(c.get("evidence") or "")[:120], "confidence": conf, "in_bounds": inb})
+                    "evidence": str(c.get("evidence") or "")[:600], "confidence": conf, "in_bounds": inb,
+                    "queries": agent_data.used(c.get("queries"), found)})
     return out
 
 def _dg_rank(causes):

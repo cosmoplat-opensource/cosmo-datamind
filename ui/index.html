@@ -2293,6 +2293,7 @@ async function clawAsk(){const q=$('#claw_q').value.trim();if(!q)return;$('#claw
   let h=esc(d.reply||d.error||'').replace(/EDIT_OP:\{[\s\S]*\}/,'').replace(/\n/g,'<br>');
   if(d.suggested_op)h+=`<div class="step" style="margin-top:8px"><b>建议编辑</b>: <code>${esc(JSON.stringify(d.suggested_op).slice(0,120))}</code>
    <button class="ghost" onclick="clawApply(${jsAttr(JSON.stringify(d.suggested_op))})">确认执行</button></div>`;
+  h+=agentQueries(d.queries);
   hold.innerHTML=h;clawEdits();clawSessions();
  }catch(e){hold.textContent='失败:'+e}
  $('#claw_btn').disabled=false;log.scrollTop=1e9;}

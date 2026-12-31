@@ -1,4 +1,5 @@
 """IR-002 深度问数历史。单独运行 python -m pytest tests/frontend/qa_history_browser.py。"""
+import json
 import re
 
 import pytest
@@ -235,3 +236,24 @@ def test_partial_result_and_quality_check_scope_survive_reload_and_report(page):
         for text in ("仅返回前 2001 行", "回放仅保留前 2000 行", "3 个单元格", "2 条检查记录，确认通过 1 条"):
             expect(result).to_contain_text(text)
         expect(result).not_to_contain_text("undefined")
+
+
+def test_diagnosis_shows_the_queries_behind_each_cause(page):
+    queries = [{"n": 1, "why": "各月良品率", "sql": "SELECT '<b id=x>'", "result": "2026-04 | 98.88", "ok": True},
+               {"n": 2, "why": "越界", "sql": "SELECT 2", "result": "拒绝:不在范围内", "ok": False}]
+    cause = {"path": "产线", "evidence": "见查询", "in_bounds": True}
+    done = {"type": "done", "entity": "产线", "relations_used": 1, "queries": queries, "causes": [
+        {**cause, "cause": "甲", "confidence": "verified", "queries": [1]}, {**cause, "cause": "乙", "confidence": "candidate", "queries": []}]}
+    page.route("**/api/diagnose/stream", lambda route: route.fulfill(
+        content_type="text/event-stream", body="data: " + json.dumps(done) + "\n\n"))
+    page.locator("#mode_diag").click()
+    page.locator("#chat_q").fill("良品率下降")
+    page.locator("#chat_btn").click()
+    card = page.locator(".dq-card").last
+    expect(card).to_contain_text("数据:查询 1")
+    expect(card).to_contain_text("没有查询数据支持")
+    expect(card).to_contain_text("关系已验证")
+    card.locator(".agent-queries summary").click()
+    expect(card.get_by_text("2026-04 | 98.88")).to_be_visible()
+    expect(card.locator(".agent-queries .tag.warn")).to_have_count(1)
+    expect(page.locator("#x")).to_have_count(0)
