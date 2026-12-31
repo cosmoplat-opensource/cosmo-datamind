@@ -53,8 +53,9 @@ def test_unknown_confidence_does_not_break_the_diagnosis_card():
 
 
 def test_style_variables_and_grids_match_their_use():
-    root = re.search(r":root\{[^}]*\}", INDEX).group(0)
-    for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX)):
+    base = (ROOT / "ui" / "styles" / "base.css").read_text(encoding="utf-8")
+    root = re.search(r":root\{[^}]*\}", base).group(0)
+    for var in set(re.findall(r"var\((--[\w-]+)\)", INDEX + base)):
         assert var + ":" in root, var
     kpis = INDEX[INDEX.index("tx('action.enabled_types')") - 200:INDEX.index("acStatusText('failed'))}</div>")]
     assert kpis.count('class="kpi"') == 5 and "repeat(5,1fr)" in kpis
@@ -107,7 +108,7 @@ def test_no_text_is_smaller_than_12_pixels():
 def test_file_upload_inputs_and_controls_have_names_and_edges_have_a_legend():
     """DR-133:附件上传用键盘能打开;没有 label 的输入框补上可读名称;关系状态的线型有图例。"""
     assert 'id="dq_file"' in INDEX and 'id="dq_file" multiple accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none"' not in INDEX
-    assert 'class="vh"' in INDEX and ".vh{" in INDEX and "label:focus-within" in INDEX
+    assert 'class="vh"' in INDEX and ".vh{" in UI_FILES["base.css"] and "label:focus-within" in UI_FILES["base.css"]
     scan = INDEX[INDEX.index("function a11yScan"):][:1400]
     assert "input,select,textarea" in scan and "placeholder" in scan and "aria-label" in scan
     legend = INDEX[INDEX.index("$('#g_legend').innerHTML"):][:900]

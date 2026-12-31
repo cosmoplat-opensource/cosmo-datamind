@@ -90,6 +90,7 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- The home page lists pending work, recent questions and the last 7 days of answers, and takes a question directly. The side menu has five groups
 - The simple version at `/simple`: upload a spreadsheet, build the ontology with one click, and ask by typing or choosing from lists. It shares its backend with the full workbench
 - Each sheet of an uploaded Excel file becomes a table you can query
 - An upload by someone else no longer interrupts questions that do not read uploaded data

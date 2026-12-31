@@ -859,7 +859,7 @@ def test_task_application_history_retains_two_generations_and_reopens_without_mo
     _, version, _ = fixture(site.root, ready=True, build_run=site.submit(name='new source'))
     site.enable_task_model()
     page.goto(site.url + '/#robotics-task')
-    expect(page.locator('.nav-group').filter(has_text='本体应用').get_by_text('行为树生成', exact=True)).to_be_visible()
+    expect(page.locator('.nav-group').filter(has_text='智能体工坊').get_by_text('行为树生成', exact=True)).to_be_visible()
     expect(page.get_by_role('heading', name='从一句任务，到行为树', exact=True)).to_be_visible()
     assert site.posts() == [] and calls == []
     page.get_by_label('选择机器人本体', exact=True).select_option(version['ontology_id'])

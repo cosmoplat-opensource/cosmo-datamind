@@ -1267,7 +1267,7 @@ except Exception as _e:
     chk("Z17/Z18 守卫探针", False, f"node 探针失败: {_e}")
 # 源码层面确认守卫确实落在这两个函数里(防日后被改回裸解构)
 chk("Z19 home()/drawGraph() 源码含守卫",
-    "if(d.error||!d.kpi)" in _ui and "if(g.error||!Array.isArray(g.nodes))" in _ui)
+    "if (d.error || !d.kpi)" in open(_os.path.join(_os.path.dirname(__file__),"ui","modules","home.js"),encoding="utf-8").read() and "if(g.error||!Array.isArray(g.nodes))" in _ui)
 
 # ═══════════ AN. 本体锚定可视化(DR-032)═══════════
 print("=== AN. 本体锚定可视化(DR-032)===")
