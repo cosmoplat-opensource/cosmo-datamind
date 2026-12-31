@@ -6,11 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import srv_state
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
 def graph(tmp_path, ir_healthy, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "FORGED_DIR", str(tmp_path / "forged"))
     monkeypatch.setattr(server, "_FORGED_ENGINE", str(tmp_path / "legacy"))
     monkeypatch.setattr(server, "_RULES_F", str(tmp_path / "rules.json"))
@@ -210,7 +212,7 @@ def test_workspace_copy_is_visible_to_catalog_and_query_cache(tmp_path, monkeypa
     work, legacy = tmp_path / "forged", tmp_path / "legacy"
     work.mkdir()
     legacy.mkdir()
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "FORGED_DIR", str(work))
     monkeypatch.setattr(server, "_FORGED_ENGINE", str(legacy))
     monkeypatch.setattr(server, "IR_SOURCES", {})
@@ -292,7 +294,7 @@ def test_graph_list_does_not_expose_read_errors(graph, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "IR_SOURCES", {})
     monkeypatch.setattr(server, "_qa_table_inventory", lambda: (set(), {}))
     monkeypatch.setattr(server, "_active_source", lambda: None)
-    monkeypatch.setattr(server, "_graph_row", Mock(side_effect=server._ReadProblem("internal-file-name", 503)))
+    monkeypatch.setattr(server, "_graph_row", Mock(side_effect=srv_state._ReadProblem("internal-file-name", 503)))
     (tmp_path / "built_test.json").write_text("{}")
     response = server.app.test_client().get("/api/graphs")
     assert response.status_code == 200

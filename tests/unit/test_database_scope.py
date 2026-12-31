@@ -10,6 +10,8 @@ import pytest
 import database_scope
 import sample_locale
 import server
+from tests.patching import patch_everywhere
+import srv_connections
 
 
 @pytest.fixture
@@ -20,7 +22,7 @@ def scoped_databases(make_sqlite, monkeypatch):
                      'only_b': ('id INTEGER', [(2,), (3,)])}, fname='b.db')
     conns = [{'id': 'conn_a', 'name': 'Source A', 'kind': 'sqlite', 'path': a},
              {'id': 'conn_b', 'name': 'Source B', 'kind': 'sqlite', 'path': b}]
-    monkeypatch.setattr(server, '_load_conns', lambda: conns)
+    patch_everywhere(monkeypatch, "_load_conns", lambda: conns)
     original = server.load_ir_edited
     def load(key):
         if key not in ('built_scope_a', 'built_scope_b'): return original(key)
@@ -210,7 +212,7 @@ def test_quick_build_request_uses_registered_source_and_preserves_provenance(sco
 
 @pytest.mark.parametrize('case',['missing_source','mixed_sources'])
 def test_legacy_graph_only_qa_does_not_fall_back_to_another_database(scoped_databases, monkeypatch, case):
-    monkeypatch.setattr(server,'DB',scoped_databases[0])
+    patch_everywhere(monkeypatch, "DB", scoped_databases[0])
     monkeypatch.setattr(server,'agent_sql_plan',lambda *a,**k:{'analyses':[{'title':'value','sql':'SELECT value FROM shared'}]})
     if case=='missing_source':
         Path(scoped_databases[1]).unlink()
@@ -238,8 +240,8 @@ def test_builtin_ontologies_that_do_not_describe_the_main_database_are_not_its_d
     mine = {'scenario': {'name': '我的本体'}, 'objects': [{'id': 'orders', 'name': 'orders', 'table': 'orders'}], 'links': []}
     sample = {'scenario': {'name': '示例'}, 'objects': [{'id': 'x', 'name': 'x', 'table': 'fact_other'}], 'links': []}
     irs = {'demo': sample, 'app': None, 'built_mine': mine}
-    monkeypatch.setattr(server, 'DB', db)
-    monkeypatch.setattr(server, '_load_conns', lambda: [])
+    patch_everywhere(monkeypatch, "DB", db)
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [])
     monkeypatch.setattr(server, 'load_ir_edited', lambda key: irs.get(key))
     monkeypatch.setattr(server, '_DEMO_FITS', {})
     monkeypatch.setattr(server, '_SOURCE_KEYS_CACHE', {})
@@ -254,15 +256,15 @@ def test_builtin_ontologies_that_do_not_describe_the_main_database_are_not_its_d
     server._SOURCE_KEYS_CACHE.clear()
     context = server.app.test_client().get('/api/data/context').get_json()                          # 没有适用的本体:如实报告(DR-133)
     assert context['graphs'] == [] and context['default_graph'] == '' and context['has_ontology'] is False
-    monkeypatch.setattr(server, 'DB', str(db) + '.missing')                                         # 没有配置数据库时仍可浏览内置示例本体
+    patch_everywhere(monkeypatch, "DB", str(db) + '.missing')                                         # 没有配置数据库时仍可浏览内置示例本体
     assert server._active_graph_key(server.DB) == 'demo'
 
 
 def test_asking_on_a_main_database_without_an_ontology_says_so_instead_of_using_the_sample(make_sqlite, monkeypatch):
     db = make_sqlite({'orders': ('id INTEGER, amount REAL', [(1, 2.0)])}, fname='main2.db')
     sample = {'scenario': {'name': '示例'}, 'objects': [{'id': 'x', 'name': 'x', 'table': 'fact_other'}], 'links': []}
-    monkeypatch.setattr(server, 'DB', db)
-    monkeypatch.setattr(server, '_load_conns', lambda: [])
+    patch_everywhere(monkeypatch, "DB", db)
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [])
     monkeypatch.setattr(server, 'load_ir_edited', lambda key: sample if key == 'demo' else None)
     monkeypatch.setattr(server, 'IR_SOURCES', {'demo': {'paths': [], 'name': '示例'}})
     monkeypatch.setattr(server, '_DEMO_FITS', {})
@@ -280,7 +282,7 @@ def test_asking_on_a_main_database_without_an_ontology_says_so_instead_of_using_
 def test_the_graphs_of_a_database_are_cached_until_an_ontology_file_changes(make_sqlite, monkeypatch, tmp_path):
     """没有适用的内置示例本体时,默认图谱的判断在每个请求上都会走到;构建产物不变时不重复读取。"""
     db = make_sqlite({'orders': ('id INTEGER', [(1,)])}, fname='main3.db')
-    monkeypatch.setattr(server, 'WORK', str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, '_SOURCE_KEYS_CACHE', {})
     calls = []
     monkeypatch.setattr(server, '_source_graph_keys_uncached', lambda path: calls.append(path) or ['built_a'])
@@ -294,11 +296,11 @@ def test_the_graphs_of_a_database_are_cached_until_an_ontology_file_changes(make
 def test_the_main_database_is_named_after_the_users_file(make_sqlite, monkeypatch):
     """接了自己的库就不再叫示例主库,各处取同一个名称,标识仍是 demo(DR-237)。"""
     own = make_sqlite({'orders': ('id INTEGER', [(1,)])}, fname='shop.db')
-    monkeypatch.setattr(server, 'DB', own)
+    patch_everywhere(monkeypatch, "DB", own)
     client = server.app.test_client()
     first = client.get('/api/build/sources').get_json()['sources'][0]
     assert (first['id'], first['name'], first['file']) == ('demo', '主库（shop.db）', 'shop.db')
-    assert server._resolve_src('demo') == (own, '主库（shop.db）')
+    assert srv_connections._resolve_src('demo') == (own, '主库（shop.db）')
     assert database_scope.resolve('demo', own, None, [])['name'] == '主库（shop.db）'
     assert client.get('/api/build/defaults').get_json()['build_name'] == 'shop本体'
     monkeypatch.setenv('DATAMIND_SAMPLE_LANG', 'en')

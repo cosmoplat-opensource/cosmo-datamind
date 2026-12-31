@@ -4,8 +4,8 @@ import json
 import pytest
 
 import bp_actions
-import server
 import srv_actions
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def action_ledger(tmp_path, monkeypatch):
 
 @pytest.fixture
 def review_graph(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
 
     def create(key, label, size):
         ids = [f"unit_{i:03d}" for i in range(1, size + 1)]

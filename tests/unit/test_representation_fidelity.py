@@ -10,6 +10,8 @@ import pytest
 from rdflib import Graph, OWL, RDF, RDFS
 
 import server
+import srv_connections
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +37,7 @@ def source(tmp_path, monkeypatch, client):
             conn.executemany(f"INSERT INTO {ident} VALUES (?,?)", [(11, "上午"), (22, "晚班")])
         conn.execute("CREATE TABLE observations (seq INTEGER PRIMARY KEY)")
         conn.executemany("INSERT INTO observations VALUES (?)", [(i,) for i in range(1, 502)])
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
     result = client.post("/api/build/connect", json={"kind": "sqlite", "name": "测试采集库", "path": str(db)})
     assert result.status_code == 200
     return result.json["conn"]["id"]
@@ -93,8 +95,8 @@ def test_uploaded_table_round_trips_codes_quotes_and_lines(client, tmp_path, mon
     import csv
     from io import StringIO
 
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
     stream = StringIO(newline="")
     out = csv.writer(stream, delimiter=delimiter)
     out.writerow(["批次", "备注", "数量"])
@@ -152,7 +154,7 @@ def test_exported_properties_match_each_object_detail(client, ontology, fmt, par
 ], ids=["ordinary-decimal", "large-decimal"])
 def test_external_fixed_point_values_survive_json_round_trip(values):
     rows = [(Decimal(v),) for v in values]
-    payload = server.app.json.dumps(server._jsonable_rows(["amount"], rows))
+    payload = server.app.json.dumps(srv_connections._jsonable_rows(["amount"], rows))
     actual = [Decimal(str(row["amount"])) for row in json.loads(payload, parse_float=Decimal)]
     assert actual == [Decimal(v) for v in values]
 
@@ -161,7 +163,7 @@ def test_external_fixed_point_values_survive_json_round_trip(values):
 def test_external_binary_fields_are_identifiable_and_stable(driver_type):
     def encode():
         rows = [(driver_type(bytes.fromhex(v)),) for v in ("fe01", "ff01")]
-        converted = server._jsonable_rows(["fingerprint"], rows)
+        converted = srv_connections._jsonable_rows(["fingerprint"], rows)
         return [r["fingerprint"] for r in json.loads(server.app.json.dumps(converted))]
 
     initial = encode()
@@ -176,7 +178,7 @@ def test_schema_describes_every_column_including_generated_preview_values(client
     with sqlite3.connect(db) as conn:
         conn.execute("CREATE TABLE meter(base INTEGER, doubled INTEGER GENERATED ALWAYS AS (base * 2) STORED)")
         conn.execute("INSERT INTO meter(base) VALUES (21)")
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
     sid = client.post("/api/build/connect", json={"kind": "sqlite", "name": "计算读数", "path": str(db)}).json["conn"]["id"]
     headers = {"X-DataMind-Source": sid}
     data = client.get("/api/table/meter", headers=headers).json

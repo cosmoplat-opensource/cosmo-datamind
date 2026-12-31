@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 def test_object_and_relation_edit_lifecycle(ir_healthy):
@@ -70,7 +71,7 @@ def test_rename_historical_id_does_not_rewrite_graph_keys(monkeypatch):
 
 @pytest.fixture
 def chat(tmp_path, monkeypatch, runtime_queue, ir_healthy):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
     monkeypatch.setattr(server, "load_ir_edited", lambda key: ir_healthy if key == "demo" else None)
     rt, calls = runtime_queue("EDIT_OP:{bad}", 'EDIT_OP:{"op":"confirm"}', TimeoutError("private"))

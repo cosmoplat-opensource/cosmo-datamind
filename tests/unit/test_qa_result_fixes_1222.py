@@ -3,6 +3,7 @@
 import json
 
 import server
+from tests.patching import patch_everywhere
 
 
 def _ir():
@@ -14,7 +15,7 @@ def _ir():
 
 
 def test_aggregate_alias_inherits_unit_of_the_summed_column(make_sqlite, monkeypatch):
-    monkeypatch.setattr(server, "DB", make_sqlite({"x": ("a INTEGER", [(1,)])}))
+    patch_everywhere(monkeypatch, "DB", make_sqlite({"x": ("a INTEGER", [(1,)])}))
     sql = ("SELECT l.line_name, SUM(o.quantity) AS total_quantity, ROUND(AVG(o.rate), 2) AS avg_rate, COUNT(*) AS n "
            "FROM fact_output o JOIN dim_line l ON o.line_id = l.line_id GROUP BY l.line_name")
     data = server._label_columns({"columns": ["line_name", "total_quantity", "avg_rate", "n"]}, sql, _ir())
@@ -23,7 +24,7 @@ def test_aggregate_alias_inherits_unit_of_the_summed_column(make_sqlite, monkeyp
 
 
 def test_unit_is_read_from_definition_and_not_guessed_for_derived_or_ambiguous_columns(make_sqlite, monkeypatch):
-    monkeypatch.setattr(server, "DB", make_sqlite({"x": ("a INTEGER", [(1,)])}))
+    patch_everywhere(monkeypatch, "DB", make_sqlite({"x": ("a INTEGER", [(1,)])}))
     ir = _ir()
     money = server._label_columns({"columns": ["total"]}, "SELECT SUM(amount) AS total FROM fact_order", ir)
     assert money["units"] == {"total": "元"}

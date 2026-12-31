@@ -15,6 +15,7 @@ import pytest
 import build_prep
 import concept_hints as ch
 import skill_registry
+from tests.patching import patch_everywhere
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -199,8 +200,8 @@ class TestSkills:
 def test_build_attaches_family_members_and_reports_hints(make_sqlite, tmp_path, monkeypatch):
     server = pytest.importorskip("server")
     w = tmp_path / "work"; w.mkdir()
-    monkeypatch.setattr(server, "WORK", str(w))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(w / "build_connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(w))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(w / "build_connections.json"))
     cols = _lakehouse_cols()
     db = make_sqlite({t: (", ".join(f"{c} TEXT" for c in cs), [tuple("x" for _ in cs)]) for t, cs in cols.items()})
     (w / "build_connections.json").write_text(json.dumps([{"id": "conn_l", "name": "湖仓", "kind": "sqlite", "path": db}]),

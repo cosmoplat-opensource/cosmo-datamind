@@ -44,7 +44,6 @@ from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
 import doc_chunks
 import build_prep
 import build_inputs
-from file_publication import ReadBusy, read_with_retry
 import ontology_domain  # DR-066:有效行规则(验收与问数共用)
 import observability    # DR-066:构建与问数的结构化追踪与指标(ODD)
 import code_contracts   # DR-065:代码契约(代码包 / docx 读取,连接与码表契约)
@@ -61,7 +60,6 @@ import upload_excel  # DR-247:Excel 工作表建表
 import runtime_join  # DR-217:连接键运行时核验
 from data_catalog import qi
 import sql_stats
-import srv_context
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 import relation_triage  # DR-073:候选分流(自动驳回 / 暂缓 / 待审排序)
 import intent_check     # DR-026/073:核对查询对象，发现不匹配时尝试改写或澄清
@@ -125,14 +123,20 @@ for _h in logging.getLogger().handlers:        # basicConfig 建的 root handler
 _LOG = logging.getLogger("datamind")
 # DR-043 蓝图化前置:基础路径与原语(路径/只读连接/只读SQL判定/写锁/原子写)收敛到共享上下文,与后续 blueprint 共用
 from runtime_settings import configured_path, int_env, is_loopback_host, listen_port
-from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, sql_code,
-                         ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
+from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, ro_connect, sql_is_readonly, _WRITE_LOCK, _atomic_json, _atomic_text,
                          _atomic_bytes, _RDF_LOCK)
 # 引擎运行时与配置层(跨簇共享,故先于路由抽出;见 srv_engine 模块头)
 # engine 路由迁出后,server 仅用这几项:运行时选择、引擎回复语义、启动自举与按任务选模
 from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
+from srv_state import (_public_error, _sql_error_text, _own_error_text, _strip_paths, _load_json, _ReadProblem,
+                       _read_record, _read_state, _for_write, _stat_sig, _quote_ident, _sqlite_table, _json_safe_int,
+                       _result_columns, _safe_argv)
+import srv_connections
+from srv_connections import (_load_conns, _source_dialect, _sqlite_tables, _conn_sqlite_path, _api_bound_tables,
+                             _single_postgres, _migrate_conn_secrets, _single_statement, _ext_query, _ext_connect,
+                             _find_conn, _resolve_src)
 from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
 import agent_data
 import database_scope
@@ -390,44 +394,6 @@ def _unhandled(error):
     return "Internal Server Error", 500
 
 
-
-def _public_error(exc, public_msg):
-    """异常原文(可能含绝对路径、SQL、连接串)只写日志;返回给调用方的是固定说明加一个编号,
-    用户报障时凭编号即可在日志里找到完整异常。"""
-    ref = uuid.uuid4().hex[:8]
-    _LOG.error("[%s] %s: %s: %s", ref, public_msg, type(exc).__name__, exc,
-               exc_info=exc if isinstance(exc, BaseException) else None)
-    return f"{public_msg}（记录编号 {ref}）"
-
-
-# 前面不是字母、数字或点的 "/" 才算路径起点,这样 SQL 里的除法 a/b/c 不会被误伤
-_PATH_IN_TEXT = re.compile(r"(?<![\w.:/])(?:[A-Za-z]:)?[/\\](?:[^\s'\"/\\]+[/\\])+[^\s'\"]*")
-
-
-def _sql_error_text(exc, limit=160):
-    """SQL 工作台和图表取数的报错:数据库自己的报错原文(缺表、缺列、语法)留给用户改语句,只去掉文件路径;
-    其余异常(打不开文件、驱动故障)不回显原文。"""
-    text = str(exc)
-    if isinstance(exc, sqlite3.Error) and ("not authorized" in text or "prohibited" in text):
-        return "查询被拒绝：不允许读取数据库的系统表、使用 PRAGMA 或加载扩展。"
-    if isinstance(exc, sqlite3.Error):
-        return _strip_paths(text)[:limit]
-    return _own_error_text(exc, "查询执行失败", limit)
-
-
-def _own_error_text(exc, public_msg, limit=160):
-    """本服务自己抛出的说明(只读校验、缺驱动、Hive 桥接的面向用户的提示)照原文给出并去掉地址和路径;
-    驱动和系统抛出的异常原文可能带主机、账号、目录,换成固定说明。"""
-    own = isinstance(exc, ValueError) or (isinstance(exc, RuntimeError) and type(exc).__module__ in ("builtins", "hive_bridge"))
-    return code_contracts.scrub(_strip_paths(exc))[:limit] if own else _public_error(exc, public_msg)
-
-
-def _strip_paths(text):
-    """SQL 工作台要把数据库的报错原文给用户看(否则没法改语句),但其中的文件路径换成占位,
-    不暴露服务器目录结构。"""
-    return _PATH_IN_TEXT.sub("<文件路径>", str(text))
-
-
 # ── IR 加载(本体图谱源:示例数据本体 / 应用本体 / 构建产物)──
 IR_SOURCES = {
     # 只认 workdir 里的权威副本。/tmp 人人可写,从那里读图谱等于让本机任何用户替换本体内容
@@ -435,21 +401,6 @@ IR_SOURCES = {
     "app":  {"name": sample_locale.name("示例应用本体(概念+流程)"), "paths": [os.path.join(WORK, "app_ontology_ir.json")]},
     "cq":   {"name": "生产制造本体(上游引擎构建)", "paths": [os.path.join(PLATFORM, "web", "ontology-data.js")]},
 }
-def _load_json(paths):
-    """尽力而为的读取,只用于展示类路径:读不出来就当没有。
-    读后还要写回的路径必须用 _read_state —— 把读失败当成空再保存,会抹掉文件里其余记录。"""
-    for p in paths if isinstance(paths, list) else [paths]:
-        if p and os.path.exists(p):
-            try:
-                with open(p, encoding="utf-8-sig") as src:      # 记事本等工具保存的文件带 BOM
-                    txt = src.read()
-                if p.endswith(".js"):
-                    m = re.search(r"=\s*(\{.*\})\s*;?\s*$", txt, re.S)
-                    return json.loads(m.group(1)) if m else None
-                return json.loads(txt)
-            except Exception as exc:
-                _LOG.warning("读取 %s 失败,按不存在处理:%s", os.path.basename(str(p)), type(exc).__name__)
-    return None
 _GKEY = re.compile(r"^[A-Za-z0-9_.\-]+$")
 def _bad_gkey(key):
     """图谱键合法性:仅字母数字下划线点连字符,且不含 '..' —— 防 forged_../.. 之类路径穿越读/写任意文件"""
@@ -467,20 +418,6 @@ def _safe_ident(name):
     if isinstance(name, str) and _IDENT.match(name): return name
     return None
 
-def _quote_ident(name):
-    """把任意串包成合法的 SQL 双引号标识符/别名:内嵌 " 按 SQL 规范成对转义(" → "")。
-    用于**必须允许任意字符**的位置(如中文指标名做结果列别名),此处白名单太严会误杀;
-    转义后该值再也无法闭合引号越出标识符边界,注入面即被封死。"""
-    return '"' + str(name or "").replace('"', '""') + '"'
-
-def _sqlite_table(con, name):
-    """库里真实存在的表名(大小写以库内为准),不存在返回 None。表名来自页面列表,可以是中文、
-    带空格或引号的名字;只要库里确有此表就放行,拼 SQL 时一律经 _quote_ident 加引号。"""
-    if not isinstance(name, str) or not name or "\x00" in name:
-        return None
-    row = con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name = ? COLLATE NOCASE "
-                      "ORDER BY name = ? DESC LIMIT 1", (name, name)).fetchone()
-    return row[0] if row else None
 
 def _missing_table(name):
     """库里没有这张表时的响应:不像普通标识符的名字(如 x;drop)报 400 非法表名,否则 404 表不存在。"""
@@ -488,140 +425,13 @@ def _missing_table(name):
         return jsonify({"error": "非法表名"}), 400
     return jsonify({"error": "表不存在"}), 404
 
-def _safe_argv(val, cap=60, default="untitled"):
-    """把用户/LLM 给的自由文本裁成可安全传给子进程的单个 argv:
-    去掉控制字符与引号反引号等 shell 元字符、限长、禁止以 '-' 开头(避免被当成选项)。
-    调用点均为 list 形式的 subprocess(无 shell),这里另行校验输入。即便后续改成
-    shell=True 或子进程内部再把参数丢进 shell,这个值也拼不出命令。"""
-    s = re.sub(r"[\x00-\x1f\x7f]", "", str(val or ""))        # 控制字符/换行
-    s = re.sub(r"[`$;&|<>\\\"'\n\r]", "", s).strip()          # shell 元字符
-    s = s[:cap].strip().lstrip("-").strip()
-    return s or default
 
 # 路径限定单一实现收于 srv_context.confine(realpath 版,连符号链接逃逸也拦)。
 # 纵深防御语义不变:即便键已过 _bad_gkey,真正 open()/remove() 前仍再裁一次。
 _confined = confine
 
-def _resolved_ips(host):
-    """主机名 → 解析到的 IP 对象列表;解析不出返回 None(调用方按"不可达"处理)。"""
-    import socket
-    if not host: return None
-    try:
-        infos = socket.getaddrinfo(host.strip(), None)
-    except Exception:
-        return None
-    out = []
-    for _fam, _stp, _cn, _sa, sockaddr in infos:
-        try:
-            out.append(ipaddress.ip_address(sockaddr[0]))
-        except ValueError:
-            continue
-    return out or None
-
-# 严格模式:连私网/回环也一并禁止外联。默认**不开**,原因见 _check_fetch_url 的说明。
-_STRICT_FETCH = (os.environ.get("DATAMIND_BLOCK_INTERNAL_FETCH", "") or "").lower() in ("1", "true", "yes")
-
-def _check_fetch_url(url):
-    """校验 API 数据源的请求地址，拒绝时返回原因，通过时返回 None。
-
-    默认仅允许 HTTP 和 HTTPS，拒绝链路本地、未指定及保留地址。
-    企业内网数据源可使用私网地址。启用 DATAMIND_BLOCK_INTERNAL_FETCH 后，
-    还会拒绝私网和回环地址。
-    """
-    from urllib.parse import urlparse
-    try:
-        if not isinstance(url, str) or re.search(r"[\x00-\x20\x7f]", url):
-            return "非法 URL"
-        u = urlparse(url)
-        if u.username is not None or u.password is not None or (u.port is not None and u.port == 0):
-            return "URL 不允许内嵌凭据或无效端口"
-    except ValueError:
-        return "非法 URL"
-    if u.scheme not in ("http", "https"): return "仅允许 http/https(其它协议可被用于读本地文件或探内网)"
-    if not u.hostname: return "URL 缺少主机名"
-    return _fetch_ip_error(_resolved_ips(u.hostname))
 
 
-def _fetch_ip_error(ips):
-    if ips is None: return "主机名无法解析,拒绝请求"
-    # 回环单独放行再判其余:ipaddress 把 IPv6 回环 ::1 归入 is_reserved,
-    # 若不先排除,凡用 localhost(解析出 ::1)登记的数据源都会被误拦 —— 而
-    # 「自指向本机 API」恰是本功能最常见的正当用法(自带回归用例就是这么用的)。
-    # 回环该不该拦由严格模式决定,不该由 IPv6 的地址分类顺带决定。
-    ips = [getattr(ip, "ipv4_mapped", None) or ip for ip in ips]
-    def _blocked(ip):
-        if ip.is_loopback: return False
-        return ip.is_link_local or ip.is_unspecified or ip.is_reserved or ip.is_multicast
-    if any(_blocked(ip) for ip in ips):
-        return "目标为链路本地/保留/多播等特殊地址(含云元数据端点),已按 SSRF 防护拒绝"
-    if _STRICT_FETCH and any(not ip.is_global for ip in ips):
-        return "严格模式(DATAMIND_BLOCK_INTERNAL_FETCH=1)下禁止访问内网/回环地址"
-    return None
-
-
-def _fetch_socket(address, timeout=12, source_address=None):
-    """Validate once at connect time, then connect to that numeric address only."""
-    import socket
-    host, port = address
-    ips = _resolved_ips(host)
-    error = _fetch_ip_error(ips)
-    if error:
-        raise ValueError("SSRF: " + error)
-    last_error = None
-    for ip in ips:
-        try:
-            return socket.create_connection((str(ip), port), timeout, source_address)
-        except OSError as exc:
-            last_error = exc
-    raise last_error or OSError("目标主机无可连接地址")
-
-
-class _SafeFetchRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        error = _check_fetch_url(newurl)
-        if error:
-            raise ValueError("SSRF: " + error)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-# Keep the original HTTP Host and HTTPS SNI/certificate verification. Only the
-# socket destination is pinned; no unchecked second hostname resolution occurs.
-import http.client as _http_client
-
-
-class _PinnedFetchConnection:
-    def connect(self):
-        self._create_connection = _fetch_socket
-        super().connect()
-
-
-class _FetchHTTPConnection(_PinnedFetchConnection, _http_client.HTTPConnection):
-    pass
-
-
-class _FetchHTTPSConnection(_PinnedFetchConnection, _http_client.HTTPSConnection):
-    pass
-
-
-class _FetchHTTPHandler(urllib.request.HTTPHandler):
-    def http_open(self, req):
-        return self.do_open(_FetchHTTPConnection, req)
-
-
-class _FetchHTTPSHandler(urllib.request.HTTPSHandler):
-    def https_open(self, req):
-        return self.do_open(_FetchHTTPSConnection, req, context=self._context)
-
-
-def _open_api_url(url, timeout=12):
-    error = _check_fetch_url(url)
-    if error:
-        raise ValueError("SSRF: " + error)
-    # Environment proxies would resolve/connect outside this process's IP guard.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SafeFetchRedirect(),
-                                        _FetchHTTPHandler(), _FetchHTTPSHandler())
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "DataMind/1.0"})
-    return opener.open(req, timeout=timeout)
 
 def _load_ir_original(key):
     if _bad_gkey(key): return None
@@ -768,37 +578,6 @@ def _clip_cell(v):
     return _json_safe_int(v), False
 
 
-_JS_SAFE_INT = 2 ** 53 - 1
-
-
-def _json_safe_int(v):
-    """浏览器用双精度解析 JSON 数字,超过 ±(2^53-1) 的整数(64 位编号等)会被改成相邻值;这类整数以十进制字符串给出。"""
-    if isinstance(v, int) and not isinstance(v, bool) and abs(v) > _JS_SAFE_INT:
-        return str(v)
-    return v
-
-
-def _result_columns(description):
-    """Keep the first label and disambiguate repeats without taking another column's SQL alias."""
-    names = [column[0] for column in description or ()]
-    reserved = {name.casefold() for name in names}
-    next_suffix = {}
-    columns = []
-    for name in names:
-        key = name.casefold()
-        if key in next_suffix:
-            suffix = next_suffix[key]
-            while f"{key}_{suffix}" in reserved:
-                suffix += 1
-            name = f"{name}_{suffix}"
-            reserved.add(name.casefold())
-            next_suffix[key] = suffix + 1
-        else:
-            next_suffix[key] = 2
-        columns.append(name)
-    return columns
-
-
 def _attach_uploads(con):
     if os.path.exists(UPLOAD_DB):
         con.execute("ATTACH DATABASE ? AS up", (Path(UPLOAD_DB).absolute().as_uri() + "?mode=ro",))
@@ -909,75 +688,11 @@ def table_list(db=None):
 # IR-011/DR-043 第二个路由簇：动作 API 依赖主应用的数据目录函数，以显式注入代替
 # blueprint 反向导入 server，避免循环依赖；动作文件存储与 schema 原语在 srv_actions。
 from bp_actions import ObjectAccess as _ObjectAccess, bp_actions as _bp_actions, configure_actions as _configure_actions  # noqa: E402
-class _ReadProblem(Exception):
-    def __init__(self,message,code):
-        super().__init__(message)
-        self.code=code
 
 
 @app.errorhandler(_ReadProblem)
 def _read_problem(exc):
     return jsonify(error=str(exc)),exc.code
-
-
-def _read_record(path,label="文件"):
-    def read():
-        with open(path, encoding="utf-8-sig") as fp:
-            return fp.read()
-
-    try:
-        raw = read_with_retry(read)
-        if str(path).endswith(".js"):
-            match = re.search(r"=\s*(\{.*\})\s*;?\s*$", raw, re.S)
-            raw = match.group(1) if match else ""
-        result = json.loads(raw)
-        if result is None:
-            raise _ReadProblem(label + "内容为空，请检查 JSON 格式", 422)
-        return result
-    except FileNotFoundError:
-        return None
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise _ReadProblem(label + "编码或内容损坏，请核对 UTF-8 和 JSON 格式", 422) from exc
-    except ReadBusy as exc:
-        raise _ReadProblem(label + "暂时被占用，请稍后重试", 503) from exc
-    except OSError as exc:
-        raise _ReadProblem(label + "存在但无法读取，请检查访问权限", 503) from exc
-
-
-def _blank_file(path):
-    try:
-        if os.path.getsize(path) > 4096:
-            return False
-        with open(path, "rb") as fp:
-            return not fp.read().strip(b" \t\r\n\xef\xbb\xbf")
-    except OSError:
-        return False
-
-
-def _read_state(path, label, kind=dict):
-    """读-改-写路径专用的读取:文件不存在返回空容器;损坏、无权限、被占用一律报 503 并中止。
-    绝不能把读不出来当成空再写回去 —— 那会用一条新记录覆盖掉文件里其余所有记录(如全部连接口令)。"""
-    if _blank_file(path):
-        return kind()          # 空文件(如部署时 touch 出来的)里没有可丢失的记录,与 JsonStore 一样按不存在处理
-    try:
-        value = _read_record(path, label)
-    except _ReadProblem as exc:
-        _LOG.error("%s无法读取(%s),已中止本次写入以免覆盖:%s", label, os.path.basename(str(path)), exc)
-        # 被占用是暂时的,可以重试;内容损坏或无权限要有人处理文件,重试没有用。
-        hint = "请稍后重试" if "占用" in str(exc) else f"请联系管理员检查工作目录中的 {os.path.basename(str(path))}"
-        raise _ReadProblem(label + "当前无法读取，为避免覆盖已有内容，本次未做任何修改；" + hint, 503) from exc
-    if value is None:
-        return kind()
-    if not isinstance(value, kind):
-        _LOG.error("%s格式不符(%s),已中止本次写入以免覆盖", label, os.path.basename(str(path)))
-        raise _ReadProblem(label + "格式不符，为避免覆盖已有内容，本次未做任何修改；请联系管理员", 503)
-    return value
-
-
-def _for_write(path, label, kind, load):
-    """读后要写回的路径:先严格读一遍(读不出就报错中止,不会走到写入),再返回平时读取函数的结果。"""
-    _read_state(path, label, kind)
-    return load()
 
 
 def _governance(db=None):
@@ -1948,13 +1663,6 @@ def _full_table_source(path):
     return _single_postgres(local)
 
 
-def _single_postgres(local):
-    """抽样库只来自一个 PostgreSQL 连接时返回该连接。"""
-    ids = local.get("sampled_from") or []
-    source = _find_conn(ids[0]) if len(ids) == 1 else None
-    return source if source and _ext_kind(source) == "postgres" else None
-
-
 @contextmanager
 def _source_reader(conn):
     con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
@@ -2356,19 +2064,6 @@ def _anchor_ir(graph_keys=None):
     return _normalize_tables(workload_concepts.merge_models(documents)), keys, ""
 
 
-def _stat_sig(*paths):
-    """一组文件的变更指纹(路径, mtime_ns, size)。文件不存在记 (path, 0, -1),
-    使「从无到有」与「从有到无」都会改变指纹——进程内缓存以此判断失效。"""
-    sig = []
-    for p in paths:
-        try:
-            st = os.stat(p)
-            sig.append((p, st.st_mtime_ns, st.st_size))
-        except OSError:
-            sig.append((p, 0, -1))
-    return tuple(sig)
-
-
 _INV_CACHE: dict = {}
 # DR-065 问数执行库:选中的本体都来自同一个已登记的 SQLite 数据源(抽样库、上传的业务库)时,
 # 本次问数在该库上执行;否则仍是主库。按请求设置,请求结束即复位。
@@ -2427,7 +2122,7 @@ def _source_graph_keys(path):
     默认图谱的判断在每个请求上都会走到这里,不能每次都读一遍所有构建产物。"""
     import asset_lifecycle
     lifecycle_db = str(asset_lifecycle.root_for(_QA_HOST) / 'domain.sqlite3')
-    files = [lifecycle_db, lifecycle_db + '-wal', path, _BUILD_CONN_F, *(q for v in IR_SOURCES.values() for q in v.get("paths", []))]
+    files = [lifecycle_db, lifecycle_db + '-wal', path, srv_connections._BUILD_CONN_F, *(q for v in IR_SOURCES.values() for q in v.get("paths", []))]
     files.extend(_forged_files().values())
     files += sorted(glob.glob(os.path.join(WORK, 'built_*.json'))) + sorted(glob.glob(os.path.join(WORK, 'edits_*.json')))
     if _IR_PIN.get():                            # 配对回放读的是旧版本,不读也不写缓存
@@ -5302,7 +4997,7 @@ def table_detail(name):
 _GRAPH_ROW_CACHE: dict = {}
 
 def _graph_row(k, cat, src_paths, inventory, inv_sig, name=None):
-    base_sig = (_stat_sig(*src_paths), _stat_sig(_edits_path(k)), inv_sig, _stat_sig(_BUILD_CONN_F))
+    base_sig = (_stat_sig(*src_paths), _stat_sig(_edits_path(k)), inv_sig, _stat_sig(srv_connections._BUILD_CONN_F))
     hit = None if _pinned(k) else _GRAPH_ROW_CACHE.get(k)
     if hit and hit[0][:4] == base_sig:
         path = hit[2] if len(hit) > 2 else None
@@ -5393,7 +5088,6 @@ def ont_accuracy():
 def ont_rejected_patterns():
     """人审否决过的关系模式(即注入构建提示的『已知误判模式』),供页面展示与审计。"""
     return jsonify({"patterns": _rejected_patterns(limit=int(request.args.get("limit") or 8))})
-
 
 
 def _review_evidence(l):
@@ -10027,10 +9721,6 @@ def _upload_table_name_legacy(filename):
     return re.sub(r"[^A-Za-z0-9_]", "_", filename.rsplit(".", 1)[0])[:40]
 
 
-def _api_bound_tables(conns):
-    return {c["table"].casefold() for c in conns if c.get("kind") == "api" and c.get("table")}
-
-
 def _excel_tables_file():
     return os.path.join(WORK, "upload_excel.json")
 
@@ -10305,253 +9995,8 @@ def build_asset_delete():
                 pass                     # 表清理失败不阻断文件删除，前端以返回值区分
     return jsonify({"ok": True, "removed": fn, "dropped_table": dropped})
 
-# ── 本体构建·问询台:多源数据源 + 多库连接 + 技能编排 + Hermes agentic 构建 ──
-_BUILD_CONN_F = os.path.join(WORK, "build_connections.json")
-_BUILD_SKILL_D = os.path.join(WORK, "custom_skills")
-_MOD_MAP = {"csv": "表格", "tsv": "表格", "xlsx": "表格", "xls": "表格", "json": "结构", "xml": "结构",
-            "pdf": "文档", "docx": "文档", "doc": "文档", "txt": "文本", "md": "文本",
-            "png": "图像", "jpg": "图像", "jpeg": "图像", "gif": "图像", "svg": "图像",
-            "sql": "代码", "py": "代码", "ddl": "代码", "wav": "音频", "mp3": "音频",
-            "zip": "代码包", "java": "代码", "js": "代码", "ts": "代码", "vue": "代码"}
-_BUILD_SKILL_DESC = {
-    "ontology-semi-auto": "机器提议→语义复核→数据验证→确定性验收检查→人工复核，关系证据可追溯",
-    "ontology-build": "上游兼容技能：从数据库、代码和可解析文档提出本体候选；新任务建议使用 ontology-semi-auto",
-    "gov-app-ontology-build": "上游兼容技能：提出对象、动作和事件并绑定治理资产；结论仍须按当前验收规则复核",
-    "ontology-forge": "上游兼容技能：生成 RDF/OWL 与 SHACL 候选产物；不自动证明符合行业标准",
-    "ontology-agentic": "上游兼容技能：按范围、来源、提议、数据验证、复核和修订分步执行",
-    "auto-ontology": "上游兼容技能：查询和补充既有本体；新增语义保持候选状态直至人工确认"}
-
-def _load_conns():
-    v = _load_json(_BUILD_CONN_F)
-    return v if isinstance(v, list) else []
-
-def _source_dialect(path):
-    """这个库文件里的数据来自哪种数据库:登记数据源时写明,或由只读抽样记下;不清楚时为空。"""
-    sig = _stat_sig(_BUILD_CONN_F)
-    if _DIALECTS.get("sig") != sig:
-        _DIALECTS.update(sig=sig, by={os.path.realpath(c["path"]): c["dialect"] for c in _load_conns() if c.get("path") and c.get("dialect")})
-    return _DIALECTS["by"].get(os.path.realpath(path), "") if path else ""
 
 
-_DIALECTS: dict = {}
-srv_context.SOURCE_DIALECT = _source_dialect
-
-
-def _conns_for_write():
-    # 登记、删除、更新连接等读后写回的路径使用:清单读不出时报错中止,不拿空列表覆盖
-    return _for_write(_BUILD_CONN_F, "数据源连接清单", list, _load_conns)
-
-
-def _dsn_authority_start(dsn):
-    if dsn.startswith("//"):
-        return 2
-    prefix, sep, _ = dsn.partition("://")
-    if not sep or any(mark in prefix for mark in "/?#@"):
-        return 0
-    return len(prefix) + len(sep)
-
-
-def _without_dsn_userinfo(dsn, marker=""):
-    """仅处理地址部分。以最后一个 @ 为界，保留路径、查询参数和片段。"""
-    start = _dsn_authority_start(dsn)
-    authority = re.split(r"[/?#]", dsn[start:], maxsplit=1)[0]
-    at = authority.rfind("@")
-    return dsn if at < 0 else dsn[:start] + marker + dsn[start + at + 1:]
-
-
-def _split_dsn_creds(dsn):
-    """DSN → (去凭据的 DSN, user, password)。
-
-    连接串常写成 mysql://user:pass@host/db。原样存进 build_connections.json 意味着
-    密码落在一个 0644 的文件里,并且 /api/build/sources 会把它整条回给前端 ——
-    「凭据只写不回显」的承诺在这条路径上是不成立的。故登记时就把 userinfo 摘出来,
-    密码走 0600 的加密凭据库,DSN 只留 scheme://host:port/db。
-    """
-    s = (dsn or "").strip()
-    if not s: return "", "", ""
-    u = _parse_dsn(s)
-    return _without_dsn_userinfo(s), u.get("user") or "", u.get("password") or ""
-
-def _mask_conn(c):
-    """对外回显用:抹掉 DSN 里可能残留的凭据(旧版本存下的记录仍带 userinfo)。"""
-    if not isinstance(c, dict) or not c.get("dsn"): return c
-    return {**c, "dsn": _without_dsn_userinfo(c["dsn"], "***@")}
-
-def _sqlite_tables(path):
-    try:
-        with closing(sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro", uri=True)) as c:
-            return [r[0] for r in c.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
-            ) if r[0] not in build_prep.META_TABLES]
-    except Exception:
-        return []
-
-@app.get("/api/build/sources")
-def build_sources():
-    """构建数据源清单:内置库 + 已连接库 + 已上传多源资产"""
-    srcs = [{"id": "demo", **database_scope.main_source(DB), "kind": "sqlite", "builtin": True,
-             "tables": len(_sqlite_tables(DB)), "desc": "配置的只读 SQLite 数据源", "ready": os.path.exists(DB)}]
-    utabs = _sqlite_tables(UPLOAD_DB) if os.path.exists(UPLOAD_DB) else []
-    srcs.append({"id": "uploads", "name": "上传数据库", "kind": "sqlite", "builtin": True,
-                 "tables": len(utabs), "desc": "CSV、TSV 和 Excel 上传自动建表", "ready": bool(utabs), "table_names": utabs[:50]})
-    all_conns = _load_conns()
-    upload_files = sorted(glob.glob(os.path.join(WORK, "uploads_*")))
-    file_tables = _uploaded_tables(upload_files)
-    bindings = collections.Counter(c["table"].casefold() for c in all_conns if c.get("kind") == "api" and c.get("table"))
-    for c in all_conns:
-        ready, tabs = False, 0
-        if c.get("kind") == "sqlite" and (path := _conn_sqlite_path(c)):
-            t = _sqlite_tables(path); ready, tabs = bool(t), len(t)
-        elif c.get("kind") == "api":             # API 源:已物化(up.api_*)即就绪
-            table = c.get("table")
-            ready = bool(table and table in utabs and table.casefold() not in file_tables
-                         and bindings[table.casefold()] == 1)
-            tabs = int(ready)
-        srcs.append({**_mask_conn(c), "tables": tabs, "ready": ready, "can_full_table": bool(_single_postgres(c))})   # DSN 里的残留凭据不回显
-    assets = []
-    for p in upload_files:
-        fn = os.path.basename(p)[8:]
-        ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
-        # usable 与 _gather_evidence 的读取范围保持同一判据：
-        # 可文本化(_TEXT_EXT)与 Excel 会作为证据文本注入构建，其余仅登记来源
-        assets.append({"name": fn, "modality": _MOD_MAP.get(ext, "其它"),
-                       "kb": round(os.path.getsize(p) / 1024, 1),
-                       "usable": ext in _TEXT_EXT or ext in ("xlsx", "xls")})
-    return jsonify({"sources": srcs, "assets": assets})
-
-MAX_CONNS = 30
-
-
-def _sqlite_dirs():
-    """可登记为 SQLite 数据源的位置 → [(目录, 是否含子目录)]。
-    工作目录和主库所在目录只认直接放在其中的文件(子目录里有本服务自己的资产库,不对外登记);
-    部署方另在 DATAMIND_SQLITE_DIRS 里列出的目录(多个用系统路径分隔符隔开)连同子目录一并允许。"""
-    # 外部库抽样落在 WORK/samples 下,由本服务自己生成和登记,同样允许(删掉后可经登记接口重新登记)。
-    own = [(os.path.realpath(p), False) for p in (WORK, os.path.dirname(DB), os.path.join(WORK, "samples")) if p]
-    extra = [(os.path.realpath(p.strip()), True) for p in os.environ.get("DATAMIND_SQLITE_DIRS", "").split(os.pathsep) if p.strip()]
-    return own + extra
-
-
-def _dir_identity(path):
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return st.st_dev, st.st_ino
-
-
-def _sqlite_path_allowed(path):
-    """原先任何本进程读得到的 SQLite 文件都能登记,登记后即可经 SQL 工作台读出(实测读到了别的目录下的工资库)。
-    按文件系统身份(设备号+inode)比较目录:不受 macOS 大小写不敏感、符号链接和 ../ 写法影响。"""
-    roots = [(ident, deep) for root, deep in _sqlite_dirs() if (ident := _dir_identity(root))]
-    real = os.path.realpath(path)
-    # 治理库(governance_<摘要>.sqlite)是本服务自己的状态库,放在工作目录顶层,经治理接口受控读取,不作数据源登记
-    if re.fullmatch(r"governance_[0-9A-Za-z]+\.sqlite", os.path.basename(real)) and \
-            _dir_identity(os.path.dirname(real)) == _dir_identity(WORK):
-        return False
-    parent, direct = os.path.dirname(real), True
-    while True:
-        ident = _dir_identity(parent)
-        if ident and any(ident == root and (direct or deep) for root, deep in roots):
-            return True
-        upper = os.path.dirname(parent)
-        if upper == parent:
-            return False
-        parent, direct = upper, False
-
-
-def _conn_sqlite_path(c):
-    """登记的 SQLite 连接 → 当前可读的文件路径;不可用时返回 None。所有读取登记路径的地方都经这里。
-    登记时已解析过的路径(resolved)在读取时若不再解析到自身(文件或上级目录被换成了链接),拒绝读取,
-    避免「登记时检查、读取时换文件」。不在允许目录内的(旧登记,或允许目录事后收紧)照常可读,只提醒管理员。"""
-    path = c.get("path") if isinstance(c, dict) and c.get("kind", "sqlite") == "sqlite" else None
-    if not isinstance(path, str) or not path or not os.path.exists(path):
-        return None
-    if c.get("resolved") and os.path.realpath(path) != path:
-        _LOG.warning("数据源 %s 的 SQLite 路径在登记后被替换为链接,已停止读取", c.get("id"))
-        return None
-    if not _sqlite_path_allowed(path) and path not in _OUTSIDE_WARNED:
-        # 已登记的连接可能在允许目录之外:照常可读(不让已有数据源失效),但提醒管理员处理
-        _OUTSIDE_WARNED.add(path)
-        _LOG.warning("数据源 %s 的 SQLite 文件不在允许登记的目录内;如需继续使用,请把所在目录加入 DATAMIND_SQLITE_DIRS",
-                     c.get("id"))
-    return path
-
-
-_OUTSIDE_WARNED: set = set()
-
-
-@app.post("/api/build/connect")
-def build_connect():
-    """登记数据源连接:sqlite(校验文件可读)或外部库(mysql/doris/hive,登记连接串)"""
-    body = request.json or {}
-    kind = body.get("kind", "sqlite"); name = (body.get("name") or "").strip()
-    if not name: return jsonify({"error": "需要连接名"}), 400
-    user = password = ""
-    conn = {"id": "conn_" + uuid.uuid4().hex[:16], "name": name, "kind": kind, "builtin": False}
-    if kind == "sqlite":
-        path = (body.get("path") or "").strip()
-        # 「不存在」和「不在允许目录内」给同一句话:否则可以借报错的差别探测服务器上有哪些文件
-        if not path or not _sqlite_path_allowed(path) or not os.path.exists(path):
-            return jsonify({"error": "SQLite 文件不存在，或不在允许登记的目录内"}), 400
-        # 存解析后的真实路径:之后读取时据此发现被换成链接或换到别处的文件
-        path = os.path.realpath(path)
-        if not _sqlite_tables(path): return jsonify({"error": "该文件无可读表(非 SQLite?)"}), 400
-        conn["path"], conn["resolved"] = path, True
-        dialect = str(body.get("dialect") or "").strip().lower()      # 文件从别的数据库导出时写明来源,同名函数按它的口径计算
-        if dialect and dialect not in sql_stats.DIALECTS:
-            return jsonify({"error": "不认识的来源数据库，可选 " + "、".join(sorted(sql_stats.DIALECTS))}), 400
-        if dialect: conn["dialect"] = dialect
-    elif kind == "api":                          # C8 API 型数据源:REST 端点 → 取数物化进上传库(up.api_*)
-        url = (body.get("url") or "").strip()
-        if not re.match(r"^https?://", url): return jsonify({"error": "API 地址须以 http(s):// 开头"}), 400
-        bad = _check_fetch_url(url)                   # SSRF:登记时就挡,别等取数才发现
-        if bad: return jsonify({"error": bad}), 400
-        conn["url"] = url[:500]
-        conn["json_path"] = (body.get("json_path") or "").strip()[:120]
-        conn["note"] = "API 源已登记;「取数」将结果物化为 up.api_* 表,问数/SQL 即可用"
-    else:
-        # DSN 里内嵌的 user:pass 一并摘出:连接清单会把 dsn 回给前端,凭据留在里面
-        # 就等于回显了密码(与"只写不回显"自相矛盾)。显式传入的 user/password 优先。
-        clean_dsn, dsn_user, dsn_pwd = _split_dsn_creds(body.get("dsn"))
-        conn["dsn"] = clean_dsn
-        conn["note"] = "外部库已登记(取数需网络连通与驱动;凭据只写不回显)"
-        if not conn["dsn"]: return jsonify({"error": "需要连接串 DSN"}), 400
-        user = body.get("user") or dsn_user
-        password = body.get("password") or dsn_pwd
-    # 幂等:同一物理源(sqlite 按 path、api 按 url、外部库按 dsn)已登记则复用,避免重复连接堆叠成脏列表
-    def _same_source(c):
-        if c.get("kind") != kind: return False
-        if kind == "sqlite": return c.get("path") == conn.get("path")
-        if kind == "api": return c.get("url") == conn.get("url")
-        return c.get("dsn") == conn.get("dsn")
-    with _WRITE_LOCK:
-        conns = _conns_for_write()
-        dup = next((c for c in conns if _same_source(c)), None)
-        if dup:
-            if conn.get("dialect") and conn["dialect"] != dup.get("dialect"):
-                dup["dialect"] = conn["dialect"]
-                _atomic_json(_BUILD_CONN_F, conns)
-            return jsonify({"ok": True, "conn": _mask_conn(dup), "deduped": True})
-        # 已满时拒绝新登记,不悄悄挤掉最早的连接:已登记成功的数据源不能在下一次登记后消失
-        if len(conns) >= MAX_CONNS:
-            return jsonify({"error": f"已登记 {MAX_CONNS} 个数据源(上限),请先移除不再使用的连接"}), 409
-        saved_secret = False
-        try:
-            if user or password:
-                _save_conn_secret(conn["id"], user, password)
-                saved_secret = True
-            conns.insert(0, conn)
-            _atomic_json(_BUILD_CONN_F, conns)
-        except (OSError, ValueError):
-            if saved_secret:
-                _save_conn_secret(conn["id"], "", "")
-            return jsonify({"error": "无法保存数据源，请检查凭据密钥和存储目录。"}), 503
-    return jsonify({"ok": True, "conn": _mask_conn(conn)})
-
-# ── 构建前预处理(DR-060):外部库只读抽样 + 构建前检查 / 分轮计划 ──
-_SAMPLE_BUSY = set()
-_SAMPLE_LOCK = threading.Lock()
 
 def _prep_texts():
     """上传资料全文(文本类),供检查计算资料覆盖与漂移。"""
@@ -10584,580 +10029,6 @@ def build_prep_check():
     rep["source"] = {"id": src, "name": name}
     return jsonify(rep)
 
-@app.post("/api/build/connect/sample")
-def build_connect_sample():
-    """外部 MySQL/Doris/PostgreSQL 只读抽样到本地 SQLite,登记为可构建的数据源。SSE 流式报告进度。
-
-    多个外部库可合并进同一个抽样库(表名加「库名__」前缀),跨库关系因此也能被数据验证。
-    只读由 ext_sample 三层保证;凭据取自加密的连接凭据存储,不回显、不落进抽样库。"""
-    body = request.json or {}
-    ids = body.get("ids") or ([body["id"]] if body.get("id") else [])
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or not all(isinstance(x, str) for x in ids):
-        return jsonify({"error": "ids 须为 1~10 个外部连接 id"}), 400
-    conns = []
-    for cid in ids:
-        c = _find_conn(cid)
-        if not c or c.get("kind") in ("sqlite", "api"):
-            return jsonify({"error": f"「{cid}」不是外部库连接"}), 400
-        if _ext_kind(c) not in ("mysql", "doris", "postgres"):
-            return jsonify({"error": f"「{c.get('name')}」类型为 {_ext_kind(c)},只读抽样目前支持 MySQL/Doris/PostgreSQL"}), 400
-        conns.append(c)
-    name = _safe_argv(body.get("name") or (conns[0]["name"] + (" 等" if len(conns) > 1 else "")) + " · 只读抽样",
-                      cap=60, default="只读抽样")
-    key = "smp_" + hashlib.md5("|".join(sorted(ids)).encode()).hexdigest()[:10]
-    sdir = os.path.join(WORK, "samples"); os.makedirs(sdir, exist_ok=True)
-    out = _confined(sdir, key + ".db")
-    with _SAMPLE_LOCK:
-        if key in _SAMPLE_BUSY:
-            return jsonify({"error": "这组外部库正在抽样中,请稍候"}), 409
-        _SAMPLE_BUSY.add(key)
-    from flask import Response, stream_with_context
-    import queue as _q
-
-
-    def register(total):
-        """抽样库登记为可构建的数据源(同一路径复用原登记)。"""
-        with _WRITE_LOCK:
-            cl = _conns_for_write()
-            cur = next((c for c in cl if c.get("kind") == "sqlite" and c.get("path") == out), None)
-            if not cur:
-                if len(cl) >= MAX_CONNS:            # 已满:不挤掉已登记的连接,抽样库照常生成,只是不登记
-                    return None
-                cur = {"id": "conn_" + uuid.uuid4().hex[:6], "kind": "sqlite", "builtin": False, "path": out}
-                cl.insert(0, cur)
-            cur.update(name=name, sampled_from=ids, sampled_at=time.strftime("%Y-%m-%d %H:%M"),
-                       sample_stats={k: total[k] for k in ("tables", "rows", "incomplete")})
-            kinds = {_ext_kind(c) for c in conns}
-            cur.update(dialect=kinds.pop() if len(kinds) == 1 else "")      # 来自几种数据库时口径不一,不指定
-            _atomic_json(_BUILD_CONN_F, cl)
-        return cur
-
-    def work(qq):
-        # 抽样与登记都在工作线程里完成:客户端中途断开不影响结果;任何出口都释放占用标记并向队列报告
-        dst = None
-        try:
-            total = {"tables": 0, "rows": 0, "failed": [], "sampled": [], "truncated": [], "foreign_keys_unread": []}
-            dst = ext_sample.open_target(out)
-            for c in conns:
-                db_name = _parse_dsn(c.get("dsn"))["db"]
-                prefix = (re.sub(r"[^A-Za-z0-9_]", "_", db_name or c["name"]) + "__") if len(conns) > 1 else ""
-                qq.put(("status", f"连接「{c['name']}」(只读会话)…"))
-                con = _ext_connect(c, connect_timeout=8, read_timeout=120)
-                try:
-                    ro = ext_sample.open_readonly(con, kind=_ext_kind(c))
-                    st = ext_sample.sample_into(ro, dst, prefix=prefix,
-                                                progress=lambda i, n, t, nm=c["name"]: qq.put(("progress", nm, i, n, t)))
-                finally:
-                    con.close()
-                for k in ("tables", "rows"): total[k] += st[k]
-                total["failed"] += st["failed"]; total["sampled"] += st["sampled"]
-                total["truncated"] += st.get("truncated", [])
-                if st["foreign_keys_error"]:
-                    total["foreign_keys_unread"].append(c["name"])
-                    observability.count("ext_sample.foreign_keys_unread", error=st["foreign_keys_error"])
-            if not total["tables"] and not total["failed"]:
-                raise RuntimeError("没有可读取的表,请检查连接的库名,以及账号是否有查询权限")
-            total["incomplete"] = len(ext_sample.incomplete_tables(dst))
-            ext_sample.finish_target(dst, out)
-            dst = None
-            qq.put(("done", total, register(total)))
-        except Exception as exc:
-            if dst is not None:
-                try: dst.close()
-                except Exception: pass
-            # 驱动的报错可能带主机地址,回显前去掉
-            qq.put(("error", _own_error_text(exc, "只读抽样失败，请检查连接、账号权限和网络")))
-        finally:
-            with _SAMPLE_LOCK:
-                _SAMPLE_BUSY.discard(key)
-
-    qq = _q.Queue()
-    try:
-        threading.Thread(target=work, args=(qq,), daemon=True).start()
-    except Exception:
-        with _SAMPLE_LOCK:
-            _SAMPLE_BUSY.discard(key)
-        raise
-
-    def gen():
-        while True:
-            try:
-                item = qq.get(timeout=15)
-            except _q.Empty:
-                yield ": keep-alive\n\n"; continue
-            kind = item[0]
-            if kind == "status":
-                yield _sse_event({"type": "status", "text": item[1]})
-            elif kind == "progress":
-                _, nm, i, n, t = item
-                if i == n or i % 10 == 0 or i == 1:
-                    yield _sse_event({"type": "progress", "source": nm, "done": i, "total": n, "table": t})
-            elif kind == "error":
-                yield _sse_event({"type": "error", "error": item[1]}); return
-            elif kind == "done":
-                _, total, cur = item
-                if cur is None:
-                    yield _sse_event({"type": "error", "error": f"抽样库已生成,但已登记 {MAX_CONNS} 个数据源(上限),"
-                                                         "未登记为新数据源;请先移除不再使用的连接后重试"}); return
-                yield _sse_event({"type": "done", "conn": _mask_conn(cur), "tables": total["tables"], "rows": total["rows"],
-                           "sampled_tables": len(total["sampled"]), "truncated": total["truncated"][:20],
-                           "failed": total["failed"][:20], "incomplete_tables": total["incomplete"],
-                           "foreign_keys_unread": total["foreign_keys_unread"]})
-                return
-    return Response(stream_with_context(gen()), mimetype="text/event-stream")
-
-@app.post("/api/build/connect/full_table")
-def build_connect_full_table():
-    """开启或关闭「在源库全表上核对和查询」(DR-244)。默认关闭:开启后会给源库增加只读查询。"""
-    body = request.json or {}
-    if not isinstance(body.get("enabled"), bool):
-        return jsonify({"error": "enabled 须为 true 或 false"}), 400
-    with _WRITE_LOCK:
-        conns = _conns_for_write()
-        cur = next((c for c in conns if c.get("id") == body.get("id")), None)
-        if not cur or not _single_postgres(cur):
-            return jsonify({"error": "只有从单个 PostgreSQL 连接抽样得到的数据源可以开启"}), 400
-        cur["full_table"] = body["enabled"]
-        _atomic_json(_BUILD_CONN_F, conns)
-    _QA_CACHE.clear()
-    return jsonify({"ok": True, "enabled": body["enabled"]})
-
-
-@app.post("/api/build/connect/delete")
-def build_connect_del():
-    cid = (request.json or {}).get("id")
-    with _WRITE_LOCK:
-        conns = _conns_for_write()
-        # 先清凭据再改清单:任一文件读不出都在动手前中止,不会出现清单已删、凭据文件被覆盖的半截状态
-        _save_conn_secret(cid, "", "")
-        _atomic_json(_BUILD_CONN_F, [c for c in conns if c.get("id") != cid])
-    return jsonify({"ok": True})
-
-def _api_slug_table(conn):
-    slug = re.sub(r"[^a-z0-9_]+", "_", (conn.get("name") or "").lower()).strip("_")[:24]
-    return "api_" + slug if slug else ""
-
-
-def _api_conn_table(conn, conns, occupied, file_tables):
-    """API 源物化目标表名,每个连接独占一张表。
-    已登记的独占表可以刷新。首次取数避开已有的物理表、文件和其他连接，
-    有重名或空 slug 时用连接编号的摘要生成新表名。"""
-    others = [c for c in conns if c.get("kind") == "api" and c.get("id") != conn.get("id")]
-    recorded = conn.get("table")
-    claimed = _api_bound_tables(others) | file_tables
-    if recorded and recorded.casefold() not in claimed:
-        return recorded
-    base = _api_slug_table(conn)
-    claimed.update(occupied)
-    claimed.update(_api_slug_table(c) for c in others)
-    if base and base not in claimed:
-        return base
-    tag = hashlib.sha1(str(conn.get("id") or "").encode()).hexdigest()[:8]
-    stem = f"{base or 'api_src'}_{tag}"
-    table, suffix = stem, 2
-    while table in claimed:
-        table = f"{stem}_{suffix}"
-        suffix += 1
-    return table
-
-@app.post("/api/conn/api_fetch")
-def conn_api_fetch():
-    """C8 API 源取数:拉取 JSON → json_path 下钻 → 对象数组物化为 uploads.db 表(up.api_*)。
-    上限 2MB / 5000 行;仅 http(s);物化后 深度问数/SQL 工作台/可视化 直接可用。"""
-    cid = (request.json or {}).get("id")
-    conn = _find_conn(cid)
-    if not conn or conn.get("kind") != "api": return jsonify({"error": "API 连接不存在"}), 404
-    url = conn.get("url") or ""
-    if not re.match(r"^https?://", url): return jsonify({"error": "非法 API 地址"}), 400
-    # 取数时重判一次:登记后 DNS 可能改指内网(DNS rebinding),旧记录也可能是加固前存下的
-    bad = _check_fetch_url(url)
-    if bad: return jsonify({"error": bad}), 400
-    try:
-        with _open_api_url(url, timeout=12) as r:
-            raw = r.read(2_000_001)
-        if len(raw) > 2_000_000:
-            return jsonify({"error": "API 返回内容超过 2 MB 上限"}), 502
-        data = json.loads(raw)
-    except Exception as e:
-        return jsonify({"error": _public_error(e, "API 拉取失败，请检查地址、返回格式和网络")}), 502
-    try:
-        for part in (conn.get("json_path") or "").split("."):
-            if not part: continue
-            data = data[int(part)] if re.match(r"^\d+$", part) and isinstance(data, list) else data[part]
-    except Exception:
-        return jsonify({"error": f"json_path「{conn.get('json_path')}」在返回结构中不存在"}), 400
-    if isinstance(data, dict):                   # 单对象 → 单行
-        data = [data]
-    if not (isinstance(data, list) and data and all(isinstance(x, dict) for x in data)):
-        return jsonify({"error": "json_path 需指向对象数组(list of objects)"}), 400
-    total_rows = len(data)
-    all_keys = {key for row in data for key in row}
-    data = data[:5000]
-    cols, source_cols, seen, used_names = [], [], set(), set()
-    for row in data:
-        for k in row.keys():
-            if k not in seen and len(cols) < 40:
-                # 列名消毒后才可进 DDL:去除引号等可越出标识符边界的字符(与 CSV 上传同规则)
-                safe = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fff]", "_", str(k))[:64] or f"c{len(cols)}"
-                if safe[0].isdigit():
-                    safe = "c_" + safe[:62]
-                base, suffix = safe, 2
-                while safe.casefold() in used_names:
-                    tail = f"_{suffix}"
-                    safe = base[:64 - len(tail)] + tail
-                    suffix += 1
-                seen.add(k); used_names.add(safe.casefold())
-                source_cols.append(k); cols.append(safe)
-    if not cols:
-        return jsonify({"error": "API 对象至少需要一个可用字段"}), 400
-    # Read values using original JSON keys, never their normalized SQL names.
-    rows = [tuple("" if row.get(k) is None else str(row[k]) for k in source_cols) for row in data]
-    with _WRITE_LOCK:
-        conns = _conns_for_write()
-        current = next((c for c in conns if c.get("id") == cid), None)
-        if current is None:
-            return jsonify({"error": "API 连接已移除"}), 404
-        con = sqlite3.connect(UPLOAD_DB)
-        try:
-            # sqlite3 does not implicitly BEGIN for DDL: without this explicit
-            # transaction a later CREATE/INSERT failure permanently loses the old table.
-            con.execute("BEGIN IMMEDIATE")
-            occupied = {row[0].casefold() for row in con.execute("SELECT name FROM sqlite_master")}
-            file_tables = _uploaded_tables(glob.glob(os.path.join(WORK, "uploads_*")))
-            table = _api_conn_table(current, conns, occupied, file_tables)
-            con.execute(f'DROP TABLE IF EXISTS "{table}"')
-            con.execute(f'CREATE TABLE "{table}" ({", ".join(chr(34)+c+chr(34)+" TEXT" for c in cols)})')
-            con.executemany(f'INSERT INTO "{table}" VALUES ({", ".join("?" for _ in cols)})',
-                            rows)
-            binding = dict(current, last_fetch=time.strftime("%Y-%m-%d %H:%M:%S"), last_rows=len(data),
-                           table=table, last_total_rows=total_rows, last_total_columns=len(all_keys))
-            _atomic_json(_BUILD_CONN_F, [binding if c is current else c for c in conns])
-            try:
-                con.commit()
-            except sqlite3.Error:
-                _atomic_json(_BUILD_CONN_F, conns)
-                raise
-        except (OSError, sqlite3.Error) as exc:
-            con.rollback()
-            _LOG.warning("API 数据物化失败:%s", type(exc).__name__)
-            return jsonify({"error": "API 数据写入失败，原数据已保留"}), 502
-        finally:
-            con.close()
-    # 超出 5000 行 / 40 列上限时如实报告:实际导入的范围与原始总数,不静默截断
-    truncated = total_rows > len(data) or len(all_keys) > len(cols)
-    return jsonify({"ok": True, "table": "up." + table, "rows": len(data), "columns": cols,
-                    "total_rows": total_rows, "total_columns": len(all_keys), "truncated": truncated})
-
-def _read_skill_text(path):
-    try:
-        return Path(path).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-
-
-@app.get("/api/build/skills")
-def build_skills():
-    """内置本体构建技能 + 用户上传的自定义技能说明"""
-    out, tombs, builtin_names = [], _skill_tombs(), set()
-    for item in _builtin_skill_entries():
-        n = item["name"]; builtin_names.add(n)
-        if n in tombs: continue                       # 用户已删除:列表里不再出现
-        ov = _custom_skill_path(n)                    # 被改写则以覆盖件的描述为准
-        desc = _BUILD_SKILL_DESC.get(n) or item["description"]
-        desc_en = (item.get("meta") or {}).get("description-en", "")
-        if ov:
-            txt = _read_skill_text(ov)
-            meta = skill_registry.front_matter(txt)
-            fm = meta.get("description")
-            if fm: desc = fm[:140]
-            desc_en = meta.get("description-en", "")
-        out.append({"name": n, "desc": desc, "desc_en": desc_en[:300], "builtin": True, "runnable": item["runnable"],
-                    "editable": True, "overridden": bool(ov)})
-    for nm in sorted(_custom_skill_names() - builtin_names - tombs):
-        f = _custom_skill_path(nm)
-        if f:
-            txt = _read_skill_text(f)
-            # 摘要一律走注册表的 front matter 解析(单一实现);没写 front matter 的
-            # 自定义技能退回正文首段,不去正文里搜 description: —— 那会把字段示例当摘要。
-            fm = skill_registry.front_matter(txt).get("description")
-            out.append({"name": nm, "desc": (fm or skill_registry.skill_body(txt)[:120]).strip()[:140],
-                        "builtin": False, "runnable": False, "editable": True, "overridden": False})
-    # 已隐藏的内置技能也回传(带 hidden 标记),否则删完就再也点不到「恢复默认」,
-    # 「可恢复」就成了空话。界面把它们收在列表末尾一行,不占正常卡片位。
-    for n in sorted(tombs & builtin_names):
-        out.append({"name": n, "desc": _BUILD_SKILL_DESC.get(n) or "", "builtin": True,
-                    "runnable": False, "editable": True, "overridden": False, "hidden": True})
-    return jsonify(out)
-
-# ── 技能管理(DR-021 · DR-051):浏览/新建/编辑/删除;内置可改写与隐藏(覆盖层+墓碑,可恢复默认);
-#    技能正文真正注入构建建模规则,改写优先于默认内容 ──
-_SKILL_NAME_RE = re.compile(r"^[\w\-]{1,40}$")           # \w 含中文;禁路径字符
-
-def _builtin_skill_entries():
-    return skill_registry.discover(_BUILTIN_SKILL_ROOTS)
-
-def _builtin_skill_names():
-    return {item["name"] for item in _builtin_skill_entries()}
-
-def _builtin_skill_dir(name):
-    item = skill_registry.find(name, _BUILTIN_SKILL_ROOTS)
-    return item["directory"] if item else None
-
-def _custom_skill_names():
-    return {os.path.splitext(os.path.basename(path))[0]
-            for extension in ("*.md", "*.txt")
-            for path in glob.glob(os.path.join(_BUILD_SKILL_D, extension)) if os.path.isfile(path)}
-
-
-def _custom_skill_path(name):
-    name = _safe_fname(name)
-    for ext in (".md", ".txt"):
-        p = _confined(_BUILD_SKILL_D, name + ext)
-        if os.path.exists(p): return p
-    return None
-
-_SKILL_TOMB_F = os.path.join(WORK, "skill_deleted.json")
-
-def _skill_tombs():
-    """被用户删除的技能名集合。
-
-    内置技能的正文随仓分发(skills_seed/)或来自上游引擎目录,直接删文件有两个问题:
-    一是仓库文件被改动,下次 git checkout 又回来,用户以为没删掉;二是上游目录不归
-    本服务管辖,根本删不得。故删除记为墓碑——列表里消失、构建不再注入,而默认内容
-    原样保留,随时可「恢复默认」。自定义技能仍是真删文件。
-    """
-    v = _load_json(_SKILL_TOMB_F)
-    return {str(x) for x in v} if isinstance(v, list) else set()
-
-def _tombs_for_write():
-    return _for_write(_SKILL_TOMB_F, "技能删除记录", list, _skill_tombs)
-
-def _skill_tombs_save(names):
-    _atomic_json(_SKILL_TOMB_F, sorted(names))
-
-@app.get("/api/build/skill/<name>")
-def build_skill_get(name):
-    """浏览技能内容。自定义与内置一律可编辑;内置额外回传目录清单与是否已被改写。"""
-    if not _SKILL_NAME_RE.match(name): return jsonify({"error": "非法技能名"}), 400
-    p = _custom_skill_path(name)
-    if p:
-        try:
-            content = Path(p).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return jsonify({"error": "技能说明读取失败"}), 500
-        builtin = name in _builtin_skill_names()
-        return jsonify({"name": name, "builtin": builtin, "editable": True, "content": content,
-                        "overridden": builtin})          # 内置且存在覆盖件 = 已被改写,可恢复默认
-    d = _builtin_skill_dir(name)
-    if d:
-        sk = os.path.join(d, "SKILL.md")
-        content = open(sk, encoding="utf-8", errors="replace").read() if os.path.exists(sk) else "(该内置技能无 SKILL.md 说明)"
-        files = sorted(os.path.basename(x) for x in glob.glob(os.path.join(d, "*")))[:20]
-        return jsonify({"name": name, "builtin": True, "editable": True, "content": content,
-                        "overridden": False, "files": files})
-    return jsonify({"error": "技能不存在"}), 404
-
-@app.post("/api/build/skill/save")
-def build_skill_save():
-    """新建/编辑技能(在线编辑器)。内置技能同样可改:改动写成 workdir 覆盖件,默认内容保留。"""
-    body = request.json or {}
-    name = str(body.get("name") or "").strip()
-    content = str(body.get("content") or "")
-    if not _SKILL_NAME_RE.match(name): return jsonify({"error": "技能名须为 1~40 字中英文/数字/下划线/连字符"}), 400
-    if not content.strip(): return jsonify({"error": "技能内容不能为空"}), 400
-    if len(content) > 200_000: return jsonify({"error": "技能内容过大(上限 200KB)"}), 400
-    # 内置技能同样可编辑:改动写成 workdir 里的覆盖件,默认内容不动,故随时可恢复默认。
-    # 直接改 skills_seed/ 会弄脏仓库且下次 checkout 即失效,上游引擎目录更不归本服务管辖。
-    builtin = name in _builtin_skill_names()
-    os.makedirs(_BUILD_SKILL_D, exist_ok=True)
-    p = _custom_skill_path(name) or _confined(_BUILD_SKILL_D, name + ".md")
-    with _WRITE_LOCK:
-        tombs = _tombs_for_write()      # 先读后写:删除记录读不出时不保存,免得只改了一半
-        _atomic_text(p, content)
-        if name in tombs:                    # 保存即恢复:被删过的名字重新出现在列表里
-            tombs.discard(name); _skill_tombs_save(tombs)
-    # 软校验:技能规范要求 YAML front-matter 携带 description(列表与技能摘要都读它)。
-    # 缺失不拒绝——正文照常注入构建;但给出提示,否则列表只能截正文前 120 字凑数。
-    # 判定走与列表同一个解析器:两处若各写一套正则,就会出现「保存时说缺、列表里却
-    # 显示得好好的」这类自相矛盾的反馈。
-    hint = ""
-    if not skill_registry.front_matter(content).get("description"):
-        hint = "建议在文件头加 YAML front-matter(name/description):技能列表与摘要都读 description"
-    return jsonify({"ok": True, "name": name, "builtin": builtin, "overridden": builtin,
-                    **({"hint": hint} if hint else {})})
-
-@app.post("/api/build/skill/delete")
-def build_skill_delete():
-    name = str((request.json or {}).get("name") or "").strip()
-    if not _SKILL_NAME_RE.match(name): return jsonify({"error": "非法技能名"}), 400
-    builtin = name in _builtin_skill_names()
-    with _WRITE_LOCK:
-        # 存在性在锁内判断:两个删除请求同时到达时,后到的一个看到的是已删除的状态,回 404 而不是 500
-        p = _custom_skill_path(name)
-        tombs = _tombs_for_write() if builtin else set()  # 严格重读:读不出就中止,不用空集合覆盖其余删除记录
-        if (not builtin and not p) or (builtin and name in tombs):
-            return jsonify({"error": "技能不存在"}), 404
-        if p:
-            try:
-                os.remove(p)                 # 覆盖件是本服务写的,真删
-            except FileNotFoundError:
-                if not builtin:
-                    return jsonify({"error": "技能不存在"}), 404
-        if builtin:
-            # 默认内容随仓分发或来自上游目录,不动文件,记墓碑即可:列表消失、构建不注入,
-            # 但「恢复默认」还能把它找回来。真删文件会弄脏仓库,且对上游目录无权限。
-            tombs.add(name); _skill_tombs_save(tombs)
-    return jsonify({"ok": True, "restorable": builtin})
-
-@app.post("/api/build/skill/restore")
-def build_skill_restore():
-    """恢复内置技能的默认内容:撤销改写与删除。自定义技能无默认版本,不适用。"""
-    name = str((request.json or {}).get("name") or "").strip()
-    if not _SKILL_NAME_RE.match(name): return jsonify({"error": "非法技能名"}), 400
-    if name not in _builtin_skill_names():
-        return jsonify({"error": "该技能没有默认版本可恢复(自定义技能删除后不可恢复)"}), 400
-    with _WRITE_LOCK:
-        tombs = _tombs_for_write()
-        p = _custom_skill_path(name)
-        if p: os.remove(p)
-        if name in tombs:
-            tombs.discard(name); _skill_tombs_save(tombs)
-    return jsonify({"ok": True, "name": name})
-
-@app.post("/api/build/skill/from_graph")
-def build_skill_from_graph():
-    """#3 构建产物→保存为技能:从图谱提取 动词表/类型分布/定义风格 → 生成自定义技能(确定性,不经 LLM)。"""
-    from collections import Counter
-    body = request.json or {}
-    gk = body.get("graph") or ""
-    if _bad_gkey(gk): return jsonify({"error": "非法图谱键"}), 400
-    ir = load_ir_edited(gk)
-    if not ir: return jsonify({"error": "图谱不存在"}), 404
-    rels = _rels(ir)[0]
-    verbs = Counter((r.get("verb") or "关联") for r in rels if r.get("status") in ("verified", "asserted"))
-    kinds = Counter((o.get("kind") or "object") for o in ir.get("objects", []))
-    defs = [(o.get("cn") or o.get("name") or "", (o.get("definition") or "").strip())
-            for o in ir.get("objects", []) if (o.get("definition") or "").strip()][:2]
-    gname = ir_shape.scenario(ir).get("name") or gk
-    gname = str(gname).strip()[:30]
-    name = str(body.get("name") or "").strip() or ("from-" + re.sub(r"[^\w\-]+", "-", gk)[:24])
-    lines = [f"---\ndescription: 从构建产物「{gname}」保存的建模规范(动词表/类型分布/定义风格)\n---\n",
-             f"## 来源\n构建产物 `{gk}`(对象 {len(ir.get('objects', []))} · 已验证/断言关系 {sum(verbs.values())}),保存于 {time.strftime('%Y-%m-%d')}。\n",
-             "## 关系动词表(建模时优先沿用)"]
-    lines += [f"- {v}({n} 次)" for v, n in verbs.most_common(8)] or ["-(该图谱暂无已验证关系)"]
-    lines.append("\n## 对象类型分布(kind 判定参照)")
-    lines += [f"- {k}:{n} 个" for k, n in kinds.most_common()]
-    if defs:
-        lines.append("\n## 定义风格样例(属加种差,非循环)")
-        lines += [f"- 「{cn}」:{d[:120]}" for cn, d in defs]
-    lines.append("\n## 规范\n1. 关系动词优先复用上表,不新造同义动词;\n2. 单据/台账/目录类信息记录判 kind=ice,勿与物理实体混淆;\n3. 定义用「属加种差」句式,定义体不得复用被定义术语本身。")
-    content = "\n".join(lines)
-    if not _SKILL_NAME_RE.match(name): return jsonify({"error": "技能名非法"}), 400
-    if name in _builtin_skill_names(): return jsonify({"error": "技能名与内置冲突,请换名"}), 400
-    os.makedirs(_BUILD_SKILL_D, exist_ok=True)
-    with _WRITE_LOCK:
-        _atomic_text(_confined(_BUILD_SKILL_D, name + ".md"), content)
-    return jsonify({"ok": True, "name": name, "verbs": dict(verbs.most_common(8)), "chars": len(content)})
-
-# ── #1 技能对比实验(DR-022):同一构建目标 × 两组技能,各跑一次真实构建,对比产物 ──
-_SKILL_CMP_F = os.path.join(WORK, "skill_compare.json")
-SKILL_CMP_JOB = {"running": False, "progress": "", "started": ""}
-
-def _build_stats(ir):
-    from collections import Counter
-    objs = ir.get("objects", [])
-    rels = _rels(ir)[0]
-    ok_rels = [r for r in rels if r.get("status") in ("verified", "asserted")]
-    return {"objects": len(objs), "relations": len(rels),
-            "verified": sum(1 for r in rels if r.get("status") == "verified"),
-            "verbs": dict(Counter((r.get("verb") or "关联") for r in ok_rels).most_common(6)),
-            "kinds": dict(Counter((o.get("kind") or "object") for o in objs).most_common()),
-            "def_coverage": round(sum(1 for o in objs if (o.get("definition") or "").strip()) * 100.0 / max(1, len(objs)), 1)}
-
-def _run_skill_compare(query, arms):
-    """技能对比线程入口;异常时把任务标回未运行(DR-098),不让它卡在「进行中」。"""
-    try:
-        _skill_compare(query, arms)
-    except Exception as e:                                      # noqa: BLE001
-        SKILL_CMP_JOB.update(running=False, progress=_public_error(e, "对比中断"))
-
-
-def _skill_compare(query, arms):
-    """两组顺序真实构建(LLM 抽取+关系数据验证,不走降级路径);每组落一个 built_* 产物。"""
-    out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "query": query, "arms": []}
-    for i, skills in enumerate(arms):
-        label = chr(65 + i)
-        SKILL_CMP_JOB["progress"] = f"{label} 组构建中(技能:{'、'.join(skills) or '无'})"
-        ev = _gather_evidence(_active_db())
-        # 默认参数绑定当轮的 ev/skills:_bounded 超时后守护线程仍在跑,若下一轮重新赋值,
-        # 闭包按引用取值会读到下一轮的证据。绑定后每轮各用各的,与循环推进解耦。
-        extracted = _bounded(lambda ev=ev, skills=skills: _llm_extract_ontology(query, ev, skills), 640)
-        arm = {"label": label, "skills": skills, "ok": False}
-        if extracted and extracted.get("objects"):
-            key = "built_" + uuid.uuid4().hex[:6]
-            ir = _adjudicate_ir(_active_db(), f"技能对比-{label}组", extracted, ev)
-            ir["build_manifest"] = {"source": {"id": (_active_source() or {}).get("id") or "demo", "name": (_active_source() or {}).get("name") or database_scope.main_source(DB)["name"]}}
-            _atomic_json(os.path.join(WORK, key + ".json"), ir)
-            arm.update(ok=True, key=key, stats=_build_stats(ir))
-        else:
-            arm["error"] = "未提取到本体对象，可能是模型调用失败或超时"
-        out["arms"].append(arm)
-        _atomic_json(_SKILL_CMP_F, out)               # 每组落盘
-    SKILL_CMP_JOB.update(running=False, progress="完成")
-
-@app.post("/api/build/skill_compare")
-def skill_compare_run():
-    """启动技能对比:{query?, skills_a:[], skills_b:[]};后台跑两次真实构建(约 4-10 分钟)。"""
-    body = request.json or {}
-    query = body.get("query", "")
-    arms = [body.get(k, []) for k in ("skills_a", "skills_b")]
-    if not isinstance(query, str) or any(
-        not isinstance(group, list) or len(group) > 5 or any(not isinstance(s, str) for s in group)
-        for group in arms
-    ):
-        return jsonify({"error": "查询须为文字，每组最多选择五项技能"}), 400
-    query = query.strip() or "从当前数据库自动识别核心对象、事件与关系，构建一张可审计的企业本体"
-    known = (_builtin_skill_names() | _custom_skill_names()) - _skill_tombs()
-    bad = [s for group in arms for s in group if s not in known]
-    if bad:
-        return jsonify({"error": f"技能不存在: {', '.join(bad)}"}), 400
-    ctx = contextvars.copy_context()
-    worker = threading.Thread(target=ctx.run, args=(_run_skill_compare, query, arms), daemon=True)
-    with _WRITE_LOCK:
-        if SKILL_CMP_JOB["running"]:
-            return jsonify({"error": "对比实验进行中", "job": SKILL_CMP_JOB}), 409
-        SKILL_CMP_JOB.update(running=True, progress="启动", started=time.strftime("%Y-%m-%d %H:%M:%S"))
-        try:
-            worker.start()
-        except RuntimeError:
-            SKILL_CMP_JOB.update(running=False, progress="启动失败")
-            raise
-    return jsonify({"ok": True}), 202
-
-@app.get("/api/build/skill_compare/status")
-def skill_compare_status(): return jsonify(SKILL_CMP_JOB)
-
-@app.get("/api/build/skill_compare/results")
-def skill_compare_results():
-    try: return jsonify(json.load(open(_SKILL_CMP_F)))
-    except Exception: return jsonify({"empty": True})
-
-@app.post("/api/build/skill/upload")
-def build_skill_upload():
-    """上传自定义技能说明(仅收 .md/.txt 的 SKILL 说明,不收可执行文件,防任意代码)"""
-    os.makedirs(_BUILD_SKILL_D, exist_ok=True); saved = []
-    for f in request.files.getlist("files"):
-        # 与另外两个上传入口(build_upload / 聊天附件)统一走 _safe_fname + _confined。
-        # 这里原有的 basename + 白名单正则 + 强制后缀本身已挡住穿越,但各写各的意味着
-        # 一旦有人放宽那条正则,防线就随之失守;裁决收在一处才不会各自漂移。
-        fn = _safe_fname(f.filename or "skill.md")
-        if not re.match(r"^[\w\-. ]+$", fn): continue
-        if not fn.lower().endswith((".md", ".txt")): fn = re.sub(r"\.\w+$", "", fn) + ".md"
-        try:
-            _atomic_bytes(_confined(_BUILD_SKILL_D, fn), f.read()); saved.append(fn)
-        except (OSError, ValueError):        # ValueError = _confined 判定越界
-            pass
-    return jsonify({"saved": saved})
 
 @app.get("/api/build/defaults")
 def build_defaults():
@@ -11646,9 +10517,9 @@ def _gather_evidence(db, cap_tabs=400, cap_docs=40, query="", focus=None):
         own = doc_chunks.chunk_text(txt, fn) if txt.strip() else []
         chunks += own
         texts += len(txt)
-        files.append({"name": fn[:180], "type": _MOD_MAP.get(ext, "其它"), "chars": len(txt), "chunks": len(own)})
+        files.append({"name": fn[:180], "type": _connections._MOD_MAP.get(ext, "其它"), "chars": len(txt), "chunks": len(own)})
         if not own and ext in ("png", "jpg", "jpeg", "gif", "svg", "wav", "mp3"):
-            refs.append(f"{fn}({_MOD_MAP.get(ext,'其它')})")
+            refs.append(f"{fn}({_connections._MOD_MAP.get(ext,'其它')})")
     picked, stats = doc_chunks.select(chunks, query=query, anchors=scope, budget=DOC_BUDGET)
     used_by = {}
     for c in picked:
@@ -11679,10 +10550,10 @@ def _skill_method_text(skills):
         不得在这里回退到 _SKILL_METHOD 的一行摘要:DR-051 把解析顺序改成「覆盖优先」后,
         非空的摘要会覆盖真正的 SKILL.md:4552 字的技能正文被压缩成 70 字进提示词,
         技能等于没生效。兼容回退改由 fallback_loader 在注册表也找不到时才用。"""
-        p = _custom_skill_path(name)
-        return _read_skill_text(p) if p else ""
+        p = _skills.custom_skill_path(name)
+        return _skills.read_skill_text(p) if p else ""
     # 已删除的技能不再注入:界面上看不见却还在影响构建,是最难查的一类不一致。
-    tombs = _skill_tombs()
+    tombs = _skills.skill_tombs()
     picked = [n for n in (skills or []) if n not in tombs]
     text, _used = skill_registry.method_text(picked, _BUILTIN_SKILL_ROOTS, custom_loader=custom,
                                              fallback_loader=lambda n: _SKILL_METHOD.get(n, ""))
@@ -13683,7 +12554,7 @@ def build_inquire():
         if skills:
             yield push("orchestrate", True, "编排技能建模规则:" + "、".join(skills[:5]))
             _mt = _skill_method_text(skills)          # #2 技能注入痕迹:建模规则进 prompt 在流水线里可见
-            _nseg = sum(1 for s in skills if s in _builtin_skill_names() or s in _SKILL_METHOD or _custom_skill_path(s))
+            _nseg = sum(1 for s in skills if s in _skills.builtin_skill_names() or s in _SKILL_METHOD or _skills.custom_skill_path(s))
             yield push("skill_inject", bool(_mt), f"技能注入 · {_nseg} 段建模规则并入抽取 prompt(共 {len(_mt)} 字)" if _mt
                        else "技能注入 · 选中技能无可注入正文(内容为空?)")
         base_ir = None
@@ -14057,7 +12928,7 @@ def build_inquire():
         # ④‴ 构建后自动复核(DR-063):选中 ontology-cross-check 技能时,用它的脚本在裁决之后复核关系、
         # 生成清洗规则。放在验收检查之前,验收针对复核后的状态。在副本上运行,超时或失败都不影响产物。
         if build_cleaning.SKILL in skills:
-            _sd = _builtin_skill_dir(build_cleaning.SKILL)
+            _sd = _skills.builtin_skill_dir(build_cleaning.SKILL)
             if build_cleaning.available(_sd):
                 import copy as _copy
                 _work = _copy.deepcopy(ir)
@@ -14411,333 +13282,9 @@ def build_quality_check():
     if not ir: return jsonify({"error": "图谱不存在"}), 404
     return jsonify({"graph": key, **build_quality.evaluate(ir, _normalize_build_cqs(body.get("cqs")))})
 
-# ── 数据连接浏览 + 数据可视化(对齐平台『配置数据源·连接原始数据库』与『数据看板/大屏』)──
-# ── C7 外部库实连:连接器层(mysql/doris=pymysql, postgres=psycopg2;只读约束;凭据 0600 只写不回显)──
-_CONN_SECRETS_F = os.path.join(WORK, "conn_secrets.json")
-_CONN_KEY_F = os.path.join(WORK, ".conn_key")     # 本机主密钥(0600);与密文分文件存放
-
-def _conn_key():
-    """只在密钥不存在时创建，已有文件无法读取或内容损坏时保留原件。"""
-    import base64
-    with _WRITE_LOCK:
-        try:
-            fd = os.open(_CONN_KEY_F, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            with open(_CONN_KEY_F, "rb") as fp:
-                return fp.read().strip()
-        with os.fdopen(fd, "wb") as fp:
-            raw = base64.urlsafe_b64encode(os.urandom(32))
-            fp.write(raw)
-        return raw
-
-
-def _fernet():
-    try:
-        from cryptography.fernet import Fernet
-    except ImportError:
-        return None
-    return Fernet(_conn_key())
-
-
-def _enc_secret(plain):
-    """明文 → 存储形态。装了 cryptography 存 'enc:v1:<密文>',否则存 'plain:<明文>' 并告警。
-    带前缀是为了让读侧无歧义,也让运维一眼看出哪些记录还没加密。"""
-    if not plain: return ""
-    f = _fernet()
-    if f is None:
-        _LOG.warning("未安装 cryptography,外部库密码将以明文落盘(文件权限 0600)。"
-                     "建议 pip install cryptography 后在界面重存一次凭据以启用静态加密。")
-        return "plain:" + plain
-    return "enc:v1:" + f.encrypt(plain.encode()).decode()
-
-def _dec_secret(stored):
-    """存储形态 → 明文。兼容三种:enc:v1: 密文、plain: 明文、以及历史遗留的裸明文。"""
-    s = str(stored or "")
-    if s.startswith("enc:v1:"):
-        try:
-            f = _fernet()
-            if f is None:
-                _LOG.error("未安装 cryptography，无法解密连接凭据。")
-                return ""
-            return f.decrypt(s[7:].encode()).decode()
-        except Exception:
-            _LOG.error("凭据解密失败(主密钥变更或文件损坏),请在界面重新填写")
-            return ""
-    if s.startswith("plain:"): return s[6:]
-    return s                                       # 旧版本写下的裸明文,读得到但下次保存即升级为密文
-
-def _conn_secret(cid):
-    """→ {user, password}(password 已解密)。仅供发起连接时内部使用,永不回显给前端。"""
-    try:
-        rec = (_load_json(_CONN_SECRETS_F) or {}).get(cid) or {}
-    except Exception:
-        return {}
-    if not rec: return {}
-    return {"user": rec.get("user") or "", "password": _dec_secret(rec.get("password"))}
-
-def _save_conn_secret(cid, user, password):
-    with _WRITE_LOCK:
-        # 严格读取:凭据文件带 BOM 能读;损坏或读不了就报错中止。原先读失败当成空字典再保存,
-        # 保存一个连接(甚至删除一个无关连接)就会抹掉其余所有连接的口令
-        d = _read_state(_CONN_SECRETS_F, "连接凭据")
-        if user or password:
-            d[cid] = {"user": (user or "")[:60], "password": _enc_secret((password or "")[:120])}
-        else:
-            d.pop(cid, None)
-        _atomic_json(_CONN_SECRETS_F, d)
-        try: os.chmod(_CONN_SECRETS_F, 0o600)
-        except Exception: pass
-
-def _migrate_conn_secrets():
-    """把加固前存下的明文口令就地升级为密文(启动时跑一次)。
-
-    只在读侧兼容明文是不够的:那意味着老部署的密码会一直明文躺在盘上,而本次整改
-    要消除的正是这一条。故启动即改写 —— 内容与语义不变,只换存储形态,失败不影响启动。
-    """
-    try:
-        cipher = _fernet()
-        if cipher is None:
-            return
-        d = _load_json(_CONN_SECRETS_F)
-    except Exception:
-        return
-    if not isinstance(d, dict) or not d: return
-    changed = False
-    for cid, rec in list(d.items()):
-        if not isinstance(rec, dict): continue
-        pw = rec.get("password") or ""
-        if pw and not str(pw).startswith("enc:v1:"):
-            d[cid] = {**rec, "password": "enc:v1:" + cipher.encrypt(_dec_secret(pw).encode()).decode()}
-            changed = True
-    if not changed: return
-    try:
-        with _WRITE_LOCK:
-            _atomic_json(_CONN_SECRETS_F, d)
-            try: os.chmod(_CONN_SECRETS_F, 0o600)
-            except OSError: pass
-        _LOG.info("已将明文连接口令升级为静态加密存储")
-    except Exception:
-        _LOG.warning("连接凭据加密升级失败,原文件未改动;下次保存凭据时会再试")
 
 _migrate_conn_secrets()
 
-def _parse_dsn(dsn):
-    """jdbc:mysql://host:port/db 或 mysql://user:pass@host/db → 部件字典"""
-    from urllib.parse import urlsplit
-    s = re.sub(r"^jdbc:", "", (dsn or "").strip())
-    u = urlsplit(s if _dsn_authority_start(s) else "//" + s)
-    return {"scheme": (u.scheme or "").lower(), "host": u.hostname or "", "port": u.port,
-            "db": (u.path or "/").lstrip("/"), "user": u.username or "", "password": u.password or ""}
-
-def _jsonable_rows(cols, rows):
-    """外部驱动返回 Decimal/datetime/bytes → JSON 可序列化(其余转为 str)"""
-    import decimal, datetime as _dt
-    def cv(v):
-        if isinstance(v, decimal.Decimal):
-            # 定点数:float 能精确表示时保留数值,否则给出原样的十进制字符串,不丢精度
-            f = float(v)
-            return f if v.is_finite() and decimal.Decimal(repr(f)) == v else str(v)
-        if isinstance(v, int): return _json_safe_int(v)
-        if isinstance(v, (_dt.date, _dt.datetime, _dt.time)): return str(v)
-        if isinstance(v, (bytes, bytearray, memoryview)):
-            # 二进制按十六进制给出:稳定、可区分,不按文本解码成乱码
-            return "0x" + bytes(v).hex()
-        return v
-    return [{c: cv(r[i]) for i, c in enumerate(cols)} for r in rows]
-
-def _ext_kind(conn):
-    k = (conn.get("kind") or "").lower()
-    if k in ("external",):                       # 自定义 DSN:按 scheme 判型
-        k = _parse_dsn(conn.get("dsn"))["scheme"] or "external"
-    return {"postgresql": "postgres", "pg": "postgres"}.get(k, k)
-
-def _single_statement(sql):
-    """拒绝堆叠语句:只允许一条 SQL(末尾分号可有)。
-
-    sqlite3 的 execute 本就只跑一条,但 pymysql/psycopg2 在部分配置下会执行多语句 ——
-    "SELECT 1; DROP TABLE t" 这种堆叠能整个绕过 sql_is_readonly(它只看开头)。
-    这里按引号感知地扫一遍:字符串字面量内的分号不算分隔符,语句间的分号则拦下。
-    """
-    code = sql_code(sql)
-    if code is None:
-        return False
-    parts = code.split(";")
-    return bool(parts[0].strip()) and (len(parts) == 1 or (len(parts) == 2 and not parts[1].strip()))
-
-def _note_conn_status(conn, ok, engine=""):
-    """记下外部连接最近一次实连的结果:列表据此区分「已登记未验证」「已连通」「连接失败」。
-    只在状态变化时写盘,避免每次查询都改连接清单。"""
-    status = "ok" if ok else "failed"
-    with _WRITE_LOCK:
-        try:
-            conns = _conns_for_write()
-        except _ReadProblem:
-            return                      # 清单读不出时不记连通状态:这只是附带信息,不能为它覆盖清单或打断查询
-        c = next((x for x in conns if x.get("id") == conn.get("id")), None)
-        if c is None or (c.get("live_status") == status and (not engine or c.get("engine") == engine)):
-            return
-        c["live_status"], c["live_checked_at"] = status, time.strftime("%Y-%m-%d %H:%M:%S")
-        if engine: c["engine"] = engine
-        _atomic_json(_BUILD_CONN_F, conns)
-
-
-def _ext_query(conn, sql, limit=500):
-    """外部库真查询并记录连通状态,见 _ext_query_raw。"""
-    try:
-        out = _ext_query_raw(conn, sql, limit)
-    except ValueError:
-        raise                                    # 只读、单语句等前置校验失败,不代表连接状态
-    except Exception:
-        _note_conn_status(conn, False)
-        raise
-    _note_conn_status(conn, True, out.get("engine") or "")
-    return out
-
-
-def _ext_connect(conn, connect_timeout, read_timeout):
-    """按连接类型建立驱动连接。驱动未装给明确报错;只读由调用方在取数前设置。"""
-    kind, u, sec = _ext_kind(conn), _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
-    user, pwd = sec.get("user") or u["user"] or "root", sec.get("password") or u["password"] or ""
-    if kind in ("mysql", "doris"):
-        from importlib import import_module
-        try: pymysql = import_module("pymysql")
-        except ImportError: raise RuntimeError("未安装 MySQL 驱动:pip install pymysql 后重启服务") from None
-        return pymysql.connect(host=u["host"], port=int(u["port"] or (9030 if kind == "doris" else 3306)),
-                               user=user, password=pwd, database=u["db"] or None,
-                               connect_timeout=connect_timeout, read_timeout=read_timeout, charset="utf8mb4")
-    if kind == "postgres":
-        try: import psycopg2
-        except ImportError: raise RuntimeError("未安装 PostgreSQL 驱动:pip install psycopg2-binary 后重启服务") from None
-        return psycopg2.connect(host=u["host"], port=int(u["port"] or 5432), user=user,
-                                password=pwd, dbname=u["db"] or "postgres", connect_timeout=connect_timeout)
-    raise RuntimeError(f"不支持的连接类型: {kind}")
-
-
-def _ext_query_raw(conn, sql, limit=500):
-    """外部库真查询:只读放行 SELECT/WITH;驱动未装/不可达给明确报错(不静默)。→ {columns, rows}"""
-    if not sql_is_readonly(sql): raise ValueError("仅允许只读 SELECT/WITH 查询")
-    if not _single_statement(sql): raise ValueError("仅允许单条查询语句(检测到堆叠 SQL)")
-    kind = _ext_kind(conn)
-    if kind == "hive":                             # HiveServer2(Hive 或 Spark Thrift Server)经 JDBC 桥接(DR-163)
-        import hive_bridge
-        u, sec = _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
-        out = hive_bridge.query(conn.get("dsn") or "", sec.get("user") or u["user"] or "",
-                                sec.get("password") or u["password"] or "", sql, limit=limit)
-        cols = out["columns"]
-        rows = [{c: _json_safe_int(r[i]) for i, c in enumerate(cols)} for r in out["rows"]]
-        return {"columns": cols, "rows": rows, "truncated": out["truncated"], "engine": out["engine"]}
-    con = _ext_connect(conn, connect_timeout=6, read_timeout=20)
-    try:
-        if kind == "postgres":
-            con.set_session(readonly=True)
-        cur = con.cursor()
-        cur.execute(sql)
-        cols = _result_columns(cur.description)
-        fetched = cur.fetchmany(limit)
-        more = len(fetched) == limit and cur.fetchone() is not None
-        return {"columns": cols, "rows": _jsonable_rows(cols, fetched), **({"truncated": True} if more else {})}
-    finally:
-        con.close()
-
-def _ext_tables(conn):
-    """外部库表清单(表名/行数估计/列数),经 information_schema/pg_stat 一次取回"""
-    kind = _ext_kind(conn)
-    if kind in ("mysql", "doris"):
-        d = _ext_query(conn, "SELECT t.table_name AS name, COALESCE(t.table_rows,0) AS rows_, "
-                             "(SELECT COUNT(*) FROM information_schema.columns c "
-                             " WHERE c.table_schema=t.table_schema AND c.table_name=t.table_name) AS cols_ "
-                             "FROM information_schema.tables t WHERE t.table_schema=DATABASE() ORDER BY 1", limit=500)
-    elif kind == "postgres":
-        d = _ext_query(conn, "SELECT CASE WHEN schemaname=current_schema() THEN relname ELSE schemaname||'.'||relname END AS name, n_live_tup AS rows_, "
-                             "(SELECT COUNT(*) FROM information_schema.columns c WHERE c.table_schema=s.schemaname AND c.table_name=s.relname) AS cols_ "
-                             "FROM pg_stat_user_tables s ORDER BY 1", limit=500)
-    elif kind == "hive":                           # 只读 JDBC 元数据,不提交查询作业;行数未知时为 None
-        import hive_bridge
-        u, sec = _parse_dsn(conn.get("dsn")), _conn_secret(conn.get("id"))
-        try:
-            out = hive_bridge.tables(conn.get("dsn") or "", sec.get("user") or u["user"] or "",
-                                     sec.get("password") or u["password"] or "")
-        except Exception:
-            _note_conn_status(conn, False)
-            raise
-        _note_conn_status(conn, True)
-        return out
-    else:
-        raise RuntimeError(f"该类型不支持表清单: {kind}")
-    return [{"name": r["name"], "rows": int(r["rows_"] or 0), "cols": int(r["cols_"] or 0)} for r in d["rows"]]
-
-def _find_conn(src):
-    return next((c for c in _load_conns() if c.get("id") == src), None)
-
-def _resolve_src(src):
-    """数据源 id → (sqlite 路径, 名称);外部库/离线返回 (None, 名称)"""
-    if src == "demo": return DB, database_scope.main_source(DB)["name"]
-    if src == "uploads": return UPLOAD_DB, "上传数据库"
-    for c in _load_conns():
-        if c.get("id") == src:
-            path = _conn_sqlite_path(c)
-            return (path, c.get("name")) if path else (None, c.get("name"))
-    return None, src
-
-@app.get("/api/conn/tables")
-def conn_tables():
-    """浏览某数据源的表清单(表名/行数/列数)"""
-    src = request.args.get("src") or (_active_source() or {}).get("id") or "demo"
-    db, nm = _resolve_src(src)
-    if not db:
-        conn = _find_conn(src)
-        if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连取表清单
-            try:
-                return jsonify({"source": nm, "live": True, "tables": _ext_tables(conn)})
-            except Exception as e:
-                return jsonify({"source": nm, "error": _own_error_text(e, "外部库连接失败，请检查地址、账号和网络"), "tables": []})
-        return jsonify({"source": nm, "error": f"「{nm}」不可浏览(外部库离线,需内网与驱动)", "tables": []})
-    out = []
-    try:
-        with closing(ro_connect(db)) as c:
-            for (t,) in c.execute(
-                "SELECT name FROM sqlite_master "
-                "WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name"
-            ):
-                try: n = c.execute(f'SELECT COUNT(*) FROM {_quote_ident(t)}').fetchone()[0]
-                except Exception: n = 0
-                try: cols = sum(1 for r in c.execute(f'PRAGMA table_xinfo({_quote_ident(t)})') if r[6] in (0, 2, 3))
-                except Exception: cols = 0
-                out.append({"name": t, "rows": n, "cols": cols})
-    except Exception as e:
-        return jsonify({"source": nm, "error": _sql_error_text(e, 120), "tables": []})
-    return jsonify({"source": nm, "tables": out})
-
-@app.get("/api/conn/preview")
-def conn_preview():
-    """预览某数据源某表前 100 行"""
-    src = request.args.get("src") or (_active_source() or {}).get("id") or "demo"; table = request.args.get("table", "")
-    db, nm = _resolve_src(src)
-    if not db:
-        conn = _find_conn(src)
-        if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连预览
-            # 外部库的表名进标识符位,只能白名单;长度也限住,避免超长串灌进外部库
-            # PostgreSQL 不在当前 schema 的表,清单里写作「schema.表名」
-            scoped = r"(?:[A-Za-z0-9_]{1,64}\.)?" if _ext_kind(conn) == "postgres" else ""
-            if not re.match(rf"^{scoped}[A-Za-z0-9_]{{1,64}}$", table): return jsonify({"error": "非法表名"}), 400
-            try:
-                # 按方言加标识符引号(MySQL/Doris 用反引号——默认配置下双引号是字符串字面量,
-                # 一律用 " 会让预览直接语法错)。表名已过 ^[A-Za-z0-9_]{1,64}$,引号内不可能出现
-                # 引号字符,故这里是纯粹的边界加固,不引入新的转义问题。
-                qt = "`" if _ext_kind(conn) in ("mysql", "doris", "hive") else '"'
-                return jsonify({"live": True, **_ext_query(conn, f"SELECT * FROM {qt}{table.replace('.', qt + '.' + qt)}{qt} LIMIT 100", limit=100)})
-            except Exception as e:
-                return jsonify({"error": _own_error_text(e, "外部库预览失败，请检查连接和表名")})
-        return jsonify({"error": f"「{nm}」不可预览(外部库离线)"})
-    # SQLite:表名可以是中文、带空格或引号,只要库里确有此表即可,SQL 中按规范加引号
-    try:
-        con = ro_connect(db)
-        try: real = _sqlite_table(con, table)
-        finally: con.close()
-        if not real: return _missing_table(table)
-        return jsonify(q(f'SELECT * FROM {_quote_ident(real)} LIMIT 100', db=db))
-    except Exception as e:
-        return jsonify({"error": _sql_error_text(e, 120)})
 
 @app.post("/api/viz/run")
 def viz_run():
@@ -14835,6 +13382,20 @@ import bp_eval_set as _eval_set  # noqa: E402
 _eval_set.configure_eval_set(own=lambda: _eval_store("set"), history=lambda: _eval_store("history"), items=lambda: _eval_items(),
                              check=lambda sql: _eval_check_sql(sql))
 app.register_blueprint(_eval_set.bp_eval_set)
+
+import bp_connections as _connections  # noqa: E402
+_connections.configure_connections(uploaded_tables=lambda files: _uploaded_tables(files), text_types=_TEXT_EXT,
+                                   clear_answers=lambda: _QA_CACHE.clear(), active_source=lambda: _active_source(),
+                                   run_sql=lambda sql, db: q(sql, db=db), missing_table=_missing_table, sse_event=_sse_event)
+app.register_blueprint(_connections.bp_connections)
+import bp_skills as _skills  # noqa: E402
+_skills.configure_skills(roots=_BUILTIN_SKILL_ROOTS, safe_name=_safe_fname,
+                         write_json=lambda path, value: _atomic_json(path, value), bad_key=_bad_gkey,
+                         load_graph=lambda k: load_ir_edited(k), bounded=_bounded,
+                         gather_evidence=lambda db: _gather_evidence(db), extract=lambda q, ev, skills: _llm_extract_ontology(q, ev, skills),
+                         adjudicate=lambda db, name, found, ev: _adjudicate_ir(db, name, found, ev),
+                         active_db=lambda: _active_db(), active_source=lambda: _active_source())
+app.register_blueprint(_skills.bp_skills)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402

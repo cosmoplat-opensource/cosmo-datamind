@@ -10,6 +10,7 @@ import pytest
 
 import feedback_replay as F
 import server
+from tests.patching import patch_everywhere
 
 R1 = {"title": "各月毛利率", "sql": "SELECT m, r FROM t", "data": {"columns": ["m", "r"], "rows": [{"m": "2026-04", "r": 14.97},
                                                                                               {"m": "2026-05", "r": 14.71}]}}
@@ -188,7 +189,7 @@ ALIAS_OP = {"op": "set_alias", "target": "orders", "params": {"aliases": "单据
 @pytest.fixture
 def paired(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "QA_FB", str(tmp_path / "fb.json"))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / "built_t.json").write_text(json.dumps(GRAPH, ensure_ascii=False), encoding="utf-8")
     state = {"calls": []}
 

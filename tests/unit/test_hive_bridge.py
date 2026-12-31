@@ -7,6 +7,7 @@ import pytest
 
 import hive_bridge
 import server
+from tests.patching import patch_everywhere
 
 
 class Done:
@@ -130,8 +131,8 @@ def test_hiveserver2_identity_accepts_hive_and_spark_thrift(product, ok):
 
 @pytest.fixture
 def hive_source(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
-    monkeypatch.setattr(server, "_CONN_SECRETS_F", str(tmp_path / "secrets.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_CONN_SECRETS_F", str(tmp_path / "secrets.json"))
     client = server.app.test_client()
     response = client.post("/api/build/connect", json={"kind": "hive", "name": "现场 Hive",
                                                          "dsn": "jdbc:hive2://warehouse.invalid:10000/fixture",

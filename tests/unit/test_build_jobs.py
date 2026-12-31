@@ -9,6 +9,7 @@ import pytest
 
 import server
 from tests.scenarios import bench, fixtures
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -128,7 +129,7 @@ def test_a_finished_job_can_still_be_read_after_a_restart(source):
 
 
 def test_a_job_that_was_running_at_restart_is_reported_as_interrupted(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     gate = threading.Event()
 
     def slow():
@@ -145,7 +146,7 @@ def test_a_job_that_was_running_at_restart_is_reported_as_interrupted(tmp_path, 
 
 
 def test_cancel_stops_the_build_and_runs_its_cleanup(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     proceed, closed = threading.Event(), threading.Event()
 
     def stream():
@@ -169,7 +170,7 @@ def test_cancel_stops_the_build_and_runs_its_cleanup(tmp_path, monkeypatch):
 
 
 def test_cancel_and_lookup_reject_unknown_or_malformed_ids(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     client = server.app.test_client()
     assert client.post("/api/build/jobs/bj_0000000000/cancel").status_code == 404
     for bad in ("..%2Fengine_config", "bj_../../x", "bj_ZZZ"):
@@ -214,7 +215,7 @@ def test_two_continue_builds_on_the_same_base_both_keep_their_results(source, mo
 
 
 def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "_BUILD_JOBS_KEPT", 1)
     monkeypatch.setattr(server, "_BUILD_JOBS", {})
     server._build_job_prune(str(tmp_path))

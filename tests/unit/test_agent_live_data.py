@@ -6,6 +6,7 @@ import pytest
 
 import agent_data
 import server
+from tests.patching import patch_everywhere
 
 IR = {"objects": [
     {"id": "job", "cn": "加工单", "table": "jobs", "attrs": [{"col": "id"}, {"col": "line_id", "cn": "产线编号"}, {"col": "bad", "cn": "不良数"}]},
@@ -22,7 +23,7 @@ def plant(tmp_path, monkeypatch, make_sqlite):
     db = make_sqlite({"jobs": ("id INTEGER PRIMARY KEY, line_id INTEGER, bad INTEGER", [(1, 1, 7), (2, 1, 9), (3, 2, 1)]),
                       "lines": ("id INTEGER PRIMARY KEY, title TEXT", [(1, "甲线"), (2, "乙线")]),
                       "salaries": ("id INTEGER", [(424242,)])})
-    monkeypatch.setattr(server, "DB", str(db))
+    patch_everywhere(monkeypatch, "DB", str(db))
     monkeypatch.setattr(server, "CHATS_F", str(tmp_path / "chats.json"))
     monkeypatch.setattr(server, "load_ir_edited", lambda key: IR)
     monkeypatch.setattr(server, "_active_ir", lambda: IR)

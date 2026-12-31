@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import server
+from tests.patching import patch_everywhere
 from tests.browser_runtime import browser_executable
 from tests.frontend.navigation_transitions import inventory
 from tests.result_scope_support import action_ledger, review_graph
@@ -33,7 +34,7 @@ def page(scope_browser):
 
 @pytest.mark.parametrize("key", inventory.pages)
 def test_link_and_reload_keep_the_database_shown_on_each_page(page, site, tmp_path, monkeypatch, key):
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "sources.json"))
     path = tmp_path / "two_tables.db"
     with sqlite3.connect(path) as db:
         db.executescript("CREATE TABLE daily(v INTEGER); CREATE TABLE monthly(v INTEGER);")

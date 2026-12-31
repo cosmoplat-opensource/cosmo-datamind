@@ -6,6 +6,7 @@ import pytest
 
 import metric_contract as mc
 import server
+from tests.patching import patch_everywhere
 
 
 def _rel(source, target, child, parent, role=""):
@@ -43,7 +44,7 @@ def shop(tmp_path, monkeypatch):
             INSERT INTO orders VALUES (1, '2026-01-01', 1, 1, 10), (2, '2026-01-02', 2, 1, 20),
                                       (3, '2026-02-01', 3, 3, 30), (4, '2026-02-02', 9, 3, 5);
         """)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     server._COLS_CACHE.clear()
     return db

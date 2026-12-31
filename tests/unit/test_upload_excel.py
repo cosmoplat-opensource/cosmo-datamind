@@ -12,6 +12,7 @@ import pytest
 import quick_build
 import server
 import upload_excel
+from tests.patching import patch_everywhere
 
 
 def book(**sheets):
@@ -32,8 +33,8 @@ def raw(wb):
 
 @pytest.fixture
 def up(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
     client = server.app.test_client()
 
     class Up:

@@ -7,6 +7,7 @@ import pytest
 import server
 import usage_stat
 from tests.ui_page import page_source
+from tests.patching import patch_everywhere
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -19,8 +20,8 @@ I18N = (ROOT / "ui" / "modules" / "i18n.js").read_text(encoding="utf-8")   # 界
 @pytest.fixture
 def order_sources(make_sqlite, monkeypatch):
     schema = ("id INTEGER, amount REAL", [])
-    monkeypatch.setattr(server, "DB", make_sqlite({"fact_order": schema}, "main.db"))
-    monkeypatch.setattr(server, "UPLOAD_DB", make_sqlite({"upload_order": schema}, "uploads.db"))
+    patch_everywhere(monkeypatch, "DB", make_sqlite({"fact_order": schema}, "main.db"))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", make_sqlite({"upload_order": schema}, "uploads.db"))
 
 
 def test_graph_profile_distinguishes_main_upload_and_unavailable(order_sources):
@@ -85,7 +86,7 @@ def test_fallback_answers_customer_ranking_instead_of_monthly_sales():
 
 def test_selected_built_ontology_executes_correct_fallback_end_to_end(monkeypatch):
     # 固定使用示例库，避免本机 DATAMIND_DB 指向不包含销售订单表的数据库。
-    monkeypatch.setattr(server, "DB", str(ROOT / "examples" / "demo_metrics.db"))
+    patch_everywhere(monkeypatch, "DB", str(ROOT / "examples" / "demo_metrics.db"))
     monkeypatch.setattr(server, "agent_sql_plan", lambda *_a, **_kw: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: None)
     monkeypatch.setattr(server, "narrative_llm", lambda *_a, **_kw: None)

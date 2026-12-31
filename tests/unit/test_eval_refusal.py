@@ -8,6 +8,7 @@ import pytest
 
 import qa_eval_stats as E
 import server
+import srv_state
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLD = "SELECT count(*) FROM fact_sales_order"
@@ -91,5 +92,5 @@ def test_own_question_file_replaces_the_generated_questions(monkeypatch, tmp_pat
     assert not server._eval_generated() and [it["id"] for it in server._eval_items()] == ["Q", "N"]
     assert server._eval_set_sha256()
     monkeypatch.setenv("DATAMIND_EVAL_SET", str(tmp_path / "absent.json"))
-    with pytest.raises(server._ReadProblem):
+    with pytest.raises(srv_state._ReadProblem):
         server._eval_items()

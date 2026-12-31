@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 from tests.discovery_support import named_graph
 from tests.frontend.navigation_transitions import inventory
+from tests.patching import patch_everywhere
 
 __all__ = ["named_graph"]
 
@@ -15,9 +16,8 @@ __all__ = ["named_graph"]
 @pytest.mark.parametrize("surface,selector", [("sqldev", "#app_source"), ("sqldev", "#sd_src"), ("viz", "#vz_src")])
 @pytest.mark.parametrize("same_label", [False, True])
 def test_distinct_sources_can_be_identified_in_picker(browser, site, tmp_path, monkeypatch, surface, selector, same_label):
-    import server
 
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     with browser.new_context() as context:
         page = context.new_page()
         ids = []

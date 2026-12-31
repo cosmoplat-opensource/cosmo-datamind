@@ -11,6 +11,10 @@ import os
 import pytest
 
 import server
+import srv_connections
+import srv_fetch
+import srv_state
+from tests.patching import patch_everywhere
 
 
 # ── 路径禁闭 ────────────────────────────────────────────────────────
@@ -69,14 +73,14 @@ def test_safe_ident_rejects(bad):
 
 def test_quote_ident_escapes_embedded_quote():
     """允许任意字符的位置(如中文指标名做列别名)靠成对转义收口,而不是靠白名单。"""
-    assert server._quote_ident('毛利"率') == '"毛利""率"'
-    assert server._quote_ident('a" , (SELECT 1) "') .count('"') % 2 == 0
+    assert srv_state._quote_ident('毛利"率') == '"毛利""率"'
+    assert srv_state._quote_ident('a" , (SELECT 1) "') .count('"') % 2 == 0
 
 
 # ── 堆叠语句 ────────────────────────────────────────────────────────
 @pytest.mark.parametrize("sql", ["SELECT 1", "SELECT 1;", " SELECT ';' AS s ", 'SELECT "a;b"'])
 def test_single_statement_accepts(sql):
-    assert server._single_statement(sql) is True
+    assert srv_connections._single_statement(sql) is True
 
 
 @pytest.mark.parametrize("sql", [
@@ -87,7 +91,7 @@ def test_single_statement_accepts(sql):
 def test_single_statement_rejects_stacked(sql):
     """sql_is_readonly 只看开头,堆叠语句能整个绕过它;外部驱动(pymysql 等)
     在部分配置下确实会执行多语句,故必须单独拦。"""
-    assert server._single_statement(sql) is False
+    assert srv_connections._single_statement(sql) is False
 
 
 # ── 子进程参数 ──────────────────────────────────────────────────────
@@ -95,17 +99,17 @@ def test_single_statement_rejects_stacked(sql):
     "x`whoami`", "a;rm -rf /", "a|b", "a$(id)", "a\nb", "a>b",
 ])
 def test_safe_argv_strips_shell_metachars(raw):
-    out = server._safe_argv(raw)
+    out = srv_state._safe_argv(raw)
     assert not set(out) & set("`$;&|<>\\\"'\n\r")
 
 
 def test_safe_argv_never_looks_like_option():
-    assert not server._safe_argv("--output=/etc/x").startswith("-")
+    assert not srv_state._safe_argv("--output=/etc/x").startswith("-")
 
 
 def test_safe_argv_falls_back_when_empty():
-    assert server._safe_argv("   ") == "untitled"
-    assert server._safe_argv(None, default="未命名") == "未命名"
+    assert srv_state._safe_argv("   ") == "untitled"
+    assert srv_state._safe_argv(None, default="未命名") == "未命名"
 
 
 # ── SSRF ───────────────────────────────────────────────────────────
@@ -115,7 +119,7 @@ def test_safe_argv_falls_back_when_empty():
     "dict://127.0.0.1:11211/stat",
 ])
 def test_fetch_url_rejects_non_http(url):
-    assert server._check_fetch_url(url) is not None
+    assert srv_fetch._check_fetch_url(url) is not None
 
 
 @pytest.mark.parametrize("url", [
@@ -123,7 +127,7 @@ def test_fetch_url_rejects_non_http(url):
     "http://0.0.0.0/",
 ])
 def test_fetch_url_rejects_metadata_and_unspecified(url):
-    assert server._check_fetch_url(url) is not None
+    assert srv_fetch._check_fetch_url(url) is not None
 
 
 @pytest.mark.parametrize("url", [
@@ -137,12 +141,12 @@ def test_fetch_url_allows_loopback_by_default(url):
     localhost 这一例是回归锁:ipaddress 把 IPv6 回环 ::1 归入 is_reserved,
     守卫若直接照搬 is_reserved 就会把 localhost 一并误拦 —— 只测 127.0.0.1 抓不到。
     """
-    assert server._check_fetch_url(url) is None
+    assert srv_fetch._check_fetch_url(url) is None
 
 
 def test_fetch_url_strict_mode_blocks_loopback(monkeypatch):
-    monkeypatch.setattr(server, "_STRICT_FETCH", True)
-    assert server._check_fetch_url("http://127.0.0.1:8092/api/overview") is not None
+    patch_everywhere(monkeypatch, "_STRICT_FETCH", True)
+    assert srv_fetch._check_fetch_url("http://127.0.0.1:8092/api/overview") is not None
 
 
 # ── 日志伪造(CWE-117)────────────────────────────────────────────
@@ -173,24 +177,24 @@ def test_log_sanitizer_keeps_normal_message_intact():
 # ── 凭据 ───────────────────────────────────────────────────────────
 def test_dsn_credentials_are_split_out():
     """DSN 会随连接清单回给前端,内嵌口令必须在登记时就摘掉。"""
-    clean, user, pwd = server._split_dsn_creds("mysql://alice:s3cr3t@10.0.0.9:3306/dw")
+    clean, user, pwd = srv_connections._split_dsn_creds("mysql://alice:s3cr3t@10.0.0.9:3306/dw")
     assert "s3cr3t" not in clean and "alice" not in clean
     assert (user, pwd) == ("alice", "s3cr3t")
 
 
 def test_mask_conn_hides_legacy_userinfo():
     """加固前存下的记录仍带 userinfo,回显路径上要兜住。"""
-    masked = server._mask_conn({"dsn": "mysql://alice:s3cr3t@h/db"})
+    masked = srv_connections._mask_conn({"dsn": "mysql://alice:s3cr3t@h/db"})
     assert "s3cr3t" not in masked["dsn"] and "***@" in masked["dsn"]
 
 
 def test_secret_roundtrip_and_not_plaintext_on_disk():
-    stored = server._enc_secret("s3cr3t-pw")
-    assert server._dec_secret(stored) == "s3cr3t-pw"
-    if server._fernet() is not None:          # 装了 cryptography:落盘形态不得含明文
+    stored = srv_connections._enc_secret("s3cr3t-pw")
+    assert srv_connections._dec_secret(stored) == "s3cr3t-pw"
+    if srv_connections._fernet() is not None:          # 装了 cryptography:落盘形态不得含明文
         assert "s3cr3t-pw" not in stored
 
 
 def test_secret_reads_legacy_plaintext():
     """旧版本写下的裸明文仍读得出(不制造"升级即丢凭据"),下次保存自动升级为密文。"""
-    assert server._dec_secret("legacy-plain") == "legacy-plain"
+    assert srv_connections._dec_secret("legacy-plain") == "legacy-plain"

@@ -9,10 +9,11 @@ import json
 import os
 
 import server
+from tests.patching import patch_everywhere
 
 
 def _register(tmp_path, monkeypatch, db):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     server._EXT_DICT_CACHE.clear()
     server._EXEMPLAR_CACHE.clear()
@@ -51,7 +52,7 @@ def test_exemplars_ranked_by_similarity_and_exclude_the_same_question(tmp_path, 
 
 def test_nothing_registered_means_no_dictionary_and_no_exemplars(tmp_path, monkeypatch, make_sqlite):
     db = make_sqlite({"t": ("id INTEGER PRIMARY KEY", [(1,)])})
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     server._EXT_DICT_CACHE.clear()
     server._EXEMPLAR_CACHE.clear()

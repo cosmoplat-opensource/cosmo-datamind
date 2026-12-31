@@ -12,6 +12,7 @@ import pytest
 import ext_sample
 import ext_sample_postgres as pg
 import server
+from tests.patching import patch_everywhere
 import source_query as Q
 
 DSN = os.environ.get("DATAMIND_TEST_PG_DSN", "")
@@ -123,8 +124,8 @@ def sampled(tmp_path, monkeypatch):
     conns.write_text(json.dumps([{"id": "s", "kind": "sqlite", "name": "s", "path": path, "sampled_from": ["p"], "full_table": True},
                                  {"id": "p", "kind": "postgresql", "name": "p", "dsn": "postgresql://h/db"},
                                  {"id": "m", "kind": "sqlite", "name": "m", "path": path + "2", "sampled_from": ["p", "q"], "full_table": True}]))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(conns))
-    monkeypatch.setattr(server, "DB", path)
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(conns))
+    patch_everywhere(monkeypatch, "DB", path)
     box = {}
 
     @contextmanager

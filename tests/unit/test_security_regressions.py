@@ -8,6 +8,9 @@ import urllib.request
 import pytest
 
 import server
+import srv_connections
+import srv_fetch
+from tests.patching import patch_everywhere
 import srv_context
 import srv_hardening
 
@@ -129,8 +132,8 @@ def test_request_line_is_already_subject_to_absolute_header_deadline(monkeypatch
 
 
 def test_redirect_cannot_bypass_metadata_protection(monkeypatch):
-    monkeypatch.setattr(server, "_resolved_ips", lambda host: [ipaddress.ip_address(host)])
-    redirect = server._SafeFetchRedirect()
+    patch_everywhere(monkeypatch, "_resolved_ips", lambda host: [ipaddress.ip_address(host)])
+    redirect = srv_fetch._SafeFetchRedirect()
     request = urllib.request.Request("https://public.example/api")
     with pytest.raises(ValueError, match="SSRF"):
         redirect.redirect_request(request, None, 302, "Found", {}, "http://169.254.169.254/latest")
@@ -139,21 +142,21 @@ def test_redirect_cannot_bypass_metadata_protection(monkeypatch):
 def test_fetch_socket_revalidates_dns_and_never_connects_to_forbidden_address(monkeypatch):
     import socket
 
-    monkeypatch.setattr(server, "_resolved_ips", lambda host: [ipaddress.ip_address("169.254.169.254")])
+    patch_everywhere(monkeypatch, "_resolved_ips", lambda host: [ipaddress.ip_address("169.254.169.254")])
     calls = []
     monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: calls.append(args))
     with pytest.raises(ValueError, match="SSRF"):
-        server._fetch_socket(("changing.example", 80), timeout=12)
+        srv_fetch._fetch_socket(("changing.example", 80), timeout=12)
     assert calls == []
 
 
 def test_fetch_socket_connects_to_validated_numeric_ip_without_second_dns_lookup(monkeypatch):
     import socket
 
-    monkeypatch.setattr(server, "_resolved_ips", lambda host: [ipaddress.ip_address("93.184.216.34")])
+    patch_everywhere(monkeypatch, "_resolved_ips", lambda host: [ipaddress.ip_address("93.184.216.34")])
     calls = []
     monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: calls.append((args, kwargs)) or "socket")
-    assert server._fetch_socket(("api.example", 443), timeout=12) == "socket"
+    assert srv_fetch._fetch_socket(("api.example", 443), timeout=12) == "socket"
     assert calls[0][0][0] == ("93.184.216.34", 443)
 
 
@@ -163,17 +166,17 @@ def test_fetch_socket_connects_to_validated_numeric_ip_without_second_dns_lookup
 ])
 def test_fetch_url_rejects_malformed_targets_before_resolving(monkeypatch, url):
     resolutions = []
-    monkeypatch.setattr(server, "_resolved_ips", lambda host: resolutions.append(host))
-    assert server._check_fetch_url(url)
+    patch_everywhere(monkeypatch, "_resolved_ips", lambda host: resolutions.append(host))
+    assert srv_fetch._check_fetch_url(url)
     assert resolutions == []
 
 
 def test_strict_fetch_rejects_any_non_global_result_in_mixed_dns_answer(monkeypatch):
-    monkeypatch.setattr(server, "_STRICT_FETCH", True)
-    monkeypatch.setattr(server, "_resolved_ips", lambda host: [
+    patch_everywhere(monkeypatch, "_STRICT_FETCH", True)
+    patch_everywhere(monkeypatch, "_resolved_ips", lambda host: [
         ipaddress.ip_address("93.184.216.34"), ipaddress.ip_address("100.64.0.1"),
     ])
-    assert server._check_fetch_url("https://api.example")
+    assert srv_fetch._check_fetch_url("https://api.example")
 
 
 def test_https_pinning_preserves_hostname_for_tls_verification(monkeypatch):
@@ -186,8 +189,8 @@ def test_https_pinning_preserves_hostname_for_tls_verification(monkeypatch):
             pass
 
     sock = Socket()
-    monkeypatch.setattr(server, "_fetch_socket", lambda *args: sock)
-    connection = server._FetchHTTPSConnection("api.example", timeout=12)
+    patch_everywhere(monkeypatch, "_fetch_socket", lambda *args: sock)
+    connection = srv_fetch._FetchHTTPSConnection("api.example", timeout=12)
     assert connection._context.check_hostname is True
     assert connection._context.verify_mode == ssl.CERT_REQUIRED
     monkeypatch.setattr(connection._context, "wrap_socket", lambda socket, server_hostname: wrapped.append(server_hostname) or socket)
@@ -208,13 +211,13 @@ def test_api_opener_uses_checked_handlers_and_no_environment_proxy(monkeypatch):
         captured["handlers"] = handlers
         return Opener()
 
-    monkeypatch.setattr(server, "_check_fetch_url", lambda url: None)
+    patch_everywhere(monkeypatch, "_check_fetch_url", lambda url: None)
     monkeypatch.setattr(urllib.request, "build_opener", build)
-    assert server._open_api_url("https://api.example/data") == "response"
+    assert srv_fetch._open_api_url("https://api.example/data") == "response"
     handlers = captured["handlers"]
-    assert any(isinstance(h, server._SafeFetchRedirect) for h in handlers)
-    assert any(isinstance(h, server._FetchHTTPHandler) for h in handlers)
-    assert any(isinstance(h, server._FetchHTTPSHandler) for h in handlers)
+    assert any(isinstance(h, srv_fetch._SafeFetchRedirect) for h in handlers)
+    assert any(isinstance(h, srv_fetch._FetchHTTPHandler) for h in handlers)
+    assert any(isinstance(h, srv_fetch._FetchHTTPSHandler) for h in handlers)
     assert next(h for h in handlers if isinstance(h, urllib.request.ProxyHandler)).proxies == {}
     assert captured["url"] == "https://api.example/data"
 
@@ -236,14 +239,14 @@ def api_source(monkeypatch, tmp_path):
     with sqlite3.connect(db) as connection:
         connection.execute("CREATE TABLE api_demo(old TEXT)")
         connection.execute("INSERT INTO api_demo VALUES ('preserve-on-error')")
-    monkeypatch.setattr(server, "UPLOAD_DB", str(db))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "conns.json"))
-    monkeypatch.setattr(server, "_find_conn", lambda cid: conn)
-    monkeypatch.setattr(server, "_load_conns", lambda: [dict(conn)])
-    monkeypatch.setattr(server, "_check_fetch_url", lambda url: None)
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(db))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "conns.json"))
+    patch_everywhere(monkeypatch, "_find_conn", lambda cid: conn)
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [dict(conn)])
+    patch_everywhere(monkeypatch, "_check_fetch_url", lambda url: None)
 
     def fetch(data):
-        monkeypatch.setattr(server, "_open_api_url", lambda *a, **kw: io.BytesIO(json.dumps(data).encode()))
+        patch_everywhere(monkeypatch, "_open_api_url", lambda *a, **kw: io.BytesIO(json.dumps(data).encode()))
         return server.app.test_client().post("/api/conn/api_fetch", json={"id": conn["id"]})
 
     return db, fetch
@@ -310,7 +313,7 @@ def test_readonly_ignores_literals_identifiers_and_plain_comments(sql):
 
 
 def test_single_statement_cannot_hide_second_statement_in_comment_quote():
-    assert server._single_statement("SELECT 1 /* ' */; DROP TABLE t; -- '") is False
+    assert srv_connections._single_statement("SELECT 1 /* ' */; DROP TABLE t; -- '") is False
 
 
 @pytest.mark.parametrize("sql", [
@@ -319,9 +322,9 @@ def test_single_statement_cannot_hide_second_statement_in_comment_quote():
     "SELECT $tag$ INTO OUTFILE '/tmp/file' $tag$",
 ])
 def test_single_statement_rejects_dialect_ambiguous_comment_or_quote_syntax(sql):
-    assert server._single_statement(sql) is False
+    assert srv_connections._single_statement(sql) is False
 
 
 @pytest.mark.parametrize("sql", ["SELECT 1; -- trailing comment", "SELECT ';' AS s; /* okay */"])
 def test_single_statement_allows_trailing_plain_comments(sql):
-    assert server._single_statement(sql) is True
+    assert srv_connections._single_statement(sql) is True

@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 from rdflib import Graph, OWL, RDF, RDFS
 import server
+from tests.patching import patch_everywhere
 
 from tests.discovery_support import named_graph
 from tests.unit.test_deepqa_application_http import ROUTES, ask, qa_http
@@ -33,7 +34,7 @@ def test_single_business_table_can_register(client, tmp_path, monkeypatch, table
     with sqlite3.connect(path) as db:
         db.execute(f'CREATE TABLE "{table}" (id INTEGER PRIMARY KEY AUTOINCREMENT)')
         db.execute(f'INSERT INTO "{table}" DEFAULT VALUES')
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     response = client.post("/api/build/connect", json={"kind": "sqlite", "name": "账本", "path": str(path)})
     assert response.status_code == 200, response.json
     src = response.json["conn"]["id"]
@@ -47,7 +48,7 @@ def test_business_table_stays_discoverable_beside_control(client, tmp_path, monk
     with sqlite3.connect(path) as db:
         db.executescript("CREATE TABLE ordinary(v INTEGER PRIMARY KEY AUTOINCREMENT);"
                          "CREATE TABLE sqliteLedger(v INTEGER); INSERT INTO sqliteLedger VALUES(73);")
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     src = client.post("/api/build/connect", json={"kind": "sqlite", "name": "双表", "path": str(path)}).json["conn"]["id"]
     if surface == "build-prep":
         summary = client.post("/api/build/prep", json={"source": src}).json["summary"]
@@ -66,8 +67,8 @@ def test_business_table_stays_discoverable_beside_control(client, tmp_path, monk
 @pytest.mark.parametrize("delimiter", [",", ";", "|"])
 @pytest.mark.parametrize("label", ["Location", "Location, City"])
 def test_delimited_upload_preserves_column_boundaries(client, tmp_path, monkeypatch, delimiter, label):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
     stream = StringIO()
     csv.writer(stream, delimiter=delimiter, quoting=csv.QUOTE_ALL).writerows(
         [[label, "units"], ["Paris, FR", 11], ["Tokyo, JP", 22]])

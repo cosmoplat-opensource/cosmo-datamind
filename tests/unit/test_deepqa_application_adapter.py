@@ -10,6 +10,7 @@ import server
 from application_contracts import ContractError, compare_freshness
 from application_contracts.adapters import registry
 from ontology_assets import AssetStore
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -29,7 +30,7 @@ def qa(tmp_path, monkeypatch):
         'unbound': {'objects': [{'id': 'bare', 'cn': '无绑定对象'}], 'links': []},
         'missing': {'objects': [{'id': 'missing', 'table': 'missing_orders'}], 'links': []},
     }
-    monkeypatch.setattr(server, 'DB', str(main)); monkeypatch.setattr(server, 'UPLOAD_DB', str(uploads))
+    patch_everywhere(monkeypatch, "DB", str(main)); patch_everywhere(monkeypatch, "UPLOAD_DB", str(uploads))
     monkeypatch.setattr(server, '_INV_CACHE', {'sig': None, 'val': None})
     monkeypatch.setattr(server, 'load_ir', lambda key: deepcopy(graphs.get(key)))
     monkeypatch.setattr(server, '_load_edits', lambda key: {'ops': []})

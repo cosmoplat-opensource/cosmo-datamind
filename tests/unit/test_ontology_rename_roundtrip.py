@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 
 def upstream_rename(ir, op):
@@ -17,7 +18,7 @@ def upstream_rename(ir, op):
 
 @pytest.mark.parametrize("shape", ["links", "relations"], ids=["upstream-id", "built-name"])
 def test_displayed_object_can_be_renamed_reloaded_and_restored(shape, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setitem(sys.modules, "serve_claw", SimpleNamespace(ALLOWED_OPS=("rename",), apply_op=upstream_rename))
     key = "built_rename_test"
     obj = {"name": "Order", "cn": "原始订单", "table": "audit_order"}

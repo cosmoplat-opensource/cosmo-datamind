@@ -8,6 +8,7 @@ import pytest
 import build_quality
 import ontology_decision as od
 import server
+from tests.patching import patch_everywhere
 
 IR = {"scenario": {"name": "工艺示例"},
       "objects": [{"name": "工单", "table": "wo", "kind": "event"}, {"name": "绕线", "table": "op_wind", "kind": "object"},
@@ -104,7 +105,7 @@ def test_audit_counts_evidence_rules_and_data_sources():
 
 @pytest.fixture
 def graph(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / "built_dec1.json").write_text(json.dumps(IR, ensure_ascii=False), encoding="utf-8")
     return "built_dec1", server.app.test_client()
 

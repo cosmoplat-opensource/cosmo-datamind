@@ -9,6 +9,7 @@ import pytest
 import server
 import usage_stat
 from ontology_assets import AssetStore
+from tests.patching import patch_everywhere
 
 ROUTES = ['/api/chat', '/api/chat/stream']
 QUESTION = '客户有多少条记录？'
@@ -27,7 +28,7 @@ def qa_http(tmp_path, monkeypatch):
     for key in ['built_scope','built_second','demo']:
         (work/(key+'.json')).write_text(json.dumps(ir))
     forged=work/'forged';forged.mkdir();(forged/'onto_test.json').write_text(json.dumps(ir))
-    monkeypatch.setattr(server,'WORK',str(work));monkeypatch.setattr(server,'DB',str(db));monkeypatch.setattr(server,'UPLOAD_DB',str(uploads))
+    patch_everywhere(monkeypatch, "WORK", str(work));patch_everywhere(monkeypatch, "DB", str(db));patch_everywhere(monkeypatch, "UPLOAD_DB", str(uploads))
     monkeypatch.setattr(server,'FORGED_DIR',str(forged));monkeypatch.setattr(server,'_FORGED_ENGINE',str(work/'no-forged-engine'))
     monkeypatch.setattr(server,'IR_SOURCES',{'demo':{'name':'示例','paths':[str(work/'demo.json')]}})
     monkeypatch.setattr(server,'_INV_CACHE',{'sig':None,'val':None});monkeypatch.setattr(server,'_COLS_CACHE',{})

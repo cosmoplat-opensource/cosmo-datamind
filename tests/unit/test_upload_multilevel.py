@@ -4,14 +4,15 @@ import io
 import sqlite3
 
 import server
+from tests.patching import patch_everywhere
 
 CSV = "地区,2025年,,2026年,\n,收入,成本,收入,成本\n华东,10,6,12,7\n华北,8,5,9,5.5\n"
 
 
 def test_upload_creates_the_wide_and_the_long_table(tmp_path, monkeypatch):
     up = tmp_path / "uploads.db"
-    monkeypatch.setattr(server, "UPLOAD_DB", str(up))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(up))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     r = server.app.test_client().post("/api/build/upload", data={"files": (io.BytesIO(CSV.encode()), "regional.csv")},
                                       content_type="multipart/form-data")
     body = r.get_json()
@@ -27,8 +28,8 @@ def test_upload_creates_the_wide_and_the_long_table(tmp_path, monkeypatch):
 
 def test_deleting_the_upload_also_removes_the_long_table(tmp_path, monkeypatch):
     up = tmp_path / "uploads.db"
-    monkeypatch.setattr(server, "UPLOAD_DB", str(up))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(up))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     c = server.app.test_client()
     info = c.post("/api/build/upload", data={"files": (io.BytesIO(CSV.encode()), "regional.csv")},
                   content_type="multipart/form-data").get_json()["tables"][0]
@@ -38,16 +39,16 @@ def test_deleting_the_upload_also_removes_the_long_table(tmp_path, monkeypatch):
 
 
 def test_a_plain_csv_is_unchanged(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     info = server.app.test_client().post("/api/build/upload", data={"files": (io.BytesIO("a,b\n1,2\n".encode()), "p.csv")},
                                          content_type="multipart/form-data").get_json()["tables"][0]
     assert "header_rows" not in info and "long_table" not in info
 
 
 def _up(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     c = server.app.test_client()
     return c, lambda text, name: c.post("/api/build/upload", data={"files": (io.BytesIO(text.encode()), name)},
                                         content_type="multipart/form-data")

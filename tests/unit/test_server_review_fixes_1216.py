@@ -12,7 +12,11 @@ import pytest
 
 import asset_lifecycle
 import file_publication
+import bp_skills
 import server
+import srv_connections
+import srv_state
+from tests.patching import patch_everywhere
 from ontology_assets.lifecycle import LifecycleError
 from tests.unit.test_deepqa_application_http import qa_http
 
@@ -57,22 +61,22 @@ def test_history_summary_may_be_null(client, monkeypatch):
 
 def test_public_error_hides_details_and_logs_them_with_a_reference(caplog):
     with caplog.at_level(logging.ERROR, logger="datamind"):
-        text = server._public_error(OSError("/srv/data/secret.db: permission denied"), "数据库不可用")
+        text = srv_state._public_error(OSError("/srv/data/secret.db: permission denied"), "数据库不可用")
     assert text.startswith("数据库不可用（记录编号 ") and "secret" not in text
     reference = text.split("记录编号 ")[1].rstrip("）")
     assert reference in caplog.text and "secret.db" in caplog.text
 
 
 def test_sql_errors_keep_the_database_message_without_file_paths(tmp_path):
-    assert server._strip_paths("unable to open /var/lib/app/main.db now") == "unable to open <文件路径> now"
-    assert server._strip_paths("no such column: a/b/c") == "no such column: a/b/c"
-    assert server._sql_error_text(sqlite3.OperationalError("no such table: orders")) == "no such table: orders"
-    assert "系统表" in server._sql_error_text(sqlite3.DatabaseError("not authorized"))
-    hidden = server._sql_error_text(FileNotFoundError("数据库不存在: /srv/private/x.db"))
+    assert srv_state._strip_paths("unable to open /var/lib/app/main.db now") == "unable to open <文件路径> now"
+    assert srv_state._strip_paths("no such column: a/b/c") == "no such column: a/b/c"
+    assert srv_state._sql_error_text(sqlite3.OperationalError("no such table: orders")) == "no such table: orders"
+    assert "系统表" in srv_state._sql_error_text(sqlite3.DatabaseError("not authorized"))
+    hidden = srv_state._sql_error_text(FileNotFoundError("数据库不存在: /srv/private/x.db"))
     assert "private" not in hidden and "记录编号" in hidden
-    assert server._own_error_text(ValueError("仅允许只读查询，来源 http://10.1.2.3:8080/x"), "失败") == \
+    assert srv_state._own_error_text(ValueError("仅允许只读查询，来源 http://10.1.2.3:8080/x"), "失败") == \
         "仅允许只读查询，来源 http://[地址]/x"
-    assert "记录编号" in server._own_error_text(KeyError("driver"), "外部库取数失败")
+    assert "记录编号" in srv_state._own_error_text(KeyError("driver"), "外部库取数失败")
 
 
 def test_database_check_and_workbench_do_not_expose_paths(client, tmp_path, monkeypatch):
@@ -81,14 +85,14 @@ def test_database_check_and_workbench_do_not_expose_paths(client, tmp_path, monk
     reply = client.get("/api/db/check")
     assert reply.status_code == 500 and "private" not in reply.get_data(as_text=True)
     assert "记录编号" in reply.json["error"]
-    monkeypatch.setattr(server, "DB", missing)
+    patch_everywhere(monkeypatch, "DB", missing)
     reply = client.post("/api/query", json={"sql": "SELECT 1", "src": "demo"})
     assert reply.status_code == 400 and "private" not in reply.get_data(as_text=True)
 
 
 def test_workbench_refuses_schema_and_pragma_reads(client, make_sqlite, monkeypatch):
     db = make_sqlite({"orders": ("id INTEGER, amount REAL", [(1, 2.5)])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     for sql in ("SELECT * FROM pragma_database_list", "SELECT name FROM sqlite_master",
                 "SELECT sql FROM sqlite_schema", "SELECT load_extension('x')"):
         reply = client.post("/api/query", json={"sql": sql, "src": "demo"})
@@ -118,22 +122,22 @@ def test_shipped_graphs_are_read_only_from_the_work_directory():
 def test_best_effort_reader_accepts_bom_and_logs_unreadable_files(tmp_path, caplog):
     path = tmp_path / "state.json"
     path.write_text('﻿{"a": 1}', encoding="utf-8")
-    assert server._load_json(str(path)) == {"a": 1}
+    assert srv_state._load_json(str(path)) == {"a": 1}
     path.write_text("{broken")
     with caplog.at_level(logging.WARNING, logger="datamind"):
-        assert server._load_json(str(path)) is None
+        assert srv_state._load_json(str(path)) is None
     assert "state.json" in caplog.text
 
 
 def test_strict_state_reader_separates_missing_from_unreadable(tmp_path):
     path = tmp_path / "state.json"
-    assert server._read_state(str(path), "记录") == {} and server._read_state(str(path), "记录", list) == []
+    assert srv_state._read_state(str(path), "记录") == {} and srv_state._read_state(str(path), "记录", list) == []
     path.write_text('﻿[1]', encoding="utf-8")
-    assert server._read_state(str(path), "记录", list) == [1]
+    assert srv_state._read_state(str(path), "记录", list) == [1]
     for content in ("[1]", "{broken"):
         path.write_text(content)
-        with pytest.raises(server._ReadProblem) as caught:
-            server._read_state(str(path), "记录")
+        with pytest.raises(srv_state._ReadProblem) as caught:
+            srv_state._read_state(str(path), "记录")
         assert caught.value.code == 503 and "未做任何修改" in str(caught.value)
 
 
@@ -142,21 +146,21 @@ def stores(tmp_path, monkeypatch):
     names = {"_BUILD_CONN_F": "conns.json", "_CONN_SECRETS_F": "secrets.json", "_VIZ_BOARDS_F": "boards.json",
              "_SKILL_TOMB_F": "tombs.json", "CHATS_F": "chats.json", "QA_FB": "feedback.json", "_RULES_F": "rules.json"}
     for attr, name in names.items():
-        monkeypatch.setattr(server, attr, str(tmp_path / name))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+        patch_everywhere(monkeypatch, attr, str(tmp_path / name))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     return tmp_path
 
 
 @pytest.mark.parametrize("damage", ['﻿', "truncate"])
 def test_saving_or_deleting_one_credential_keeps_the_others(stores, client, damage):
-    server._save_conn_secret("conn_a", "reader", "pw-a")
+    srv_connections._save_conn_secret("conn_a", "reader", "pw-a")
     path = stores / "secrets.json"
     original = path.read_text(encoding="utf-8")
     if damage == "truncate":
         path.write_text(original[: len(original) // 2], encoding="utf-8")
         broken = path.read_text(encoding="utf-8")
-        for action in (lambda: server._save_conn_secret("conn_b", "u", "p"), lambda: server._save_conn_secret("other", "", "")):
-            with pytest.raises(server._ReadProblem):
+        for action in (lambda: srv_connections._save_conn_secret("conn_b", "u", "p"), lambda: srv_connections._save_conn_secret("other", "", "")):
+            with pytest.raises(srv_state._ReadProblem):
                 action()
         assert path.read_text(encoding="utf-8") == broken
         (stores / "conns.json").write_text('[{"id": "conn_a", "kind": "mysql"}, {"id": "conn_x", "kind": "mysql"}]')
@@ -164,24 +168,24 @@ def test_saving_or_deleting_one_credential_keeps_the_others(stores, client, dama
         assert len(json.loads((stores / "conns.json").read_text())) == 2
     else:
         path.write_text(damage + original, encoding="utf-8")
-        server._save_conn_secret("conn_b", "u", "p")
-        server._save_conn_secret("unrelated", "", "")
-        assert server._conn_secret("conn_a")["password"] == "pw-a" and server._conn_secret("conn_b")["password"] == "p"
+        srv_connections._save_conn_secret("conn_b", "u", "p")
+        srv_connections._save_conn_secret("unrelated", "", "")
+        assert srv_connections._conn_secret("conn_a")["password"] == "pw-a" and srv_connections._conn_secret("conn_b")["password"] == "p"
 
 
 def test_connection_list_is_not_overwritten_when_unreadable(stores, client):
     path = stores / "conns.json"
     path.write_text("[{")
-    assert server._load_conns() == []
+    assert srv_connections._load_conns() == []
     for call in (lambda: client.post("/api/build/connect", json={"kind": "mysql", "name": "仓库", "dsn": "mysql://h/db"}),
                  lambda: client.post("/api/build/connect/delete", json={"id": "conn_a"})):
         assert call().status_code == 503
-    server._note_conn_status({"id": "conn_a"}, True)
+    srv_connections._note_conn_status({"id": "conn_a"}, True)
     assert path.read_text() == "[{"
     path.write_text('﻿[{"id": "conn_a", "kind": "mysql", "name": "仓库"}]', encoding="utf-8")
-    server._note_conn_status({"id": "conn_a"}, True)
-    assert server._conns_for_write()[0]["live_status"] == "ok"
-    assert client.post("/api/build/connect/delete", json={"id": "conn_a"}).json["ok"] and server._load_conns() == []
+    srv_connections._note_conn_status({"id": "conn_a"}, True)
+    assert srv_connections._conns_for_write()[0]["live_status"] == "ok"
+    assert client.post("/api/build/connect/delete", json={"id": "conn_a"}).json["ok"] and srv_connections._load_conns() == []
 
 
 def test_boards_feedback_releases_and_skill_records_refuse_to_overwrite(stores, client, monkeypatch):
@@ -197,23 +201,23 @@ def test_boards_feedback_releases_and_skill_records_refuse_to_overwrite(stores, 
 
     (stores / "feedback.json").write_text("{broken")
     assert server._load_fb() == []
-    with pytest.raises(server._ReadProblem):
+    with pytest.raises(srv_state._ReadProblem):
         server._fb_for_write()
     assert client.post("/api/chat/feedback/resolve", json={"id": "x"}).status_code == 503
 
     (stores / "releases.json").write_text("[]")
     assert server._release_records() == {}
-    with pytest.raises(server._ReadProblem):
+    with pytest.raises(srv_state._ReadProblem):
         server._releases_for_write()
     (stores / "releases.json").unlink()
     assert server._releases_for_write() == {}
 
     (stores / "tombs.json").write_text("{broken")
-    assert server._skill_tombs() == set()
-    with pytest.raises(server._ReadProblem):
-        server._tombs_for_write()
+    assert bp_skills.skill_tombs() == set()
+    with pytest.raises(srv_state._ReadProblem):
+        bp_skills._tombs_for_write()
     (stores / "tombs.json").write_text('﻿["gone"]', encoding="utf-8")
-    assert server._tombs_for_write() == {"gone"}
+    assert bp_skills._tombs_for_write() == {"gone"}
 
 
 def test_edit_journal_reads_bom_and_rejects_damaged_content(stores):
@@ -223,7 +227,7 @@ def test_edit_journal_reads_bom_and_rejects_damaged_content(stores):
     assert server._load_edits("draft")["ops"] == [{"op": "confirm"}]
     for content in ('{"ops": "all"}', "[]", "{broken"):
         path.write_text(content)
-        with pytest.raises(server._ReadProblem) as caught:
+        with pytest.raises(srv_state._ReadProblem) as caught:
             server._load_edits("draft")
         assert caught.value.code == 422
 
@@ -293,7 +297,7 @@ def test_busy_rdf_lock_is_reported_instead_of_waiting_forever(monkeypatch):
     thread.start()
     try:
         assert held.wait(2)
-        with pytest.raises(server._ReadProblem) as caught:
+        with pytest.raises(srv_state._ReadProblem) as caught:
             server._validate_shacl(graph)
         assert caught.value.code == 503 and "正忙" in str(caught.value)
     finally:
@@ -324,9 +328,9 @@ def test_sqlite_sources_are_limited_to_allowed_directories(stores, client, tmp_p
     source = register(outside).json["conn"]["id"]
     # 允许目录收紧后，已登记的连接照常可读，只在日志里提醒一次
     monkeypatch.delenv("DATAMIND_SQLITE_DIRS")
-    monkeypatch.setattr(server, "_OUTSIDE_WARNED", set())
+    patch_everywhere(monkeypatch, "_OUTSIDE_WARNED", set())
     with caplog.at_level(logging.WARNING, logger="datamind"):
-        assert server._resolve_src(source)[0] == str(outside) and server._resolve_src(source)[0] == str(outside)
+        assert srv_connections._resolve_src(source)[0] == str(outside) and srv_connections._resolve_src(source)[0] == str(outside)
     assert caplog.text.count("DATAMIND_SQLITE_DIRS") == 1
 
 
@@ -344,13 +348,13 @@ def test_sqlite_registration_stores_the_resolved_path_and_refuses_a_later_swap(s
     link.unlink()
     link.symlink_to(real)
     conn = client.post("/api/build/connect", json={"kind": "sqlite", "name": "x", "path": str(link)}).json["conn"]
-    saved = next(c for c in server._load_conns() if c["id"] == conn["id"])
+    saved = next(c for c in srv_connections._load_conns() if c["id"] == conn["id"])
     assert saved["path"] == os.path.realpath(real) and saved["resolved"] is True
-    assert server._resolve_src(conn["id"])[0] == saved["path"]
+    assert srv_connections._resolve_src(conn["id"])[0] == saved["path"]
     # 登记后把文件换成指向别处的链接:读取时发现路径不再解析到自身,停止读取
     real.unlink()
     real.symlink_to(outside)
-    assert server._resolve_src(conn["id"])[0] is None and server._db_for_source(conn["id"]) is None
+    assert srv_connections._resolve_src(conn["id"])[0] is None and server._db_for_source(conn["id"]) is None
 
 
 def test_sqlite_allowed_directory_comparison_ignores_letter_case_on_case_insensitive_disks(stores, monkeypatch):
@@ -362,11 +366,11 @@ def test_sqlite_allowed_directory_comparison_ignores_letter_case_on_case_insensi
     sqlite3.connect(db).close()
     monkeypatch.delenv("DATAMIND_SQLITE_DIRS", raising=False)
     # 同一个目录换一种大小写写法:按文件系统身份比较,仍判为允许目录内
-    monkeypatch.setattr(server, "WORK", str(stores).swapcase() if str(stores).isascii() else str(stores))
-    assert server._sqlite_path_allowed(str(db))
+    patch_everywhere(monkeypatch, "WORK", str(stores).swapcase() if str(stores).isascii() else str(stores))
+    assert srv_connections._sqlite_path_allowed(str(db))
     monkeypatch.setenv("DATAMIND_SQLITE_DIRS", str(stores.parent).upper())
-    monkeypatch.setattr(server, "WORK", "/nonexistent-work")
-    assert server._sqlite_path_allowed(str(db))
+    patch_everywhere(monkeypatch, "WORK", "/nonexistent-work")
+    assert srv_connections._sqlite_path_allowed(str(db))
 
 
 # ── 上传：解析在锁外，写入在锁内 ───────────────────────────────────────────────
@@ -374,7 +378,7 @@ def test_sqlite_allowed_directory_comparison_ignores_letter_case_on_case_insensi
 def test_csv_is_parsed_before_the_write_lock_is_taken(stores, client, monkeypatch):
     import io
 
-    monkeypatch.setattr(server, "UPLOAD_DB", str(stores / "uploads.db"))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(stores / "uploads.db"))
     parse = server._parse_upload_table
     locked = []
 
@@ -426,7 +430,7 @@ def test_file_reader_waits_once_for_a_missing_file_and_counts_busy_separately(mo
 
 
 def lifecycle_host(**overrides):
-    problem = server._ReadProblem
+    problem = srv_state._ReadProblem
     host = SimpleNamespace(_ReadProblem=problem, _bad_gkey=lambda key: False, _graph_files=lambda key: [],
                            _edits_path=lambda key: "/nonexistent/edits.json", _pinned=lambda key: True,
                            _IR_PIN=SimpleNamespace(get=lambda: {"draft": 1}),
@@ -442,7 +446,7 @@ def snapshot_of(provenance):
 
 
 def test_pinned_view_uses_recorded_edits_without_reading_the_edit_file(monkeypatch):
-    reads = Mock(side_effect=server._ReadProblem("编辑记录编码或内容损坏", 422))
+    reads = Mock(side_effect=srv_state._ReadProblem("编辑记录编码或内容损坏", 422))
     host = lifecycle_host(_load_edits=reads)
     monkeypatch.setattr(asset_lifecycle, "base", lambda host, key: {"objects": ["基线"]})
     monkeypatch.setattr(asset_lifecycle, "_snapshot", lambda host, key: snapshot_of({"edit_ops": [{"op": "a"}, {"op": "b"}]}))
@@ -453,7 +457,7 @@ def test_pinned_view_uses_recorded_edits_without_reading_the_edit_file(monkeypat
     with pytest.raises(LifecycleError) as caught:
         asset_lifecycle.effective(host, "draft")
     assert caught.value.code == "legacy_snapshot_unavailable"
-    host._load_edits = Mock(side_effect=server._ReadProblem("编辑记录暂时被占用", 503))
+    host._load_edits = Mock(side_effect=srv_state._ReadProblem("编辑记录暂时被占用", 503))
     with pytest.raises(asset_lifecycle.LegacyFileUnavailable) as caught:
         asset_lifecycle.effective(host, "draft")
     assert caught.value.code == "storage_unavailable"
@@ -477,10 +481,10 @@ def test_baseline_and_provenance_report_busy_files_as_unavailable(monkeypatch, t
     host = lifecycle_host(_graph_files=lambda key: [str(source)], _load_edits=reads)
     record = asset_lifecycle.provenance(host, "draft")
     assert record["edit_count"] == 1 and record["edit_ops"] == [{"op": "a"}] and reads.call_count == 1
-    host._load_ir_original = Mock(side_effect=server._ReadProblem("图谱快照暂时被占用", 503))
+    host._load_ir_original = Mock(side_effect=srv_state._ReadProblem("图谱快照暂时被占用", 503))
     with pytest.raises(asset_lifecycle.LegacyFileUnavailable):
         asset_lifecycle.provenance(host, "draft")
-    host._load_ir_original = Mock(side_effect=server._ReadProblem("图谱快照结构错误", 422))
+    host._load_ir_original = Mock(side_effect=srv_state._ReadProblem("图谱快照结构错误", 422))
     with pytest.raises(LifecycleError) as caught:
         asset_lifecycle.provenance(host, "draft")
     assert caught.value.code == "legacy_snapshot_unavailable" and not isinstance(caught.value, asset_lifecycle.LegacyFileUnavailable)
@@ -509,7 +513,7 @@ def test_startup_migration_skips_a_busy_graph_and_retries_it_next_time(qa_http, 
 
     def load(key):
         if key in busy:
-            raise server._ReadProblem("图谱快照暂时被占用，请稍后重试", 503)
+            raise srv_state._ReadProblem("图谱快照暂时被占用，请稍后重试", 503)
         return original(key)
 
     monkeypatch.setattr(server, "_load_ir_original", load)
@@ -527,10 +531,10 @@ def test_startup_migration_skips_a_busy_graph_and_retries_it_next_time(qa_http, 
 def test_blank_state_file_is_treated_as_missing_and_damage_names_the_file(tmp_path):
     path = tmp_path / "rules.json"
     path.write_text(" \n")
-    assert server._read_state(str(path), "规则") == {}
+    assert srv_state._read_state(str(path), "规则") == {}
     path.write_text("{broken")
-    with pytest.raises(server._ReadProblem) as caught:
-        server._read_state(str(path), "规则")
+    with pytest.raises(srv_state._ReadProblem) as caught:
+        srv_state._read_state(str(path), "规则")
     assert "rules.json" in str(caught.value) and "稍后重试" not in str(caught.value)
 
 

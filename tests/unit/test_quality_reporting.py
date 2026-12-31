@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 def _contract(name, col, **extra):
@@ -91,7 +92,7 @@ def test_runtime_errors_are_reported_without_fabricated_database_results(monkeyp
 
 def test_offline_monthly_templates_come_from_registered_contracts(monkeypatch, make_sqlite):
     db = make_sqlite({"fact": ("d TEXT, q REAL", [("2025-01-03", 1.5)])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     ir = {"objects": [{"name": "fact", "table": "fact"}], "metric_layers": {"atomic": [
         _contract("产出", "q", synonyms=["生产量"]), _contract("缺列", "nope"),
         {**_contract("停用", "q"), "status": "deprecated"}]}}

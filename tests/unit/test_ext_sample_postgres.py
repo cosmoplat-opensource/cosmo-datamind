@@ -16,6 +16,7 @@ import pytest
 import ext_sample
 import ext_sample_postgres as pg
 import server
+from tests.patching import patch_everywhere
 
 DSN = os.environ.get("DATAMIND_TEST_PG_DSN", "")
 needs_postgres = pytest.mark.skipif(not DSN, reason="未设置 DATAMIND_TEST_PG_DSN")
@@ -134,9 +135,9 @@ def test_a_registered_postgres_source_can_be_browsed_sampled_and_checked(source,
     dsn = f"jdbc:postgresql://{source['host']}:{source['port']}/{source['dbname']}"
     path = tmp_path / "connections.json"
     path.write_text(json.dumps([{"id": "conn_p", "name": "业务库", "kind": "postgresql", "dsn": dsn}]))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(path))
-    monkeypatch.setattr(server, "_conn_secret", lambda cid: {"user": source["user"], "password": source["password"]})
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(path))
+    patch_everywhere(monkeypatch, "_conn_secret", lambda cid: {"user": source["user"], "password": source["password"]})
     client = server.app.test_client()
     names = {t["name"] for t in client.get("/api/conn/tables?src=conn_p").json["tables"]}
     assert {"customer", "sales.orders", "sales.customer"} <= names
@@ -248,9 +249,9 @@ def test_types(declared, affinity, skipped):
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     path = tmp_path / "connections.json"
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(path))
-    monkeypatch.setattr(server, "_conn_secret", lambda cid: {"user": "reader", "password": "x"})
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(path))
+    patch_everywhere(monkeypatch, "_conn_secret", lambda cid: {"user": "reader", "password": "x"})
 
     def sample(connection, source):
         path.write_text(json.dumps([{"id": "conn_p", "name": "业务库", **connection}]))

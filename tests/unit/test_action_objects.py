@@ -9,6 +9,7 @@ import action_objects as A
 import bp_actions
 import mcp_action_server as mcp
 import server
+from tests.patching import patch_everywhere
 
 KEYS = {"machine": ("machine_id",), "stop": ("stop_id",), "orders": ("id",), "lines": ("id",), "mix": ("a", "b")}
 REFS = [("stop", "machine_ref", "machine", "machine_id"), ("stop", "stop_id", "machine", "machine_id")]
@@ -80,7 +81,7 @@ def shop(tmp_path, monkeypatch):
         con.executescript("""CREATE TABLE machine (machine_id INTEGER PRIMARY KEY, name TEXT, status TEXT, photo BLOB);
             CREATE TABLE stop (stop_id INTEGER PRIMARY KEY, machine_ref INTEGER, hours REAL); CREATE TABLE nokey (x TEXT);
             INSERT INTO machine VALUES (1, 'A', '运行', x'00'), (2, 'B', '停机', NULL); INSERT INTO stop VALUES (1, 1, 2.5);""")
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     ir = {"objects": [{"id": "machine", "table": "machine"}, {"id": "stop", "table": "stop"}],
           "links": [{"source": "stop", "target": "machine", "status": "verified", "evidence": {"child_key": "machine_ref", "parent_key": "machine_id"}},
                     {"source": "stop", "target": "machine", "status": "candidate", "evidence": {"child_key": "hours", "parent_key": "machine_id"}}]}

@@ -6,6 +6,7 @@ import sqlite3
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 
 def quickstart_months(path):
@@ -28,7 +29,7 @@ def tutorial(tmp_path, monkeypatch):
     expected = quickstart_months(db)
     metrics = json.loads((Path(__file__).resolve().parents[2] / "examples" / "sample_metrics.json").read_text())
     quick_build.build(db, str(Path(server.WORK) / "built_tutorial.json"), "快速入门", metrics=metrics)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "agent_sql_plan", lambda *args, **kw: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda q: None)
     monkeypatch.setattr(server, "narrative_llm", lambda *args, **kw: None)

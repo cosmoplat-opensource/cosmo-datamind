@@ -13,6 +13,7 @@ import intent_check
 import qa_measure as measure
 import server
 from tests.unit.demo_metrics import OUTPUT, SALES, SAMPLE_OUTPUT
+from tests.patching import patch_everywhere
 
 TOTAL = "SELECT SUM(quantity) AS total FROM fact_production_output"
 DAILY = "SELECT SUM(actual_quantity) AS total FROM DWS_PRODUCTION_DAILY"
@@ -65,7 +66,7 @@ def plant(make_sqlite, monkeypatch):
     for obj in ir["objects"]:
         if obj["table"].lower() == "dws_production_daily":
             obj["aliases"] = ["产量"]
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_anchor_ir", lambda *args: (copy.deepcopy(ir), ["demo"], ""))
     monkeypatch.setattr(server, "_qa_route_assist_enabled", lambda: False)
     monkeypatch.setattr(server, "_match_qa_skill", lambda q: None)
@@ -289,7 +290,7 @@ def test_tutorial_source_has_different_production_columns(tmp_path, monkeypatch)
     with sqlite3.connect(db) as conn:
         conn.executescript((Path(__file__).parents[2] / "examples" / "sample_db.sql").read_text())
         expected = conn.execute("SELECT SUM(qty_actual) FROM fact_production_output").fetchone()[0]
-    monkeypatch.setattr(server, "DB", str(db))
+    patch_everywhere(monkeypatch, "DB", str(db))
     q = "按生产产出明细记录汇总实际产量"
     ir = server._qa_anchor_ir(["demo"])[0]
     source = measure.source(q, ir, server._table_cols)

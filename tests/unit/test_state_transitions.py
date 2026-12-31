@@ -5,6 +5,7 @@ from threading import Event
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,7 @@ def test_board_collection_preserves_acknowledged_saves(count, tmp_path, monkeypa
 
 @pytest.mark.parametrize("count", [30, 31])
 def test_registered_sources_still_resolve_after_next_registration(count, make_sqlite, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     client = server.app.test_client()
     accepted = {}
     for i in range(count):

@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -38,12 +39,11 @@ def runtime_queue(monkeypatch):
 @pytest.fixture
 def connection_workspace(tmp_path, monkeypatch):
     """Keep source definitions and uploaded files in the same test directory."""
-    import server
 
     work = tmp_path / "work"
     work.mkdir()
-    monkeypatch.setattr(server, "WORK", str(work))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(work / "build_connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(work))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(work / "build_connections.json"))
     return work
 
 

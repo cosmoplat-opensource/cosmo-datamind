@@ -2,12 +2,12 @@
 import json
 
 import pytest
-import server
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
 def named_graph(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     key = "built_discovery"
 
     def save(objects=(), metrics=(), links=()):

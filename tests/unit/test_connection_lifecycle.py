@@ -9,6 +9,9 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import bp_connections
+import srv_connections
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture(autouse=True)
@@ -21,48 +24,48 @@ def _sqlite_sources_under_pytest_tmp(monkeypatch, tmp_path_factory):
 @pytest.fixture
 def registry(tmp_path, monkeypatch):
     for name in ("_CONN_KEY_F", "_CONN_SECRETS_F", "_BUILD_CONN_F", "UPLOAD_DB"):
-        monkeypatch.setattr(server, name, str(tmp_path / name))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+        patch_everywhere(monkeypatch, name, str(tmp_path / name))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     return tmp_path / "_BUILD_CONN_F"
 
 
 def test_migration_keeps_existing_ciphertext_and_recovers_legacy_records(registry, tmp_path, monkeypatch):
     store = tmp_path / "_CONN_SECRETS_F"
-    server._save_conn_secret("a", "test", "value")
+    srv_connections._save_conn_secret("a", "test", "value")
     first = json.loads(store.read_text())["a"]
     assert first["password"].startswith("enc:v1:")
     store.write_text(
         json.dumps({"a": first, "bad": 2, "legacy": {"password": "plain:example"}, "older": {"password": "value"}})
     )
-    server._migrate_conn_secrets()
-    server._migrate_conn_secrets()
+    srv_connections._migrate_conn_secrets()
+    srv_connections._migrate_conn_secrets()
     now = json.loads(store.read_text())
     assert now["a"] == first and now["bad"] == 2
-    assert server._conn_secret("legacy")["password"] == "example" and "example" not in store.read_text()
-    assert server._conn_secret("older")["password"] == "value"
-    assert server._dec_secret("enc:v1:bad") == ""
-    server._save_conn_secret("a", "", "")
-    assert server._conn_secret("a") == {}
+    assert srv_connections._conn_secret("legacy")["password"] == "example" and "example" not in store.read_text()
+    assert srv_connections._conn_secret("older")["password"] == "value"
+    assert srv_connections._dec_secret("enc:v1:bad") == ""
+    srv_connections._save_conn_secret("a", "", "")
+    assert srv_connections._conn_secret("a") == {}
     (tmp_path / "_CONN_KEY_F").write_text("invalid")
-    assert server._dec_secret(first["password"]) == ""
+    assert srv_connections._dec_secret(first["password"]) == ""
     monkeypatch.setitem(sys.modules, "cryptography.fernet", None)
-    server._migrate_conn_secrets()
-    assert server._fernet() is None
+    srv_connections._migrate_conn_secrets()
+    assert srv_connections._fernet() is None
 
 
 def test_invalid_secret_store_remains_unchanged(registry, tmp_path, monkeypatch):
     store = tmp_path / "_CONN_SECRETS_F"
     for raw in ("[]", "{}", "{"):
         store.write_text(raw)
-        server._migrate_conn_secrets()
+        srv_connections._migrate_conn_secrets()
         assert store.read_text() == raw
     store.write_text('{"a":{"password":"v"}}')
-    monkeypatch.setattr(server, "_atomic_json", Mock(side_effect=OSError()))
-    server._migrate_conn_secrets()
-    assert server._conn_secret("a")["password"] == "v"
-    monkeypatch.setattr(server, "_load_json", Mock(side_effect=OSError()))
-    server._migrate_conn_secrets()
-    assert server._conn_secret("a") == {}
+    patch_everywhere(monkeypatch, "_atomic_json", Mock(side_effect=OSError()))
+    srv_connections._migrate_conn_secrets()
+    assert srv_connections._conn_secret("a")["password"] == "v"
+    patch_everywhere(monkeypatch, "_load_json", Mock(side_effect=OSError()))
+    srv_connections._migrate_conn_secrets()
+    assert srv_connections._conn_secret("a") == {}
 
 
 @pytest.mark.parametrize(
@@ -80,7 +83,7 @@ def test_catalog_and_query_keep_pagination_and_close_session(registry, monkeypat
     cursor.fetchone.return_value = ("next", 1, 2)
     client = server.app.test_client()
     assert client.get("/api/conn/tables?src=a").json["tables"] == [{"name": "orders", "rows": 0, "cols": 2}]
-    assert server._ext_query(conn, "SELECT * FROM orders", 1)["truncated"]
+    assert srv_connections._ext_query(conn, "SELECT * FROM orders", 1)["truncated"]
     assert connector.call_args.kwargs["port"] == port and session.close.call_count == 2
     if kind == "pg":
         session.set_session.assert_called_with(readonly=True)
@@ -90,21 +93,21 @@ def test_catalog_and_query_keep_pagination_and_close_session(registry, monkeypat
     for url in ("/api/conn/tables?src=a", "/api/conn/preview?src=a&table=orders"):
         assert "error" in client.get(url).json
     assert "error" in client.post("/api/viz/run", json={"src": "a", "sql": "SELECT 1"}).json
-    assert session.close.call_count == 7 and server._find_conn("a")["live_status"] == "failed"
+    assert session.close.call_count == 7 and srv_connections._find_conn("a")["live_status"] == "failed"
     monkeypatch.setitem(sys.modules, driver, None)
     with pytest.raises(RuntimeError):
-        server._ext_query(conn, "SELECT 1")
+        srv_connections._ext_query(conn, "SELECT 1")
 
 
 def test_unsupported_type_and_hive_catalog_failure(registry, monkeypatch):
-    for op in (lambda c: server._ext_query(c, "SELECT 1"), server._ext_tables):
+    for op in (lambda c: srv_connections._ext_query(c, "SELECT 1"), srv_connections._ext_tables):
         with pytest.raises(RuntimeError):
             op({"kind": "other"})
     monkeypatch.setattr("hive_bridge.tables", Mock(side_effect=OSError()))
     with pytest.raises(OSError):
-        server._ext_tables({"kind": "hive", "dsn": "hive://localhost"})
+        srv_connections._ext_tables({"kind": "hive", "dsn": "hive://localhost"})
     with pytest.raises(ValueError):
-        server._ext_query({}, "")
+        srv_connections._ext_query({}, "")
 
 
 def test_api_asset_import_errors_and_rollback(registry, monkeypatch):
@@ -113,21 +116,21 @@ def test_api_asset_import_errors_and_rollback(registry, monkeypatch):
     client = server.app.test_client()
 
     def fetch(raw, status):
-        monkeypatch.setattr(server, "_open_api_url", lambda *a, **kw: io.BytesIO(raw))
+        patch_everywhere(monkeypatch, "_open_api_url", lambda *a, **kw: io.BytesIO(raw))
         response = client.post("/api/conn/api_fetch", json={"id": "a"})
         assert response.status_code == status, response.json
         return response.json
 
-    monkeypatch.setattr(server, "_check_fetch_url", lambda url: "offline")
+    patch_everywhere(monkeypatch, "_check_fetch_url", lambda url: "offline")
     fetch(b"{}", 400)
-    monkeypatch.setattr(server, "_check_fetch_url", lambda url: None)
+    patch_everywhere(monkeypatch, "_check_fetch_url", lambda url: None)
     for payload in (b"bad", b"x" * 2000001):
         assert "error" in fetch(payload, 502)
     for payload in (b"{}", b'{"data":{}}'):
         assert "error" in fetch(payload, 400)
     record = b'{"data":{"id":1}}'
     with monkeypatch.context() as patch:
-        patch.setattr(server, "_find_conn", lambda cid: item)
+        patch_everywhere(patch, "_find_conn", lambda cid: item)
         registry.write_text("[]")
         fetch(record, 404)
     registry.write_text(json.dumps([item]))
@@ -139,7 +142,7 @@ def test_api_asset_import_errors_and_rollback(registry, monkeypatch):
     connect = sqlite3.connect
     monkeypatch.setattr(sqlite3, "connect", lambda *a, **kw: connect(*a, **kw, factory=Failure))
     assert "error" in fetch(record, 502)
-    assert server._find_conn("a") == item
+    assert srv_connections._find_conn("a") == item
     assert os.path.isfile(server.UPLOAD_DB)
 
 
@@ -159,12 +162,12 @@ def test_corrupt_database_returns_error_and_closes(registry, tmp_path, monkeypat
     db = tmp_path / "broken.db"
     db.write_bytes(b"not a database")
     registry.write_text(json.dumps([{"id": "broken", "kind": "sqlite", "path": str(db), "name": "损坏的库"}]))
-    assert not server._sqlite_tables(str(db))
+    assert not srv_connections._sqlite_tables(str(db))
     assert "error" in client.get("/api/conn/tables?src=broken").json
     assert "error" in client.post("/api/viz/run", json={"src": "broken", "sql": "SELECT * FROM orders"}).json
     mock = Mock()
     mock.execute.side_effect = sqlite3.OperationalError("unavailable")
-    monkeypatch.setattr(server, "ro_connect", lambda path: mock)
+    patch_everywhere(monkeypatch, "ro_connect", lambda path: mock)
     assert "error" in client.get("/api/conn/tables?src=broken").json
     mock.close.assert_called_once()
 
@@ -179,42 +182,42 @@ def test_connection_config_validation_and_api_slug_collisions(registry, tmp_path
     ):
         assert c.post("/api/build/connect", json=data).status_code == 400
     conn = {"kind": "api", "name": "orders", "id": "c1"}
-    first = server._api_conn_table(conn, [], set(), set())
-    second = server._api_conn_table(conn, [], {first}, set())
-    third = server._api_conn_table(conn, [], {first, second}, set())
+    first = bp_connections._api_conn_table(conn, [], set(), set())
+    second = bp_connections._api_conn_table(conn, [], {first}, set())
+    third = bp_connections._api_conn_table(conn, [], {first, second}, set())
     assert len({first, second, third}) == 3
-    assert server._split_dsn_creds("") == ("", "", "")
+    assert srv_connections._split_dsn_creds("") == ("", "", "")
 
 
 def test_preview_sqlite_table_and_read_error(registry, monkeypatch, make_sqlite):
     db = make_sqlite({"工单": ("id INTEGER, code TEXT", [(1, "A")])})
     client = server.app.test_client()
-    monkeypatch.setattr(server, "_resolve_src", lambda src: (db, "本地"))
+    patch_everywhere(monkeypatch, "_resolve_src", lambda src: (db, "本地"))
     assert client.get("/api/conn/tables").json["tables"] == [{"name": "工单", "rows": 1, "cols": 2}]
-    monkeypatch.setattr(server, "_sqlite_table", Mock(side_effect=sqlite3.OperationalError("unavailable")))
+    patch_everywhere(monkeypatch, "_sqlite_table", Mock(side_effect=sqlite3.OperationalError("unavailable")))
     assert client.get("/api/conn/preview?table=bad").json["error"] == "unavailable"
     assert client.get("/api/table/bad/info").status_code == 404
-    monkeypatch.setattr(server, "_resolve_src", lambda src: (None, src))
-    monkeypatch.setattr(server, "_find_conn", lambda src: {"kind": "mysql", "dsn": "mysql://localhost"})
+    patch_everywhere(monkeypatch, "_resolve_src", lambda src: (None, src))
+    patch_everywhere(monkeypatch, "_find_conn", lambda src: {"kind": "mysql", "dsn": "mysql://localhost"})
     assert client.get("/api/conn/preview?table=bad.name").status_code == 400
 
 
 def test_key_reuse_and_serialization(registry, tmp_path, monkeypatch):
     from datetime import date
 
-    key = server._conn_key()
-    assert key == server._conn_key()
-    monkeypatch.setattr(server, "_fernet", lambda: None)
-    assert server._dec_secret(server._enc_secret("local")) == "local"
-    assert server._jsonable_rows(["day"], [(date(2024, 2, 29),)]) == [{"day": "2024-02-29"}]
+    key = srv_connections._conn_key()
+    assert key == srv_connections._conn_key()
+    patch_everywhere(monkeypatch, "_fernet", lambda: None)
+    assert srv_connections._dec_secret(srv_connections._enc_secret("local")) == "local"
+    assert srv_connections._jsonable_rows(["day"], [(date(2024, 2, 29),)]) == [{"day": "2024-02-29"}]
     with pytest.raises(ValueError):
-        server._ext_query_raw({}, "select 1; select 2")
+        srv_connections._ext_query_raw({}, "select 1; select 2")
     import hive_bridge
 
     monkeypatch.setattr(
         hive_bridge, "query", lambda *a, **kw: dict(columns=["n"], rows=[[10**20]], engine="hive", truncated=True)
     )
-    res = server._ext_query_raw({"id": "h", "kind": "hive", "dsn": "hive://localhost"}, "select 1")
+    res = srv_connections._ext_query_raw({"id": "h", "kind": "hive", "dsn": "hive://localhost"}, "select 1")
     assert res["rows"] == [{"n": str(10**20)}] and res["truncated"]
 
 
@@ -224,17 +227,17 @@ def test_duplicate_and_full_registry_never_store_extra_passwords(registry, tmp_p
     body = {"name": "orders", "kind": "mysql", "dsn": "mysql://localhost/orders", "password": "first"}
     first = client.post(url, json=body).json["conn"]
     assert client.post(url, json={**body, "password": "extra"}).json["deduped"]
-    monkeypatch.setattr(server, "MAX_CONNS", 1)
+    patch_everywhere(monkeypatch, "MAX_CONNS", 1)
     assert client.post(url, json={**body, "dsn": "mysql://localhost/other"}).status_code == 409
     assert list(json.loads((tmp_path / "_CONN_SECRETS_F").read_text())) == [first["id"]]
-    assert server._conn_secret(first["id"])["password"] == "first"
+    assert srv_connections._conn_secret(first["id"])["password"] == "first"
 
 
 @pytest.mark.parametrize("original", [b"", b"malformed"])
 def test_damaged_master_key_blocks_secret_writes(registry, tmp_path, original):
     key = tmp_path / "_CONN_KEY_F"
     key.write_bytes(original)
-    server._migrate_conn_secrets()
+    srv_connections._migrate_conn_secrets()
     response = server.app.test_client().post(
         "/api/build/connect",
         json={"name": "reports", "kind": "mysql", "dsn": "mysql://localhost/metrics", "password": "example"},
@@ -245,7 +248,7 @@ def test_damaged_master_key_blocks_secret_writes(registry, tmp_path, original):
 
 
 def test_connection_file_write_failure_restores_secret_store(registry, tmp_path, monkeypatch):
-    server._save_conn_secret("existing", "reader", "prior")
+    srv_connections._save_conn_secret("existing", "reader", "prior")
     store = tmp_path / "_CONN_SECRETS_F"
     previous = store.read_bytes()
     save = server._atomic_json
@@ -255,7 +258,7 @@ def test_connection_file_write_failure_restores_secret_store(registry, tmp_path,
             raise OSError("unavailable")
         save(path, data)
 
-    monkeypatch.setattr(server, "_atomic_json", failing)
+    patch_everywhere(monkeypatch, "_atomic_json", failing)
     response = server.app.test_client().post(
         "/api/build/connect",
         json={"name": "reports", "kind": "mysql", "dsn": "mysql://localhost/metrics", "password": "example"},
@@ -271,28 +274,28 @@ def test_stale_entries_no_credentials_and_empty_catalog(registry, make_sqlite, m
     db = make_sqlite({"orders": ("id INTEGER", [(1,)])})
     reply = client.post("/api/build/connect", json={"name": "orders", "kind": "sqlite", "path": db})
     assert reply.status_code == 200 and not (tmp_path / "_CONN_SECRETS_F").exists()
-    monkeypatch.setattr(server, "_check_fetch_url", lambda url: "不可用")
+    patch_everywhere(monkeypatch, "_check_fetch_url", lambda url: "不可用")
     result = client.post("/api/build/connect", json={"name": "empty", "kind": "api", "url": "https://example.invalid"})
     assert result.status_code == 400 and result.json["error"] == "不可用"
     (tmp_path / "uploads_empty.txt").write_text("   ")
     assert not server._prep_texts()
-    monkeypatch.setattr(server, "_sqlite_tables", lambda db: [])
+    patch_everywhere(monkeypatch, "_sqlite_tables", lambda db: [])
     assert client.post("/api/build/prep", json={"source": "demo"}).status_code == 400
-    monkeypatch.setattr(server, "_fernet", lambda: None)
-    assert server._dec_secret("enc:v1:invalid") == ""
+    patch_everywhere(monkeypatch, "_fernet", lambda: None)
+    assert srv_connections._dec_secret("enc:v1:invalid") == ""
 
 
 @pytest.mark.parametrize("prefix", ["mysql://", "jdbc:mysql://", "//", ""])
 def test_connection_uses_the_last_separator_in_the_authority(prefix):
     suffix = "db.local/orders@daily?owner=ops@example.org"
     dsn = prefix + "alice:ab@cd@" + suffix
-    assert server._split_dsn_creds(dsn) == (prefix + suffix, "alice", "ab@cd")
-    assert server._mask_conn({"dsn": dsn}) == {"dsn": prefix + "***@" + suffix}
-    assert server._mask_conn({"dsn": prefix + suffix}) == {"dsn": prefix + suffix}
+    assert srv_connections._split_dsn_creds(dsn) == (prefix + suffix, "alice", "ab@cd")
+    assert srv_connections._mask_conn({"dsn": dsn}) == {"dsn": prefix + "***@" + suffix}
+    assert srv_connections._mask_conn({"dsn": prefix + suffix}) == {"dsn": prefix + suffix}
 
 
 @pytest.mark.parametrize("suffix", ["?owner=ops@example.org", "#ops@example.org", "?next=https://ops@example.org"])
 def test_connection_without_path_keeps_at_signs_outside_the_authority(suffix):
     dsn = "mysql://db.local" + suffix
-    assert server._split_dsn_creds(dsn) == (dsn, "", "")
-    assert server._mask_conn({"dsn": dsn}) == {"dsn": dsn}
+    assert srv_connections._split_dsn_creds(dsn) == (dsn, "", "")
+    assert srv_connections._mask_conn({"dsn": dsn}) == {"dsn": dsn}

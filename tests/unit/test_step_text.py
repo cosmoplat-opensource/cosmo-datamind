@@ -9,6 +9,7 @@ import intent_check
 import quick_build
 import server
 import step_text
+from tests.patching import patch_everywhere
 
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
@@ -20,7 +21,7 @@ def shop(tmp_path, monkeypatch, make_sqlite):
     metrics = [{"name": "Revenue", "table": "orders", "measure": {"col": "amount", "agg": "sum"}, "unit": "USD",
                 "time": {"col": "order_date", "grain": ["month"]}, "aliases": ["收入"]}]
     quick_build.build(db, str(Path(server.WORK) / "built_steptext.json"), "Shop", metrics=metrics)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "agent_sql_plan", lambda *args, **kw: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda q: None)
     monkeypatch.setattr(server, "narrative_llm", lambda *args, **kw: None)

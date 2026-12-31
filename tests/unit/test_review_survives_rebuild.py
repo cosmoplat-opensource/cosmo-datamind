@@ -12,6 +12,7 @@ import pytest
 import relation_triage
 import server
 from tests.scenarios import bench, fixtures
+from tests.patching import patch_everywhere
 
 PAIR = ("计量关系", "计量器具")          # 业务库夹具里唯一留作候选的关系(60 条孤儿记录,重叠率不足)
 
@@ -81,7 +82,7 @@ def test_keep_reviewed_accepts_stronger_data_evidence_on_the_same_key():
 # ── 回放失败留痕 ──────────────────────────────────────────────────────
 
 def _graph_with_edits(tmp_path, monkeypatch, ops):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     ir = {"objects": [{"name": "A", "table": "a"}, {"name": "B", "table": "b"}],
           "relations": [{"source_concept": "A", "target_concept": "B", "status": "candidate"}]}
     (tmp_path / "built_t1.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")

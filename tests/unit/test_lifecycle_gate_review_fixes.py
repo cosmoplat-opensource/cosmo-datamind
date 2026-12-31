@@ -13,6 +13,7 @@ from srv_context import _RDF_LOCK
 from tests.unit.test_asset_lifecycle_http import activate, request
 from tests.unit.test_deepqa_application_http import ask, qa_http, report
 from tests.unit.test_merge_lifecycle_regressions import alias
+from tests.patching import patch_everywhere
 
 __all__ = ['qa_http']
 
@@ -68,7 +69,7 @@ def linked(qa_http, monkeypatch):
     _, work, *_ = qa_http
     link = work.parent / 'linked-work'
     link.symlink_to(work, target_is_directory=True)
-    monkeypatch.setattr(server, 'WORK', str(link))
+    patch_everywhere(monkeypatch, "WORK", str(link))
     monkeypatch.setattr(server, 'FORGED_DIR', str(link / 'forged'))
     monkeypatch.setattr(server, 'IR_SOURCES', {'demo': {'name': '示例', 'paths': [str(link / 'demo.json')]}})
     return link

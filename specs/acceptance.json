@@ -7032,6 +7032,16 @@
         "tests/unit/test_ui_page_scripts.py::test_page_scripts_do_not_declare_the_same_name_twice",
         "tests/unit/test_ui_page_scripts.py::test_page_source_puts_scripts_back_in_order"
       ]
+    },
+    {
+      "id": "SERVER-SPLIT-01",
+      "decision": "DR-259",
+      "status": "implemented",
+      "criterion": "拆出的路由文件不导入 server；接口路径和方法与拆分前相同；相同请求的返回内容不变。",
+      "tests": [
+        "tests/unit/test_server_blueprints.py::test_module_does_not_import_server",
+        "tests/unit/test_server_blueprints.py::test_routes_are_served_by_the_module"
+      ]
     }
   ],
   "planned_requirements": []
