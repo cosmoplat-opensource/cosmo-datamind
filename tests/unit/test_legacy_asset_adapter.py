@@ -1,5 +1,6 @@
 """T02 RED: explicit effective-IR registration without legacy migration — DR-141 / DR-147."""
 from copy import deepcopy
+import srv_build_jobs
 import srv_graph_edits
 import graph_view
 from functools import partial
@@ -118,9 +119,9 @@ def test_actual_server_effective_ir_is_snapshotted_and_legacy_files_unchanged(tm
     before_files = {p: p.read_bytes() for p in work.iterdir()}
     def job_state():
         return {key: deepcopy({field: value for field, value in job.items() if field not in ('cond', 'thread')})
-                for key, job in server._BUILD_JOBS.items()}
+                for key, job in srv_build_jobs._BUILD_JOBS.items()}
     before_jobs = job_state()
-    handles = {key: (job.get('cond'), job.get('thread')) for key, job in server._BUILD_JOBS.items()}
+    handles = {key: (job.get('cond'), job.get('thread')) for key, job in srv_build_jobs._BUILD_JOBS.items()}
     effective = srv_graph_edits.load_ir_edited("built_parts")
     assert effective["objects"][0]["aliases"] == ["装配件", "工件"]
     provenance = {"source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
@@ -131,7 +132,7 @@ def test_actual_server_effective_ir_is_snapshotted_and_legacy_files_unchanged(tm
     assert store.load_data_ir(row["ontology_id"], row["version_id"]) == effective
     assert {p: p.read_bytes() for p in work.iterdir()} == before_files
     assert job_state() == before_jobs
-    assert {key: (job.get('cond'), job.get('thread')) for key, job in server._BUILD_JOBS.items()} == handles
+    assert {key: (job.get('cond'), job.get('thread')) for key, job in srv_build_jobs._BUILD_JOBS.items()} == handles
     assert srv_graph_edits.load_ir_edited("built_parts") == effective
     with server.app.test_client() as client:
         response = client.get("/api/graph/built_parts")

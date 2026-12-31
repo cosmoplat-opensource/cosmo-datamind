@@ -11,6 +11,8 @@ import pytest
 
 import quick_build
 import server
+import bp_build_inputs
+import build_evidence
 import upload_excel
 from tests.patching import patch_everywhere
 
@@ -92,7 +94,7 @@ def test_metric_definitions_and_dictionaries_stay_documents(up):
                        字典=[["表名", "字段名", "字段说明"], ["orders", "amount", "金额"]], 空=[["a", "b"]], orders=ORDERS), "kb.xlsx")
     assert [t["table"] for t in got["tables"]] == ["kb_orders"]
     assert [n["sheet"] for n in got["notes"]] == ["指标", "字典", "空"]
-    assert "毛利率" in server._read_asset_text("kb.xlsx")
+    assert "毛利率" in build_evidence._read_asset_text("kb.xlsx")
 
 
 def test_uploading_again_replaces_the_tables_and_deleting_removes_them(up):
@@ -100,7 +102,7 @@ def test_uploading_again_replaces_the_tables_and_deleting_removes_them(up):
     up.send(book(orders=ORDERS[:2], products=[["id", "p"], ["1", 2]]))
     assert up.tables() == ["shop_orders", "shop_products"] and up.rows("SELECT COUNT(*) FROM shop_orders") == [(1,)]
     assert up.delete("shop.xlsx")["dropped_table"] == "shop_orders、shop_products"
-    assert up.tables() == [] and server._excel_tables() == {}
+    assert up.tables() == [] and bp_build_inputs._excel_tables() == {}
 
 
 def test_names_taken_by_another_file_are_refused(up):
@@ -117,7 +119,7 @@ def test_an_excel_file_kept_from_an_earlier_version_does_not_block_a_csv(up, tmp
 
 def test_a_failed_write_restores_the_previous_version(up, monkeypatch):
     up.send(book(orders=ORDERS, customers=CUSTOMERS))
-    before = server._excel_tables()
+    before = bp_build_inputs._excel_tables()
 
     class Broken(sqlite3.Connection):
         def commit(self):
@@ -128,7 +130,7 @@ def test_a_failed_write_restores_the_previous_version(up, monkeypatch):
     monkeypatch.setattr(server.sqlite3, "connect", real)
     assert got["saved"] == [] and got["tables"][0]["error"]
     assert up.tables() == ["shop_customers", "shop_orders"] and up.rows("SELECT COUNT(*) FROM shop_orders") == [(2,)]
-    assert server._excel_tables() == before
+    assert bp_build_inputs._excel_tables() == before
 
 
 def test_bad_columns_in_one_sheet_do_not_block_the_others(up):

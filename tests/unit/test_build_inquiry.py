@@ -9,6 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 import server
+import bp_build
+import srv_build_proposals
+import build_evidence
 import ontology_turtle
 import build_assembly
 from tests.patching import patch_everywhere
@@ -65,15 +68,15 @@ def test_extraction_unusable_replies_and_partial_semantic_review(runtime_queue, 
         TimeoutError(),
     )
     for _ in range(3):
-        assert server._llm_extract_ontology("员工", {"docs": "说明", "refs": ["资产"], "schema": "emp"}, []) is None
+        assert srv_build_proposals._llm_extract_ontology("员工", {"docs": "说明", "refs": ["资产"], "schema": "emp"}, []) is None
     links = [{"source_concept": str(i), "target_concept": "dept"} for i in range(61)]
-    assert server._llm_semantic_review(links, {}) == {("0", "dept"): True, ("1", "dept"): False}
+    assert srv_build_proposals._llm_semantic_review(links, {}) == {("0", "dept"): True, ("1", "dept"): False}
     runtime_queue("bad", (False, "offline"))
     for _ in range(2):
-        assert server._llm_semantic_review(links, {}) is None
+        assert srv_build_proposals._llm_semantic_review(links, {}) is None
     for unavailable in (None, SimpleNamespace(available=lambda: [])):
         monkeypatch.setitem(sys.modules, "agent_runtime", unavailable)
-        assert server._llm_semantic_review(links, {}) is None
+        assert srv_build_proposals._llm_semantic_review(links, {}) is None
 
 
 def test_stream_only_emits_proposal_output(runtime_queue):
@@ -88,7 +91,7 @@ def test_stream_only_emits_proposal_output(runtime_queue):
         return True, json.dumps(PROPOSAL)
 
     rt.run_turn_stream = stream
-    result = server._llm_extract_ontology("员工", {"docs": "", "refs": [], "schema": "emp"}, [], log=log.append)
+    result = srv_build_proposals._llm_extract_ontology("员工", {"docs": "", "refs": [], "schema": "emp"}, [], log=log.append)
     assert result["objects"] == PROPOSAL["objects"]
     assert "employee" in str(log) and "internal trace" not in str(log)
 
@@ -191,17 +194,17 @@ def test_evidence_accepts_only_readable_assets_and_caps_workbook(catalog, tmp_pa
     for name in ("file.zip", "broken.sql"):
         (tmp_path / ("uploads_" + name)).mkdir()
     monkeypatch.setattr(server, "_QA_SKILLS_F", str(path))
-    monkeypatch.setattr(server.build_prep, "_comments", lambda c: ({}, {("emp", "eid"): "员工编号"}, {}))
-    assert "人数0_0" in server._read_asset_text("staff.xlsx")
-    assert "人数0_9" not in server._read_asset_text("staff.xlsx")
-    assert not any(server._read_asset_text(name) for name in ("missing.csv", "bad.xlsx", "file.zip", "broken.sql"))
+    monkeypatch.setattr(build_evidence.build_prep, "_comments", lambda c: ({}, {("emp", "eid"): "员工编号"}, {}))
+    assert "人数0_0" in build_evidence._read_asset_text("staff.xlsx")
+    assert "人数0_9" not in build_evidence._read_asset_text("staff.xlsx")
+    assert not any(build_evidence._read_asset_text(name) for name in ("missing.csv", "bad.xlsx", "file.zip", "broken.sql"))
     sqls, rows, skills, _ = server._metric_inputs()
     assert sqls == {"query.sql": "SELECT * FROM emp"} and not skills
     assert len(rows) == 20 and rows[0]["formula"] == "count(eid)"
-    ev = server._gather_evidence(catalog, query="emp 员工编号")
+    ev = build_evidence._gather_evidence(catalog, query="emp 员工编号")
     assert "photo.png" in str(ev["refs"]) and "员工编号" in ev["docs"]
-    assert server._glossary_rows(path, cap=1) == rows[:1]
-    assert not server._glossary_rows(path, cap=0)
+    assert build_evidence._glossary_rows(path, cap=1) == rows[:1]
+    assert not build_evidence._glossary_rows(path, cap=0)
 
 
 def test_source_database_mapping(catalog, monkeypatch):
@@ -221,12 +224,12 @@ def test_sampled_metadata_is_available_to_build_but_internal_tables_are_hidden(c
             create table _dm_columns(table_name,column_name,type,comment);
             insert into _dm_columns values ('emp','eid','INTEGER','职工号');
         """)
-    ev = server._gather_evidence(catalog)
+    ev = build_evidence._gather_evidence(catalog)
     assert "职工号" in ev["docs"] and "职工档案" in ev["docs"]
     assert set(ev["tab_cols"]) == {"emp", "dept", "post"}
-    assert not server._gather_evidence(tmp_path / "missing.db")["tab_cols"]
+    assert not build_evidence._gather_evidence(tmp_path / "missing.db")["tab_cols"]
     patch_everywhere(monkeypatch, "_quote_ident", broken)
-    assert server._gather_evidence(catalog)["tab_cols"]["emp"] == []
+    assert build_evidence._gather_evidence(catalog)["tab_cols"]["emp"] == []
 
 
 def test_upload_query_enriches_scope_and_filters_weak_inferred_keys(catalog, monkeypatch, runtime_queue, tmp_path):
@@ -262,10 +265,10 @@ def test_review_history_reuses_cache_and_deduplicates_rejected_patterns(catalog,
     (tmp_path / "built_review.json").write_text(json.dumps(data))
     patch_everywhere(monkeypatch, "_ACC_CACHE", dict(ts=0, val=None))
     patch_everywhere(monkeypatch, "load_ir_edited", broken)
-    assert len(server._rejected_patterns(limit=2)) == 2
-    history = server._review_history(force=True)
+    assert len(srv_build_proposals._rejected_patterns(limit=2)) == 2
+    history = srv_build_proposals._review_history(force=True)
     patch_everywhere(monkeypatch, "_iter_all_irs", broken)
-    assert server._review_history() == history
+    assert srv_build_proposals._review_history() == history
 
 
 def test_cancelled_build_stops_at_last_progress_event(catalog, monkeypatch):
@@ -285,7 +288,7 @@ def test_cancelled_build_stops_at_last_progress_event(catalog, monkeypatch):
         server.app.test_request_context("/api/build/inquire", json={"source": "demo", "q": "工单"}),
         pytest.raises(RuntimeError, match="cancelled"),
     ):
-        server.build_inquire()
+        bp_build.build_inquire()
     run.finish.assert_called_once_with("aborted")
 
 
@@ -329,7 +332,7 @@ def test_incremental_build_forks_if_base_changes_during_grounding(
         )
     )
     runtime_queue({"name": "人事"}, PROPOSAL, {"0": True}, "汇总员工与部门的关系。")
-    grounding = server._data_grounding
+    grounding = srv_build_proposals._data_grounding
     updated = {"scenario": {"name": "并发编辑"}, "objects": []}
     concept = {"name": "员工编码", "table": "emp", "column": "eid", "status": "candidate"}
 
@@ -351,7 +354,7 @@ def test_incremental_build_forks_if_base_changes_during_grounding(
 
 def test_build_summary_strips_surrounding_space(runtime_queue):
     runtime_queue("  员工归属部门。  ")
-    assert server._build_summary("人事", "人事", PROPOSAL) == "员工归属部门。"
+    assert srv_build_proposals._build_summary("人事", "人事", PROPOSAL) == "员工归属部门。"
 
 
 def test_build_summary_preserves_role_and_distinguishes_semantic_review(runtime_queue):
@@ -359,21 +362,21 @@ def test_build_summary_preserves_role_and_distinguishes_semantic_review(runtime_
           "links": [{"source": "工单", "target": "工序", "role": "末道工序",
                      "status": "verified", "semantic": "pass", "semantic_status": "disputed"}]}
     _, calls = runtime_queue("<think>草稿</think>未核实的结论")
-    assert server._build_summary("工序", "工艺", ir) is None
+    assert srv_build_proposals._build_summary("工序", "工艺", ir) is None
     data = json.loads(calls[0][0].split("\n", 1)[1])
     row, = data["关系样例"]
     assert row["role"] == "末道工序" and row["semantic"] == "disputed" and not row["usable_for_cq"]
     assert data["统计"] == ("本体“工艺”包含 2 个对象类型，其中 1 个为事件类型。对象类型包括工单、工序。"
                           "共记录 1 条关系，标为已通过数据验证的有 1 条。语义审核存疑或否决的关系有 1 条。")
     assert "对象类型包括" not in build_assembly._build_rule_summary("空模型", {})
-    assert server._build_summary("工序", "工艺", {"objects": [{"name": "工" * 8001}]}) is None
+    assert srv_build_proposals._build_summary("工序", "工艺", {"objects": [{"name": "工" * 8001}]}) is None
     assert len(calls) == 1
 
 
 @pytest.mark.parametrize("reply", ["", "  ", "</analysis>草稿", "甲" * 1401])
 def test_build_summary_rejects_empty_internal_or_truncated_text(runtime_queue, reply):
     runtime_queue(reply)
-    assert server._build_summary("人事", "人事", PROPOSAL) is None
+    assert srv_build_proposals._build_summary("人事", "人事", PROPOSAL) is None
 
 
 @pytest.mark.parametrize("use_actions", [False, True])

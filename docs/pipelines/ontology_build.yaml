@@ -24,7 +24,7 @@ principles:
 nodes:
   - id: intake_scope_and_cq
     type: deterministic
-    code: "build_assembly.py:_normalize_build_cqs / server.py:_build_request"
+    code: "build_assembly.py:_normalize_build_cqs / bp_build.py:_build_request"
     desc: 归一构建目标、数据源、技能与能力问题;限制 CQ 数量和长度
     sse_steps: [scope_source, intake, cq_holdout, intent, round_scope, scope_base]
 
@@ -47,7 +47,7 @@ nodes:
 
   - id: evidence_manifest
     type: deterministic
-    code: "server.py:_gather_evidence"
+    code: "build_evidence.py:_gather_evidence"
     desc: 聚合真实表列、代码/文档摘录和未解析资产引用;所有引用留来源
     sse_steps: [gather_evidence, long_doc]
 
@@ -65,7 +65,7 @@ nodes:
 
   - id: proposal
     type: llm
-    code: "server.py:_llm_extract_ontology"
+    code: "srv_build_proposals.py:_llm_extract_ontology"
     desc: 生成对象/事件/关系/定义与可选候选键;候选键只调整验证顺序
     sse_steps: [llm_extract, relation_intake, coverage_fill]
     on_fail: quick_build_fallback
@@ -84,7 +84,7 @@ nodes:
 
   - id: semantic_review
     type: llm_observer
-    code: "server.py:_llm_semantic_review"
+    code: "srv_build_proposals.py:_llm_semantic_review"
     desc: 从 schema 复审共享值域/同名巧合;pass/fail/skipped 都如实留痕
     sse_steps: [semantic_review]
 
@@ -157,13 +157,13 @@ nodes:
 
   - id: data_grounding
     type: optional_llm_proposal
-    code: "server.py:_data_grounding / data_grounding.py:profile_db / evidence_groundings / value_groundings / name_objects / name_columns"
+    code: "srv_build_proposals.py:_data_grounding / data_grounding.py:profile_db / evidence_groundings / value_groundings / name_objects / name_columns"
     desc: 取值画像；业务问题口径说明里的「用语 → 列」经数据核验后保留；按取值反查所在列；代码名或空泛名的表与列由模型起候选名，理由须在该表数据里找到；名称不透明时概念步骤改用画像摘要，未通过核验的概念带原因重提(至多 2 轮)；没有中文名和字段文档的列由模型补候选含义(DR-219)，同表重名不采用
     sse_steps: [data_grounding, column_meaning]
 
   - id: workload_concepts
     type: optional_llm_proposal
-    code: "server.py:_workload_concepts / workload_concepts.py:build / refresh"
+    code: "srv_build_proposals.py:_workload_concepts / workload_concepts.py:build / refresh"
     desc: 可选业务问题分批处理最多1000条；同文CQ排除，SQL只读核验，候选定义/公式进入人审；超时保留失败状态
     sse_steps: [workload_concepts]
 
@@ -230,7 +230,7 @@ nodes:
 
   - id: human_review_feedback
     type: human
-    code: "server.py:ont_review / srv_graph_edits.py:_stamp_review / server.py:_rejected_patterns"
+    code: "server.py:ont_review / srv_graph_edits.py:_stamp_review / srv_build_proposals.py:_rejected_patterns"
     desc: 人工确认只产生 asserted；否决模式用于下一轮候选抑制
 
 edges:

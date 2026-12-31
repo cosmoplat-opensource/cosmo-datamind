@@ -6,6 +6,7 @@ import sqlite3
 import data_grounding as G
 import llm_json
 import server
+import srv_build_proposals
 
 
 def _db(path=":memory:"):
@@ -95,10 +96,10 @@ def test_the_build_step_can_be_switched_off(monkeypatch, tmp_path):
     _db(path).close()
     ask = lambda _p: '{"note": "备注"}'                       # noqa: E731
     ir = _ir()
-    assert server._data_grounding(path, ir, [], ask=ask)["naming"]["meanings"]["columns_named"] == 1 and _cn(ir)["note"] == "备注"
+    assert srv_build_proposals._data_grounding(path, ir, [], ask=ask)["naming"]["meanings"]["columns_named"] == 1 and _cn(ir)["note"] == "备注"
     monkeypatch.setenv("DATAMIND_COLUMN_MEANING", "0")
     ir = _ir()
-    assert "meanings" not in server._data_grounding(path, ir, [], ask=ask)["naming"] and not any(_cn(ir).values())
+    assert "meanings" not in srv_build_proposals._data_grounding(path, ir, [], ask=ask)["naming"] and not any(_cn(ir).values())
 
 
 def test_dictionary_names_take_precedence_over_a_candidate(monkeypatch):

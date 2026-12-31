@@ -7,6 +7,7 @@ from io import BytesIO
 import pytest
 
 import server
+import srv_build_jobs
 from tests.patching import patch_everywhere
 
 client = server.app.test_client()
@@ -168,9 +169,9 @@ def test_select_is_unchanged():
     ({"q": "建本体", "source": "no_such_source"}, "数据源"), ({"q": ["x"], "source": "demo"}, "诉求"),
 ])
 def test_an_invalid_build_request_does_not_create_a_job(body, word):
-    before = len(server._BUILD_JOBS)
+    before = len(srv_build_jobs._BUILD_JOBS)
     r = client.post("/api/build/jobs", json=body)
-    assert r.status_code == 400 and word in r.get_json()["error"] and len(server._BUILD_JOBS) == before
+    assert r.status_code == 400 and word in r.get_json()["error"] and len(srv_build_jobs._BUILD_JOBS) == before
 
 
 # ── 响应头 ──────────────────────────────────────────────────────────

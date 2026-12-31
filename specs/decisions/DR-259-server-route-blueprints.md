@@ -29,9 +29,14 @@
 | 连接清单、凭据和外部库只读查询 | `srv_connections.py` |
 | API 数据源的地址核对与请求 | `srv_fetch.py` |
 | 状态文件读写、错误文字、SQL 标识符 | `srv_state.py` |
+| 本体构建接口：已建图谱、范围预览、发起构建、作业查询与取消、验收检查 | `bp_build.py` |
+| 构建资料接口：上传文件建表、删除资料、构建前检查、默认值和参照标准 | `bp_build_inputs.py` |
 | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | `bp_sparql.py` |
+| 构建取证：读取上传的文档、代码与指标定义，汇总库表结构 | `build_evidence.py` |
 | 按 SHACL 约束检查导出的本体 | `ontology_shacl.py` |
 | 本体图谱导出为 Turtle：OWL 类与属性、SHACL 约束和 BFO/IOF 对齐 | `ontology_turtle.py` |
+| 构建作业的登记、执行、落盘和续看 | `srv_build_jobs.py` |
+| 构建中调用大模型的步骤：意图、对象与关系提议、语义复审、命名、业务概念和摘要 | `srv_build_proposals.py` |
 | 图谱的人工修改：修改记录、按名称查找对象与关系、逐条应用和重放 | `srv_graph_edits.py` |
 | 把图谱转成页面与导出用的节点和边 | `graph_view.py` |
 | 图谱文件的读取：编号校验、原始快照与有效版本 | `srv_graph_store.py` |

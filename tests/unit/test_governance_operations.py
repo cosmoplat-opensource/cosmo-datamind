@@ -12,6 +12,7 @@ import data_governance as gov
 import governance_reports as reports
 import governance_worker as worker
 import server
+import srv_build_proposals
 from tests.patching import patch_everywhere
 from tests.unit import test_governance as base
 from tests.unit.test_governance_cycle import approve, post
@@ -89,7 +90,7 @@ def test_profile_without_valid_suggestion_preserves_statistics(shop, monkeypatch
     assert "state" in columns and "pid" in columns
     assert client.post("/api/governance", json=[]).status_code == 400
     with server.app.test_request_context("/api/governance", method="POST", json=["draft"]):
-        body, status = bp_governance.governance(server._governance, server._active_ir, server._concept_ask)
+        body, status = bp_governance.governance(server._governance, server._active_ir, srv_build_proposals._concept_ask)
         assert status == 400 and "JSON 对象" in body.get_json()["error"]
     for reply in ["{}", "not json", '{"kind":"unsupported"}']:
         patch_everywhere(monkeypatch, "_concept_ask", lambda *_, value=reply: value)

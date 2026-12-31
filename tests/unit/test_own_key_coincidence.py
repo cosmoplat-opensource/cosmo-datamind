@@ -10,6 +10,7 @@ import json
 import dao_core
 import quick_build
 import server
+import build_evidence
 
 
 def test_only_the_child_tables_own_primary_key_counts():
@@ -51,7 +52,7 @@ def test_the_evidence_pass_sends_an_own_key_match_to_review(make_sqlite):
                       "child_key": "inv_id", "parent_key": "inventory_id"},
                      {"source": "dim_factory", "target": "dim_business_unit", "verb": "属于",
                       "child_key": "bu_id", "parent_key": "bu_id"}]}
-    rel = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))["relations"]
+    rel = server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))["relations"]
     own = [r for r in rel if r["source_concept"] == "fact_incident_inv"]
     assert own and own[0]["status"] != "verified"
     assert _status(rel, "dim_factory", "dim_business_unit") == ["verified"]

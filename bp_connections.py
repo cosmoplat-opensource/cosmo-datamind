@@ -22,6 +22,7 @@ from contextlib import closing
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 import database_scope
+from build_evidence import _MOD_MAP
 import ext_sample
 import observability
 import sql_stats
@@ -41,13 +42,6 @@ _deps: dict = {}
 def configure_connections(**deps):
     """由主应用注入:上传文件与表的对应、当前数据源、查询函数和回答缓存的清除。"""
     _deps.update(deps)
-
-
-_MOD_MAP = {"csv": "表格", "tsv": "表格", "xlsx": "表格", "xls": "表格", "json": "结构", "xml": "结构",
-            "pdf": "文档", "docx": "文档", "doc": "文档", "txt": "文本", "md": "文本",
-            "png": "图像", "jpg": "图像", "jpeg": "图像", "gif": "图像", "svg": "图像",
-            "sql": "代码", "py": "代码", "ddl": "代码", "wav": "音频", "mp3": "音频",
-            "zip": "代码包", "java": "代码", "js": "代码", "ts": "代码", "vue": "代码"}
 
 
 @bp_connections.get("/api/build/sources")

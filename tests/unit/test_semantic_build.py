@@ -2,6 +2,7 @@
 import sqlite3
 
 import server
+import build_evidence
 import srv_graph_edits
 from tests.patching import patch_everywhere
 
@@ -74,7 +75,7 @@ def test_llm_build_recovers_declared_role_keys_without_name_guessing(make_sqlite
                                  [(10, 1, 2), (11, 2, 1)])})
     proposal = {"objects": [{"name": "record", "table": "record"}, {"name": "lookup", "table": "lookup"}],
                 "relations": []}
-    ir = server._adjudicate_ir(db, "test", proposal, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "test", proposal, build_evidence._gather_evidence(db))
     relation = ir["relations"][0]
     assert relation["status"] == "verified" and relation["evidence"]["source"] == "declared_fk"
     keys = {relation["evidence"]["child_key"]} | {r["child_key"] for r in relation["evidence"].get("role_keys", [])}
@@ -89,12 +90,12 @@ def test_declared_orphans_and_empty_references_stay_candidates(make_sqlite):
                       "record": ("id INTEGER, lookup_id INTEGER REFERENCES lookup(id)", [(10, 1), (11, 9)])})
     p = {"objects": [{"name": "record", "table": "record"}, {"name": "lookup", "table": "lookup"}],
          "relations": [{"source": "record", "target": "lookup", "child_key": "lookup_id", "parent_key": "id"}]}
-    ir = server._adjudicate_ir(db, "test", p, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "test", p, build_evidence._gather_evidence(db))
     assert ir["relations"][0]["status"] == "candidate"
     assert ir["relations"][0]["evidence"]["orphan_count"] == 1
     with sqlite3.connect(db) as con:
         con.execute("UPDATE record SET lookup_id=NULL")
-    ir = server._adjudicate_ir(db, "test", p, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "test", p, build_evidence._gather_evidence(db))
     assert ir["relations"][0]["status"] == "candidate"
     assert ir["relations"][0]["evidence"]["referencing_rows"] == 0
 

@@ -27,6 +27,7 @@ import query_evidence
 import store
 from srv_context import DB, HERE, WORK, ro_connect, sql_is_readonly
 from srv_state import _SQL_IDENT, _public_error, _read_record, _ReadProblem, _strip_paths
+from srv_engine import _drv_order
 
 bp_eval = Blueprint("eval", __name__)
 _deps: dict = {}
@@ -67,7 +68,7 @@ def _eval_drivers(model=None):
         ready = set(available())
     except (ImportError, OSError, ValueError, RuntimeError, TypeError):
         return ()
-    return tuple(d for d in _deps["drv_order"]() if d in ready and (not model or _deps["model_fits"](d, model)))
+    return tuple(d for d in _drv_order() if d in ready and (not model or _deps["model_fits"](d, model)))
 
 
 def _eval_result_file():

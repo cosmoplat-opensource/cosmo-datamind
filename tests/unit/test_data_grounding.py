@@ -1,6 +1,7 @@
 """按数据命名与术语接地(DR-136,移植自对比实验分支):取值画像、问题用语 → 列、按取值反查、按画像起候选名。"""
 import server
 import sqlite3
+import srv_build_proposals
 
 import data_grounding as G
 
@@ -112,7 +113,7 @@ def test_the_build_step_profiles_grounds_and_names_opaque_tables(make_sqlite):
     ir = {"objects": [{"name": "tb001", "cn": "tb001", "table": "tb001", "attrs": [{"col": "cl0002"}]}], "relations": []}
     reply = ('{"tables":[{"table":"tb001","name_en":"School","name_cn":"学校","basis":"values \'Alameda\',\'Fresno\' in cl0002",'
              '"columns":[{"column":"cl0002","name_en":"County","basis":"\'Los Angeles\'"}]}]}')
-    out = server._data_grounding(db, ir, ["有多少所磁石学校?\n说明:磁石学校指 cl0003 = 1"], ask=lambda _p: reply)
+    out = srv_build_proposals._data_grounding(db, ir, ["有多少所磁石学校?\n说明:磁石学校指 cl0003 = 1"], ask=lambda _p: reply)
     assert out["naming"]["tables_named"] == 1 and ir["objects"][0]["cn"] == "学校" and ir["objects"][0]["cn_status"] == "candidate"
     assert [c["name"] for c in out["concepts"]] == ["磁石学校"] and "tb001〔学校〕 (4 rows)" in out["brief"]
     assert ir["term_groundings"]["evidence"][0]["term"] == "磁石学校"
@@ -123,7 +124,7 @@ def test_without_opaque_names_or_questions_the_step_does_not_call_the_model(make
     db = make_sqlite({"orders": ("order_id TEXT, amount REAL", [("a", 1.0)])})
     ir = {"objects": [{"name": "orders", "cn": "销售订单", "table": "orders", "attrs": []}], "relations": []}
     calls = []
-    out = server._data_grounding(db, ir, [], ask=lambda p: calls.append(p) or "{}")
+    out = srv_build_proposals._data_grounding(db, ir, [], ask=lambda p: calls.append(p) or "{}")
     assert calls == [] and out["naming"]["tables_considered"] == 0 and out["concepts"] == []
 
 
@@ -217,22 +218,20 @@ def test_naming_stops_starting_batches_once_cancelled(make_sqlite):
         calls.append(p)
         cancel.set()                      # 第一批进行中,外层放弃了等待
         return "{}"
-    server._data_grounding(db, ir, [], ask=ask, cancel=cancel)
+    srv_build_proposals._data_grounding(db, ir, [], ask=ask, cancel=cancel)
     assert len(calls) == 1                # 8 张表按 6 张一批本应调用 2 次
 
 
 def test_the_concept_call_is_not_made_after_cancel(monkeypatch):
     import threading
     import time
-    import server
     cancel = threading.Event()
     cancel.set()
     monkeypatch.setattr(server, "_llm_turn", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不应调用模型")))
-    assert server._concept_ask("p", time.monotonic() + 60, cancel) == ""
+    assert srv_build_proposals._concept_ask("p", time.monotonic() + 60, cancel) == ""
 
 
 def test_the_cancellable_runner_signals_the_worker_when_it_stops_waiting():
-    import server
     seen = {}
 
     def work(_log, cancel):
@@ -250,7 +249,6 @@ def test_the_cancellable_runner_signals_the_worker_when_it_stops_waiting():
 
 def test_closing_the_stream_early_also_cancels():
     import time
-    import server
     seen = {}
 
     def work(_log, cancel):
@@ -271,12 +269,12 @@ def test_closing_the_stream_early_also_cancels():
 def test_the_concept_step_gets_the_profile_even_when_no_table_needs_a_name(make_sqlite):
     db = make_sqlite({"tb001": ("cl0001 TEXT, cl0003 INTEGER", [("a", 1), ("b", 0), ("c", 1)])})
     ir = {"objects": [{"name": "tb001", "cn": "学校", "table": "tb001", "attrs": []}], "relations": []}
-    out = server._data_grounding(db, ir, ["有多少所磁石学校?\n说明:磁石学校指 cl0003 = 1"], ask=lambda _p: "{}")
+    out = srv_build_proposals._data_grounding(db, ir, ["有多少所磁石学校?\n说明:磁石学校指 cl0003 = 1"], ask=lambda _p: "{}")
     assert out["naming"]["tables_considered"] == 0
-    brief, repair = server._concept_inputs(out)
+    brief, repair = srv_build_proposals._concept_inputs(out)
     assert brief and "cl0003" in brief and repair and repair["groundings"]
     assert "已由数据核验的问题用语 → 列" in brief and "'磁石学校' -> tb001.cl0003" in brief
-    assert server._concept_inputs(None) == (None, None)
+    assert srv_build_proposals._concept_inputs(None) == (None, None)
 
 
 def test_repair_context_adds_tables_whose_verified_terms_share_words_with_the_failed_concept():

@@ -11,6 +11,7 @@ import pytest
 import ir_shape
 import relation_triage
 import server
+import srv_build_proposals
 import srv_graph_edits
 import graph_view
 import build_assembly
@@ -225,6 +226,6 @@ def test_dimension_and_review_history_keep_same_verb_roles(monkeypatch):
     for rel in model["relations"]:
         rel["human_review"] = "rejected"
     patch_everywhere(monkeypatch, "_iter_all_irs", lambda: [("example", model)])
-    reasons = server._rejected_patterns()
+    reasons = srv_build_proposals._rejected_patterns()
     assert len(reasons) == 2 and "首道工序" in reasons[0] and "末道工序" in reasons[1]
     assert not metric_contract.allowed_dimensions({"table": "work_order"}, model)["objects"]
