@@ -5,6 +5,7 @@
 工艺路线要回答的是「能不能按工序顺序从这一步走到下一步」,方向反了、角色错了都不算通。"""
 import cq_check
 import server
+import build_assembly
 from tests.patching import patch_everywhere
 
 IR = {"objects": [{"name": "工单", "table": "wo"}, {"name": "绕线", "table": "op_wind"}, {"name": "干燥", "table": "op_dry"},
@@ -62,7 +63,7 @@ def test_acceptance_questions_with_a_route_are_checked_by_direction():
 
 
 def test_build_requests_keep_the_route_of_an_acceptance_question():
-    got = server._normalize_build_cqs([{"q": "顺序", "route": ["工单", "绕线"], "roles": ["首道工序"]}, {"q": "x", "route": "bad"}])
+    got = build_assembly._normalize_build_cqs([{"q": "顺序", "route": ["工单", "绕线"], "roles": ["首道工序"]}, {"q": "x", "route": "bad"}])
     assert got[0] == {"q": "顺序", "expect": [], "route": ["工单", "绕线"], "roles": ["首道工序"]}
     assert "route" not in got[1]
 

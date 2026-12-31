@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 import server
+import build_assembly
 import bp_eval
 from tests.patching import patch_everywhere
 from tests.unit.test_qa_measure import TOTAL, ask, plan, plant
@@ -398,8 +399,8 @@ def test_scope_mismatch_names_the_tables_and_keeps_a_rejected_draft(tmp_path, mo
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     proposal = {"objects": [{"name": "订单", "table": "orders"}, {"name": "工资", "table": "payroll"}, "noise"]}
     base = {"objects": [{"name": "客户", "table": "customers"}]}
-    assert server._scope_table_gaps(proposal["objects"], ["orders", "items", "_dm_notes"], base) == (["payroll"], ["items"])
-    assert server._scope_table_gaps(proposal["objects"][:1] + base["objects"], ["orders", "customers"], base) == ([], [])
+    assert build_assembly._scope_table_gaps(proposal["objects"], ["orders", "items", "_dm_notes"], base) == (["payroll"], ["items"])
+    assert build_assembly._scope_table_gaps(proposal["objects"][:1] + base["objects"], ["orders", "customers"], base) == ([], [])
     text = server._scope_rejection(build_inputs.ScopeVerifyError("图谱中的表与指定清单不一致，未保存结果。"),
                                    proposal, ["orders", "items"], base)
     assert "未保存结果" not in text and "清单外多出的表：payroll" in text and "没有建出对象的表：items" in text

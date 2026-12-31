@@ -37,10 +37,8 @@ class TestValidRowsModel:
 
 
 def _emitted_build_steps():
-    src = (ROOT / "server.py").read_text(encoding="utf-8")
-    i = src.index("def build_inquire():")
-    j = src.index("\n@app.", i + 10)
-    return set(re.findall(r'push\("([a-z_]+)"', src[i:j]))
+    src = (ROOT / "srv_build.py").read_text(encoding="utf-8")
+    return set(re.findall(r'push\(\s*"([a-z_]+)"', src))
 
 
 def _pipeline_model():

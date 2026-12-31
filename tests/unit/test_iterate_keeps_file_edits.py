@@ -4,11 +4,11 @@
 直接写进构建文件。继续构建时合并以基础本体为准,这些结论不因模型本轮给出的新内容而被改写或撤销。"""
 import json
 
-import server
+import build_assembly
 
 
 def _merge(base, new):
-    return server._merge_ir(json.loads(json.dumps(base)), json.loads(json.dumps(new)))[0]
+    return build_assembly._merge_ir(json.loads(json.dumps(base)), json.loads(json.dumps(new)))[0]
 
 
 def test_a_certified_metric_and_reviewed_object_fields_survive_a_new_round():

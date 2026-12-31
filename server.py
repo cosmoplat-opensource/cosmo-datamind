@@ -40,17 +40,12 @@ from qa_application import (QAContractError, QARequestGate, qa_contract_failure,
                             qa_contract_cache_key, qa_record_delete)
 import doc_chunks
 import build_prep
-from srv_state import _safe_argv
-from key_values import _table_comments
-import action_ontology
-import concept_hints
-import metric_pipeline
-import relation_triage
+from build_assembly import (_build_rule_summary, _head_noun, _normalize_build_cqs,
+                            _scope_table_gaps)
 import build_inputs
 import ontology_domain  # DR-066:有效行规则(验收与问数共用)
 import observability    # DR-066:构建与问数的结构化追踪与指标(ODD)
 import code_contracts   # DR-065:代码契约(代码包 / docx 读取,连接与码表契约)
-import key_links        # DR-069:按键名补提关系候选(跨轮、关联表、多态引用)
 import feedback_replay  # DR-137:反馈的回放验证
 import qa_health      # DR-242:问数质量汇总与本体没有的说法
 import store
@@ -60,7 +55,7 @@ import output_columns
 import join_lineage
 import upload_excel  # DR-247:Excel 工作表建表
 import runtime_join  # DR-217:连接键运行时核验
-from key_values import _CODE_VALUE, _comment_core, _column_comments
+from key_values import _column_comments
 import sql_stats
 import sql_structure  # DR-133:SELECT 语句的结构解析,供本体约束校验按作用域取表、别名与连接条件
 from relation_adjudication import RelationAdjudicator
@@ -135,7 +130,9 @@ from srv_actions import load_action_types as _load_ats
 from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _own_error_text, _strip_paths, _load_json, _ReadProblem,
                        _read_record, _read_state, _for_write, _stat_sig, _quote_ident, _sqlite_table, _json_safe_int,
                        _result_columns)
+import srv_build
 import srv_connections
+import workload_concepts
 from srv_connections import (_load_conns, _source_dialect, _sqlite_tables, _conn_sqlite_path, _api_bound_tables,
                              _single_postgres, _migrate_conn_secrets, _single_statement, _ext_query, _ext_connect,
                              _find_conn, _resolve_src)
@@ -5636,36 +5633,6 @@ def _reviewed_relations(key):
     return {ir_shape.rel_id(l): l["human_review"] for l in rels if isinstance(l, dict) and l.get("human_review")}
 
 
-_REL_RANK = {"asserted": 3, "verified": 2, "inferred": 1, "candidate": 0}
-
-
-def _keep_reviewed(ir, snapshot):
-    """继续构建收尾时的保底(DR-097):人工做过决定的关系必须仍在图谱里,且不被后续步骤改写。
-
-    snapshot 是并入本轮结果之后、复核/码表/去重/分流之前这些关系的副本。之后:
-    - 关系被移出图谱 → 放回,并从驳回/暂缓列表里取出;
-    - 取证的键被换成另一组,或状态被降级 → 恢复为副本;
-    - 同一组键上状态升级(本轮拿到更强的数据证据)→ 保留本轮结果。
-    返回 {"restored": 放回条数, "reverted": 恢复条数}。"""
-    rels, ks, kt = _rels(ir)
-    cur = {ir_shape.rel_id(l): l for l in rels if isinstance(l, dict)}
-    stat = {"restored": 0, "reverted": 0}
-    def keys(l):
-        ev = l.get("evidence") or {}
-        return ev.get("child_key"), ev.get("parent_key")
-    for rid, snap in snapshot.items():
-        if len(rid) == 2: rid = (*rid, ir_shape.rel_role(snap))          # 旧调用方按一对对象给键
-        l = cur.get(rid)
-        if l is None:
-            rels.append(json.loads(json.dumps(snap))); stat["restored"] += 1
-            for side in ("rejected_relations", "deferred_relations"):
-                if isinstance(ir.get(side), list):
-                    ir[side] = [x for x in ir[side]
-                                if not (isinstance(x, dict) and ir_shape.rel_id(x) == rid)]
-        elif keys(l) != keys(snap) or _REL_RANK.get(l.get("status"), 0) < _REL_RANK.get(snap.get("status"), 0):
-            l.clear(); l.update(json.loads(json.dumps(snap))); stat["reverted"] += 1
-    return stat
-
 @app.post("/api/ont/apply")
 def ont_apply():
     """白名单编辑(confirm/rename/verb/add_*/remove_*/set_*),按图谱记操作日志,可撤销"""
@@ -9781,19 +9748,6 @@ def _build_summary(q, name, ir):
     return None
 
 
-def _build_rule_summary(name, ir):
-    """按模型记录汇总，未记录的验证方法、业务用途和服务状态不作推断。"""
-    objs = ir.get("objects") or []
-    rels, _, _ = ir_shape.rels(ir)
-    events = sum(o.get("kind") == "event" for o in objs)
-    verified = sum(r.get("status") == "verified" for r in rels)
-    disputed = sum(ir_shape.semantic_status(r) in ir_shape.SEMANTIC_DISPUTES for r in rels)
-    examples = "、".join(str(o.get("cn") or o.get("name")) for o in objs[:8] if o.get("cn") or o.get("name"))
-    description = f"对象类型包括{examples}。" if examples else ""
-    return (f"本体“{name}”包含 {len(objs)} 个对象类型，其中 {events} 个为事件类型。{description}"
-            f"共记录 {len(rels)} 条关系，标为已通过数据验证的有 {verified} 条。"
-            f"语义审核存疑或否决的关系有 {disputed} 条。")
-
 # ── LLM 辅助本体构建：来源整理 → 候选提议 → 数据验证 ──
 _SKILL_METHOD = {
     "ontology-semi-auto": "机器提议→语义复核→数据验证→确定性验收检查→人工复核；verified 必须有可复核证据。",
@@ -10186,26 +10140,6 @@ def _rejected_patterns(limit=8):
             if len(pats) >= limit: return pats
     return pats
 
-def _proposal_identity(relation):
-    """规范化端点标识，区分同一对对象的业务角色和关系动词。"""
-    source, target, role = ir_shape.rel_id(relation)
-    return (str(source or "").strip().lower(), str(target or "").strip().lower(),
-            role, str(relation.get("verb") or "").strip())
-
-
-def _stability_annotate(first, second):
-    """按两次提议的交集和并集计算 Jaccard 相似度，保留原有验证状态。"""
-    def identities(proposal):
-        keys = map(_proposal_identity, (proposal or {}).get("relations") or [])
-        return {key for key in keys if key[0] and key[1]}
-
-    a, b = identities(first), identities(second)
-    inter, union = a & b, a | b
-    jac = round(len(inter) / len(union), 4) if union else 0.0
-    for r in (first or {}).get("relations") or []:
-        r["stable"] = _proposal_identity(r) in inter
-    return {"jaccard": jac, "run1": len(a), "run2": len(b), "both": len(inter), "union": len(union)}, len(inter)
-
 
 def _base_context_block(base_ir, max_objs=120, max_rels=80):
     """继续构建时给模型的已有本体上下文。
@@ -10364,53 +10298,6 @@ def _llm_semantic_review(relations, ev):
                 out[(r["source_concept"], r["target_concept"])] = got[j]
     return out
 
-def _used_child_keys(extracted):
-    """模型提议里已明确用作子键的 (表, 列)。"""
-    n2t = {o.get("name"): o.get("table") for o in extracted.get("objects") or [] if isinstance(o, dict)}
-    out = set()
-    for r in extracted.get("relations") or []:
-        if isinstance(r, dict) and n2t.get(r.get("source")) and r.get("child_key"):
-            for c in str(r["child_key"]).split(","):
-                out.add((n2t[r["source"]], c.strip()))
-    return out
-
-
-def _mark_sample_limited(ir, db):
-    """只读抽样时有的表没有取全:涉及这类表的关系,重叠率与孤儿比例可能是抽样造成的,写进证据并在说明里注明(DR-073)。
-    是否取全以抽样时的记录为准,不看源库的估计行数(DR-227)。返回标注条数。"""
-    try:
-        con = ro_connect(db)
-    except (sqlite3.Error, OSError):
-        return 0
-    try:
-        partial = ext_sample.incomplete_tables(con)
-    finally:
-        con.close()
-    if not partial:
-        return 0
-    o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
-    n = 0
-    for r in _rels(ir)[0]:
-        ct, pt = o2t.get(r.get("source_concept")), o2t.get(r.get("target_concept"))
-        sides = {k: ext_sample.coverage_text(partial[t]) for k, t in (("child", ct), ("parent", pt)) if t in partial}
-        if not sides:
-            continue
-        ev = r.setdefault("evidence", {})
-        ev["sample_limited"] = sides
-        if "parent" in sides and (ev.get("orphans") or ev.get("orphan_tolerant") or r.get("status") != "verified"):
-            r["note"] = str(r.get("note") or "") + f"(父表为抽样截断,{sides['parent']};孤儿比例可能偏高,全量数据上可能成立)"
-        # DR-100 抽样库上算出的重叠率与父键唯一性不是完整证据。数据库声明的外键是模式层面的事实,不受抽样影响;
-        # 其余关系如实标为证据不完整,已判 verified 的转为候选,等全量数据核对。
-        if ev.get("source") != "declared_fk" and ev.get("declared") is not True:
-            ev["evidence_complete"] = False
-            if r.get("status") == "verified":
-                r["status"] = r["evidence_status"] = "candidate"
-                ev["verified_on_sample"] = True
-                r["note"] = str(r.get("note") or "") + "(在抽样数据上成立;" + "、".join(
-                    ("子表" if k == "child" else "父表") + v for k, v in sides.items()) + ",须在全量数据上核对后才能认定)"
-        n += 1
-    return n
-
 
 def _recheck_at_source(ir, db):
     """因取数不全降为候选的关系,允许时到源库全表核对(DR-244)→ 各结果的条数,没有可核对的返回 None。"""
@@ -10433,46 +10320,6 @@ def _recheck_at_source(ir, db):
         return {"verified": 0, "refuted": 0, "failed": len(pending)}
 
 
-def _dedupe_parents(ir):
-    """同一子表的同一子键被验证指向多张父表时(设备编码同时连到设备主表与网关下挂设备),
-    只保留父表核心名与键词根最吻合的一条,其余降为候选(DR-072)。多态引用(带判别条件)不在此列。返回降级条数。"""
-    o2t = {o.get("name"): o.get("table") for o in ir.get("objects") or [] if isinstance(o, dict)}
-    groups = {}
-    for r in _rels(ir)[0]:
-        ev = r.get("evidence") or {}
-        if r.get("status") != "verified" or ev.get("condition") or not ev.get("child_key") or "," in str(ev["child_key"]):
-            continue
-        groups.setdefault((o2t.get(r.get("source_concept")), str(ev["child_key"]).lower()), []).append(r)
-    n = 0
-    for (_ct, ck), rs in groups.items():
-        if len(rs) < 2:
-            continue
-        stem = dao_core.expand(dao_core.key_stem(ck))
-        def fit(r, stem=stem):
-            core = key_links.table_core(o2t.get(r.get("target_concept")) or "")
-            return (2 if core == stem else 1 if core.endswith("_" + stem) or stem.endswith("_" + core) else 0,
-                    (r.get("evidence") or {}).get("overlap") or 0)
-        rs.sort(key=fit, reverse=True)
-        if fit(rs[0])[0] == fit(rs[1])[0]:
-            continue                                     # 分不出谁更贴切,留给人工
-        for r in rs[1:]:
-            r["status"] = r["evidence_status"] = "candidate"
-            r["note"] = (f"同一子键 {ck} 已验证指向更贴切的 {o2t.get(rs[0].get('target_concept'))},此条改为候选;原裁决:"
-                         + str(r.get("note") or ""))
-            n += 1
-    return n
-
-
-def _scope_table_gaps(objects, scope, base):
-    """本轮表清单与对象绑定的表的出入 → (清单外多出的表, 清单里没有对象的表)。口径与 build_inputs.verify 的表名部分一致。"""
-    previous = [o for o in (base or {}).get("objects") or [] if isinstance(o, dict)]
-    seen = {t.casefold(): t for o in objects if isinstance(o, dict) for t in ir_shape.table_bindings(o)}
-    allowed = {t.casefold() for t in scope} | {t.casefold() for o in previous for t in ir_shape.table_bindings(o)}
-    extra = sorted(name for key, name in seen.items() if key not in allowed)
-    missing = [t for t in scope if t.casefold() not in seen and not build_inputs.is_metadata_table(t)]
-    return extra, missing
-
-
 def _scope_rejection(exc, ir, scope, base):
     """范围核查未通过:把本轮结果另存为一份明确标注的草稿(文件名不是 built_ 开头,不会出现在图谱列表里),
     并说明是哪些表对不上。原先直接丢弃,几分钟的模型调用白费,用户也不知道差在哪里。"""
@@ -10493,109 +10340,6 @@ def _scope_rejection(exc, ir, scope, base):
         _LOG.warning("范围核查未通过的构建结果未能另存为草稿")
     text = str(exc).replace("，未保存结果", "")
     return text + (detail + "。" if detail else "") + saved
-
-
-def _fill_uncovered_tables(extracted, scope_tables, base_ir, comments):
-    """本轮范围内既没被本轮对象、也没被已有本体对象覆盖的表,补建基础对象;返回补建个数(DR-072)。"""
-    if not scope_tables:
-        return 0
-    covered = set()
-    for o in list(extracted.get("objects") or []) + list((base_ir or {}).get("objects") or []):
-        if isinstance(o, dict):
-            covered |= {t for t in [o.get("table")] + list(o.get("tables") or []) if t}
-    names = {o.get("name") for o in extracted.get("objects") or [] if isinstance(o, dict)}
-    names |= {o.get("name") for o in (base_ir or {}).get("objects") or [] if isinstance(o, dict)}
-    added = 0
-    for t in scope_tables:
-        if t in covered or t.split("__")[-1].startswith("_dm_"):
-            continue
-        nm = t if t not in names else f"{t}_obj"
-        cn = _comment_core((comments or {}).get(t, "")) or t.split("__")[-1]
-        extracted.setdefault("objects", []).append(
-            {"name": nm, "cn": cn, "table": t, "kind": "object", "coverage_fill": True,
-             "definition": "", "evidence": f"本轮范围内的表,模型未建对象,按库表注释补建:{(comments or {}).get(t, '')}"[:200]})
-        names.add(nm)
-        added += 1
-    return added
-
-
-def _value_link_proposals(db, ev, objects, round_tables, used, cap=60):
-    """按取值补提(DR-072):负责人、审批人一类列名与父键对不上,但取值是 USER_10411 这类带字母的编码,
-    九成以上落在某张表的标识列里。只提候选,裁决仍要数据证明(取值形态证据)。"""
-    tc = (ev or {}).get("tab_cols") or {}
-    t2o = {}
-    for o in objects or []:
-        if isinstance(o, dict) and o.get("table") in tc and o.get("name"):
-            t2o.setdefault(o["table"], o["name"])
-    rnd = set(round_tables or ())
-    try:
-        con = ro_connect(db)
-    except (sqlite3.Error, OSError):
-        return []
-    try:
-        index = {}                                       # 编码 → {(父表, 标识列)}
-        for t in t2o:
-            core = key_links.table_core(t)
-            for c, _ in tc.get(t, []):
-                if not key_links._owner_key(core, c) or not _safe_ident(c):
-                    continue
-                vals = [str(v).strip() for (v,) in con.execute(
-                    f'SELECT DISTINCT src."{c}" FROM "{_safe_ident(t)}" AS src WHERE src."{c}" IS NOT NULL LIMIT 20000')]
-                coded = [v for v in vals if _CODE_VALUE.match(v)]
-                if len(vals) >= 3 and len(coded) >= 0.8 * len(vals):
-                    for v in coded:
-                        index.setdefault(v, set()).add((t, c))
-        out = []
-        for ct in t2o:
-            for cc, _ in tc.get(ct, []):
-                if (ct, cc) in used or not _safe_ident(cc) or key_links._owner_key(key_links.table_core(ct), cc):
-                    continue
-                vals = [str(v).strip() for (v,) in con.execute(
-                    f'SELECT DISTINCT src."{cc}" FROM "{_safe_ident(ct)}" AS src WHERE src."{cc}" IS NOT NULL LIMIT 100')]
-                vals = [v for v in vals if v]
-                if len(vals) < 3 or sum(1 for v in vals if _CODE_VALUE.match(v)) < 0.8 * len(vals):
-                    continue
-                hits = {}
-                for v in vals:
-                    for p in index.get(v, ()):
-                        if p[0] != ct:
-                            hits[p] = hits.get(p, 0) + 1
-                good = [p for p, h in hits.items() if h >= 0.8 * len(vals)]   # 实库常有一两个孤儿或非编码值
-                if len(good) != 1:
-                    continue
-                pt, pc = good[0]
-                if ct not in rnd and pt not in rnd:
-                    continue
-                out.append({"source": t2o[ct], "target": t2o[pt], "child_table": ct, "parent_table": pt,
-                            "child_key": cc, "parent_key": pc, "verb": "引用", "origin": "key_match",
-                            "rationale": f"抽样的 {len(vals)} 个不同取值中，{hits[(pt, pc)]} 个可匹配 {pt}.{pc}（{hits[(pt, pc)] / len(vals):.1%}）"})
-                if len(out) >= cap:
-                    return out
-        return out
-    except sqlite3.Error:
-        return []
-    finally:
-        con.close()
-
-
-def _overlap_probe(db, sample=5000):
-    """键名补提用的轻量探测:子列去重值(抽前 sample 个)落在父列里的比例(%)。"""
-    def probe(child_table, child_col, parent_table, parent_col):
-        ct, cc, pt, pc = (_safe_ident(x) for x in (child_table, child_col, parent_table, parent_col))
-        if not all((ct, cc, pt, pc)):
-            return None
-        try:
-            con = ro_connect(db)
-            try:
-                n, hit = con.execute(
-                    f'SELECT COUNT(*), SUM(c.v IN (SELECT p."{pc}" FROM "{pt}" AS p)) FROM '
-                    f'(SELECT DISTINCT src."{cc}" AS v FROM "{ct}" AS src WHERE src."{cc}" IS NOT NULL LIMIT {int(sample)}) c').fetchone()
-            finally:
-                con.close()
-            return 100.0 * (hit or 0) / n if n else None
-        except (sqlite3.Error, OSError):
-            return None
-    return probe
 
 
 def _revised_sql(ask, ctx, sql, budget, probe_runner=None):
@@ -10679,129 +10423,6 @@ def _dimension_caveat(warns):
                                   for w in warns) + "。以上结果可能不是所问的维度,请核对字段含义后再使用。"
 
 
-def _bind_fallback_objects(ir, ev, comments=None, column_comments=None):
-    """降级构建(quick_build)的对象只有 tables 列表:补上 table、字段与中文名,与模型构建的产物同形(DR-070)。
-    不补时后续轮次的裁决、键名补提与问数召回都认不出这些对象。"""
-    tc = (ev or {}).get("tab_cols") or {}
-    for o in ir.get("objects") or []:
-        if not isinstance(o, dict) or o.get("table"):
-            continue
-        t = next((x for x in o.get("tables") or [] if x in tc), None)
-        if not t:
-            continue
-        o["table"] = t
-        if not o.get("attrs"):
-            ccm = column_comments or {}
-            o["attrs"] = [{"col": c, "cn": ccm.get((t, c), ""), "type": ty} for c, ty in tc.get(t, [])]
-            o["field_count"] = len(o["attrs"])
-        for attr in o["attrs"]:
-            if (column_comments or {}).get((t, attr['col'])):
-                attr['cn'] = column_comments[t, attr['col']]
-        if not o.get("cn"):
-            o["cn"] = str((comments or {}).get(t) or o.get("name") or t)[:40]
-    return ir
-
-
-def _head_noun(name):
-    """中文名的两字中心词,先去掉「信息」「配置」这类泛化后缀:「设备信息」→「设备」、「设备告警」→「告警」。"""
-    t = re.sub(r"[\s()()A-Za-z0-9_]", "", str(name or ""))
-    for _ in range(3):
-        t2 = re.sub(r"(信息|数据|管理|列表|明细|详情|记录|关系|关联|配置|对应|映射|表)$", "", t)
-        if t2 == t or len(t2) < 2:
-            break
-        t = t2
-    head = t[-2:] if len(t) >= 2 else ""
-    return head if head and all("\u4e00" <= ch <= "\u9fff" for ch in head) and head not in _GENERIC_HEADS else ""
-
-
-_GENERIC_HEADS = {"关联", "配置", "明细", "记录", "信息", "数据", "日志", "管理", "列表", "模板", "参数", "类型", "关系",
-                  "设置", "结果", "详情", "汇总", "统计", "定义", "目录", "字典", "版本", "副本", "规则", "对象", "名称"}
-
-
-def _disambiguate_cn(ir):
-    """同名概念消歧(DR-071):分轮构建时各轮各自命名,全量本体里常有两三个对象都叫「用能单元」「能耗账单」,
-    问数无从区分。已验证关系最多的保留原名,其余在中文名后注明表名并标记待人工确认。返回改名个数。"""
-    deg = {}
-    for r in _rels(ir)[0]:
-        if r.get("status") == "verified":
-            for k in (r.get("source_concept"), r.get("target_concept")):
-                deg[k] = deg.get(k, 0) + 1
-    groups = {}
-    for o in ir.get("objects") or []:
-        if isinstance(o, dict) and o.get("cn") and o.get("table"):
-            groups.setdefault(o["cn"], []).append(o)
-    renamed = 0
-    for cn, objs in groups.items():
-        if len(objs) < 2:
-            continue
-        objs.sort(key=lambda o: (-deg.get(o.get("name"), 0), str(o.get("table"))))
-        keep = objs[0]
-        for o in objs[1:]:
-            core = key_links.table_core(o["table"])
-            o["cn_review"] = {"original": cn, "duplicate_of": keep.get("table"), "status": "pending_review",
-                              "reason": "多个对象同名,保留已验证关系最多的一个,其余注明表名"}
-            o["cn"] = f"{cn}({core})"
-            renamed += 1
-    return renamed
-
-
-def _codebook_relations(ir, db, min_coverage=0.9):
-    """清洗规则里的码表判定(字段按字典的哪个分组解释)转成本体关系,返回新增条数(DR-070)。
-
-    条件:规则写明了字典表的分组列与取值列、覆盖率不低于 90%、没有并列可选的码表,且字典分组内取值唯一。
-    关系按「码表分组」有效行规则记录,问数关联字典时必须限定该分组。"""
-    t2o = {}
-    for o in ir.get("objects") or []:
-        if o.get("table") and o.get("name"):
-            t2o.setdefault(o["table"], o["name"])
-    existing = {(r.get("source_concept"), r.get("target_concept")): r for r in ir.get("relations") or []}
-    added = 0
-    con = ro_connect(db)
-    try:
-        for o in ir.get("objects") or []:
-            for rule in ((o.get("evidence") or {}).get("cleaning") or []):
-                if rule.get("kind") != "codebook" or rule.get("ambiguous_with") or \
-                        (rule.get("coverage") or 0) < min_coverage or rule.get("table") != o.get("table"):
-                    continue
-                dt, gc, vc, grp, col = (rule.get(k) for k in ("dict_table", "group_column", "value_column", "group", "column"))
-                child, parent = t2o.get(rule.get("table")), t2o.get(dt)
-                if not (child and parent and child != parent and all(_safe_ident(x) for x in (dt, gc, vc, col))):
-                    continue
-                cur = existing.get((child, parent))
-                if cur is not None and cur.get("status") == "verified":
-                    continue
-                n, d = con.execute(f'SELECT COUNT(*), COUNT(DISTINCT "{vc}") FROM "{dt}" WHERE "{gc}" = ?', (grp,)).fetchone()
-                if not n or n != d:
-                    continue
-                book = {str(v).strip() for (v,) in con.execute(f'SELECT "{vc}" FROM "{dt}" WHERE "{gc}" = ?', (grp,))}
-                vals = {str(v).strip() for (v,) in con.execute(
-                    f'SELECT DISTINCT "{col}" FROM "{_safe_ident(rule["table"])}" WHERE "{col}" IS NOT NULL')} - {""}
-                if not vals:
-                    continue
-                ov = round(100.0 * len(vals & book) / len(vals), 1)
-                if ov < dao_core.MIN_OVERLAP:
-                    continue
-                note = f"码表:{rule['table']}.{col} 的取值按 {dt}.{gc} = '{grp}' 解释(覆盖 {ov:.0f}%),分组内取值唯一"
-                rel = {"source_concept": child, "target_concept": parent, "verb": "取值于", "status": "verified",
-                       "evidence_status": "verified", "overlap": ov, "note": note,
-                       "semantic": "skipped", "semantic_status": "not_reviewed", "proposal": {"origin": "codebook"},
-                       "evidence": {"child_key": col, "parent_key": vc, "overlap": ov, "parent_unique": False,
-                                    "child_unique": False, "name_ok": True, "name_basis": "codebook",
-                                    "source": "codebook", "direction": "child_to_parent", "evidence_complete": True,
-                                    "theta": dao_core.MIN_OVERLAP, "matched_distinct": len(vals & book),
-                                    "valid_rows": {"state": "support", "rule": "scoped", "column": gc, "group": grp,
-                                                   "note": f"{dt}.{vc} 在 {gc} = '{grp}' 组内唯一(数据判定的码表)"}}}
-                if cur is not None:
-                    cur.update(rel)
-                else:
-                    ir.setdefault("relations", []).append(rel)
-                    existing[(child, parent)] = rel
-                added += 1
-    finally:
-        con.close()
-    return added
-
-
 def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
     """关系数据验证:模型提议的关系用真实数据裁决,步骤见 relation_adjudication(DR-260)。
     语义复审每 60 条关系一批,按批数给时限;引擎离线或超时返回 None,各关系记为未复审。"""
@@ -10809,61 +10430,6 @@ def _adjudicate_ir(db, name, extracted, ev, base_ir=None):
         return _bounded(lambda: _llm_semantic_review(relations, ev), 90 + 120 * ((len(relations) + 59) // 60))
     return RelationAdjudicator(db, extracted, ev, base_ir=base_ir, semantic_review=review,
                                action_types=_load_ats()).run(name)
-
-
-def _attach_data_catalog(db, ir):
-    import data_catalog
-    con = ro_connect(db)
-    deadline = time.monotonic() + 30
-    con.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-    try:
-        con.execute("BEGIN")
-        return data_catalog.enrich(con, ir)
-    finally:
-        con.close()
-
-
-def _attach_arithmetic(db, ir):
-    """算术见证(DR-135):本体各表里逐行成立的「一列 = 两列的和、差、积、商」,记入 ir["arithmetic"];
-    构建时提出的派生公式与某条见证一致时,标为已核验并附上见证。→ (见证条数, 核验通过的派生公式数)"""
-    import arithmetic_witness
-    tables = list(dict.fromkeys(o["table"] for o in ir.get("objects") or []
-                                if isinstance(o, dict) and o.get("table") and o.get("kind") != "action"))
-    con = ro_connect(db)
-    deadline = time.monotonic() + 30
-    con.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-    found = []
-    try:
-        for t in tables[:300]:
-            if time.monotonic() > deadline:
-                break
-            found += arithmetic_witness.discover(con, t)
-    finally:
-        con.close()
-    ir["arithmetic"] = found
-    verified = 0
-    import workload_concepts as _wcm
-    index = _wcm._concept_index([c for c in ir.get("concepts") or [] if isinstance(c, dict)])
-    for d in ir.get("derived") or []:
-        if not isinstance(d, dict):
-            continue
-        # 输入概念各自绑定到唯一的表.列时,公式按绑定换成列名,且只认那张表上的见证;跨表的公式不用行内见证核验
-        uses = [u for u in d.get("uses") or [] if isinstance(u, str)]
-        bound = [index[u.casefold()][0] for u in uses if len(index.get(u.casefold(), [])) == 1]
-        tables, names = None, {}
-        if uses and len(bound) == len(uses):
-            tables = sorted({str(c.get("table") or "") for c in bound})
-            names = {u: c.get("column") for u, c in zip(uses, bound) if c.get("column")}
-        w = arithmetic_witness.supports(d.get("formula"), found, tables=tables, names=names) \
-            if tables is None or len(tables) == 1 else None
-        ev = d.setdefault("evidence", {})
-        if w and w["matched"] == w["rows"]:
-            ev["formula_verified"] = True
-            ev["arithmetic_witness"] = {k: w[k] for k in ("table", "column", "formula", "rows", "matched")}
-            verified += 1
-        else:
-            ev.setdefault("formula_verified", False)
-    return len(found), verified
 
 
 def _arithmetic_lines(ir, tables):
@@ -10956,177 +10522,6 @@ def _workload_concepts(db, ir, workload, brief=None, repair=None, cancel=None):
     finally:
         con.close()
 
-def _merge_ir(base, new):
-    """把新一轮构建结果并入既有本体,返回 (合并后 IR, 变更统计)。
-
-    构建对话原本每轮都新建一张图,已有本体无从迭代——用户提一句「补上客户与工单的
-    关系」就会得到一张互不相干的新图。此处按名称归并,并遵守两条不可退让的规则:
-
-    1. **已确立的结论不被新一轮覆盖。** 关系状态按 asserted > verified > inferred >
-       candidate 取高者:人审断言与已有数据证据都不因为模型这次没提到而降级或消失。
-    2. **新增只做补充,不做删除。** 模型本轮没提到的对象/关系一律保留;要删除得走
-       人审编辑(可撤销、有审计),不能由一次自由文本对话静默抹掉。
-
-    这样迭代才是「在原图上继续做」,而不是「重来一遍并丢掉上一轮的人工成果」。
-    """
-    rank = {"asserted": 3, "verified": 2, "inferred": 1, "candidate": 0}
-    out = json.loads(json.dumps(base))
-    objs = out.setdefault("objects", [])
-    rels = out.setdefault("relations", [])
-    by_obj = {o.get("name"): o for o in objs if o.get("name")}
-    by_rel = {ir_shape.rel_id(r): r for r in rels}                   # DR-114 身份含角色:同一对对象的另一种关系是新增
-    stat = {"objects_added": 0, "objects_enriched": 0, "objects_rebound": 0,
-            "relations_added": 0, "relations_upgraded": 0, "relations_kept": 0}
-    # DR-069 同名对象两轮绑了不同的表:保留与对象名吻合的那张;按另一张表取的关系证据不能沿用
-    stale = set()                                    # 证据所依据的绑定已失效的对象名(基础本体侧或本轮侧)
-    stale_new = set()
-
-    for o in new.get("objects", []) or []:
-        nm = o.get("name")
-        if not nm: continue
-        cur = by_obj.get(nm)
-        if cur is None:
-            objs.append(o); by_obj[nm] = o; stat["objects_added"] += 1
-            continue
-        ot, nt = cur.get("table"), o.get("table")
-        if ot and nt and ot != nt:
-            if key_links.binding_score(nm, nt) > key_links.binding_score(nm, ot):
-                cur["rebound_from"], cur["table"] = ot, nt
-                if o.get("tables"): cur["tables"] = o["tables"]
-                stale.add(nm); stat["objects_rebound"] += 1
-            else:
-                stale_new.add(nm)
-        # 只补空字段:已有定义/反例/绑表等人工或前轮成果不被本轮覆盖
-        for k in ("definition", "example", "counterExample", "cn", "table", "remark"):
-            if not cur.get(k) and o.get(k):
-                cur[k] = o[k]; stat["objects_enriched"] += 1
-        if not cur.get("attrs") and o.get("attrs"):
-            cur["attrs"] = o["attrs"]; cur["field_count"] = len(o["attrs"])
-
-    def _demote(r, why):
-        if r.get("status") == "verified":
-            r["status"] = r["evidence_status"] = "candidate"
-            r["note"] = f"{why};原裁决:" + str(r.get("note") or "")
-    for r in rels:                                   # 基础本体里按旧表取证的关系
-        if {r.get("source_concept"), r.get("target_concept")} & stale:
-            _demote(r, "端点对象已改绑到与名称吻合的表,按原表取的证据作废,须重新取证")
-    for r in new.get("relations", []) or []:
-        pair = (r.get("source_concept"), r.get("target_concept"))
-        if not all(pair): continue
-        if set(pair) & stale_new:
-            r = json.loads(json.dumps(r))
-            _demote(r, "本轮按另一张表取证,与已有对象的绑定不一致,须重新取证")
-        rid = ir_shape.rel_id(r)
-        cur = by_rel.get(rid)
-        if cur is None:
-            rels.append(r); by_rel[rid] = r; stat["relations_added"] += 1
-            continue
-        if rank.get(r.get("status"), 0) > rank.get(cur.get("status"), 0):
-            cur.update(r); stat["relations_upgraded"] += 1     # 新一轮拿到更强证据才覆盖
-        else:
-            stat["relations_kept"] += 1                        # 否则保留原结论,不降级
-
-    # 构建历史:out 从基础本体深拷贝而来,带的是基础本体的历史;本轮的 manifest 挂在 new 上。
-    # 若不显式接上,新一轮问了什么就彻底丢失——继续构建将失去可追溯的过程记录。
-    new_mf = new.get("build_manifest")
-    if isinstance(new_mf, dict):
-        hist = out.get("build_history")
-        if not isinstance(hist, list): hist = []
-        rec = {"round": len(hist) + 1, "at": new_mf.get("created_at"),
-               "request": new_mf.get("request"), "source": new_mf.get("source"),
-               "skills": new_mf.get("skills"), "cqs": new_mf.get("cqs"),
-               "references": new_mf.get("references"),
-               "method": new_mf.get("method"), "evidence": new_mf.get("evidence"),
-               **({"initiated_by": new_mf["initiated_by"]} if new_mf.get("initiated_by") else {}),
-               "merge": dict(stat)}                       # 本轮实际并入了什么,一并留痕
-        hist.append(rec)
-        out["build_history"] = hist[-50:]
-        out["build_manifest"] = new_mf                    # 最近一轮仍指向本轮
-
-    sc = ir_shape.ensure_scenario(out)
-    sc["object_count"] = len(objs); sc["relation_count"] = len(rels)
-    sc["adjudication_diagnostics"] = ir_shape.scenario(new).get("adjudication_diagnostics") \
-        or sc.get("adjudication_diagnostics")
-    sc["iterations"] = int(sc.get("iterations") or 1) + 1
-    return out, stat
-
-
-def _normalize_build_cqs(value, limit=30):
-    """API/UI 的验收问题输入归一成 cq_check 可消费的 str/dict 列表。"""
-    if isinstance(value, str):
-        value = value.splitlines()
-    if not isinstance(value, list):
-        return []
-    out = []
-    for item in value:
-        if isinstance(item, str) and item.strip():
-            out.append(item.strip()[:500])
-        elif isinstance(item, dict):
-            qv = str(item.get("q") or item.get("question") or "").strip()
-            if qv:
-                raw = item.get("expect")
-                values = raw if isinstance(raw, list) else [raw]
-                expect = [str(x)[:120] for x in values if type(x) in (str, int, float)][:20]
-                cq = {"q": qv[:500], "expect": expect}
-                # DR-116 带路线的问题按方向核验:route 是按业务顺序排列的对象名,roles 逐段指定角色
-                route = item.get("route")
-                if isinstance(route, list) and 2 <= len(route) <= 20 and all(isinstance(x, str) and x.strip() for x in route):
-                    cq["route"] = [x.strip()[:120] for x in route]
-                    roles = item.get("roles")
-                    if isinstance(roles, list):
-                        cq["roles"] = [str(x or "").strip()[:24] for x in roles][:len(route) - 1]
-                out.append(cq)
-        if len(out) >= limit: break
-    return out
-
-
-def _attach_build_manifest(ir, *, q, source_id, source_name, skills, cqs,
-                           stability, method, evidence, created_at=None, references=None):
-    """把本轮构建输入与证据摘要固化进产物，便于复现、人审和验收。
-
-    只保存数据源 id/显示名与证据文件的 basename，不写数据库绝对路径、密钥或文档全文。
-    以前这些信息只在 SSE done 事件里存在，一旦刷新页面就无法证明「该产物用了什么」。
-    """
-    ev = evidence or {}
-    manifest_ev = {
-        "tables": int(ev.get("tables") or 0),
-        "documents": int(ev.get("docs") or 0),
-        "references": [str(x)[:180] for x in (ev.get("refs") or [])[:30]],
-        "files": [{"name": str(x.get("name") or "")[:180],
-                   "type": str(x.get("type") or "其它")[:40],
-                   "consumed_as_text": bool(x.get("consumed_as_text"))}
-                  for x in (ev.get("files") or [])[:30] if isinstance(x, dict)],
-    }
-    manifest = {
-        "version": 1,
-        "created_at": created_at or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "request": str(q or "")[:2000],
-        "source": {"id": str(source_id or "")[:100], "name": str(source_name or "")[:120]},
-        "skills": [str(x)[:100] for x in (skills or [])[:20] if isinstance(x, str) and x.strip()],
-        "cqs": _normalize_build_cqs(cqs),
-        "references": build_references.normalize(references, legacy_default=True),
-        "reference_assets": build_references.asset_trace(references),
-        "stability_requested": bool(stability),
-        "method": str(method or "")[:120],
-        "evidence": manifest_ev,
-    }
-    ir["build_manifest"] = manifest
-    # 追加式构建历史:每轮一条,只增不改。build_manifest 保留为「最近一轮」以兼容既有读取方,
-    # 但迭代场景下只看最近一轮就无从知道这张图是怎么一步步建起来的——继续构建时要把
-    # 历次诉求交给模型,也要在界面上让人看见,所以历史必须留在产物里而不是只存浏览器。
-    hist = ir.get("build_history")
-    if not isinstance(hist, list): hist = []
-    hist.append({"round": len(hist) + 1, "at": manifest["created_at"],
-                 "request": manifest["request"], "source": manifest["source"],
-                 "skills": manifest["skills"], "cqs": manifest["cqs"],
-                 "references": manifest["references"],
-                 "reference_assets": manifest["reference_assets"],
-                 "method": manifest["method"], "evidence": manifest["evidence"]})
-    ir["build_history"] = hist[-50:]           # 只留最近 50 轮,避免产物无限膨胀
-    sc = ir_shape.ensure_scenario(ir)
-    sc["evidence"] = {"tables": manifest_ev["tables"], "docs": manifest_ev["documents"],
-                      "refs": manifest_ev["references"], "files": manifest_ev["files"]}
-    return manifest
 
 @app.post("/api/build/scope")
 def build_scope_preview():
@@ -11145,602 +10540,70 @@ def build_scope_preview():
     return jsonify(tables=scope, available=len(tables))
 
 
-@app.post("/api/build/inquire")
-def build_inquire():
-    """Hermes 本体构建问询台:对话式驱动 → 意图解析 → 数据驱动构建(数据验证规则) → agent 命名/摘要。SSE 流式 agentic 步骤。"""
-    body = request.get_json(silent=True)
+def _build_request(body):
+    """校验构建请求,返回 BuildRequest;不合格时抛 _BadBuildRequest(返回给调用方的内容)。"""
     if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("q", "source", "name")):
-        return jsonify(error="请填写建模诉求，数据源和名称应为文本"), 400
-    q = (body.get("q") or "").strip()
-    source = body.get("source") or (_active_source() or {}).get('id') or "uploads"
-    name = (body.get("name") or "").strip()
-    skills = body.get("skills") or []
+        raise _BadBuildRequest(error="请填写建模诉求，数据源和名称应为文本")
     cqs = _normalize_build_cqs(body.get("cqs"))
-    import workload_concepts
     raw_workload = body.get('workload', [])
     if not isinstance(raw_workload, list) or len(raw_workload) > 10000:
-        return jsonify({'error': 'workload 须为业务问题字符串列表，最多 10000 项；本轮最多处理 1000 项',
-                        'field': 'workload'}), 400
-    workload, workload_meta = workload_concepts.normalize_questions(raw_workload)
+        raise _BadBuildRequest(error='workload 须为业务问题字符串列表，最多 10000 项；本轮最多处理 1000 项', field='workload')
+    questions, meta = workload_concepts.normalize_questions(raw_workload)
     cq_texts = {str((c.get('q') or c.get('question') or '') if isinstance(c, dict) else c).strip().casefold()
                 for c in cqs}
-    filtered_workload = [q for q in workload if q.casefold() not in cq_texts]
-    workload_meta['cq_excluded'] = len(workload) - len(filtered_workload)
-    workload = filtered_workload
-    workload_meta['questions_used'] = len(workload)
-    stability = bool(body.get("stability"))    # M1 opt-in:二次独立生成量化一致性(构建耗时翻倍)
+    workload = [q for q in questions if q.casefold() not in cq_texts]
+    meta.update(cq_excluded=len(questions) - len(workload), questions_used=len(workload))
     include_actions = body.get("include_actions", False)
     if not isinstance(include_actions, bool):
-        return jsonify(error="是否加入注册动作须为布尔值", field="include_actions"), 400
-    requested_tables = body.get("tables", [])
+        raise _BadBuildRequest(error="是否加入注册动作须为布尔值", field="include_actions")
+    tables = body.get("tables", [])
     try:
-        build_inputs.validate_tables(requested_tables)
+        build_inputs.validate_tables(tables)
     except build_inputs.ScopeError as exc:
-        return jsonify(error=exc.public_message, field="tables"), 400
-    references_explicit = "references" in body
+        raise _BadBuildRequest(error=exc.public_message, field="tables") from exc
+    explicit = "references" in body
     try:
-        requested_references = build_references.normalize(
-            body.get("references"), legacy_default=not references_explicit)
+        references = build_references.normalize(body.get("references"), legacy_default=not explicit)
     except ValueError as exc:
-        return jsonify({"error": str(exc), "field": "references"}), 400
-    # 在已有本体上迭代:给定则不新建图谱,而是把本轮结果并入该图(见 _merge_ir 的两条规则)。
+        raise _BadBuildRequest(error=str(exc), field="references") from exc
     # 只接受本仓构建产物 built_*,示例图与应用本体不允许被对话直接改写。
     base_graph = re.sub(r"[^A-Za-z0-9_]", "", str(body.get("base_graph") or ""))[:40]
     if base_graph and not base_graph.startswith("built_"):
-        return jsonify({"error": "只能在自建本体(built_*)上迭代"}), 400
+        raise _BadBuildRequest(error="只能在自建本体(built_*)上迭代")
+    return srv_build.BuildRequest(
+        q=(body.get("q") or "").strip(), source=body.get("source") or (_active_source() or {}).get('id') or "uploads",
+        name=(body.get("name") or "").strip(), skills=body.get("skills") or [], cqs=cqs, workload=workload,
+        workload_meta=meta, stability=bool(body.get("stability")), include_actions=include_actions, tables=tables,
+        references=references, references_explicit=explicit, base_graph=base_graph)
+
+
+class _BadBuildRequest(ValueError):
+    def __init__(self, **payload):
+        super().__init__(payload["error"])
+        self.payload = payload
+
+
+@app.post("/api/build/inquire")
+def build_inquire():
+    """对话式本体构建:校验请求后交给 srv_build 逐步执行,以 SSE 返回各步骤的进度。"""
+    body = request.get_json(silent=True)
+    try:
+        req = _build_request(body)
+    except _BadBuildRequest as exc:
+        return jsonify(exc.payload), 400
+
     # DR-103 发起方留痕:经 ATH 适配层等上游进来的请求带调用方与请求号,记入作业与图谱的构建记录。
     # DataMind 自身不做认证,这两个值是调用方声明的,用来与上游的审计日志对账。
-    _printable = lambda v, n: "".join(ch for ch in str(v or "") if ch.isprintable())[:n]       # noqa: E731
-    _actor = _printable(request.headers.get("X-DataMind-Actor"), 120)
-    _req_id = _printable(request.headers.get("X-Request-Id"), 80)
-    _job_box = {}
-    _obs = {}                                   # DR-066:本次构建的追踪(在生成器里创建)
-    def sse(o):
-        _r = _obs.get("run")
-        if _r is not None and o.get("type") in ("done", "error") and not _obs.get("finished"):
-            _obs["finished"] = True
-            st = o.get("stats") or {}
-            _r.finish("ok" if o.get("type") == "done" else "error", error=o.get("error"),
-                      objects=st.get("objects"), relations=st.get("links"), verified=st.get("verified"),
-                      quality=st.get("quality_result"), method=o.get("method"))
-        return _sse_event(o)
-    def gen():
-        import time as _t
-        t0 = _t.time()
-        scope_tables = requested_tables
-        references = requested_references
-        _obs["run"] = observability.Run("build", skills=len(skills), scoped=bool(scope_tables),
-                                        rounds_scope=len(scope_tables), iterate=bool(base_graph),
-                                        source_kind=("demo" if source == "demo" else "uploads" if source == "uploads" else "conn"))
-        def push(step, ok, info=""):
-            _obs["run"].step(step, ok)
-            if step == "llm_extract" and not ok:
-                observability.count("build.fallback")      # 模型超时 / 离线,回退纯数据驱动
-            return sse({"type": "step", "step": step, "ok": ok, "info": info, "ts": _t.strftime("%H:%M:%S")})
-        if not q:
-            yield sse({"type": "error", "error": "请输入构建诉求"}); return
-        db, sname = _resolve_src(source)
-        if not db or not os.path.exists(db):
-            yield push("scope_source", False, f"「{sname}」不可用，请先连接数据库或完成本地抽样")
-            yield sse({"type": "error", "error": "当前数据源没有可用的本地数据库"})
-            return
-        available_tables = _sqlite_tables(db)
-        if not available_tables:
-            yield push("scope_source", False, f"「{sname}」无可读表,请先上传/建表")
-            yield sse({"type": "error", "error": "数据源为空"}); return
-        try:
-            scope_tables = build_inputs.resolve(q, available_tables, requested_tables)
-        except build_inputs.ScopeError as exc:
-            yield sse({"type": "error", "error": exc.public_message, "field": "tables"})
-            return
-        yield push("intake", True, f"接收构建诉求 · 数据源「{sname}」· 编排技能 {len(skills)} 个")
-        if cqs:
-            yield push("cq_holdout", True, f"验收问题 {len(cqs)} 条已留出；不进入模型提议，仅在构建后盲测")
-        yield sse({"type": "status", "text": "多智能体引擎解析建模意图与范围…"})
-        plan = _bounded(lambda: _build_intent(q, sname, skills), 30) or {}
-        # gname 同时来自用户输入与 LLM 生成,且会作为 argv 传给 quick_build 子进程:
-        # 先裁成安全 argv(去控制字符/shell 元字符、限长、不以 - 开头)再往下走。
-        gname = _safe_argv(name or plan.get("name") or (q[:14] + "本体"), cap=60, default="未命名本体")
-        yield push("intent", True, f"意图解析 · 目标本体「{gname}」· 策略:{plan.get('strategy', 'LLM 候选提议 + 数据验证')}")
-        if skills:
-            yield push("orchestrate", True, "编排技能建模规则:" + "、".join(skills[:5]))
-            _mt = _skill_method_text(skills)          # #2 技能注入痕迹:建模规则进 prompt 在流水线里可见
-            _nseg = sum(1 for s in skills if s in _skills.builtin_skill_names() or s in _SKILL_METHOD or _skills.custom_skill_path(s))
-            yield push("skill_inject", bool(_mt), f"技能注入 · {_nseg} 段建模规则并入抽取 prompt(共 {len(_mt)} 字)" if _mt
-                       else "技能注入 · 选中技能无可注入正文(内容为空?)")
-        base_ir = None
-        _base_sig = None
-        if base_graph:
-            _base_sig = _stat_sig(_confined(WORK, base_graph + ".json"))      # 读基础本体时的指纹:收尾时据此发现并行的另一轮
-            base_ir = load_ir(base_graph)
-            if not base_ir:
-                yield push("scope_base", False, f"本体「{base_graph}」不存在,无法迭代")
-                yield sse({"type": "error", "error": "待迭代的本体不存在"}); return
-            key = base_graph
-            if not name:                                 # 继续构建沿用基础本体名称,不由模型重新命名(DR-069)
-                gname = _safe_argv(str(ir_shape.scenario(base_ir).get("name") or gname), cap=60, default=gname)
-            # 旧/程序化客户端不传 references 时，迭代默认继承基础本体最近一轮配置；
-            # 显式传 none 或新配置则以本轮选择为准。
-            if not references_explicit:
-                inherited = (base_ir.get("build_manifest") or {}).get("references")
-                if isinstance(inherited, dict):
-                    try:
-                        references = build_references.normalize(inherited)
-                    except ValueError:
-                        references = requested_references
-            _bo = len(base_ir.get("objects") or []); _br = len(base_ir.get("relations") or [])
-            yield push("scope_base", True,
-                       f"在已有本体「{ir_shape.scenario(base_ir).get('name') or base_graph}」上迭代 · "
-                       f"现有对象 {_bo} 个 · 关系 {_br} 条(本轮只增补与升级,不删除既有结论)")
-        else:
-            key = "built_" + uuid.uuid4().hex[:6]
-        yield push("reference_profile", True,
-                   "构建参照 · " + build_references.selected_summary(references))
-        outp = _confined(WORK, key + ".json")
-        # ① 多源证据聚合(库结构 + 上传文档/代码 + 图像引用)
-        yield sse({"type": "status", "text": "聚合多源证据(库表结构 / 建表代码 / 业务文档 / 图像引用)…"})
-        _cq_text = " ".join((c.get("q") or c.get("question") or "") if isinstance(c, dict) else str(c) for c in cqs)
-        ev = _gather_evidence(db, query=f"{q} {_cq_text}", focus=scope_tables or None)
-        ntab = len(ev["tab_cols"])
-        if scope_tables:
-            _unknown = [t for t in scope_tables if t not in ev["tab_cols"]]
-            if _unknown:
-                yield sse({"type": "error", "error": "本轮所选表已变化，请重新核对：" + "、".join(_unknown[:5])})
-                return
-            yield push("round_scope", True,
-                       f"本轮选择 {len(scope_tables)} 张表，数据源共有 {ntab} 张表")
-        emeta = f"库表 {ntab} 张"
-        if ev["n_docs"]: emeta += f" · 文档/代码证据 {ev['n_docs']} 份"
-        if ev["refs"]: emeta += f" · 引用资产 {len(ev['refs'])} 项"
-        yield push("gather_evidence", True, "取证:" + emeta)
-        # 代码契约(DR-065):从上传代码中抽取的连接、码表与字段含义,附在结构文本前给提议模型
-        _cons = ev.get("contracts") or {}
-        if any(_cons.get(k) for k in ("joins", "codebooks", "apis", "dicts")):
-            _ctxt = code_contracts.text_for_prompt(_cons, ev.get("contracts_resolved") or [],
-                                                   scope=ev.get("scope") or list(ev["tab_cols"])[:400])
-            if _ctxt:
-                ev["schema"] = _ctxt + "\n\n" + (ev.get("schema") or "")
-            yield push("code_contracts", True, code_contracts.summary_text(_cons, ev.get("contracts_resolved") or [])
-                       + " · 连接契约在裁决中可替代键名相容性证据(数据门槛不变)")
-        # 概念层线索(DR-064):表与概念不是一一对应——表族合并、类别拆分、版本重复。
-        # 只读、确定性;附在结构文本前给提议模型,构建后再把同族成员表挂到同一个对象上。
-        _hints = _bounded(lambda: concept_hints.collect(db), 60) or {}
-        _htext = concept_hints.text_for_prompt(_hints, scope=ev.get("scope") or list(ev["tab_cols"])[:400])
-        if _htext:
-            ev["schema"] = _htext + "\n\n" + (ev.get("schema") or "")   # 放在前面:结构文本超长时会被截尾
-            yield push("concept_hints", True, concept_hints.summary_text(_hints) + " · 已附给提议模型")
-        _ds = ev.get("doc_stats") or {}
-        if _ds.get("chunks"):
-            yield push("long_doc", True,
-                       f"长文取证 · {_ds['files']} 份文档共 {_ds['chars_total']:,} 字 → {_ds['chunks']} 块,"
-                       f"选入 {_ds['selected']} 块({_ds['chars']:,} 字)· 按表锚定覆盖 {_ds['anchors_covered']}/{_ds['anchors']} 张表"
-                       + (f" · 预算不足未锚定 {_ds['anchors_unbudgeted']} 张(可调大 DATAMIND_DOC_BUDGET 或拆小本轮范围)"
-                          if _ds.get("anchors_unbudgeted") else "")
-                       + (f" · 文档里未找到:{'、'.join(_ds['anchors_missing'][:5])}" if _ds.get("anchors_missing") else ""))
-        method = "LLM 辅助提议"
-        ir = None
-        # ② LLM 综合数据库结构和已解析文档提出候选本体。
-        yield sse({"type": "status", "text": "智能引擎正在根据表结构与已解析文档提出对象和关系(约 2-4 分钟)…"})
-        def _stream_extract(budget=300):
-            """把 LLM 抽取过程流出去：log → 过程输出面板；tick → 已用时长。返回抽取结果。"""
-            got = None
-            for item in _bounded_stream(
-                    lambda lg: _llm_extract_ontology(q, ev, skills, cqs, log=lg,
-                                                     base_ir=base_ir, references=references), budget):
-                if item[0] == "log":
-                    yield sse({"type": "log", "text": item[1], "ts": _t.strftime("%H:%M:%S")})
-                elif item[0] == "tick":
-                    yield sse({"type": "tick", "elapsed": item[1]})
-                else:
-                    _, got, _err, _to = item
-                    if _err:
-                        yield sse({"type": "log", "text": f"抽取异常：{type(_err).__name__}: {str(_err)[:160]}",
-                                   "ts": _t.strftime("%H:%M:%S")})
-                    if _to:
-                        yield sse({"type": "log", "text": f"抽取超时({budget}s),放弃本次等待",
-                                   "ts": _t.strftime("%H:%M:%S")})
-            return got
-        extracted = yield from _stream_extract()
-        if not (extracted and extracted.get("objects")):
-            # DR-070 正常抽取 25~35 秒;一次超时多为连接卡住。先重试一次,仍失败才降级为数据驱动构建——
-            # 降级产物只有表级对象,后续轮次在它上面继续构建,核心关系会大量缺失(实测 14 条只剩 4 条)
-            yield sse({"type": "log", "text": "模型抽取未返回,重试一次", "ts": _t.strftime("%H:%M:%S")})
-            extracted = yield from _stream_extract()
-        if extracted and extracted.get("objects"):
-            yield push("llm_extract", True, f"LLM 抽取 · 对象 {len(extracted.get('objects', []))} 个 · 提议关系 {len(extracted.get('relations', []))} 条")
-            _stab = None
-            if stability:      # M1:再独立生成一次,用 Jaccard 量化提议一致性(不作否决,仅记录+提示人审)
-                yield sse({"type": "status", "text": "正在再次生成关系候选，以比较两次结果…"})
-                second = yield from _stream_extract()
-                if second and second.get("relations") is not None:
-                    _stab, _both = _stability_annotate(extracted, second)
-                    yield push("stability", True,
-                               f"关系候选的 Jaccard 相似度为 {_stab['jaccard']} · 两次均提出 {_stab['both']}/{_stab['union']} 条"
-                               f"。相似度只供复核，不改变数据验证状态。")
-                else:
-                    yield push("stability", False, "未取得第二次生成的关系候选，无法计算相似度。")
-            # DR-072 本轮范围内模型没覆盖到的表补一个基础对象(名称取库表注释),否则这些表上的关系无从建立
-            if scope_tables:
-                build_inputs.restrict(extracted, scope_tables, base_ir)
-            _nfill = _fill_uncovered_tables(extracted, scope_tables, base_ir, _table_comments(db))
-            if _nfill:
-                yield push("coverage_fill", True, f"覆盖补齐 · 本轮 {_nfill} 张表模型未建对象,按库表注释补建基础对象(待审)")
-            # DR-069 按键名补提关系候选:后续轮次的模型看不到前几轮表的列,跨轮关系、关联表与多态引用由此补上
-            try:
-                _bobjs = [{"name": o.get("name"), "table": o.get("table")} for o in (base_ir or {}).get("objects") or []]
-                _bnames = {o["name"] for o in _bobjs if o.get("name")}
-                _kl = key_links.propose(
-                    ev["tab_cols"], [o for o in extracted.get("objects") or [] if isinstance(o, dict)] + _bobjs,
-                    scope_tables or [o.get("table") for o in extracted.get("objects") or [] if isinstance(o, dict)],
-                    existing={(str(r.get("source") or "").strip(), str(r.get("target") or "").strip())
-                              for r in extracted.get("relations") or [] if isinstance(r, dict)},
-                    probe=_overlap_probe(db),
-                    used_keys=_used_child_keys(extracted),
-                    labels=_table_comments(db), col_labels=_column_comments(db, cap=80),
-                    explicit=[(r["a"][0], r["a"][1], r["b"][0]) for r in ev.get("contracts_resolved") or []
-                              if r.get("file") == "库表注释"])
-                _used = _used_child_keys(extracted) | {(p["child_table"], p["child_key"]) for p in _kl}
-                _have = {(p["source"], p["target"]) for p in _kl} | {
-                    (str(r.get("source") or "").strip(), str(r.get("target") or "").strip())
-                    for r in extracted.get("relations") or [] if isinstance(r, dict)}
-                _kl += [p for p in _value_link_proposals(
-                    db, ev, [o for o in extracted.get("objects") or [] if isinstance(o, dict)] + _bobjs,
-                    scope_tables or [o.get("table") for o in extracted.get("objects") or [] if isinstance(o, dict)], _used)
-                    if (p["source"], p["target"]) not in _have]
-                _by_pair = {(str(r.get("source") or "").strip(), str(r.get("target") or "").strip()): r
-                            for r in extracted.get("relations") or [] if isinstance(r, dict)}
-                for _p in [p for p in _kl if p.get("alternative")]:
-                    _by_pair[(_p["source"], _p["target"])].setdefault("alt_keys", []).append(
-                        [_p["child_key"], _p["parent_key"]])
-                _kl = [p for p in _kl if not p.get("alternative")]
-                extracted.setdefault("relations", []).extend(_kl)
-                yield push("key_links", True,
-                           f"键名补提 · 关系候选 {len(_kl)} 条(连接已有对象 "
-                           f"{sum(1 for p in _kl if p['source'] in _bnames or p['target'] in _bnames)} 条 · "
-                           f"多态引用 {sum(1 for p in _kl if p['rationale'].startswith('多态'))} 条)· 交数据验证")
-            except Exception as exc:                     # 补提失败不影响模型提议的裁决
-                yield push("key_links", False, f"键名补提失败:{type(exc).__name__}")
-            # ③ 关系数据验证:LLM 提议的关系用真实数据裁决
-            yield sse({"type": "status", "text": "关系数据验证:用真实数据校验每条提议关系(取值重叠 / 父键唯一)…"})
-            ir = _adjudicate_ir(db, gname, extracted, ev, base_ir=base_ir)
-            # DR-069 键名补提的候选:有键名依据的保留弱重叠(≥20%,多为样本里的孤儿记录,送人工复核);
-            # 多态候选没有键名依据,重叠须达标才保留。其余是机器猜测,不进图
-            _klr = [r for r in ir.get("relations", []) if (r.get("proposal") or {}).get("origin") == "key_match"]
-
-            def _kl_keep(r):
-                ov = r.get("overlap") if isinstance(r.get("overlap"), (int, float)) else -1
-                poly = str((r.get("proposal") or {}).get("rationale") or "").startswith("多态")
-                return ov >= (dao_core.MIN_OVERLAP if poly else dao_core.WEAK_FLOOR)
-            _kl_weak = [r for r in _klr if r.get("status") != "verified" and not _kl_keep(r)]
-            if _klr:
-                ir["relations"] = [r for r in ir["relations"] if not any(r is w for w in _kl_weak)]
-                yield push("key_links", True,
-                           f"键名补提裁决 · 成立 {sum(1 for r in _klr if r.get('status') == 'verified')} 条 · "
-                           f"待人工复核 {len(_klr) - len(_kl_weak) - sum(1 for r in _klr if r.get('status') == 'verified')} 条 · "
-                           f"重叠不足未入图 {len(_kl_weak)} 条")
-            _dg = ir_shape.scenario(ir).get("adjudication_diagnostics") or {}
-            if _dg.get("dropped_unknown_endpoint") or _dg.get("cross_source_endpoints") or _dg.get("no_data_relations"):
-                # 这三类会使提议条数与入图条数不一致,在构建步骤中列出各自数量
-                yield push("relation_intake", not _dg.get("dropped_unknown_endpoint"),
-                           f"关系入图:端点不存在而舍弃 {_dg.get('dropped_unknown_endpoint', 0)} 条"
-                           + (f"(如 {'、'.join(_dg.get('dropped_samples', [])[:3])})" if _dg.get("dropped_samples") else "")
-                           + f" · 指向已有本体且跨源待取证 {_dg.get('cross_source_endpoints', 0)} 条"
-                           + f" · 表中无数据待复核 {_dg.get('no_data_relations', 0)} 条")
-            if _stab: ir["stability"] = _stab          # M1 一致性指标随图谱留档,供论文与人审引用
-            _sc = {"pass": 0, "fail": 0, "skipped": 0}
-            for _r in ir.get("relations", []): _sc[_r.get("semantic", "skipped")] = _sc.get(_r.get("semantic", "skipped"), 0) + 1
-            if _sc["pass"] + _sc["fail"]:
-                yield push("semantic_review", True, f"语义评审:{_sc['pass']} 通过 · {_sc['fail']} 存疑(建议人工复核)")
-            else:
-                yield push("semantic_review", True, "语义评审:引擎不可用,已跳过(不臆造)")
-        else:
-            # 降级:LLM 离线/超时 → 纯数据驱动 quick_build(仍是数据验证规则)
-            method = "数据驱动(LLM 离线降级)"
-            yield push("llm_extract", False, "LLM 引擎超时/离线 → 回退纯数据驱动构建(数据验证规则)")
-            yield sse({"type": "status", "text": "数据驱动构建本体中(读表 / 主外键推断 / 取值重叠验证)…"})
-            # 构建进程只写临时文件。主进程核对范围并完成合并后再发布。
-            _bp = _confined(WORK, "pending_" + uuid.uuid4().hex + ".json")
-            ir = None
-            try:
-                proc = subprocess.Popen([sys.executable, _confined(HERE, "quick_build.py"), db, _bp, gname,
-                                         ""] + ([json.dumps(scope_tables)] if scope_tables else []),
-                                        cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                try:
-                    for line in iter(proc.stdout.readline, ""):
-                        line = line.strip()
-                        if line and _bp not in line:      # 临时文件的路径不发给页面
-                            yield push("construct", True, line[:120])
-                    if proc.wait(timeout=10) == 0:
-                        ir = _load_json(_bp)
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-                        try: proc.wait(timeout=5)
-                        except subprocess.TimeoutExpired: pass
-            except Exception as e:
-                yield push("construct", False, _public_error(e, "构建异常"))
-            finally:
-                try: os.remove(_bp)
-                except FileNotFoundError: pass
-            if isinstance(ir, dict):
-                _bind_fallback_objects(ir, ev, _table_comments(db), _column_comments(db))
-        if not isinstance(ir, dict) or not ir.get("objects"):
-            yield sse({"type": "error", "error": "构建失败(无产物)"}); return
-        build_inputs.apply_dictionary(ir, ev.get("dictionary") or {})
-        if ev.get("contracts_resolved") or ev.get("contracts_codebooks"):
-            # 代码契约随产物保存:交叉复核据码表契约判断分组编码,复核与审阅也能看到出处
-            ir_shape.ensure_scenario(ir)["code_contracts"] = {
-                "joins": ev.get("contracts_resolved") or [], "codebooks": ev.get("contracts_codebooks") or []}
-        _labels = ev.get("contracts_labels") or {}
-        if _labels:
-            # 术语契约:湖仓表常没有字段注释,代码里的注释给出字段含义(zone_sn = 线别ID);只补空缺,不覆盖
-            _filled = 0
-            for _o in ir.get("objects") or []:
-                for _tbl in (_o.get("tables") or [_o.get("table")]):     # 不用 _t:那是本生成器里的 time 别名
-                    for _a in _o.get("attrs") or []:
-                        _lab = _labels.get((_tbl, _a.get("col")))
-                        if _lab and not _a.get("cn"):
-                            _a["cn"], _a["cn_source"] = _lab, "代码注释"
-                            _filled += 1
-            if _filled:
-                yield push("code_labels", True, f"字段含义 · 按代码注释补全 {_filled} 个字段的中文名(只补空缺)")
-        _kin = [m for f in _hints.get("families") or [] if f["representative"] in scope_tables for m in f["members"]]
-        if _hints.get("families"):
-            _fa = concept_hints.attach_families(ir, _hints, scope=set(scope_tables))
-            if _fa["objects"] or _fa["duplicates"]:
-                yield push("concept_families", True,
-                           f"表族归并 · {_fa['objects']} 个对象挂上同族成员表"
-                           + (f" · {_fa['duplicates']} 个对象与已有对象同族,已标注待合并" if _fa["duplicates"] else ""))
-        governance_model.attach(ir, ev.get("governed") or [])
-        action_projection = action_ontology.project_registered_actions(
-            ir, _load_ats() if include_actions else [], bound_only=True
-        )
-        if action_projection["added_nodes"] or action_projection["enriched_nodes"]:
-            yield push("action_projection", True,
-                       f"动作注册表投影 · 动作节点 {ir['scenario']['action_count']} 个 · "
-                       f"对象绑定 {action_projection['added_relations']} 条；执行方式为决策记录，不声称真实写回")
-        build_references.apply_profile(ir, references)
-        _attach_build_manifest(
-            ir, q=q, source_id=source, source_name=sname, skills=skills, cqs=cqs,
-            stability=stability, method=method,
-            evidence={"tables": len(scope_tables) or ntab, "docs": ev["n_docs"], "refs": ev["refs"], "files": ev["files"]},
-            created_at=_t.strftime("%Y-%m-%dT%H:%M:%S%z"), references=references)
-        ir["build_manifest"]["scope"] = {"tables": scope_tables, "include_actions": include_actions}
-        ir["build_history"][-1]["scope"] = ir["build_manifest"]["scope"]
-        if _actor or _req_id:
-            _who = {"actor": _actor, "request_id": _req_id, "job_id": (_job_box.get("job") or {}).get("id", "")}
-            ir["build_manifest"]["initiated_by"] = _who
-            if ir.get("build_history"): ir["build_history"][-1]["initiated_by"] = _who
-        # ④′ 迭代模式:并入既有本体。放在验收检查之前,好让质量评估针对合并后的完整本体,
-        # 而不是只评估本轮增量——否则「本轮没提到的部分」会被算成缺失。
-        _review_snap = {}
-        if base_ir is not None:
-            ir, _mg = _merge_ir(base_ir, ir)
-            # DR-097 人工做过决定的关系:留一份并入后的副本,后续步骤不得把它们移出图谱或改写
-            _reviewed = _reviewed_relations(base_graph)
-            _review_snap = {ir_shape.rel_id(r): json.loads(json.dumps(r))
-                            for r in ir.get("relations") or []
-                            if isinstance(r, dict) and ir_shape.rel_id(r) in _reviewed}
-            _mg["cn_disambiguated"] = _disambiguate_cn(ir)
-            # 本轮选择作用于合并后的整张图，避免基础本体残留上一次标准的专用字段。
-            build_references.apply_profile(ir, references)
-            yield push("merge", True,
-                       f"并入已有本体 · 新增对象 {_mg['objects_added']} 个 · 补全字段 {_mg['objects_enriched']} 处 · "
-                       f"改绑对象 {_mg.get('objects_rebound', 0)} 个 · 同名概念注明表名 {_mg.get('cn_disambiguated', 0)} 个 · "
-                       f"新增关系 {_mg['relations_added']} 条 · 证据升级 {_mg['relations_upgraded']} 条 · "
-                       f"保留原结论 {_mg['relations_kept']} 条(已确立的 verified/asserted 不被覆盖)")
-        # Read-only directories run in both LLM and offline branches; proposals are opt-in.
-        try:
-            _nc, _nd = _attach_data_catalog(db, ir)
-            yield push("data_catalog", True, f'字段文档 {_nd} 张表 · 名称—取值目录 {_nc} 张表；多单位保留歧义')
-        except Exception as exc:
-            yield push("data_catalog", False, f'目录整理未完成:{type(exc).__name__}；不影响关系产物')
-        _grounded = None
-        try:                                     # DR-136 按数据命名与术语接地(名称不透明、没有字典的库)
-            # 起名要调模型,放到有界线程里并发心跳;在副本上改,超时放弃时后台线程不会再改动正在构建的 ir,
-            # 也不再发起新的模型调用(DR-140)
-            import copy as _copy
-            _irc = _copy.deepcopy(ir)
-            for _item in _cancellable_stream(lambda _log, _cancel: _data_grounding(db, _irc, workload, cancel=_cancel), 270):
-                if _item[0] == 'tick':
-                    yield sse({'type': 'tick', 'elapsed': round(_t.time() - t0, 1)})
-                elif _item[0] == 'done':
-                    if _item[2] is not None:
-                        raise _item[2]
-                    if _item[3]:
-                        raise TimeoutError("data_grounding")
-                    _grounded = _item[1]
-            ir.clear()
-            ir.update(_irc)
-            _gn = _grounded["naming"]
-            yield push("data_grounding", True,
-                       f"按数据核对用语与命名 · 口径说明里的用语 → 列 {len(_grounded['groundings'])} 条(数据核验)· 取值反查 {len(_grounded['values'])} 条 · "
-                       f"候选名:表 {_gn['tables_named']}/{_gn['tables_considered']}、列 {_gn['columns_named']} · "
-                       f"理由在数据里找不到而未采用 {len(_gn['rejected'])} 条")
-            _gm = _gn.get("meanings") or {}
-            if _gm.get("columns_considered"):
-                yield push("column_meaning", True, f"列含义 · {_gm['columns_named']}/{_gm['columns_considered']} 列补上候选中文名(待审)· "
-                                                   f"同表重名未采用 {_gm['ambiguous']} 列")
-        except Exception as exc:                 # noqa: BLE001
-            yield push("data_grounding", False, f"按数据核对用语与命名未完成:{type(exc).__name__};不影响关系产物")
-        _gbrief, _grepair = _concept_inputs(_grounded)
-        if workload or any(ir.get(k) for k in ('concepts', 'themes', 'derived', 'caveats')):
-            yield sse({'type': 'status', 'text': '核验业务概念与主题的取数依据；业务含义仍需确认…'})
-            _wc = None
-            for _item in _cancellable_stream(lambda _log, _cancel: _workload_concepts(db, ir, workload, _gbrief, _grepair, _cancel),
-                                             250):
-                if _item[0] == 'tick':
-                    yield sse({'type': 'tick', 'elapsed': round(_t.time() - t0, 1)})
-                elif _item[0] == 'done':
-                    _wc = _item[1]
-            if _wc is not None:
-                ir.update(_wc.pop('layers'))
-                ir['semantic_report'] = {**_wc, **workload_meta}
-                observability.count('build.semantic_proposals', _wc['proposed'])
-                yield push("workload_concepts", not _wc['batches_failed'] and not _wc['budget_exhausted']
-                           and _wc['questions_processed'] == len(workload),
-                           f"业务问题 {_wc['questions_processed']}/{len(workload)} 条 · 提议 {_wc['proposed']} 条 · "
-                           f"取数依据成立 {_wc['accepted']} 条 · 未保留 {_wc['dropped']} 条 · "
-                           + (f"重提后成立 {_wc['repair']['recovered']} 条 · " if (_wc.get('repair') or {}).get('rounds') else "")
-                           + f"旧绑定失效 {_wc['previous_stale']} 条；定义和公式待确认")
-            else:
-                ir['semantic_report'] = {**workload_meta, 'questions_processed': 0, 'incomplete': True}
-                yield push("workload_concepts", False, '概念核验超时或失败；保留已有内容，不声明完成')
-        if _grounded and _grounded["concepts"]:  # DR-136 数据核验成立的「用语 → 列」并入概念层(与模型提议去重)
-            import workload_concepts as _wcm
-            ir.update(_wcm.merge_layers(ir, {"concepts": _grounded["concepts"]}))
-        try:                                     # DR-135 算术见证:与派生公式核对;失败不影响关系产物
-            _na, _nv = _attach_arithmetic(db, ir)
-            yield push("arithmetic_witness", True, f"列间算术关系 · {_na} 条逐行成立(如金额 = 数量 × 单价)· 派生公式核验通过 {_nv} 条")
-        except Exception as exc:                 # noqa: BLE001
-            yield push("arithmetic_witness", False, f"列间算术关系核对未完成:{type(exc).__name__};不影响关系产物")
-        _wm = {**workload_meta, 'questions_processed': (ir.get('semantic_report') or {}).get('questions_processed', 0)}
-        ir['build_manifest']['workload'] = _wm
-        ir['build_history'][-1]['workload'] = _wm
-        if workload_meta['questions_omitted'] or workload_meta['invalid_questions'] or workload_meta['cq_excluded']:
-            # 输入整理只是补充说明，不改写概念提议阶段的完成状态。
-            yield sse({'type': 'status', 'text':
-                       f"输入整理 · 超出上限未处理 {workload_meta['questions_omitted']} 条 · "
-                       f"无效输入 {workload_meta['invalid_questions']} 条 · 与验收问题重复排除 {workload_meta['cq_excluded']} 条"})
-        # ④″ 指标反解与核验(DR-054):历史 SQL / 指标定义表 / 已保存的 SQL / 参考基准 → 契约 → 只读执行 → 与参照比对。
-        # 指标自此与关系同等:verified 只来自可回放证据;失败不影响关系产物,但如实留痕。
-        try:
-            _mx = metric_pipeline.run(db, ir, ev.get("tab_cols"), *_metric_inputs())
-            ir["metric_layers"] = _mx["metric_layers"]; ir["metric_report"] = _mx["report"]
-            _mr = _mx["report"]; _ms = _mr["sources"]
-            yield push("metric_mining", True,
-                       f"指标反解 · 候选 {_mr['candidates']} 条(历史 SQL {_ms['sql']} · 指标定义表 {_ms['dashboard']} · "
-                       f"已保存的 SQL {_ms['qa_skill']} · 参考基准 {_ms['gold']}) · 含 JOIN 待人工拆解 {len(_mr['skipped'])} 条")
-            yield push("metric_adjudication", True,
-                       f"指标核验 · verified {_mr['verified']} 条 · 可执行未核验 {_mr['executable_unverified']} 条 · "
-                       f"未绑定计算规则 {_mr['unbound']} 条")
-        except Exception as _e:
-            yield push("metric_mining", False, f"指标反解失败:{str(_e)[:90]}(关系产物不受影响)")
-        # ④‴ 构建后自动复核(DR-063):选中 ontology-cross-check 技能时,用它的脚本在裁决之后复核关系、
-        # 生成清洗规则。放在验收检查之前,验收针对复核后的状态。在副本上运行,超时或失败都不影响产物。
-        if build_cleaning.SKILL in skills:
-            _sd = _skills.builtin_skill_dir(build_cleaning.SKILL)
-            if build_cleaning.available(_sd):
-                import copy as _copy
-                _work = _copy.deepcopy(ir)
-                _cc, _cerr, _cto = _bounded_ex(lambda: build_cleaning.run_after_build(_work, db, _sd), 240)
-                if _cc is not None:
-                    ir = _work
-                    yield push("cross_check", True, build_cleaning.build_step_text(_cc))
-                    yield push("data_clean", True, build_cleaning.clean_step_text(_cc))
-                    try:                                   # DR-070 码表判定转成本体关系(按字典分组关联)
-                        _ncb = _codebook_relations(ir, db)
-                        yield push("codebook_links", True, f"码表关系 · 新增 {_ncb} 条(编码字段 → 字典,按分组关联)")
-                    except Exception as _cbe:
-                        yield push("codebook_links", False, f"码表关系生成失败:{type(_cbe).__name__}")
-                else:
-                    yield push("cross_check", False, "交叉复核" + ("超时" if _cto else f"失败:{str(_cerr)[:80]}")
-                               + ",本轮产物保持数据裁决结果")
-            else:
-                yield push("cross_check", False, "交叉复核技能缺少脚本,已跳过")
-        _ndp = _dedupe_parents(ir)
-        if _ndp:
-            yield push("codebook_links", True, f"同一子键指向多个父表 · {_ndp} 条改为候选(保留名称最吻合的父表)")
-        _nsl = _mark_sample_limited(ir, db)
-        if _nsl:
-            yield push("relation_triage", True, f"抽样截断 · {_nsl} 条关系的一端在本地没有取全,证据标为不完整;其中在抽样上成立的转为候选,须由人在源库核对后确认")
-            if (_src := _recheck_at_source(ir, db)):
-                yield push("relation_triage", True, f"源库全表核对 · {_src['verified']} 条恢复为已验证,{_src['refuted']} 条在全表上不成立,"
-                                                    f"{_src['failed']} 条未能核对,后两类保持候选")
-        _niso = build_quality.isolate_contradictions(ir)
-        if _niso:
-            yield push("relation_triage", True, f"证据自相矛盾 · {_niso} 条已验证关系降为候选,交人工判断,不影响其余关系")
-        # DR-073 候选分流:凭已记录的证据自动驳回明显不成立的、暂缓无数据的,其余按证据强弱排出审阅顺序
-        _tri = relation_triage.triage(ir, keep=set(_review_snap))
-        yield push("relation_triage", True,
-                   f"候选分流 · 自动驳回 {_tri['rejected']} 条 · 无数据暂缓 {_tri['deferred']} 条 · "
-                   f"待人工审阅 {_tri['review']} 条(已按证据强弱排序)")
-        # ⑤ 验收检查：图结构 + verified 证据契约 + 定义质量 + CQ 可达性，结果可重复。
-        # quick_build 已先检查一次(无 CQ)；此处加入本轮 CQ 后重新计算。
-        if _review_snap:
-            _kr = _keep_reviewed(ir, _review_snap)
-            yield push("review_kept", True,
-                       f"人审结论保留 · 人工决定过的关系 {len(_review_snap)} 条留在图谱 · "
-                       f"放回 {_kr['restored']} 条 · 恢复被改写的 {_kr['reverted']} 条")
-        if scope_tables:
-            try:
-                build_inputs.verify(ir, scope_tables, base_ir, include_actions, kin=_kin)
-            except build_inputs.ScopeError as exc:           # 只接本模块自己的范围核查说明,其余异常不把原文回给调用方
-                yield sse({"type": "error", "error": _scope_rejection(exc, ir, scope_tables, base_ir)})
-                return
-        ir_shape.ensure_scenario(ir).update(object_count=len(ir["objects"]), relation_count=len(ir.get("relations", [])))
-        quality = build_quality.evaluate(ir, cqs)
-        ir["build_quality"] = quality
-        ir["gaps"] = quality["gaps"]
-        _conflict = False
-        with _WRITE_LOCK:
-            # 继续构建期间基础本体被另一轮改过(并行的继续构建):不覆盖它,本轮结果另存为一张草案,两份都留着
-            if base_ir is not None and _stat_sig(outp) != _base_sig:
-                _conflict = True
-                key = "built_" + uuid.uuid4().hex[:6]
-                outp = _confined(WORK, key + ".json")
-                ir_shape.ensure_scenario(ir)["forked_from"] = base_graph
-            _atomic_json(outp, ir)
-        if _conflict:
-            yield push("merge_conflict", False,
-                       f"本轮构建期间「{base_graph}」已被另一轮构建更新,为避免覆盖,本轮结果另存为草案 {key};请比较两份后决定保留哪些内容")
-        qsum = quality["summary"]
-        yield push("critic", quality["result"] != "fail",  # SSE 类型名为兼容旧客户端保留
-                   f"验收检查:{build_quality.result_text(quality['result'])} · 阻断问题 {qsum['blocking_issues']} · "
-                   f"待审 {qsum['review_items']} · {build_quality.cq_status_text(quality['cq'])}")
-        g = ir_to_graph(key, ir)
-        objs = ir.get("objects", []); rels = ir.get("relations", [])
-        nev = sum(1 for o in objs if o.get("kind") == "event")
-        nact = sum(1 for o in objs if o.get("kind") == "action")
-        ver = sum(1 for l in rels if l.get("status") == "verified"); cand = len(rels) - ver
-        yield push("verify", True, f"关系数据验证 · verified {ver} 条 · candidate/其它 {cand} 条 · "
-                                  f"事件对象 {nev} 个 · 动作节点 {nact} 个")
-        # verified 为 0 时把成因一并说清。多数情况不是裁决失效,而是数据源里没有可对证的表;
-        # 只报一个 0 会让用户以为系统坏了,并且不知道下一步该做什么。
-        _diag = ir_shape.scenario(ir).get("adjudication_diagnostics") or {}
-        if _diag.get("reason"):
-            yield push("verify_diagnosis", True, "未产生 verified 关系的原因:" + _diag["reason"])
-        yield sse({"type": "status", "text": "智能引擎生成本体说明与建模摘要…"})
-        summ = _bounded(lambda: _build_summary(q, gname, ir), 35) or _build_rule_summary(gname, ir)
-        yield push("narrate", True, f"生成本体说明 · {len(summ)} 字")
-        stats = {"objects": len(g["nodes"]), "events": nev, "actions": nact,
-                 "links": len(g["edges"]), "verified": ver,
-                 "candidate": cand, "quality_result": quality["result"],
-                 "quality_gate": quality["result"]}
-        stats.update({k: len(ir.get(k) or []) for k in ('concepts', 'themes', 'derived', 'caveats')})
-        yield sse({"type": "done", "graph_key": key, "name": gname, "stats": stats, "summary": summ,
-                   # 迭代信息随 done 一起回传:完成卡要能说清「并入了哪张图、并入了多少」,
-                   # 否则用户只看到「构建完成」,分不出这轮是新建了一张还是并进了原图。
-                   "iterated": base_ir is not None,
-                   "conflict": _conflict,                        # 基础本体在构建期间被别的作业改过,本轮结果另存
-                   "base_graph": base_graph or "", "merge": _mg if base_ir is not None else None,
-                   "iterations": ir_shape.scenario(ir).get("iterations"),
-                   "method": method, "evidence": {"tables": ntab, "docs": ev["n_docs"], "refs": ev["refs"]},
-                   "references": references,
-                   "quality": {"result": quality["result"], "gate": quality["result"],
-                               "summary": quality["summary"], "cq": quality["cq"],
-                               "references": quality["references"]},
-                   "note": plan.get("note", ""), "elapsed": round(_t.time() - t0, 1)})
-    def gen_observed():
-        # 构建流未走到 done/error 就结束(客户端断开或异常)时,追踪也要记一次结束
-        try:
-            yield from gen()
-        except GeneratorExit:
-            if _obs.get("run") is not None and not _obs.get("finished"):
-                _obs["finished"] = True
-                _obs["run"].finish("aborted")
-            raise
-        except Exception as exc:
-            if _obs.get("run") is not None and not _obs.get("finished"):
-                _obs["finished"] = True
-                _obs["run"].finish("error", error=type(exc).__name__)
-            raise
+    def printable(name, limit):
+        return "".join(ch for ch in str(request.headers.get(name) or "") if ch.isprintable())[:limit]
+    req.actor, req.request_id = printable("X-DataMind-Actor", 120), printable("X-Request-Id", 80)
+    run = srv_build.BuildRun(req)
     # DR-101 构建由服务端作业持有:本响应只是订阅者。连接断开(浏览器关闭、MCP 进程退出、代理超时)
     # 不再中断构建;作业号写在响应头里,之后可用 /api/build/jobs/<id> 查询或续看。
     from flask import Response
-    _job_box["job"] = job = _build_job_start(gen_observed, meta={
-        "q": q[:200], "source": source, "base_graph": base_graph, "actor": _actor, "request_id": _req_id,
-        "body": body})                          # 原请求留在作业记录里:中断或取消后可据此重新发起
+    run.job = job = _build_job_start(run.events, meta={
+        "q": req.q[:200], "source": req.source, "base_graph": req.base_graph, "actor": req.actor,
+        "request_id": req.request_id, "body": body})     # 原请求留在作业记录里:中断或取消后可据此重新发起
     return Response(_build_job_follow(job), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Build-Job": job["id"]})
 
@@ -12081,6 +10944,15 @@ _eval.configure_eval(app=app, **_late("_active_source", "_active_db", "_drv_orde
                                      "_qa_scope", "build_context", "_atomic_json", "_active_graph_key", "_validate_sql_ontology",
                                      "_measure_problem", "_source_record_matches"))
 app.register_blueprint(_eval.bp_eval)
+srv_build.configure_build(
+    known_skill_count=lambda names: sum(1 for n in names if n in _skills.builtin_skill_names() or n in _SKILL_METHOD
+                                        or _skills.custom_skill_path(n)),
+    builtin_skill_dir=lambda name: _skills.builtin_skill_dir(name), **_late(
+    "_resolve_src", "_sqlite_tables", "_bounded", "_bounded_ex", "_build_intent", "_skill_method_text",
+    "load_ir", "_gather_evidence", "_bounded_stream", "_llm_extract_ontology", "_adjudicate_ir", "_load_ats",
+    "_reviewed_relations", "_cancellable_stream", "_data_grounding", "_concept_inputs", "_workload_concepts",
+    "_metric_inputs", "_recheck_at_source", "_scope_rejection", "_atomic_json", "ir_to_graph", "_build_summary",
+    "_sse_event"))
 import bp_eval_set as _eval_set  # noqa: E402
 _eval_set.configure_eval_set(own=lambda: _eval._eval_store("set"), history=lambda: _eval._eval_store("history"), items=lambda: _eval._eval_items(),
                              check=lambda sql: _eval._eval_check_sql(sql))

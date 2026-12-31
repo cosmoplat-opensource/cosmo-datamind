@@ -11,6 +11,7 @@ import pytest
 import ir_shape
 import relation_triage
 import server
+import build_assembly
 from tests.scenarios import bench
 from tests.patching import patch_everywhere
 
@@ -46,16 +47,16 @@ def test_identity_includes_the_role_and_defaults_to_empty():
 # ── 合并 ────────────────────────────────────────────────────────────
 
 def test_merge_keeps_both_roles_between_the_same_pair():
-    out, stat = server._merge_ir(_ir(FIRST), _ir(LAST))
+    out, stat = build_assembly._merge_ir(_ir(FIRST), _ir(LAST))
     assert _roles(out) == ["末道工序", "首道工序"] and stat["relations_added"] == 1
-    again, stat = server._merge_ir(out, _ir(LAST))                  # 同一角色再来一次不重复添加
+    again, stat = build_assembly._merge_ir(out, _ir(LAST))                  # 同一角色再来一次不重复添加
     assert len(again["relations"]) == 2 and stat["relations_added"] == 0
 
 
 def test_merge_without_roles_behaves_as_before():
     a = {k: v for k, v in FIRST.items() if k != "role"}
     b = {**{k: v for k, v in LAST.items() if k != "role"}, "status": "candidate"}
-    out, stat = server._merge_ir(_ir(a), _ir(b))
+    out, stat = build_assembly._merge_ir(_ir(a), _ir(b))
     assert len(out["relations"]) == 1 and out["relations"][0]["evidence"]["child_key"] == "first_op_id"
     assert stat["relations_kept"] == 1
 
@@ -106,7 +107,7 @@ def test_reviewed_relations_are_tracked_per_role(tmp_path, monkeypatch):
 def test_keep_reviewed_restores_only_the_reviewed_role():
     snap = {ir_shape.rel_id(FIRST): copy.deepcopy(FIRST)}
     ir = _ir(LAST)                                              # 首道工序那条被后续步骤移走了
-    assert server._keep_reviewed(ir, snap) == {"restored": 1, "reverted": 0}
+    assert build_assembly._keep_reviewed(ir, snap) == {"restored": 1, "reverted": 0}
     assert _roles(ir) == ["末道工序", "首道工序"]
 
 
@@ -216,7 +217,7 @@ def test_dimension_and_review_history_keep_same_verb_roles(monkeypatch):
     assert [(d["role"], d["parent_key"]) for d in reverse] == [("首道工序", "first_op_id"), ("末道工序", "last_op_id")]
     assert all(d["fan_out_risk"] for d in reverse)
 
-    stats, both = server._stability_annotate(model, {"relations": model["relations"][:1]})
+    stats, both = build_assembly._stability_annotate(model, {"relations": model["relations"][:1]})
     assert both == 1 and stats["jaccard"] == 0.5
     assert [r["stable"] for r in model["relations"]] == [True, False]
     for rel in model["relations"]:

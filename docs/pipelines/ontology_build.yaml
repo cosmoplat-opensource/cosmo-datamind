@@ -5,7 +5,7 @@
 
 name: ontology_semi_automatic_build
 description: 范围/CQ → 行业/标准参照 → 来源整理 → 技能方法 → LLM 提议 → 语义复核 → 数据验证 → 参照注释 → 指标反解与核验 → 验收 → 人工复核
-entrypoint: server.py:build_inquire
+entrypoint: srv_build.py:BuildRun
 # 构建由服务端作业持有(DR-101):build_inquire 的事件流和 /api/build/jobs 都只是订阅者,连接断开不中断构建。
 version: "3.1"
 
@@ -24,7 +24,7 @@ principles:
 nodes:
   - id: intake_scope_and_cq
     type: deterministic
-    code: "server.py:_normalize_build_cqs / build_inquire"
+    code: "server.py:_normalize_build_cqs / _build_request"
     desc: 归一构建目标、数据源、技能与能力问题;限制 CQ 数量和长度
     sse_steps: [scope_source, intake, cq_holdout, intent, round_scope, scope_base]
 
@@ -72,7 +72,7 @@ nodes:
 
   - id: stability_probe
     type: optional_observer
-    code: "server.py:_stability_annotate"
+    code: "build_assembly.py:_stability_annotate"
     desc: 二次独立提议计算 Jaccard;仅暴露模型方差,不作 verified 否决权
     sse_steps: [stability]
 
@@ -129,7 +129,7 @@ nodes:
 
   - id: iteration_merge
     type: deterministic
-    code: "server.py:_merge_ir"
+    code: "build_assembly.py:_merge_ir"
     desc: 在已有本体上继续构建时并入基础本体;已确立的 verified/asserted 不被覆盖
     sse_steps: [merge]
 
@@ -169,7 +169,7 @@ nodes:
 
   - id: arithmetic_witness
     type: deterministic_check
-    code: "server.py:_attach_arithmetic / arithmetic_witness.py:discover / supports"
+    code: "build_assembly.py:_attach_arithmetic / arithmetic_witness.py:discover / supports"
     desc: 各表里逐行成立的「一列 = 两列的和、差、积、商」记为算术见证；与派生公式一致的标为已核验；能区分关系的行(输入非零且互不相等、结果明显大于误差)不足 20% 时不计
     sse_steps: [arithmetic_witness]
 
@@ -187,7 +187,7 @@ nodes:
 
   - id: review_preservation
     type: deterministic
-    code: "server.py:_keep_reviewed / relation_triage.py:triage(keep)"
+    code: "build_assembly.py:_keep_reviewed / relation_triage.py:triage(keep)"
     desc: 继续构建时,人工做过决定的关系不参与分流;收尾核对它们仍在图谱里且未被复核、码表、去重改写,被移出的放回、被改写的恢复(DR-097)
     sse_steps: [review_kept, merge_conflict]
 

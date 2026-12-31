@@ -7047,9 +7047,12 @@
       "id": "BUILD-SPLIT-01",
       "decision": "DR-260",
       "status": "implemented",
-      "criterion": "关系裁决拆成独立步骤，不导入 server；相同提议的裁决输出与拆分前相同。",
+      "criterion": "构建流程和关系裁决拆成独立步骤，不导入 server；某一步报错后后续步骤不执行；相同提议的裁决输出和图谱内容与拆分前相同。",
       "tests": [
         "tests/unit/test_build_steps.py::test_modules_do_not_import_server",
+        "tests/unit/test_build_steps.py::test_order_of_steps_that_depend_on_each_other",
+        "tests/unit/test_build_steps.py::test_error_event_ends_the_run_and_the_trace",
+        "tests/unit/test_build_steps.py::test_unexpected_exception_is_recorded_and_raised",
         "tests/unit/test_build_steps.py::test_without_reviewer_relations_are_marked_not_reviewed",
         "tests/unit/test_build_steps.py::test_unreadable_database_keeps_candidates_and_records_the_error",
         "tests/unit/test_build_steps.py::test_connection_is_closed_when_the_snapshot_cannot_start",

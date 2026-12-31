@@ -18,6 +18,7 @@ import relation_triage
 import key_values
 import relation_adjudication
 import server
+import build_assembly
 from tests.patching import patch_everywhere
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -125,7 +126,7 @@ def test_codebook_rule_becomes_scoped_relation(make_sqlite):
             "group": "ENERGY", "ambiguous_with": []}
     ir = {"objects": [{"name": "rel", "table": "inst__measure_rel", "evidence": {"cleaning": [rule]}},
                       {"name": "item", "cn": "字典项", "table": "meta__dictionary_item"}], "relations": []}
-    added = server._codebook_relations(ir, db)
+    added = build_assembly._codebook_relations(ir, db)
     assert added == 1
     rel = ir["relations"][0]
     assert rel["status"] == "verified" and rel["evidence"]["valid_rows"]["rule"] == "scoped"
@@ -272,7 +273,7 @@ def test_fallback_objects_are_bound_to_tables():
     ir = {"objects": [{"name": "inst__inst_device", "kind": "object", "tables": ["inst__inst_device"], "field_count": 2}],
           "relations": []}
     ev = {"tab_cols": {"inst__inst_device": [("dev_no", "TEXT"), ("mete_dev_type_code", "TEXT")]}}
-    server._bind_fallback_objects(ir, ev, {"inst__inst_device": "设备实例"})
+    build_assembly._bind_fallback_objects(ir, ev, {"inst__inst_device": "设备实例"})
     o = ir["objects"][0]
     assert o["table"] == "inst__inst_device" and o["cn"] == "设备实例"
     assert [a["col"] for a in o["attrs"]] == ["dev_no", "mete_dev_type_code"]
@@ -336,11 +337,11 @@ def test_duplicate_cn_disambiguated_by_degree():
                       {"name": "dev", "cn": "设备", "table": "inst__inst_device"}],
           "relations": [{"source_concept": "dev", "target_concept": "sys", "status": "verified"},
                         {"source_concept": "eso", "target_concept": "sys", "status": "candidate"}]}
-    n = server._disambiguate_cn(ir)
+    n = build_assembly._disambiguate_cn(ir)
     by = {o["name"]: o for o in ir["objects"]}
     assert n == 1 and by["sys"]["cn"] == "用能单元"
     assert by["eso"]["cn"] != "用能单元" and by["eso"]["cn_review"]["original"] == "用能单元"
-    assert server._disambiguate_cn(ir) == 0                                     # 再跑不重复改名
+    assert build_assembly._disambiguate_cn(ir) == 0                                     # 再跑不重复改名
 
 
 def test_two_char_head_noun_recalled(monkeypatch):
@@ -408,7 +409,7 @@ def test_comment_alias_flag_and_master_preferred(make_sqlite, monkeypatch):
                      {"inst__inst_device": ["dev_no", "name"], "biz__asset_equipment": ["code", "name"]}, monkeypatch)
     dev = next(o for o in ir["objects"] if o["name"] == "dev")
     assert "设备" in dev["aliases"] and dev["cn_review"]["status"] == "pending_review"
-    assert server._head_noun("设备信息") == "设备" and server._head_noun("设备告警") == "告警"
+    assert build_assembly._head_noun("设备信息") == "设备" and build_assembly._head_noun("设备告警") == "告警"
 
 
 def test_exact_alias_beats_head_noun(monkeypatch):
@@ -430,7 +431,7 @@ def test_value_based_role_reference(make_sqlite, monkeypatch):
     ev = {"tab_cols": {"user__user": [("user_no", "TEXT"), ("user_name", "TEXT")],
                        "biz__work_order": [("id", "INTEGER"), ("director", "TEXT")]}}
     objs = [{"name": "user", "table": "user__user"}, {"name": "wo", "table": "biz__work_order"}]
-    props = server._value_link_proposals(db, ev, objs, ["biz__work_order"], set())
+    props = build_assembly._value_link_proposals(db, ev, objs, ["biz__work_order"], set())
     assert [(p["child_key"], p["parent_table"], p["parent_key"]) for p in props] == [("director", "user__user", "user_no")]
     ir = _adjudicate(db, [{"name": "user", "table": "user__user", "kind": "role"}, {"name": "wo", "table": "biz__work_order", "kind": "ice"}],
                      [{"source": "wo", "target": "user", "verb": "负责人", "child_key": "director", "parent_key": "user_no"}],
@@ -441,7 +442,7 @@ def test_value_based_role_reference(make_sqlite, monkeypatch):
 def test_uncovered_scope_tables_get_objects():
     ext = {"objects": [{"name": "a", "table": "t_a"}], "relations": []}
     base = {"objects": [{"name": "b", "table": "t_b", "tables": ["t_b", "t_b_copy"]}]}
-    n = server._fill_uncovered_tables(ext, ["t_a", "t_b_copy", "inst__inst_event"], base, {"inst__inst_event": "事件 根据obj_type判断"})
+    n = build_assembly._fill_uncovered_tables(ext, ["t_a", "t_b_copy", "inst__inst_event"], base, {"inst__inst_event": "事件 根据obj_type判断"})
     assert n == 1
     o = ext["objects"][-1]
     assert o["table"] == "inst__inst_event" and o["cn"] == "事件" and o["coverage_fill"]
@@ -468,7 +469,7 @@ def test_same_child_key_keeps_best_parent():
                          "evidence": {"child_key": "dev_no", "parent_key": "device_no", "overlap": 100.0}},
                         {"source_concept": "cfg", "target_concept": "dev", "status": "verified",
                          "evidence": {"child_key": "dev_no", "parent_key": "dev_no", "overlap": 100.0}}]}
-    assert server._dedupe_parents(ir) == 1
+    assert build_assembly._dedupe_parents(ir) == 1
     st = {r["target_concept"]: r["status"] for r in ir["relations"]}
     assert st == {"dev": "verified", "gw": "candidate"}
 
@@ -575,7 +576,7 @@ def test_sample_limited_relations_marked(make_sqlite):
     ir = {"objects": [{"name": "s", "table": "small"}, {"name": "b", "table": "big"}],
           "relations": [{"source_concept": "s", "target_concept": "b", "status": "candidate", "note": "弱重叠",
                          "evidence": {"child_key": "k", "parent_key": "k", "overlap": 15.0}}]}
-    assert server._mark_sample_limited(ir, db) == 1
+    assert build_assembly._mark_sample_limited(ir, db) == 1
     rel = ir["relations"][0]
     assert "parent" in rel["evidence"]["sample_limited"] and "抽样截断" in rel["note"]
     assert rel["evidence"]["evidence_complete"] is False
@@ -590,7 +591,7 @@ def _sampled(make_sqlite, status, source="key_overlap"):
                                       "name_ok": True, "evidence_complete": True, "source": source}},
                         {"source_concept": "s", "target_concept": "s2", "status": "verified",
                          "evidence": {"child_key": "k", "parent_key": "k", "overlap": 100.0, "evidence_complete": True}}]}
-    server._mark_sample_limited(ir, db)
+    build_assembly._mark_sample_limited(ir, db)
     return ir
 
 
@@ -686,10 +687,10 @@ def test_identical_columns_never_form_a_self_relation(make_sqlite, monkeypatch):
 
 def test_missing_sources_produce_no_query_evidence(tmp_path):
     missing = str(tmp_path / "missing")
-    assert server._mark_sample_limited({}, missing) == 0
-    assert not server._value_link_proposals(missing, {}, [], [], {})
+    assert build_assembly._mark_sample_limited({}, missing) == 0
+    assert not build_assembly._value_link_proposals(missing, {}, [], [], {})
     assert not server._column_comments(missing)
-    probe = server._overlap_probe(missing)
+    probe = build_assembly._overlap_probe(missing)
     assert probe("x", "bad key", "y", "id") is None
     assert probe("x", "code", "y", "id") is None
     assert server._intent_repair("", "", "", {}) is None
@@ -705,14 +706,14 @@ def test_sample_statistics_and_unknown_columns(make_sqlite):
             "sales": ("code text, name text", [("A", "")]),
         }
     )
-    assert server._mark_sample_limited({}, db) == 0
+    assert build_assembly._mark_sample_limited({}, db) == 0
     with closing(sqlite3.connect(db)) as con:
         for table, col in (("bad table", "code"), ("missing", "id"), ("sales", "unknown")):
             assert not key_values._distinct_values(con, {}, table, col)
         for table in ("missing", "bad table", "sales"):
             assert key_values._poly_condition(con, table, "code", "sales", "code", "name") is None
     ir = {"objects": [None, {"table": "sales"}, {"cn": "销售", "tables": ["sales"], "attrs": [{"col": "code"}]}]}
-    assert server._bind_fallback_objects(ir, _ev({"sales": ["code"]}))["objects"][-1]["cn"] == "销售"
+    assert build_assembly._bind_fallback_objects(ir, _ev({"sales": ["code"]}))["objects"][-1]["cn"] == "销售"
 
 
 def test_value_link_proposals_require_round_membership_and_report_measured_fraction(make_sqlite):
@@ -720,12 +721,12 @@ def test_value_link_proposals_require_round_membership_and_report_measured_fract
     db = make_sqlite({"device": ("device_code text", rows[:4]), "log": ("ref text", rows)})
     objects = [{"name": t, "table": t} for t in ("device", "log")]
     ev = _ev({"device": ["device_code"], "log": ["ref"]})
-    assert not server._value_link_proposals(db, ev, objects, [], set())
-    links = server._value_link_proposals(db, ev, objects, ["log"], set(), cap=1)
+    assert not build_assembly._value_link_proposals(db, ev, objects, [], set())
+    links = build_assembly._value_link_proposals(db, ev, objects, ["log"], set(), cap=1)
     assert len(links) == 1 and links[0]["parent_table"] == "device"
     assert "80" in links[0]["rationale"]
-    assert server._overlap_probe(db)("log", "missing", "device", "device_code") is None
-    assert not server._value_link_proposals(
+    assert build_assembly._overlap_probe(db)("log", "missing", "device", "device_code") is None
+    assert not build_assembly._value_link_proposals(
         db, _ev({"missing": ["device_code"]}), [{"name": "other", "table": "missing"}], ["missing"], set()
     )
 
@@ -798,9 +799,9 @@ def test_codebook_rechecks_real_values_before_upgrading_a_candidate(make_sqlite)
         ],
         "relations": [edge],
     }
-    assert server._codebook_relations(ir, db) == 0
+    assert build_assembly._codebook_relations(ir, db) == 0
     rules.append(rule)
-    assert server._codebook_relations(ir, db) == 1
+    assert build_assembly._codebook_relations(ir, db) == 1
     assert len(ir["relations"]) == 1 and edge["status"] == "verified"
 
 
@@ -824,15 +825,15 @@ def test_exhausted_relation_evidence_is_never_verified(make_sqlite, monkeypatch)
 
 
 def test_acceptance_question_single_expectation_and_route_limits():
-    assert server._normalize_build_cqs(None) == []
-    assert server._normalize_build_cqs(" 第一题 \n第二题", limit=1) == ["第一题"]
+    assert build_assembly._normalize_build_cqs(None) == []
+    assert build_assembly._normalize_build_cqs(" 第一题 \n第二题", limit=1) == ["第一题"]
     question = {
         "question": "供应商与订单的关系",
         "route": [" 供应商", "订单 "],
         "roles": ["供货", "多余"],
         "expect": "订单号",
     }
-    assert server._normalize_build_cqs([{}, question]) == [
+    assert build_assembly._normalize_build_cqs([{}, question]) == [
         {"q": question["question"], "route": ["供应商", "订单"], "roles": ["供货"], "expect": ["订单号"]}
     ]
 
@@ -867,7 +868,7 @@ def test_budget_expired_or_invalid_table_never_establishes_a_join(make_sqlite, m
 
 
 def test_build_rejects_invalid_role_shapes_without_losing_route():
-    out = server._normalize_build_cqs([None, {"question": "查询订单", "route": ["客户", "订单"], "roles": 4}])
+    out = build_assembly._normalize_build_cqs([None, {"question": "查询订单", "route": ["客户", "订单"], "roles": 4}])
     assert out[0]["route"] == ["客户", "订单"] and not out[0].get("roles")
 
 
