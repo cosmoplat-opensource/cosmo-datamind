@@ -15,6 +15,7 @@ import file_publication
 import bp_skills
 import srv_context
 import server
+import bp_build_inputs
 import ontology_shacl
 import bp_sparql
 import srv_graph_edits
@@ -384,7 +385,7 @@ def test_csv_is_parsed_before_the_write_lock_is_taken(stores, client, monkeypatc
     import io
 
     patch_everywhere(monkeypatch, "UPLOAD_DB", str(stores / "uploads.db"))
-    parse = server._parse_upload_table
+    parse = bp_build_inputs._parse_upload_table
     locked = []
 
     def observed(name, raw):
@@ -400,8 +401,8 @@ def test_csv_is_parsed_before_the_write_lock_is_taken(stores, client, monkeypatc
     assert reply["saved"] == ["orders.csv", "readme.txt"] and reply["notes"][0]["file"] == "readme.txt"
     with sqlite3.connect(stores / "uploads.db") as con:
         assert con.execute("SELECT typeof(amount), amount FROM orders ORDER BY id").fetchall() == [("real", 2.5), ("null", None)]
-    assert server._upload_error(ValueError("列名重复")) == "列名重复"
-    assert "记录编号" in server._upload_error(OSError("/srv/work/uploads.db is read-only"))
+    assert bp_build_inputs._upload_error(ValueError("列名重复")) == "列名重复"
+    assert "记录编号" in bp_build_inputs._upload_error(OSError("/srv/work/uploads.db is read-only"))
 
 
 # ── 资产生命周期：文件读取失败的分类 ────────────────────────────────────────────

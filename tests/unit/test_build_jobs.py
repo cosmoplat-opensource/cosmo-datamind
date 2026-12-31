@@ -8,6 +8,8 @@ import time
 import pytest
 
 import server
+import build_evidence
+import srv_build_jobs
 import srv_graph_store
 from tests.scenarios import bench, fixtures
 from tests.patching import patch_everywhere
@@ -82,14 +84,14 @@ def test_a_crash_in_the_build_ends_the_job_with_an_error_event():
     def boom():
         yield 'data: {"type": "step", "step": "intake", "ok": true}\n\n'
         raise RuntimeError("disk full")
-    job = server._build_job_start(boom)
+    job = srv_build_jobs._build_job_start(boom)
     job["thread"].join(5)
     assert job["state"] == "error"
     assert [e["type"] for e in job["events"]] == ["step", "error"] and "RuntimeError" in job["events"][-1]["error"]
 
 
 def test_a_stream_that_ends_without_done_is_an_error_not_success():
-    job = server._build_job_start(lambda: iter(['data: {"type": "step", "step": "intake", "ok": true}\n\n']))
+    job = srv_build_jobs._build_job_start(lambda: iter(['data: {"type": "step", "step": "intake", "ok": true}\n\n']))
     job["thread"].join(5)
     assert job["state"] == "error" and job["events"][-1]["type"] == "error"
 
@@ -101,9 +103,9 @@ def test_followers_get_a_heartbeat_while_a_step_is_silent():
         yield 'data: {"type": "step", "step": "intake", "ok": true}\n\n'
         gate.wait(5)
         yield 'data: {"type": "done", "graph_key": "built_x"}\n\n'
-    job = server._build_job_start(slow)
+    job = srv_build_jobs._build_job_start(slow)
     got = []
-    for chunk in server._build_job_follow(job, heartbeat=0.05):
+    for chunk in srv_build_jobs._build_job_follow(job, heartbeat=0.05):
         got.append(json.loads(chunk[6:]))
         if got[-1]["type"] == "tick":
             gate.set()
@@ -115,8 +117,8 @@ def test_followers_get_a_heartbeat_while_a_step_is_silent():
 
 def _forget_jobs():
     """模拟服务重启:进程内的作业登记清空,磁盘上的记录还在。"""
-    with server._BUILD_JOBS_LOCK:
-        server._BUILD_JOBS.clear()
+    with srv_build_jobs._BUILD_JOBS_LOCK:
+        srv_build_jobs._BUILD_JOBS.clear()
 
 
 def test_a_finished_job_can_still_be_read_after_a_restart(source):
@@ -136,7 +138,7 @@ def test_a_job_that_was_running_at_restart_is_reported_as_interrupted(tmp_path, 
     def slow():
         yield 'data: {"type": "step", "step": "intake", "ok": true}\n\n'
         gate.wait(10)
-    job = server._build_job_start(slow)
+    job = srv_build_jobs._build_job_start(slow)
     time.sleep(0.2)                                       # 首条事件已落盘
     _forget_jobs()
     d = server.app.test_client().get(f"/api/build/jobs/{job['id']}").get_json()
@@ -158,7 +160,7 @@ def test_cancel_stops_the_build_and_runs_its_cleanup(tmp_path, monkeypatch):
             yield 'data: {"type": "done", "graph_key": "built_never"}\n\n'
         finally:
             closed.set()
-    job = server._build_job_start(stream)
+    job = srv_build_jobs._build_job_start(stream)
     client = server.app.test_client()
     r = client.post(f"/api/build/jobs/{job['id']}/cancel")
     assert r.status_code == 202 and r.get_json()["cancel_requested"] is True
@@ -196,7 +198,7 @@ def test_two_continue_builds_on_the_same_base_both_keep_their_results(source, mo
     client = server.app.test_client()
     base = _poll(client.post("/api/build/jobs", json=_body(source)).get_json()["job_id"])[0]["done"]["graph_key"]
     barrier = threading.Barrier(2, timeout=30)
-    real = server._gather_evidence
+    real = build_evidence._gather_evidence
 
     def both_read_the_base_first(*a, **k):          # 两个作业都读完基础本体之后再往下走
         try:
@@ -219,7 +221,7 @@ def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, mon
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     patch_everywhere(monkeypatch, "_BUILD_JOBS_KEPT", 1)
     patch_everywhere(monkeypatch, "_BUILD_JOBS", {})
-    server._build_job_prune(str(tmp_path))
+    srv_build_jobs._build_job_prune(str(tmp_path))
 
     def events():
         yield ": heartbeat"
@@ -227,12 +229,12 @@ def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, mon
         yield "data: []"
         yield 'data: {"type":"done"}'
 
-    first = server._build_job_start(events)
+    first = srv_build_jobs._build_job_start(events)
     first["thread"].join(5)
     assert first["events"] == [{"type": "done"}]
-    second = server._build_job_start(events)
+    second = srv_build_jobs._build_job_start(events)
     second["thread"].join(5)
-    assert second["state"] == "done" and set(server._BUILD_JOBS) == {second["id"]}
+    assert second["state"] == "done" and set(srv_build_jobs._BUILD_JOBS) == {second["id"]}
     assert len(list((tmp_path / "build_jobs").glob("*.json"))) == 1
     path = "/api/build/jobs/" + second["id"]
     assert server.app.test_client().get(path + "?after=bad").status_code == 400
@@ -241,5 +243,5 @@ def test_job_ignores_malformed_messages_and_prunes_only_ended_jobs(tmp_path, mon
         raise OSError("disk full")
 
     monkeypatch.setattr(server, "_atomic_json", full)
-    server._build_job_save(second)
+    srv_build_jobs._build_job_save(second)
     assert server.app.test_client().get(path).json["state"] == "done"

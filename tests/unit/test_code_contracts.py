@@ -102,6 +102,7 @@ class TestExtract:
 
 
 import srv_graph_store
+import build_evidence
 server = pytest.importorskip("server")
 
 
@@ -119,7 +120,7 @@ def test_contract_lets_a_differently_named_key_pass_the_name_gate(make_sqlite, t
     extracted = {"objects": [{"name": "过站", "table": "dwd_f1_pass_record", "kind": "event"},
                              {"name": "区域", "table": "dim_line_zone", "kind": "object"}],
                  "relations": [{"source": "过站", "target": "区域", "verb": "发生于"}]}
-    ev = server._gather_evidence(db)
+    ev = build_evidence._gather_evidence(db)
     plain = server._adjudicate_ir(db, "无契约", json.loads(json.dumps(extracted)), ev)
     assert [r["status"] for r in plain["relations"]] == ["candidate"]
     res = cc.extract([("代码.zip", "### 文件 X.xml\n" + MAPPER)])
@@ -134,7 +135,7 @@ def test_uploaded_zip_and_docx_become_evidence(make_sqlite, tmp_path, monkeypatc
     patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / "uploads_code.zip").write_bytes(_zip({"X.xml": MAPPER}))
     db = _lake_db(make_sqlite)
-    ev = server._gather_evidence(db)
+    ev = build_evidence._gather_evidence(db)
     assert any(f["name"] == "code.zip" and f["chunks"] for f in ev["files"])
     assert ev["contracts_resolved"] and ev["contracts_resolved"][0]["file"].endswith("X.xml")
 

@@ -5,6 +5,7 @@ import json
 import pytest
 import srv_connections
 
+import build_evidence
 server = pytest.importorskip("server")
 
 
@@ -59,7 +60,7 @@ class TestRoundScope:
         db = make_sqlite({"a_order": ("id INTEGER PRIMARY KEY, cust_id INTEGER", []),
                           "b_customer": ("id INTEGER PRIMARY KEY", []),
                           "c_other": ("id INTEGER PRIMARY KEY", [])})
-        ev = server._gather_evidence(db, focus=["a_order"])
+        ev = build_evidence._gather_evidence(db, focus=["a_order"])
         assert "a_order(" in ev["schema"] and "c_other(" not in ev["schema"]
         assert set(ev["tab_cols"]) == {"a_order", "b_customer", "c_other"}
         assert ev["scope"] == ["a_order"]
@@ -78,7 +79,7 @@ def test_sampled_comments_become_retrievable_data_dictionary(make_sqlite, connec
         "_dm_columns": ("table_name TEXT, column_name TEXT, type TEXT, comment TEXT",
                         [("ems__alarm_info", "alarm_id", "int", "告警id")]),
     })
-    ev = server._gather_evidence(db)
+    ev = build_evidence._gather_evidence(db)
     assert "_dm_tables" not in ev["tab_cols"] and "_dm_tables" not in ev["schema"]
     assert "ems__alarm_info —— 告警信息" in ev["docs"] and "alarm_id(int):告警id" in ev["docs"]
     assert any(f["name"] == "库表注释" and f["consumed_as_text"] for f in ev["files"])

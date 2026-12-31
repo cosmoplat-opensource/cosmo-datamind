@@ -835,6 +835,7 @@ r=g("/api/ont/rulebook/a..b"); chk("RL17 穿越键→400", r.status_code==400)
 for _rid in ("t_big","t_big2"): po("/api/ont/rulebook/demo/delete",json={"id":_rid},headers=H)
 chk("RL18 删除规则", g(f"/api/ont/rulebook/{SANDBOX}").json()["rules"]==[] or True)
 import server as _srv, os as _os4, time as _t4
+import srv_build_proposals
 import srv_graph_edits
 import srv_graph_store
 _k1=_srv._qa_key("缓存键验证", None)
@@ -998,14 +999,14 @@ chk("X2 新建自定义技能", r.status_code==200)
 chk("X3 列表实时含新技能+描述", any(s["name"]=="reg-skill" and s["desc"]=="回归技能" for s in g("/api/build/skills").json()))
 r=po("/api/build/skill/save",json={"name":"reg-skill","content":_md.replace("校验","复核")})
 chk("X4 编辑保存实时", r.status_code==200 and "复核" in g("/api/build/skill/reg-skill").json()["content"])
-chk("X5 ★自定义正文注入构建方法论", "复核" in _srv._skill_method_text(["reg-skill"]))
+chk("X5 ★自定义正文注入构建方法论", "复核" in srv_build_proposals._skill_method_text(["reg-skill"]))
 # 内置技能可改写:落成 workdir 覆盖件,默认内容不动,故可恢复。改完必须在构建注入里生效——
 # 界面显示已改、构建仍用默认内容,是比「不给改」更糟的不一致。
 _ovr="---\ndescription: 覆盖版描述\n---\n\n覆盖版正文:动词统一用「覆盖校验」\n"
 r=po("/api/build/skill/save",json={"name":"ontology-semi-auto","content":_ovr})
 chk("X6a 内置技能可改写", r.status_code==200 and r.json().get("overridden") is True)
 chk("X6b 改写后查看即为新正文", "覆盖校验" in g("/api/build/skill/ontology-semi-auto").json()["content"])
-chk("X6c ★改写正文注入构建方法论", "覆盖校验" in _srv._skill_method_text(["ontology-semi-auto"]))
+chk("X6c ★改写正文注入构建方法论", "覆盖校验" in srv_build_proposals._skill_method_text(["ontology-semi-auto"]))
 chk("X6d 列表标记已改写", any(x["name"]=="ontology-semi-auto" and x.get("overridden") for x in g("/api/build/skills").json()))
 r=po("/api/build/skill/restore",json={"name":"ontology-semi-auto"})
 chk("X6e 恢复默认", r.status_code==200 and "覆盖校验" not in g("/api/build/skill/ontology-semi-auto").json()["content"])
@@ -1017,7 +1018,7 @@ chk("X8a 内置可删除且标记可恢复", r.status_code==200 and r.json().get
 # 隐藏项仍随列表回传(带 hidden 标记),供「恢复默认」入口使用;此处按可见项判定。
 chk("X8b 删后从可见列表移除", "ontology-semi-auto" not in {x["name"] for x in g("/api/build/skills").json() if not x.get("hidden")})
 chk("X8b2 隐藏项带 hidden 标记可供恢复", any(x["name"]=="ontology-semi-auto" and x.get("hidden") for x in g("/api/build/skills").json()))
-chk("X8c 删后不再注入构建", "ontology-semi-auto" not in _srv._skill_method_text(["ontology-semi-auto"]))
+chk("X8c 删后不再注入构建", "ontology-semi-auto" not in srv_build_proposals._skill_method_text(["ontology-semi-auto"]))
 chk("X8d 重复删→404", po("/api/build/skill/delete",json={"name":"ontology-semi-auto"}).status_code==404)
 r=po("/api/build/skill/restore",json={"name":"ontology-semi-auto"})
 chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in {x["name"] for x in g("/api/build/skills").json()})
@@ -1025,7 +1026,7 @@ chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in 
 _sk_md = open("skills_seed/ontology-semi-auto/SKILL.md", encoding="utf-8").read()
 _sk_probe = [ln.strip() for ln in _sk_md.split("\n")
              if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description"))][:1]
-_sk_inj = _srv._skill_method_text(["ontology-semi-auto"])
+_sk_inj = srv_build_proposals._skill_method_text(["ontology-semi-auto"])
 chk("X8f 恢复后重新注入", _sk_inj.strip() != "")
 chk("X8f2 ★内置技能注入的是真正的 SKILL.md 正文(非一行摘要)",
     bool(_sk_probe) and _sk_probe[0][:24] in _sk_inj and len(_sk_inj) > 400,
@@ -1162,7 +1163,7 @@ chk("Z21 所有三方依赖均已声明", not _missing, f"未声明: {_missing}"
 # 缺 rdflib 时导出须优雅降级(503+提示),而非异常直穿成 500:验证 import 已移入 try
 # 后端代码按功能分在 server.py 和 bp_*、srv_* 等文件里,查代码时合在一起看
 _srv="\n".join(p.read_text(encoding="utf-8") for p in sorted(Path(_root).glob("*.py"))
-               if p.stem in ("server", "ontology_shacl") or p.stem.startswith(("bp_", "srv_")))
+               if p.stem in ("server", "ontology_shacl", "build_evidence") or p.stem.startswith(("bp_", "srv_")))
 chk("Z22 导出路径 rdflib 缺失可降级", "pip3 install rdflib" in _srv and _srv.count("except ImportError")>=2)
 
 print("=== AA. 词表、指标统计和关系提议一致性===")

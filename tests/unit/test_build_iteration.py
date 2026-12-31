@@ -11,6 +11,7 @@ import pytest
 
 import build_assembly
 
+import srv_build_proposals
 server = pytest.importorskip("server")
 
 
@@ -144,13 +145,13 @@ class TestBaseContextBlock:
     """继续构建时交给模型的已有本体上下文。"""
 
     def test_empty_when_no_base(self):
-        assert server._base_context_block(None) == ""
-        assert server._base_context_block({"objects": []}) == ""
+        assert srv_build_proposals._base_context_block(None) == ""
+        assert srv_build_proposals._base_context_block({"objects": []}) == ""
 
     def test_lists_objects_relations_and_past_requests(self):
         base = _base()
         base["build_history"] = [{"round": 1, "request": "建订单与客户"}]
-        blk = server._base_context_block(base)
+        blk = srv_build_proposals._base_context_block(base)
         assert "订单" in blk and "客户" in blk
         assert "[表:fact_order]" in blk                  # 绑表信息要带上,便于模型复用
         assert "订单 关联 客户" in blk and "verified" in blk
@@ -158,11 +159,11 @@ class TestBaseContextBlock:
         assert "不要重复提议" in blk and "沿用其原 name" in blk
 
     def test_unbound_objects_marked(self):
-        blk = server._base_context_block({"objects": [{"name": "工厂"}], "relations": []})
+        blk = srv_build_proposals._base_context_block({"objects": [{"name": "工厂"}], "relations": []})
         assert "[未绑表]" in blk
 
     def test_truncates_large_ontology(self):
         big = {"objects": [{"name": f"o{i}"} for i in range(200)],
                "relations": [_rel(f"o{i}", f"o{i+1}", "candidate") for i in range(150)]}
-        blk = server._base_context_block(big, max_objs=10, max_rels=5)
+        blk = srv_build_proposals._base_context_block(big, max_objs=10, max_rels=5)
         assert "另有 190 个对象未列出" in blk and "另有 145 条关系未列出" in blk

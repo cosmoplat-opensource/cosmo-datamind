@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import bp_build_inputs
 import bp_connections
 import srv_connections
 from tests.patching import patch_everywhere
@@ -278,7 +279,7 @@ def test_stale_entries_no_credentials_and_empty_catalog(registry, make_sqlite, m
     result = client.post("/api/build/connect", json={"name": "empty", "kind": "api", "url": "https://example.invalid"})
     assert result.status_code == 400 and result.json["error"] == "不可用"
     (tmp_path / "uploads_empty.txt").write_text("   ")
-    assert not server._prep_texts()
+    assert not bp_build_inputs._prep_texts()
     patch_everywhere(monkeypatch, "_sqlite_tables", lambda db: [])
     assert client.post("/api/build/prep", json={"source": "demo"}).status_code == 400
     patch_everywhere(monkeypatch, "_fernet", lambda: None)

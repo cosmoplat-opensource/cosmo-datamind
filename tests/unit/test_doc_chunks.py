@@ -5,8 +5,8 @@
 设计文档共 41 万字,模型只看得到开头约 2%,排在后面的表的中文含义、枚举与关系说明
 全部丢失。
 """
-import server
 import pytest
+import build_evidence
 
 import doc_chunks as dc
 from tests.patching import patch_everywhere
@@ -114,7 +114,7 @@ def test_gather_evidence_reads_whole_document_via_chunks(make_sqlite, tmp_path, 
     (work / "uploads_design.md").write_text(_design_doc(150), encoding="utf-8")
     patch_everywhere(monkeypatch, "WORK", str(work))
     db = make_sqlite({"tbl_149": ("id INTEGER PRIMARY KEY, ref_149_no TEXT", [])})
-    ev = server._gather_evidence(db, query="关联编号")
+    ev = build_evidence._gather_evidence(db, query="关联编号")
     assert len((work / "uploads_design.md").read_text(encoding="utf-8")) > 50_000   # 远超旧的 3500 字上限
     assert "tbl_149 —— 业务表149" in ev["docs"]
     assert ev["doc_stats"]["anchors_covered"] == 1 and ev["n_docs"] == 1

@@ -120,9 +120,14 @@
 | `srv_connections.py` | 连接清单、SQLite 登记位置、连接凭据和外部库只读查询，供接口层共用 | DR-259 |
 | `srv_fetch.py` | 请求 API 数据源前后核对目标地址，拒绝链路本地等特殊地址 | DR-259 |
 | `srv_state.py` | 状态文件读写、对外错误文字和 SQL 标识符等底层函数 | DR-259 |
+| `bp_build.py` | 本体构建接口：已建图谱、范围预览、发起构建、作业查询与取消、验收检查 | DR-259 |
+| `bp_build_inputs.py` | 构建资料接口：上传文件建表、删除资料、构建前检查、默认值和参照标准 | DR-259 |
 | `bp_sparql.py` | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | DR-259 |
+| `build_evidence.py` | 构建取证：读取上传的文档、代码与指标定义，汇总库表结构 | DR-259 |
 | `ontology_shacl.py` | 按 SHACL 约束检查导出的本体 | DR-259 |
 | `ontology_turtle.py` | 本体图谱导出为 Turtle：OWL 类与属性、SHACL 约束和 BFO/IOF 对齐 | DR-259 |
+| `srv_build_jobs.py` | 构建作业的登记、执行、落盘和续看 | DR-259 |
+| `srv_build_proposals.py` | 构建中调用大模型的步骤：意图、对象与关系提议、语义复审、命名、业务概念和摘要 | DR-259 |
 | `srv_graph_edits.py` | 图谱的人工修改：修改记录、按名称查找对象与关系、逐条应用和重放 | DR-259 |
 | `graph_view.py` | 把图谱转成页面与导出用的节点和边 | DR-259 |
 | `srv_graph_store.py` | 图谱文件的读取：编号校验、原始快照与有效版本 | DR-259 |

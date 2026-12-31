@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import server
+import build_evidence
 
 
 def _ir():
@@ -37,7 +38,7 @@ def test_adjudication_records_other_verified_role_keys(make_sqlite):
     extracted = {"objects": [{"name": "hero", "table": "superhero"}, {"name": "colour", "table": "colour"}],
                  "relations": [{"source": "hero", "target": "colour", "verb": "有颜色", "child_key": "eye_colour_id",
                                 "parent_key": "id"}]}
-    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))
     r = next(r for r in ir["relations"] if r.get("status") == "verified")
     roles = {x["child_key"] for x in (r.get("evidence") or {}).get("role_keys") or []}
     assert r["evidence"]["child_key"] == "eye_colour_id"

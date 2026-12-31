@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import bp_skills
 import server
+import srv_build_proposals
 import srv_graph_store
 from tests.patching import patch_everywhere
 
@@ -185,10 +186,10 @@ def test_custom_injection_unreadable_skill_and_failed_worker_start(client, tmp_p
     directory.mkdir(exist_ok=True)
     file = directory / "limits.md"
     file.write_text("核对字段含义")
-    assert "核对字段含义" in server._skill_method_text(["limits"])
+    assert "核对字段含义" in srv_build_proposals._skill_method_text(["limits"])
     file.unlink()
     monkeypatch.setattr(bp_skills, "custom_skill_path", lambda n: str(file))
-    assert not server._skill_method_text(["limits"])
+    assert not srv_build_proposals._skill_method_text(["limits"])
     monkeypatch.setattr(bp_skills.threading.Thread, "start", Mock(side_effect=RuntimeError("thread unavailable")))
     with (
         server.app.test_request_context("/api/build/skill_compare", json={"skills_a": ["standard"]}),

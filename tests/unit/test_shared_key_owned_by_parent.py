@@ -5,6 +5,7 @@ DDR-Bench 10-K 库中 cik 是 companies 的主键,filings、financial_facts、co
 from __future__ import annotations
 
 import server
+import build_evidence
 
 
 def _db(make_sqlite, parent_pk=True):
@@ -22,7 +23,7 @@ def _adjudicate(db):
                              ("companies", "filings", "financial_facts", "company_tickers", "company_addresses")],
                  "relations": [{"source": t, "target": "companies", "verb": "属于", "child_key": "cik", "parent_key": "cik"}
                                for t in ("filings", "financial_facts", "company_tickers", "company_addresses")]}
-    return server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    return server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))
 
 
 def test_key_declared_as_parent_primary_key_is_not_a_template_column(make_sqlite):

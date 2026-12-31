@@ -10,12 +10,13 @@ import key_values
 import relation_adjudication
 import relation_triage
 import server
+import build_evidence
 
 
 def _adjudicate(db, names, child, parent, key):
     extracted = {"objects": [{"name": t, "table": t} for t in names],
                  "relations": [{"source": child, "target": parent, "verb": "属于", "child_key": key, "parent_key": key}]}
-    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))
     return next(r for r in ir["relations"] if (r["source_concept"], r["target_concept"]) == (child, parent))
 
 
@@ -196,7 +197,7 @@ def test_failed_ownership_check_is_reported_and_proves_nothing(make_sqlite, monk
                  "relations": [{"source": "dividend", "target": "archives", "verb": "属于",
                                 "child_key": "inner_code", "parent_key": "inner_code"}]}
     db = _fund(make_sqlite)
-    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))
     assert all(r["status"] != "verified" for r in ir["relations"])
     assert any(e["operation"] == "key_registry" for e in ir["scenario"]["query_errors"])
 
@@ -208,7 +209,7 @@ def test_interrupted_count_leaves_the_owner_unknown(make_sqlite, monkeypatch):
                  "relations": [{"source": "dividend", "target": "archives", "verb": "属于",
                                 "child_key": "inner_code", "parent_key": "inner_code"}]}
     db = _fund(make_sqlite)
-    ir = server._adjudicate_ir(db, "t", extracted, server._gather_evidence(db))
+    ir = server._adjudicate_ir(db, "t", extracted, build_evidence._gather_evidence(db))
     assert all(r["status"] != "verified" for r in ir["relations"])
     assert any(e["operation"] == "key_registry" for e in ir["scenario"]["query_errors"])
 

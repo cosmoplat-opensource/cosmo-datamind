@@ -4,6 +4,7 @@ import sqlite3
 from pathlib import Path
 
 import server
+import build_evidence
 from tests.patching import patch_everywhere
 import graph_view
 import data_governance as gov
@@ -206,7 +207,7 @@ def test_governance_layers_and_build_provenance(shop, monkeypatch, tmp_path):
     assert all(not cq_check.relation_is_strong({**r, "status": "verified"}) for r in overlay["edges"])
     assert "价款" in str(overlay["nodes"])
     assert not gov.Registry(server.WORK, db).items(True)[0]["aliases"].count("订单价款")
-    ev = server._gather_evidence(db, focus=["orders"])
+    ev = build_evidence._gather_evidence(db, focus=["orders"])
     assert "SUM(amount)" in ev["schema"] and "价款口径" in ev["schema"]
     built = quick_build.build(db, tmp_path / "built_test.json", "测试", tables=["orders", "production"])
     o = next(o for o in built["objects"] if o["name"] == "orders")

@@ -5,6 +5,7 @@ import pytest
 import build_quality
 import build_references as refs
 import server
+import srv_build_proposals
 from tests.patching import patch_everywhere
 import ontology_turtle
 import graph_view
@@ -73,7 +74,7 @@ def test_server_extraction_prompt_obeys_explicit_none(monkeypatch):
     patch_everywhere(monkeypatch, "_rejected_patterns", lambda: [])
     monkeypatch.setattr(agent_runtime, "available", lambda: ["test"])
     monkeypatch.setattr(agent_runtime, "get_runtime", lambda _name: Runtime())
-    result = server._llm_extract_ontology(
+    result = srv_build_proposals._llm_extract_ontology(
         "只按数据构建", {"docs": "", "refs": [], "schema": "TABLE local_record(id)",
                          "tab_cols": {"local_record": [("id", "INTEGER")]}, "n_docs": 0},
         [], references=profile(),

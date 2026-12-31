@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 import server
+import build_evidence
 import bp_eval
 from tests.patching import patch_everywhere
 import srv_state
@@ -424,10 +425,10 @@ def test_published_cards_feed_only_matching_build_and_metric(shop):
         version="v3",
         source="口径表",
     ).get_json()["item"]
-    assert "订单价款" not in server._gather_evidence(db, focus=["orders"])["schema"]
+    assert "订单价款" not in build_evidence._gather_evidence(db, focus=["orders"])["schema"]
     post(client, "publish", id=d["id"], reviewer="Z")
-    assert "订单价款" in server._gather_evidence(db, focus=["orders"])["schema"]
-    assert "订单价款" not in server._gather_evidence(db, focus=["production"])["schema"]
+    assert "订单价款" in build_evidence._gather_evidence(db, focus=["orders"])["schema"]
+    assert "订单价款" not in build_evidence._gather_evidence(db, focus=["production"])["schema"]
     metric = client.get("/api/metric/lineage", query_string={"name": "已交付金额"}).get_json()
     assert set(metric["source_fields"]) == {"orders.state", "orders.amount"}
     assert metric["standards"][0]["version"] == "v3"

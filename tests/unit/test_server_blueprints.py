@@ -19,6 +19,15 @@ ROUTES = {
         ("/api/eval/set", "GET"), ("/api/eval/coverage", "GET"), ("/api/eval/run", "POST"),
         ("/api/eval/status", "GET"), ("/api/eval/results", "GET"),
     },
+    "bp_build": {
+        ("/api/build/built", "GET"), ("/api/build/delete", "POST"), ("/api/build/scope", "POST"),
+        ("/api/build/inquire", "POST"), ("/api/build/jobs", "POST"), ("/api/build/jobs/<job_id>", "GET"),
+        ("/api/build/jobs/<job_id>/cancel", "POST"), ("/api/build/quality", "POST"),
+    },
+    "bp_build_inputs": {
+        ("/api/build/upload", "POST"), ("/api/build/asset/delete", "POST"), ("/api/build/prep", "POST"),
+        ("/api/build/defaults", "GET"), ("/api/build/references", "GET"),
+    },
     "bp_sparql": {
         ("/api/sparql", "POST"),
     },
@@ -30,7 +39,7 @@ ROUTES = {
 }
 
 
-@pytest.mark.parametrize("module", [*ROUTES, "srv_connections", "srv_fetch", "srv_state", "ontology_shacl", "graph_view", "ontology_turtle", "srv_graph_edits", "srv_graph_store"])
+@pytest.mark.parametrize("module", [*ROUTES, "srv_connections", "srv_fetch", "srv_state", "build_evidence", "ontology_shacl", "graph_view", "ontology_turtle", "srv_build_jobs", "srv_build_proposals", "srv_graph_edits", "srv_graph_store"])
 def test_module_does_not_import_server(module):
     tree = ast.parse((ROOT / f"{module}.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

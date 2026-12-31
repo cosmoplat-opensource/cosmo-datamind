@@ -32,16 +32,40 @@ import metric_pipeline
 import observability
 import relation_triage
 import workload_concepts
-from build_assembly import (_attach_arithmetic, _attach_build_manifest, _attach_data_catalog,
-                            _bind_fallback_objects, _build_rule_summary,
-                            _codebook_relations, _dedupe_parents, _disambiguate_cn,
-                            _fill_uncovered_tables, _keep_reviewed,
-                            _mark_sample_limited, _merge_ir, _overlap_probe,
-                            _stability_annotate, _used_child_keys, _value_link_proposals)
-from graph_view import ir_to_graph
+from build_assembly import (
+    _attach_arithmetic,
+    _attach_build_manifest,
+    _attach_data_catalog,
+    _bind_fallback_objects,
+    _build_rule_summary,
+    _codebook_relations,
+    _dedupe_parents,
+    _disambiguate_cn,
+    _fill_uncovered_tables,
+    _keep_reviewed,
+    _mark_sample_limited,
+    _merge_ir,
+    _overlap_probe,
+    _stability_annotate,
+    _used_child_keys,
+    _value_link_proposals,
+)
+from build_evidence import _gather_evidence
 from key_values import _column_comments, _table_comments
-from srv_context import HERE, WORK, _WRITE_LOCK, confine
+from srv_actions import load_action_types as _load_ats
+from srv_build_proposals import (
+    _build_intent,
+    _build_summary,
+    _concept_inputs,
+    _data_grounding,
+    _llm_extract_ontology,
+    _skill_method_text,
+    _workload_concepts,
+)
+from srv_connections import _resolve_src, _sqlite_tables
+from srv_context import _WRITE_LOCK, HERE, WORK, confine
 from srv_graph_edits import _reviewed_relations
+from graph_view import ir_to_graph
 from srv_graph_store import load_ir
 from srv_state import _load_json, _public_error, _safe_argv, _stat_sig
 
@@ -178,11 +202,11 @@ class BuildRun:
     def resolve_scope(self):
         if not self.req.q:
             yield from self.fail("请输入构建诉求")
-        self.db, self.source_name = _host.resolve_src(self.req.source)
+        self.db, self.source_name = _resolve_src(self.req.source)
         if not self.db or not os.path.exists(self.db):
             yield self.push("scope_source", False, f"「{self.source_name}」不可用，请先连接数据库或完成本地抽样")
             yield from self.fail("当前数据源没有可用的本地数据库")
-        available = _host.sqlite_tables(self.db)
+        available = _sqlite_tables(self.db)
         if not available:
             yield self.push("scope_source", False, f"「{self.source_name}」无可读表,请先上传/建表")
             yield from self.fail("数据源为空")
@@ -197,7 +221,7 @@ class BuildRun:
         if req.cqs:
             yield self.push("cq_holdout", True, f"验收问题 {len(req.cqs)} 条已留出；不进入模型提议，仅在构建后盲测")
         yield self.status("多智能体引擎解析建模意图与范围…")
-        self.plan = _host.bounded(lambda: _host.build_intent(req.q, self.source_name, skills), 30) or {}
+        self.plan = _host.bounded(lambda: _build_intent(req.q, self.source_name, skills), 30) or {}
         # 本体名同时来自用户输入与 LLM 生成,且会作为 argv 传给 quick_build 子进程:
         # 先裁成安全 argv(去控制字符/shell 元字符、限长、不以 - 开头)再往下走。
         self.title = _safe_argv(req.name or self.plan.get("name") or (req.q[:14] + "本体"), cap=60,
@@ -206,7 +230,7 @@ class BuildRun:
                                         f"策略:{self.plan.get('strategy', 'LLM 候选提议 + 数据验证')}")
         if skills:
             yield self.push("orchestrate", True, "编排技能建模规则:" + "、".join(skills[:5]))
-            text = _host.skill_method_text(skills)          # #2 技能注入痕迹:建模规则进 prompt 在流水线里可见
+            text = _skill_method_text(skills)          # #2 技能注入痕迹:建模规则进 prompt 在流水线里可见
             yield self.push("skill_inject", bool(text),
                             f"技能注入 · {_host.known_skill_count(skills)} 段建模规则并入抽取 prompt(共 {len(text)} 字)"
                             if text else "技能注入 · 选中技能无可注入正文(内容为空?)")
@@ -252,7 +276,7 @@ class BuildRun:
         yield self.status("聚合多源证据(库表结构 / 建表代码 / 业务文档 / 图像引用)…")
         cq_text = " ".join((c.get("q") or c.get("question") or "") if isinstance(c, dict) else str(c)
                            for c in self.req.cqs)
-        ev = self.ev = _host.gather_evidence(self.db, query=f"{self.req.q} {cq_text}", focus=self.scope or None)
+        ev = self.ev = _gather_evidence(self.db, query=f"{self.req.q} {cq_text}", focus=self.scope or None)
         ntab = len(ev["tab_cols"])
         if self.scope:
             unknown = [t for t in self.scope if t not in ev["tab_cols"]]
@@ -330,7 +354,7 @@ class BuildRun:
         got = None
         req = self.req
         for item in _host.bounded_stream(
-                lambda lg: _host.llm_extract_ontology(req.q, self.ev, req.skills, req.cqs, log=lg,
+                lambda lg: _llm_extract_ontology(req.q, self.ev, req.skills, req.cqs, log=lg,
                                                       base_ir=self.base_ir, references=self.references), budget):
             if item[0] == "log":
                 yield self.log(item[1])
@@ -500,7 +524,7 @@ class BuildRun:
                                    if joined["duplicates"] else ""))
         governance_model.attach(ir, ev.get("governed") or [])
         actions = action_ontology.project_registered_actions(
-            ir, _host.load_ats() if self.req.include_actions else [], bound_only=True)
+            ir, _load_ats() if self.req.include_actions else [], bound_only=True)
         if actions["added_nodes"] or actions["enriched_nodes"]:
             yield self.push("action_projection", True,
                             f"动作注册表投影 · 动作节点 {ir['scenario']['action_count']} 个 · "
@@ -572,7 +596,7 @@ class BuildRun:
             work: dict = copy.deepcopy(self.ir)
             result: Any = None
             for item in _host.cancellable_stream(
-                    lambda _log, cancel: _host.data_grounding(self.db, work, self.req.workload, cancel=cancel), 270):
+                    lambda _log, cancel: _data_grounding(self.db, work, self.req.workload, cancel=cancel), 270):
                 if item[0] == 'tick':
                     yield self.tick()
                 elif item[0] == 'done':
@@ -600,12 +624,12 @@ class BuildRun:
 
     def propose_concepts(self):
         ir, workload, meta = self.ir, self.req.workload, self.req.workload_meta
-        brief, repair = _host.concept_inputs(self.grounded)
+        brief, repair = _concept_inputs(self.grounded)
         if workload or any(ir.get(k) for k in ('concepts', 'themes', 'derived', 'caveats')):
             yield self.status('核验业务概念与主题的取数依据；业务含义仍需确认…')
             found = None
             for item in _host.cancellable_stream(
-                    lambda _log, cancel: _host.workload_concepts(self.db, ir, workload, brief, repair, cancel), 250):
+                    lambda _log, cancel: _workload_concepts(self.db, ir, workload, brief, repair, cancel), 250):
                 if item[0] == 'tick':
                     yield self.tick()
                 elif item[0] == 'done':
@@ -774,7 +798,7 @@ class BuildRun:
         if diag.get("reason"):
             yield self.push("verify_diagnosis", True, "未产生 verified 关系的原因:" + diag["reason"])
         yield self.status("智能引擎生成本体说明与建模摘要…")
-        text = (_host.bounded(lambda: _host.build_summary(req.q, self.title, ir), 35)
+        text = (_host.bounded(lambda: _build_summary(req.q, self.title, ir), 35)
                 or _build_rule_summary(self.title, ir))
         yield self.push("narrate", True, f"生成本体说明 · {len(text)} 字")
         stats = {"objects": len(graph["nodes"]), "events": events, "actions": actions,
