@@ -48,7 +48,7 @@ function rvRelationDetail(rd, nodes) {
   const ov=rd.overlap_pct, ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
   return `<h3 style="padding-right:28px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
     <div class="step">${status}${esc(tx('graph.rel.card'))} ${esc(rd.card||tx('graph.rel.unset'))}</div>
-    <h3 style="margin-top:8px">${esc(tx('graph.rel.evidence'))}</h3>
+    <h3 class="mt-8">${esc(tx('graph.rel.evidence'))}</h3>
     <div class="step">${esc(tx('graph.rel.child'))} ${esc(rd.child_key)||'-'} → ${esc(tx('graph.rel.parent'))} ${esc(rd.parent_key)||'-'}</div>
     <div class="step">${esc(tx('graph.rel.overlap'))}　${ov!=null?`<b style="color:${ovc}">${esc(ov)}%</b>`:`<span class="muted">${esc(tx('graph.rel.no_overlap'))}</span>`}</div>
     <div class="step">${esc(tx('graph.rel.sources'))}　${(rd.sources||[]).map(esc).join('、')||'-'}</div>`;
@@ -140,7 +140,7 @@ function rvDraw() {
      <label><input type="checkbox" ${f.pending ? 'checked' : ''} onchange="rvSetFilter('pending',this.checked)"> ${tx('review.only_pending')}</label>
      <label>${tx('review.col.status')} <select onchange="rvSetFilter('status',this.value)"><option value="">${tx('review.all')}</option>${status}</select></label>
      <input placeholder="${tx('review.filter_hint')}" value="${esc(f.q)}" oninput="rvSetFilter('q',this.value)" aria-label="${tx('review.filter_label')}">
-     <span class="muted">${tx('review.shown',{a:shown.length,b:rows.length,n:d.rows.length})}</span><span style="flex:1"></span>
+     <span class="muted">${tx('review.shown',{a:shown.length,b:rows.length,n:d.rows.length})}</span><span class="grow"></span>
      <span>${tx('review.picked',{n:picked.length})}</span>
      <button class="ghost" ${picked.length ? '' : 'disabled'} onclick="rvBatch('confirm_relation')">${tx('review.approve_picked')}</button>
      <button class="ghost" ${picked.length ? '' : 'disabled'} onclick="rvBatch('reject_relation')">${tx('review.reject_picked')}</button>

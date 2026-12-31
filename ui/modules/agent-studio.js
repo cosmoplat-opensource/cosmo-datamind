@@ -20,14 +20,14 @@ function asStopLabel(stopped){
  }}
 
 async function asInit(){const d=await J('/api/studio/agents');
- if(d.error){$('#as_list').innerHTML=`<div class="muted" style="color:#b91c1c">${esc(tx('studio.list_failed',{error:d.error}))}</div>`;return;}
+ if(d.error){$('#as_list').innerHTML=`<div class="muted c-error">${esc(tx('studio.list_failed',{error:d.error}))}</div>`;return;}
  AS_STATE.agents=d.agents||[];AS_STATE.options=d.options||AS_STATE.options;
  asRenderList();
  const keep=AS_STATE.cur&&AS_STATE.agents.find(a=>a.id===AS_STATE.cur.id);
  if(keep)asOpen(keep.id);else if(AS_STATE.agents.length)asOpen(AS_STATE.agents[0].id);else asNew();}
 
 function asRenderList(){const items=AS_STATE.agents;
- $('#as_list').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><b>${esc(tx('studio.my_agents',{n:items.length}))}</b><button onclick="asNew()">${esc(tx('studio.new'))}</button></div>`
+ $('#as_list').innerHTML=`<div class="row spread items-center mb-8"><b>${esc(tx('studio.my_agents',{n:items.length}))}</b><button onclick="asNew()">${esc(tx('studio.new'))}</button></div>`
   +(items.length?items.map(a=>`<div class="as-item${AS_STATE.cur&&AS_STATE.cur.id===a.id?' on':''}" role="button" tabindex="0" onclick="asOpen(${jsAttr(a.id)})" onkeydown="if(event.key==='Enter')asOpen(${jsAttr(a.id)})">
    <div>${esc(a.name)}</div><div class="muted">${esc(tx('studio.item_meta',{graph:asGraphName(a.graph),n:a.tools.length,actions:a.guardrails.actions==='propose'?tx('studio.actions_on'):tx('studio.actions_off')}))}</div></div>`).join('')
   :`<div class="muted">${esc(tx('studio.empty'))}</div>`);}
@@ -78,7 +78,7 @@ function asRenderForm(){const a=AS_STATE.cur,o=AS_STATE.options;
   <label class="as-check"><input type="checkbox" id="as_sql"${a.guardrails.sql_check?' checked':''}> ${esc(tx('studio.guard.sql_check'))}</label>
   <div class="muted">${esc(tx('studio.guard.certified_note'))}</div>
   <h4><label for="as_instr">${esc(tx('studio.section.instructions'))}</label></h4><textarea id="as_instr" rows="4" maxlength="4000" placeholder="${esc(tx('studio.field.instr_ph'))}">${esc(a.instructions)}</textarea>
-  <div class="row" style="gap:8px;margin-top:10px"><button onclick="asSave()">${esc(tx('studio.save'))}</button>${a.id?`<button class="ghost" onclick="asExport()">${esc(tx('studio.export'))}</button><button type="button" class="ghost" onclick="asDuplicate()">${esc(tx('studio.duplicate'))}</button><button class="ghost" onclick="asDelete()">${esc(tx('qa.delete'))}</button>`:''}</div>`;
+  <div class="row gap-8 mt-10"><button onclick="asSave()">${esc(tx('studio.save'))}</button>${a.id?`<button class="ghost" onclick="asExport()">${esc(tx('studio.export'))}</button><button type="button" class="ghost" onclick="asDuplicate()">${esc(tx('studio.duplicate'))}</button><button class="ghost" onclick="asDelete()">${esc(tx('qa.delete'))}</button>`:''}</div>`;
  document.querySelectorAll('input[name=as_act]').forEach(r=>r.onchange=asActionToggle);asActionToggle();}
 
 function asActionToggle(){const on=(document.querySelector('input[name=as_act]:checked')||{}).value==='propose';
@@ -112,7 +112,7 @@ async function asHarness(){const a=AS_STATE.cur;if(!a||!a.id)return;
  const req=++AS_HARNESS_REQ,id=a.id;
  const d=await J('/api/studio/agents/'+encodeURIComponent(id)+'/harness');
  if(req!==AS_HARNESS_REQ||!AS_STATE.cur||AS_STATE.cur.id!==id)return;
- if(d.error){AS_STATE.harness=null;$('#as_harness').innerHTML=`<div class="muted" style="color:#b91c1c">${esc(tx('studio.harness_failed',{error:d.error}))}</div>`;return;}
+ if(d.error){AS_STATE.harness=null;$('#as_harness').innerHTML=`<div class="muted c-error">${esc(tx('studio.harness_failed',{error:d.error}))}</div>`;return;}
  AS_STATE.harness=d;asRenderHarness(d);}
 
 function asRefreshLang(){
@@ -124,17 +124,17 @@ function asRefreshLang(){
 
 async function asSearch(){const a=AS_STATE.cur,q=$('#as_q').value.trim();if(!a||!a.id||!q)return;
  const d=await J('/api/knowledge/search?agent='+encodeURIComponent(a.id)+'&q='+encodeURIComponent(q));
- if(d.error){$('#as_hits').innerHTML=`<div class="muted" style="color:#b91c1c">${esc(tx('studio.search_failed',{error:d.error}))}</div>`;return;}
+ if(d.error){$('#as_hits').innerHTML=`<div class="muted c-error">${esc(tx('studio.search_failed',{error:d.error}))}</div>`;return;}
  $('#as_hits').innerHTML=(d.hits||[]).length?d.hits.map((h,i)=>`<div class="step"><b>[${i+1}] ${esc(h.source)}${h.path?' · '+esc(h.path):''}</b><pre class="as-pre">${esc(h.text)}</pre></div>`).join('')
   :`<div class="muted">${esc(tx('studio.search_empty'))}</div>`;}
 
 async function asRun(){const a=AS_STATE.cur,q=$('#as_run_q').value.trim();if(!a||!a.id||!q)return;
  $('#as_run_out').innerHTML=`<div class="muted">${esc(tx('studio.running'))}</div>`;
  const d=await J('/api/studio/agents/'+encodeURIComponent(a.id)+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q}),timeoutMs:600000});
- if(d.error){$('#as_run_out').innerHTML=`<div class="muted" style="color:#b91c1c">${esc(d.error)}</div>`;return;}
- const steps=(d.steps||[]).map((s,i)=>`<details><summary>${i+1}. ${esc(s.tool)}${s.error?` <span style="color:#b91c1c">${esc(tx('studio.step_failed'))}</span>`:''}</summary><pre class="as-pre">${esc(JSON.stringify(s.args))}\n\n${esc(s.result)}</pre></details>`).join('');
- const note=d.stopped?`<div class="muted" style="color:#b45309">${esc(asStopLabel(d.stopped))}${d.detail?':'+esc(d.detail):''}</div>`:'';
- $('#as_run_out').innerHTML=note+(d.answer?`<div class="step" style="white-space:pre-wrap">${esc(d.answer)}</div>`:'')
+ if(d.error){$('#as_run_out').innerHTML=`<div class="muted c-error">${esc(d.error)}</div>`;return;}
+ const steps=(d.steps||[]).map((s,i)=>`<details><summary>${i+1}. ${esc(s.tool)}${s.error?` <span class="c-error">${esc(tx('studio.step_failed'))}</span>`:''}</summary><pre class="as-pre">${esc(JSON.stringify(s.args))}\n\n${esc(s.result)}</pre></details>`).join('');
+ const note=d.stopped?`<div class="muted c-caution">${esc(asStopLabel(d.stopped))}${d.detail?':'+esc(d.detail):''}</div>`:'';
+ $('#as_run_out').innerHTML=note+(d.answer?`<div class="step keep-breaks">${esc(d.answer)}</div>`:'')
   +((d.sources||[]).length?`<div class="muted">${esc(tx('studio.sources',{sources:d.sources.join(tx('studio.list_sep'))}))}</div>`:'')
   +(steps?`<h4>${esc(tx('studio.tool_calls',{n:d.steps.length}))}</h4>${steps}`:'');}
 

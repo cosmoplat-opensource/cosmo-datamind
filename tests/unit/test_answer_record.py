@@ -209,9 +209,8 @@ def test_numeric_strings_and_zero_totals_do_not_duplicate_comparisons(monkeypatc
     ]
     results = [{"data": {"rows": rows}}]
     assert len(ar.build([None, *results])["results"]) == 1
-    known = ar.known_values(results)
-    assert {1200, -1200, 0, 50} <= known
-    _, derived = ar._known(results)
+    cells, derived = ar._known(results)
+    assert {1200, -1200, 0, 50} <= {value for value, _unit, _label in cells + derived}
     assert sum(1 for value, unit, label in derived if value == 2400 and "第" in label) == 1
     monkeypatch.setattr(ar, "MAX_LABELS", 1)
     assert list(ar._labels(results)) == ["华北"]

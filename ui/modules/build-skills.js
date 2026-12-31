@@ -9,11 +9,11 @@ async function bcSkills(){const ss=await J('/api/build/skills').catch(()=>[]);
   const tg=(s.builtin?'<span class="tag ok tg">'+tx('build.sk.builtin')+'</span>':'<span class="tag tg" style="background:#F0EBFB;color:#7c50e6">'+tx('build.sk.own')+'</span>')
    +(s.overridden?'<span class="tag tg" style="background:#FFF4E5;color:#a5680a" title="'+tx('build.sk.changed_title')+'">'+tx('build.sk.changed')+'</span>':'');
   return `<label class="bc-skcard${on}"><input type="checkbox" ${BC.skills.has(s.name)?'checked':''} onchange="bcToggleSk(${jsAttr(s.name)},this.checked)">
-   <div style="flex:1;min-width:0"><div class="nm">${esc(s.name)} ${tg}</div><div class="ds" title="${esc(skDesc(s))}">${esc(skDesc(s))}</div></div>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center" onclick="event.preventDefault();event.stopPropagation();skView(${jsAttr(s.name)})">${tx('build.sk.view')}</a></label>`;}).join('')||'<div class="muted">'+tx('build.sk.none')+'</div>';
+   <div class="grow min-w-0"><div class="nm">${esc(s.name)} ${tg}</div><div class="ds" title="${esc(skDesc(s))}">${esc(skDesc(s))}</div></div>
+   <a href="#" class="fs-12 nowrap self-center" onclick="event.preventDefault();event.stopPropagation();skView(${jsAttr(s.name)})">${tx('build.sk.view')}</a></label>`;}).join('')||'<div class="muted">'+tx('build.sk.none')+'</div>';
  // 已隐藏的内置技能收在末尾一行：不占卡片位，但「恢复默认」始终点得到
- $('#bc_skills').innerHTML+=hid.length?('<div class="muted" style="font-size:12px;margin-top:6px">'+tx('build.sk.hidden',{n:hid.length})
-  +hid.map(s=>`<a href="#" style="font-size:12px;margin-left:6px" onclick="event.preventDefault();skRestoreByName(${jsAttr(s.name)})">${tx('build.sk.restore_link',{name:esc(s.name)})}</a>`).join(tx('build.sep'))+'</div>'):'';
+ $('#bc_skills').innerHTML+=hid.length?('<div class="muted fs-12 mt-6">'+tx('build.sk.hidden',{n:hid.length})
+  +hid.map(s=>`<a href="#" class="fs-12 ml-6" onclick="event.preventDefault();skRestoreByName(${jsAttr(s.name)})">${tx('build.sk.restore_link',{name:esc(s.name)})}</a>`).join(tx('build.sep'))+'</div>'):'';
  bcSyncHeight();}
 async function skRestoreByName(name){const d=await J('/api/build/skill/restore',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name})}).catch(e=>({error:''+e}));
@@ -100,13 +100,13 @@ async function skcPoll(){if(SKC_TIMER)clearTimeout(SKC_TIMER);
  else{$('#skc_run').disabled=false;if(st.progress==='完成'){$('#skc_msg').textContent=tx('build.cmp.last',{t:st.started||''});
   skcRender(await J('/api/build/skill_compare/results').catch(()=>({empty:true})));bcBuilt();}}}
 function skcRender(d){const el=$('#skc_result');
- if(!d||d.empty||!(d.arms||[]).length){el.innerHTML='<div class="muted" style="font-size:12px">'+tx('build.cmp.none')+'</div>';return;}
- el.innerHTML=`<div class="muted" style="font-size:12px;margin-bottom:6px">${tx('build.cmp.goal',{q:esc((d.query||'').slice(0,60))})} · ${esc(d.ts||'')}</div>`
+ if(!d||d.empty||!(d.arms||[]).length){el.innerHTML='<div class="muted fs-12">'+tx('build.cmp.none')+'</div>';return;}
+ el.innerHTML=`<div class="muted fs-12 mb-6">${tx('build.cmp.goal',{q:esc((d.query||'').slice(0,60))})} · ${esc(d.ts||'')}</div>`
   +'<table><tr><th></th>'+d.arms.map(a=>`<th>${tx('build.cmp.group',{g:esc(a.label),s:esc((a.skills||[]).join(tx('build.sep')))||tx('build.cmp.no_skill')})}</th>`).join('')+'</tr>'
   +[[tx('build.cmp.objects'),a=>a.stats&&a.stats.objects],[tx('build.cmp.relations'),a=>a.stats&&a.stats.relations],[tx('build.cmp.verified'),a=>a.stats&&a.stats.verified],
     [tx('build.cmp.defs'),a=>a.stats&&(a.stats.def_coverage+'%')],
     [tx('build.cmp.verbs'),a=>a.stats&&Object.entries(a.stats.verbs||{}).map(([v,n])=>esc(v)+'×'+n).join(tx('build.sep'))],
     [tx('build.cmp.kinds'),a=>a.stats&&Object.entries(a.stats.kinds||{}).map(([k,n])=>esc(KNM(k))+':'+n).join(' ')],
     [tx('build.cmp.result'),a=>a.key?`<a href="#" onclick="event.preventDefault();$('#skc_modal').style.display='none';bcView(${jsAttr(a.key)})">${esc(a.key)} ↗</a>`:'']]
-   .map(([l,f])=>'<tr><td class="muted" style="font-size:12px;white-space:nowrap">'+l+'</td>'
-    +d.arms.map(a=>'<td style="font-size:12px">'+(a.ok?(f(a)??'-'):('<span class="tag warn">'+tx('build.cmp.failed')+'</span> '+esc(a.error||'')))+'</td>').join('')+'</tr>').join('')+'</table>';}
+   .map(([l,f])=>'<tr><td class="muted fs-12 nowrap">'+l+'</td>'
+    +d.arms.map(a=>'<td class="fs-12">'+(a.ok?(f(a)??'-'):('<span class="tag warn">'+tx('build.cmp.failed')+'</span> '+esc(a.error||'')))+'</td>').join('')+'</tr>').join('')+'</table>';}

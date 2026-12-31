@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request, send_file
 
 from file_publication import read_bytes
 from ontology_assets.lifecycle import LifecycleError, LifecycleService, identifier, require, snapshot_errors
+from ontology_assets.storage import NotFound
 
 
 class LegacyFileUnavailable(LifecycleError):
@@ -324,6 +325,7 @@ def init_app(app, *, root_provider, host=None):
     bp=Blueprint('asset_lifecycle',__name__)
     bp.register_error_handler(LifecycleError,failure)
     app.register_error_handler(LifecycleError,failure)
+    bp.register_error_handler(NotFound,lambda exc:failure(LifecycleError('not_found')))
     @bp.get('/api/asset-lifecycle/capabilities')
     def capabilities():return jsonify(enabled=enabled(root_provider()),logical_delete=True,physical_erase=False)
     def preview(oid,operation):

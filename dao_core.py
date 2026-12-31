@@ -26,7 +26,6 @@ import math
 # ── 集中定义常量(两引擎此前各自定义,值已漂移)──
 MIN_OVERLAP = 60.0        # θ:判 verified 的取值重叠率(%)
 MIN_DISTINCT = 3          # 子键去重值下限(太少不可信);quick_build 历史无此校验
-UNIQUE_PK_RATIO = 0.95    # 父键近似唯一阈值(distinct/非空行数)
 WEAK_FLOOR = 20.0         # 弱重叠 candidate 下限
 
 _GENERIC_KEY = {"id", "code", "no", "key", "num", "number"}
@@ -43,17 +42,6 @@ def clean(values):
 def unique_ratio(values):
     s, n = clean(values)
     return (len(s) / n) if n else 0.0
-
-
-def is_pk_like(values, ratio=UNIQUE_PK_RATIO):
-    """父键候选/主键判定:非空值**近似**唯一(默认 ≥0.95)。
-
-    注意本函数是**上游引擎规则的参照实现**,当前生产路径并不走它:
-    `quick_build`/`hallucination_eval` 判候选键用的是**精确唯一**
-    (SQL 的 `COUNT(*) == COUNT(DISTINCT col)`,含 NULL 即不唯一),比此处更严。
-    保留它是为与 `relation_discovery` 保持可对照的同名同义 API(见 DR-035 平价测试),
-    改用近似唯一属于门槛变更,须按 DR-037 规范先在目标数据上实测再定。"""
-    return unique_ratio(values) >= ratio
 
 
 def overlap_pct(child_distinct, parent_distinct):
@@ -278,23 +266,6 @@ def name_ok(child_col, parent_table, parent_key, child_table=None):
         if any(g != "self" and g in pt for g in rt):
             return True
     return False
-
-
-# ── DR-037:包含方向测试 ──
-# 真 N:1 外键中,「多侧」(子)的值域应 ⊂「一侧」(父,唯一)的值域。
-# 仅凭「子值域落在父值域」不足以定向——若子列自身也唯一(常是被误当子键的主键),
-# 方向可能是反的。用两侧唯一度定向:唯一的一侧才是父。
-def fk_direction(a_unique, b_unique):
-    """由两列唯一度推断外键方向:
-    'a->b' = A 是子(多侧)、B 是父(唯一);'b->a' 反之;
-    'ambiguous' = 皆唯一(1:1,方向不定);'none' = 皆不唯一(非 N:1,疑多对多)。"""
-    if a_unique and not b_unique:
-        return "b->a"
-    if b_unique and not a_unique:
-        return "a->b"
-    if a_unique and b_unique:
-        return "ambiguous"
-    return "none"
 
 
 def should_reverse(child_unique, parent_unique):

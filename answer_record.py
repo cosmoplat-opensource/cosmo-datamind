@@ -184,12 +184,6 @@ def _known(results, extra=()):
     return cells, derived
 
 
-def known_values(results, extra=()):
-    """查询结果里能当作出处的数值(不带出处说明)。"""
-    cells, derived = _known(results, extra)
-    return {v for v, _u, _s in cells + derived}
-
-
 def _find(n, known):
     """这个数字对应已知数值里的哪一个 → (出处说明, "") | (None, "sign") | (None, "")。允许四舍五入。"""
     tol = 0.5 * 10 ** (-n["decimals"]) + 1e-9

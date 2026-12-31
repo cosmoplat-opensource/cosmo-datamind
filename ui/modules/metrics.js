@@ -43,11 +43,11 @@ async function metrics({keepDetails=false}={}){
 }
 function metricTables(){
  const m=M_DATA, cnt={};Object.values(m).forEach(a=>(a||[]).forEach(x=>{const st=mStatus(x);cnt[st]=(cnt[st]||0)+1;}));
- $('#m_kpi').innerHTML=['certified','verified','candidate','deprecated','heuristic'].filter(k=>cnt[k]).map(k=>`${mstTag(k)}<span class="muted" style="margin-right:8px">${cnt[k]}</span>`).join('');
+ $('#m_kpi').innerHTML=['certified','verified','candidate','deprecated','heuristic'].filter(k=>cnt[k]).map(k=>`${mstTag(k)}<span class="muted mr-8">${cnt[k]}</span>`).join('');
  $('#m_tables').innerHTML=
   Object.entries(m).map(([k,arr])=>`<div class="card"><h3>${esc(mLayer(k))}(${arr.length})<span class="muted">${tx('metric.table_hint')}</span></h3>
   <div class="scroll" style="max-height:26vh"><table><tr>${['name','status','rule','table','value','unit','desc'].map(c=>`<th>${tx('metric.col.'+c)}</th>`).join('')}</tr>`+
-  arr.map(x=>`<tr style="cursor:pointer" onclick="lineage(${jsAttr(x.id||x.name)})"><td><b>${esc(x.name)}</b></td><td>${mstTag(mStatus(x))}${x.suspension?'<div class="muted">'+esc(x.suspension)+'</div>':''}</td><td><code style="font-size:12px">${esc(mCaliber(x))||`<span class=muted>${tx('metric.undeclared')}</span>`}</code></td><td>${esc(x.table)}</td><td>${esc(x.value_col)}</td><td>${esc(x.unit)}</td><td>${esc(x.desc||x.formula)}</td></tr>`).join('')+'</table></div></div>').join('');
+  arr.map(x=>`<tr class="cursor-hand" onclick="lineage(${jsAttr(x.id||x.name)})"><td><b>${esc(x.name)}</b></td><td>${mstTag(mStatus(x))}${x.suspension?'<div class="muted">'+esc(x.suspension)+'</div>':''}</td><td><code class="fs-12">${esc(mCaliber(x))||`<span class=muted>${tx('metric.undeclared')}</span>`}</code></td><td>${esc(x.table)}</td><td>${esc(x.value_col)}</td><td>${esc(x.unit)}</td><td>${esc(x.desc||x.formula)}</td></tr>`).join('')+'</table></div></div>').join('');
 }
 // 切换语言:用已取得的数据重画;只有计算规则一行由服务端按语言生成,要再读一次。正在读取时按新语言重新读取。
 async function metricsRefreshLang(){
@@ -113,15 +113,15 @@ function lineageRender(el){
  const prov=(m.provenance||[]).map(p=>`${esc(p.kind||'-')}:${esc(p.source||'')}`).join('; ');
  const who=localStorage.getItem('rv_reviewer')||'';
  const actions=isC?`<div class="step" style="border-top:1px dashed #E5E9F2;padding-top:8px">
-   <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+   <div class="row gap-8 flex-wrap items-center">
     ${tx('metric.d.reviewer')} <input id="ml_who" placeholder="${tx('metric.d.reviewer_hint')}" value="${esc(who)}" style="width:140px"> ${tx('metric.d.reason')} <input id="ml_reason" placeholder="${tx('metric.d.reason_hint')}" style="width:260px">
     ${st!=='certified'?`<button onclick="metricStatus(${jsAttr(name)},'certified')" title="${tx('metric.d.certify_title')}">${tx('metric.d.certify')}</button>`:''}
     ${st!=='deprecated'?`<button class="ghost" onclick="metricStatus(${jsAttr(name)},'deprecated')">${tx('metric.d.deprecate')}</button>`:''}
     ${(st==='certified'||st==='deprecated')?`<button class="ghost" onclick="metricStatus(${jsAttr(name)},'candidate')">${tx('metric.d.withdraw')}</button>`:''}
-   </div><div class="muted" style="margin-top:4px">${tx('metric.d.verified_rule')}</div></div>`
+   </div><div class="muted mt-4">${tx('metric.d.verified_rule')}</div></div>`
   :`<div class="step muted">${tx('metric.d.legacy')}</div>`;
- el.innerHTML=`<h3>${esc(m.name||name)} ${mstTag(st)}<span class="tag ok">${esc(mLayer(ly))}</span>${m.unit?`<span class="tag" style="background:#F4F4F5;color:#606266">${esc(m.unit)}</span>`:''}${m.certified_by?`<span class="muted" style="font-size:12px">${tx('metric.d.reviewer')} ${esc(m.certified_by)}${m.certified_at?' · '+esc(m.certified_at):''}</span>`:''}</h3>
-  ${isC?`<div class="step"><b>${tx('metric.d.rule')}</b>: <code>${esc(c.caliber||'')}</code></div><div class="step"><b>${tx('metric.d.sql')}</b>: <code style="font-size:12px;white-space:pre-wrap">${esc(c.compiled_sql||c.compile_error||'')}</code></div>`:''}
+ el.innerHTML=`<h3>${esc(m.name||name)} ${mstTag(st)}<span class="tag ok">${esc(mLayer(ly))}</span>${m.unit?`<span class="tag" style="background:#F4F4F5;color:#606266">${esc(m.unit)}</span>`:''}${m.certified_by?`<span class="muted fs-12">${tx('metric.d.reviewer')} ${esc(m.certified_by)}${m.certified_at?' · '+esc(m.certified_at):''}</span>`:''}</h3>
+  ${isC?`<div class="step"><b>${tx('metric.d.rule')}</b>: <code>${esc(c.caliber||'')}</code></div><div class="step"><b>${tx('metric.d.sql')}</b>: <code class="fs-12 keep-breaks">${esc(c.compiled_sql||c.compile_error||'')}</code></div>`:''}
   ${m.desc?`<div class="step"><b>${tx('metric.d.desc')}</b>: ${esc(m.desc)}</div>`:''}
   <div class="step">${srcLine}</div>${govMetric(d)}${d.formula?`<div class="step"><b>${tx('metric.d.formula')}</b>: ${esc(d.formula)}</div>`:''}
   ${evLine}${dimLine}

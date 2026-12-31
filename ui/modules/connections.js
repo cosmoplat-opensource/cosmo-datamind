@@ -14,7 +14,7 @@ async function cnLoad(){const d=await J('/api/build/sources').catch(()=>({source
   const fetchBtn=s.kind==='api'?`<button class="ghost" style="font-size:12px;padding:2px 8px" onclick="event.stopPropagation();cnApiFetch(${jsAttr(s.id)},this)">取数</button>`:'';
   const clickable=(s.ready&&s.kind==='sqlite')||(!s.builtin&&s.kind!=='sqlite'&&s.kind!=='api');   // C7 外部库可点击→实连浏览
   return `<div class="cn-row ${CN_SRC===s.id?'on':''}" ${clickable?`onclick="cnBrowse(${jsAttr(s.id)},${jsAttr(s.name)})"`:'style="cursor:default"'}>
-   <span class="dot ${dot}" aria-hidden="true"></span><div style="flex:1;min-width:0"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(meta)}</div></div>${fetchBtn}${del}</div>`;}).join('');a11yScan();}
+   <span class="dot ${dot}" aria-hidden="true"></span><div class="grow min-w-0"><div class="nm">${esc(s.name)}</div><div class="mt">${esc(meta)}</div></div>${fetchBtn}${del}</div>`;}).join('');a11yScan();}
 async function cnBrowse(id,name){CN_SRC=id;cnLoad();$('#cn_preview').style.display='none';
  $('#cn_browse').innerHTML=`<h3>${esc(name)} · 数据表 <span class="muted" id="cnb_n">加载中…</span></h3><div id="cnb_list" class="scroll" style="max-height:calc(100vh - 320px)"></div>`;
  const d=await J('/api/conn/tables?src='+encodeURIComponent(id)).catch(e=>({error:''+e,tables:[]}));

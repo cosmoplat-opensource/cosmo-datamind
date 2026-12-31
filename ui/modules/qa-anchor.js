@@ -183,7 +183,7 @@ function dqAnchorHTML(a,bare){
   ${(a.metrics||[]).length?`<div class="qa-proof-meta">${tx('qa.anc.metrics')}${a.metrics.slice(0,LIM).map(x=>`${esc(x.name)} <code>${esc(dqMetricSource(x))}</code>`).join(tx('qa.bar.sep'))}</div>`:''}
  </div>`;
  const summary=`${tx('qa.anc.summary',{n:m.all.length})}${m.complete?(m.known?tx('qa.anc.summary_used',{n:m.usedTables.length,j:joinText}):tx('qa.anc.summary_part')):''}`;
- return bare?inner:`<details class="dq-exec" open style="margin:8px 0"><summary class="qa-proof-summary">${summary}</summary>${inner}</details>`;
+ return bare?inner:`<details class="dq-exec my-8" open><summary class="qa-proof-summary">${summary}</summary>${inner}</details>`;
 }
 
 // 指标分层与状态的显示名;没有登记的取值原样显示

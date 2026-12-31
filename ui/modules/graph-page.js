@@ -100,7 +100,7 @@ async function drawGraph(k){const seq=++graphDrawSequence;++graphDetailSequence;
  // 图例:对象类型(色块)+ 图中出现的关系状态(线型与颜色,附文字,不只靠颜色区分)
  const sset=[...new Set(g.edges.map(e=>e.status))].filter(x=>EST[x]);
  $('#g_legend').innerHTML=kset.map(x=>`<span class="tag" style="background:${KCOL(x)}22;color:${KCOL(x)}">${esc(KNM(x))}</span>`).join('')
-  +sset.map(x=>`<span class="muted" style="font-size:12px;margin-left:8px;white-space:nowrap"><svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><line x1="1" y1="4" x2="25" y2="4" stroke="${EST[x].c}" stroke-width="2"${EST[x].d?` stroke-dasharray="${EST[x].d.join(' ')}"`:''}/></svg> ${esc(rvStatusName(x))}</span>`).join('');
+  +sset.map(x=>`<span class="muted fs-12 ml-8 nowrap"><svg width="26" height="8" aria-hidden="true" style="vertical-align:middle"><line x1="1" y1="4" x2="25" y2="4" stroke="${EST[x].c}" stroke-width="2"${EST[x].d?` stroke-dasharray="${EST[x].d.join(' ')}"`:''}/></svg> ${esc(rvStatusName(x))}</span>`).join('');
  if(gChart){try{gChart.destroy();}catch(_){}gChart=null;}
  $('#g_canvas').textContent='';
  const hl=(business&&GRAPH_HL&&GRAPH_HL.key===k)?GRAPH_HL:null;
@@ -132,19 +132,19 @@ async function showEdgeDetail(e){
    <button class="ghost" onclick="gEdgeOp('confirm_relation',${jsAttr(target)})">${esc(tx('graph.edge.confirm'))}</button>
    <button class="ghost" onclick="gEdgeOp('reject_relation',${jsAttr(target)})">${esc(tx('graph.edge.reject'))}</button>
    <button class="ghost" onclick="gEdgeOp('verb',${jsAttr(target)},${jsAttr(rd.verb||'')})">${esc(tx('graph.edge.verb'))}</button>
-   <a href="#" style="margin-left:6px" onclick="event.preventDefault();goReview(GRAPH_CUR.key)">${esc(tx('graph.edge.queue'))} ↗</a></div>`;}
+   <a href="#" class="ml-6" onclick="event.preventDefault();goReview(GRAPH_CUR.key)">${esc(tx('graph.edge.queue'))} ↗</a></div>`;}
 function gEdgeOp(op,key,verb){rvmOpen(op,'rel:'+key,tx('review.rel_name')+key,verb==null?{}:{verb},true);}
 function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.governance)return gvGraphDetail(n);const rel=GRAPH_CUR.edges.filter(x=>x.s===n.id||x.t===n.id);
  const det=$('#g_detail');det.style.display='block';det.scrollTop=0;
  det.innerHTML=`<span onclick="$('#g_detail').style.display='none'" style="position:absolute;top:8px;right:10px;cursor:pointer;color:#909399;font-size:15px" title="${esc(tx('graph.close'))}">✕</span>
-  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted" style="margin-bottom:6px">${esc(KNM(n.kind))} · ${esc(tx('graph.node.fields',{n:n.fields||0}))} ${rvObjectStatus(n)}</div>
+  <h3 style="padding-right:18px">${esc(n.name)}</h3><div class="muted mb-6">${esc(KNM(n.kind))} · ${esc(tx('graph.node.fields',{n:n.fields||0}))} ${rvObjectStatus(n)}</div>
   <div id="gd_desc" class="step" style="background:#F7F9FF;border-radius:6px;padding:8px 10px;border-bottom:0">${esc(tx('graph.node.loading'))}</div>
   <div id="gd_iof"></div>${govNode(n)}
-  <h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.tables'))}(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">${esc(tx('graph.node.browse'))}↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">${esc(tx('graph.node.by_rule',{kind:KNM(n.kind)}))}</div>`:`<div class="muted">${esc(tx('graph.node.no_table'))}</div>`))+
-  `<div id="gd_acts"></div><h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.metrics'))} <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">${esc(tx('graph.loading'))}</div></div>
-  <h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.relations'))}(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)}${r.role?' · '+esc(r.role):''} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc(rvStatusName(r.status))}</span></div>`).join('')||`<div class="muted">${esc(tx('graph.none'))}</div>`)+
-  `<h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.node.columns'))} <span class="muted" id="gd_attr_n"></span></h3><div id="gd_attrs"><div class="muted">${esc(tx('graph.loading'))}</div></div>
-  <div style="margin-top:10px"><button class="ghost" onclick="objDetail(${esc(JSON.stringify(GRAPH_CUR.key))},${esc(JSON.stringify(n.id))})">${esc(tx('graph.node.evidence'))}↗</button></div>`;
+  <h3 class="gd-h mt-10">${esc(tx('graph.node.tables'))}(${(n.tables||[]).filter(Boolean).length})</h3>`+((n.tables||[]).filter(Boolean).map(t=>`<div class="step">${esc(t)} <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=catalog]').click();setTimeout(()=>tbl(${jsAttr(t)}),400)">${esc(tx('graph.node.browse'))}↗</a></div>`).join('')||(['event','action'].includes(n.kind)?`<div class="muted">${esc(tx('graph.node.by_rule',{kind:KNM(n.kind)}))}</div>`:`<div class="muted">${esc(tx('graph.node.no_table'))}</div>`))+
+  `<div id="gd_acts"></div><h3 class="gd-h mt-10">${esc(tx('graph.node.metrics'))} <span class="muted" id="gd_metn"></span></h3><div id="gd_mets"><div class="muted">${esc(tx('graph.loading'))}</div></div>
+  <h3 class="gd-h mt-10">${esc(tx('graph.node.relations'))}(${rel.length})</h3>`+(rel.slice(0,12).map(r=>`<div class="step">${r.s===n.id?'→':'←'} ${esc(r.verb)}${r.role?' · '+esc(r.role):''} <b>${esc(r.s===n.id?r.t:r.s)}</b> <span class="muted">${esc(rvStatusName(r.status))}</span></div>`).join('')||`<div class="muted">${esc(tx('graph.none'))}</div>`)+
+  `<h3 class="gd-h mt-10">${esc(tx('graph.node.columns'))} <span class="muted" id="gd_attr_n"></span></h3><div id="gd_attrs"><div class="muted">${esc(tx('graph.loading'))}</div></div>
+  <div class="mt-10"><button class="ghost" onclick="objDetail(${esc(JSON.stringify(GRAPH_CUR.key))},${esc(JSON.stringify(n.id))})">${esc(tx('graph.node.evidence'))}↗</button></div>`;
  // 异步取对象详情：说明/描述、业务指标(编码+描述+类型)、字段(列名/中文/类型)
  J('/api/ont/object/'+encodeURIComponent(GRAPH_CUR.key)+'/'+encodeURIComponent(n.id)).then(d=>{
   if(seq!==graphDetailSequence||det.style.display==='none')return;
@@ -158,19 +158,19 @@ function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.gov
    if(d.definition)h+=`<div class="step"><b>${esc(tx('graph.node.definition'))}</b> ${esc(d.definition)}</div>`;
    if(d.example)h+=`<div class="step"><b>${esc(tx('graph.node.example'))}</b>:${esc(d.example)}</div>`;
    if(d.counterExample)h+=`<div class="step" style="border-left:2px solid #f0a;padding-left:8px"><b>${esc(tx('graph.node.counter'))}</b>:${esc(d.counterExample)}</div>`;
-   const ds=(d.provenance&&d.provenance.directSource)||'';if(ds)h+=`<div class="step muted" style="font-size:12px">${esc(tx('graph.node.source'))}:${esc(ds)}</div>`;
+   const ds=(d.provenance&&d.provenance.directSource)||'';if(ds)h+=`<div class="step muted fs-12">${esc(tx('graph.node.source'))}:${esc(ds)}</div>`;
    if(d.kind==='action'&&d.action_spec){const a=d.action_spec;h+=`<div class="step"><b>${esc(tx('graph.act.binding'))}</b>: ${esc(a.binding_status||tx('graph.act.unbound'))} · ${esc(a.invocable?tx('graph.act.invocable'):tx('graph.act.candidate'))} · ${esc(tx('graph.act.mode'))}:${esc(a.execution_mode||tx('graph.act.unset'))}</div><div class="step muted">${esc(tx('graph.act.writeback'))}:${esc(a.real_writeback?tx('graph.act.wb_on'):tx('graph.act.wb_off'))}</div>`;}
    const mv=d.maturity||'Provisional';                  // 成熟度人审 promote(IOF 治理)
-   h+=`<div class="step" style="font-size:12px">${esc(tx('graph.node.review'))}:${['Provisional','Released','Deprecated'].map(m=>m===mv?`<b style="color:#4a5ff3">${esc(matName(m))}</b>`:`<a href="#" onclick="event.preventDefault();promoteMaturity(${jsAttr(GRAPH_CUR.key)},${jsAttr(n.id)},'${m}')">${esc(matName(m))}</a>`).join(' · ')}</div>`;
+   h+=`<div class="step fs-12">${esc(tx('graph.node.review'))}:${['Provisional','Released','Deprecated'].map(m=>m===mv?`<b style="color:#4a5ff3">${esc(matName(m))}</b>`:`<a href="#" onclick="event.preventDefault();promoteMaturity(${jsAttr(GRAPH_CUR.key)},${jsAttr(n.id)},'${m}')">${esc(matName(m))}</a>`).join(' · ')}</div>`;
    iof.innerHTML=h;}
   const mets=d.metrics||[];const mn=$('#gd_metn');if(mn)mn.textContent='('+mets.length+')';
-  const me=$('#gd_mets');if(me)me.innerHTML=mets.length?mets.slice(0,20).map(m=>`<div class="step"><span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(m.type)}</span> <b>${esc(m.name)}</b>${m.unit?' <span class="muted">'+esc(m.unit)+'</span>':''}<div class="muted" style="font-size:12px">${esc(tx('graph.met.code'))} ${esc(m.code||'-')}${m.table?` · ${esc(tx('graph.met.table'))} ${esc(m.table)}`:''}${m.desc?' · '+esc(m.desc):''}</div></div>`).join(''):`<div class="muted">${esc(tx('graph.met.none'))}</div>`;
+  const me=$('#gd_mets');if(me)me.innerHTML=mets.length?mets.slice(0,20).map(m=>`<div class="step"><span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(m.type)}</span> <b>${esc(m.name)}</b>${m.unit?' <span class="muted">'+esc(m.unit)+'</span>':''}<div class="muted fs-12">${esc(tx('graph.met.code'))} ${esc(m.code||'-')}${m.table?` · ${esc(tx('graph.met.table'))} ${esc(m.table)}`:''}${m.desc?' · '+esc(m.desc):''}</div></div>`).join(''):`<div class="muted">${esc(tx('graph.met.none'))}</div>`;
   const attrs=d.attrs||[];const nc=$('#gd_attr_n');if(nc)nc.textContent='('+attrs.length+')';
   const el=$('#gd_attrs');if(el)el.innerHTML=attrs.length?(`<div class="scroll" style="max-height:180px;border:1px solid var(--line);border-radius:var(--rs)"><table><tr><th>${esc(tx('graph.col.name'))}</th><th>${esc(tx('graph.col.label'))}</th><th>${esc(tx('graph.col.type'))}</th></tr>`+attrs.map(a=>`<tr><td><code>${esc(a.col)}</code></td><td>${esc(a.cn||'')}</td><td class="muted">${esc(a.type||'')}</td></tr>`).join('')+'</table></div>'):`<div class="muted">${esc(tx('graph.col.none'))}</div>`;
  }).catch(()=>{if(seq!==graphDetailSequence)return;['#gd_desc','#gd_mets','#gd_attrs'].forEach(s=>{const el=$(s);if(el)el.innerHTML=`<span class="muted">${esc(tx('graph.node.unavailable'))}</span>`;});});
  acTypes().then(ts=>{if(seq!==graphDetailSequence)return;const el=$('#gd_acts');if(!el)return;
   const tbl=(n.tables||[]).filter(Boolean).map(x=>String(x).toLowerCase());
   const mine=(ts||[]).filter(t=>t.id===n.action_id||(t.object_table&&tbl.includes(t.object_table.toLowerCase()))||t.object===n.name);
-  if(mine.length)el.innerHTML=`<h3 style="margin-top:10px" class="gd-h">${esc(tx('graph.act.configured'))}(${mine.length})</h3>`
+  if(mine.length)el.innerHTML=`<h3 class="gd-h mt-10">${esc(tx('graph.act.configured'))}(${mine.length})</h3>`
    +mine.map(t=>`<div class="step">${esc(t.cn)} <span class="tag ${t.risk==='high'?'warn':'ok'}" style="margin-left:4px">${esc(t.risk==='high'?tx('graph.act.approval'):tx('graph.act.direct'))}</span> <a href="#" onclick="event.preventDefault();acOpen(${jsAttr(t.id)})">${esc(tx('graph.act.start'))} ↗</a></div>`).join('');}).catch(()=>{});}
 const matName=m=>({Provisional:tx('graph.mat.provisional'),Released:tx('graph.mat.released'),Deprecated:tx('graph.mat.deprecated')})[m]||m;
