@@ -8,6 +8,7 @@ import json
 import pytest
 
 from tests.asset_support import data_ir, legacy_api, store_at
+from tests.patching import patch_everywhere
 
 
 def callbacks(snapshot, provenance):
@@ -110,7 +111,7 @@ def test_actual_server_effective_ir_is_snapshotted_and_legacy_files_unchanged(tm
         {"op": "set_alias", "target": "part", "params": {"aliases": "装配件,工件"}}]}, ensure_ascii=False))
     chats = work / "ont_chats.json"
     chats.write_text('{"existing":{"messages":[{"role":"user","content":"保留消息"}]}}')
-    monkeypatch.setattr(server, "WORK", str(work))
+    patch_everywhere(monkeypatch, "WORK", str(work))
     monkeypatch.setattr(server, "CHATS_F", str(chats))
     before_files = {p: p.read_bytes() for p in work.iterdir()}
     def job_state():

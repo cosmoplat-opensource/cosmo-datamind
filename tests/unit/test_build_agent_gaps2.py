@@ -16,6 +16,7 @@ import build_quality
 import content_quality
 import relation_triage
 import server
+from tests.patching import patch_everywhere
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -285,8 +286,8 @@ def test_extraction_retried_once_before_fallback(tmp_path, monkeypatch):
     def extract(*a, **k):
         calls.append(1)
         return None if len(calls) == 1 else json.loads(json.dumps(fx["proposal"]))
-    monkeypatch.setattr(server, "WORK", str(work))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(work / "build_connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(work))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(work / "build_connections.json"))
     for k, v in {"_build_intent": lambda *a, **k: {}, "_build_summary": lambda *a, **k: "摘要",
                  "_llm_semantic_review": lambda *a, **k: None, "_llm_extract_ontology": extract}.items():
         monkeypatch.setattr(server, k, v)

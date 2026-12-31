@@ -10,6 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 import server
+import srv_fetch
+import srv_state
+from tests.patching import patch_everywhere
 
 
 def test_engine_selection_without_optional_package(monkeypatch):
@@ -38,36 +41,36 @@ def test_invalid_environment_and_sanitization(monkeypatch, tmp_path):
         with pytest.raises(ValueError):
             server._origin_policy("", host, "localhost")
     assert server._origin_tuple(None) is None
-    assert server._sqlite_table(None, "") is None
+    assert srv_state._sqlite_table(None, "") is None
     path = tmp_path / "ir.js"
     path.write_text('const data = {"objects":[]};')
-    assert server._load_json(str(path)) == {"objects": []}
+    assert srv_state._load_json(str(path)) == {"objects": []}
     path.write_text("const data = null")
-    assert server._load_json(str(path)) is None
+    assert srv_state._load_json(str(path)) is None
     with server.app.test_request_context("/"):
         assert server._unhandled(ValueError("private")) == ("Internal Server Error", 500)
 
 
 def test_offline_host_and_connection_errors_do_not_contact_upstream(monkeypatch):
-    assert server._resolved_ips("") is None
+    assert srv_fetch._resolved_ips("") is None
     monkeypatch.setattr(socket, "getaddrinfo", Mock(side_effect=OSError()))
-    assert server._resolved_ips("example.invalid") is None
-    assert server._fetch_ip_error(None)
-    assert server._check_fetch_url("https:///")
+    assert srv_fetch._resolved_ips("example.invalid") is None
+    assert srv_fetch._fetch_ip_error(None)
+    assert srv_fetch._check_fetch_url("https:///")
     with pytest.raises(ValueError):
-        server._open_api_url("https://example.invalid")
+        srv_fetch._open_api_url("https://example.invalid")
     monkeypatch.setattr(
         socket, "getaddrinfo", lambda *a: [(None, None, None, None, (x, 0)) for x in ("invalid", "8.8.8.8")]
     )
     monkeypatch.setattr(socket, "create_connection", Mock(side_effect=OSError("offline")))
     with pytest.raises(OSError, match="offline"):
-        server._fetch_socket(("example.invalid", 443))
+        srv_fetch._fetch_socket(("example.invalid", 443))
     request = urllib.request.Request("https://example.invalid")
-    redirect = server._SafeFetchRedirect().redirect_request(request, None, 302, "", {}, "https://example.invalid/new")
+    redirect = srv_fetch._SafeFetchRedirect().redirect_request(request, None, 302, "", {}, "https://example.invalid/new")
     assert redirect.full_url.endswith("/new")
-    handler = server._FetchHTTPSHandler()
+    handler = srv_fetch._FetchHTTPSHandler()
     monkeypatch.setattr(handler, "do_open", lambda cls, *a, **kw: cls)
-    assert handler.https_open(request) == server._FetchHTTPSConnection
+    assert handler.https_open(request) == srv_fetch._FetchHTTPSConnection
 
 
 def test_bounded_work_and_caches_respect_request_scope(monkeypatch, runtime_queue):
@@ -206,7 +209,7 @@ def test_unavailable_metadata_does_not_pollute_other_catalogs(monkeypatch, tmp_p
     bad = tmp_path / "snapshot"
     bad.write_text("not a database")
     monkeypatch.setattr(server, "_qa_db", lambda: str(bad))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(bad))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(bad))
     monkeypatch.setattr(server, "_ext_dict_path", lambda path: str(bad))
     monkeypatch.setattr(server, "_INV_CACHE", dict.fromkeys(range(33)))
     monkeypatch.setattr(server, "_EXEMPLAR_CACHE", {})
@@ -228,12 +231,12 @@ def test_unavailable_metadata_does_not_pollute_other_catalogs(monkeypatch, tmp_p
 
 def test_query_degrades_if_upload_and_optional_cleaning_unavailable(monkeypatch, tmp_path, make_sqlite):
     db = make_sqlite({"item": ("sku TEXT", [("A",)])})
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path))
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     monkeypatch.setattr(server.build_cleaning, "apply_views", Mock(side_effect=ValueError()))
     assert server.q("select sku from item", clean={"item": 1}, attach_uploads=True)["rows"] == [{"sku": "A"}]
     assert server._sole_column_owners(["a.b", "item"]) == {"sku": "item"}
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "absent"))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "absent"))
     assert server._qa_prepare_check("select 1 +")[0]
     assert server._obj_table({"tables": [None, "item"]}) == "item"
 

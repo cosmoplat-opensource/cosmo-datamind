@@ -11,6 +11,7 @@ import metric_contract
 import quick_build
 import server
 import metric_options
+from tests.patching import patch_everywhere
 
 TODAY = datetime.date(2026, 4, 10)
 
@@ -257,8 +258,8 @@ def site(tmp_path, monkeypatch):
     work = tmp_path / "work"
     work.mkdir()
     db = _db(tmp_path / "a.db")
-    monkeypatch.setattr(server, "WORK", str(work))
-    monkeypatch.setattr(server, "UPLOAD_DB", db)
+    patch_everywhere(monkeypatch, "WORK", str(work))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", db)
     monkeypatch.setattr(server, "_drv_order", lambda *a, **k: [])
     monkeypatch.setattr(server, "narrative_llm", lambda *a, **k: "")
     quick_build.build(db, str(work / "built_x.json"), "x", source={"id": "uploads", "name": "上传数据库"})

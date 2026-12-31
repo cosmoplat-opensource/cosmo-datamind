@@ -21,6 +21,7 @@ import database_scope
 import ir_shape
 import skill_registry
 from srv_context import DB, WORK, _WRITE_LOCK, _atomic_bytes, _atomic_text, confine
+from srv_state import _for_write, _load_json, _public_error
 
 bp_skills = Blueprint("skills", __name__)
 _deps: dict = {}
@@ -116,11 +117,11 @@ def skill_tombs():
     本服务管辖,根本删不得。故删除记为墓碑——列表里消失、构建不再注入,而默认内容
     原样保留,随时可「恢复默认」。自定义技能仍是真删文件。
     """
-    v = _deps["load_json"](_SKILL_TOMB_F)
+    v = _load_json(_SKILL_TOMB_F)
     return {str(x) for x in v} if isinstance(v, list) else set()
 
 def _tombs_for_write():
-    return _deps["for_write"](_SKILL_TOMB_F, "技能删除记录", list, skill_tombs)
+    return _for_write(_SKILL_TOMB_F, "技能删除记录", list, skill_tombs)
 
 def _skill_tombs_save(names):
     _deps["write_json"](_SKILL_TOMB_F, sorted(names))
@@ -269,7 +270,7 @@ def _run_skill_compare(query, arms):
     try:
         _skill_compare(query, arms)
     except Exception as e:                                      # noqa: BLE001
-        SKILL_CMP_JOB.update(running=False, progress=_deps["public_error"](e, "对比中断"))
+        SKILL_CMP_JOB.update(running=False, progress=_public_error(e, "对比中断"))
 
 
 def _skill_compare(query, arms):

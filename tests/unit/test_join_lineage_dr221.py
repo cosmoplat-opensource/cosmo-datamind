@@ -8,6 +8,7 @@ import join_lineage as L
 import query_evidence as Q
 import runtime_join
 import server
+from tests.patching import patch_everywhere
 
 COLS = {"orders": ["id", "cust_id", "amount", "day"], "customers": ["id", "name", "city_id"], "cities": ["id", "name"],
         "stores": ["id", "city_id"], "wide": []}
@@ -210,7 +211,7 @@ def test_extra_conditions_and_redundant_composite_columns(hub_db, monkeypatch, t
 
 
 def test_gate_uses_the_inferred_joins(hub_db, monkeypatch):
-    monkeypatch.setattr(server, "DB", hub_db)
+    patch_everywhere(monkeypatch, "DB", hub_db)
     ir = {"objects": [{"id": t, "name": t, "table": t} for t in ("airport", "flight", "service", "days")], "relations": []}
     head = "FROM service s, flight f WHERE f.from_port = s.code"
     for strict in (True, False):

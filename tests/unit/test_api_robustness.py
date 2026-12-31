@@ -7,6 +7,7 @@ from io import BytesIO
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 client = server.app.test_client()
 
@@ -63,8 +64,8 @@ def test_an_unexpected_failure_on_an_api_route_is_reported_as_json(monkeypatch):
 
 @pytest.fixture
 def upload(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
 
     def send(raw, name):
         r = client.post("/api/build/upload", data={"files": (BytesIO(raw), name)}, content_type="multipart/form-data")

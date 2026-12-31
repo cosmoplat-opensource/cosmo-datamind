@@ -12,6 +12,8 @@ import cq_check
 import data_governance as gov
 import governance_worker
 import server
+import srv_state
+from tests.patching import patch_everywhere
 from tests.unit import test_governance as base
 from tests.unit.test_governance_cycle import approve
 
@@ -21,13 +23,13 @@ shop = base.shop
 def test_busy_and_invalid_records_have_distinct_errors(tmp_path, monkeypatch):
     target = tmp_path / "model.js"
     target.write_text('window.graph = {"label":"销售"};\n', encoding="utf-8-sig")
-    assert server._read_record(target) == {"label": "销售"}
+    assert srv_state._read_record(target) == {"label": "销售"}
     target.write_text("window.graph = []")
-    with pytest.raises(server._ReadProblem) as problem:
-        server._read_record(target)
+    with pytest.raises(srv_state._ReadProblem) as problem:
+        srv_state._read_record(target)
     assert problem.value.code == 422
-    with pytest.raises(server._ReadProblem) as problem:
-        server._read_record(tmp_path)
+    with pytest.raises(srv_state._ReadProblem) as problem:
+        srv_state._read_record(tmp_path)
     assert problem.value.code == 503 and "访问权限" in str(problem.value)
 
     attempts = []
@@ -38,9 +40,9 @@ def test_busy_and_invalid_records_have_distinct_errors(tmp_path, monkeypatch):
             raise FileNotFoundError
         raise OSError(errno.EBUSY, "temporary lock")
 
-    monkeypatch.setattr(server, "open", locked, raising=False)
-    with pytest.raises(server._ReadProblem) as problem:
-        server._read_record(target)
+    monkeypatch.setattr(srv_state, "open", locked, raising=False)
+    with pytest.raises(srv_state._ReadProblem) as problem:
+        srv_state._read_record(target)
     assert problem.value.code == 503 and "暂时被占用" in str(problem.value)
     # 文件缺失与被占用分开计数：一次缺失重试之后，占用仍有完整的三次机会
     assert attempts == [target] * 4
@@ -107,10 +109,7 @@ def test_graph_snapshot_failure_and_empty_projection(shop, monkeypatch):
 def test_configured_catalog_and_monitor_respect_source_types(shop, monkeypatch):
     _, db = shop
     seen = []
-    monkeypatch.setattr(
-        server,
-        "_load_conns",
-        lambda: [
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [
             {"kind": "sqlite", "path": db + ".copy"},
             {"kind": "sqlite", "path": None},
             {"kind": "hive", "path": db + ".external"},
@@ -245,7 +244,7 @@ def test_temporary_snapshot_lock_and_invalid_json(shop, monkeypatch):
                 raise exc
         return open(filename, *args, **kwargs)
 
-    monkeypatch.setattr(server, "open", locked, raising=False)
+    monkeypatch.setattr(srv_state, "open", locked, raising=False)
     assert client.get(url, headers={"X-DataMind-Source": "demo"}).status_code == 200
     assert len(reads) == 3
     path.write_bytes(b"\xff\xfe")

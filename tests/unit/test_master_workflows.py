@@ -4,10 +4,10 @@ import json
 import sqlite3
 
 import pytest
-import server
 
 from tests.result_scope_support import action_ledger
 from tests.unit.test_result_scope import api_sources, client, fetch
+from tests.patching import patch_everywhere
 
 __all__ = ["action_ledger", "api_sources", "client"]
 
@@ -16,7 +16,7 @@ __all__ = ["action_ledger", "api_sources", "client"]
 @pytest.mark.parametrize("first", ["file", "api"])
 def test_upload_and_api_source_preserve_both_datasets(client, api_sources, tmp_path, monkeypatch, filename, first):
     register, db_path = api_sources
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     cid = register("daily", [{"units": 22}])
 
     def upload():
@@ -48,7 +48,7 @@ def test_upload_and_api_source_preserve_both_datasets(client, api_sources, tmp_p
 
 def test_deleting_uploaded_file_keeps_api_table_with_long_suffix(client, api_sources, tmp_path, monkeypatch):
     register, db_path = api_sources
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     status, result = fetch(client, register("daily_long", [{"units": 22}]))
     assert status == 200 and result["table"] == "up.api_daily_long"
     name = "api_daily.csv"
@@ -91,7 +91,7 @@ def test_api_binding_write_failure_rolls_back_and_can_retry(client, api_sources,
         raise OSError("simulated full disk")
 
     with monkeypatch.context() as fail:
-        fail.setattr(server, "_atomic_json", disk_full)
+        patch_everywhere(fail, "_atomic_json", disk_full)
         assert fetch(client, cid)[0] == 502
     with sqlite3.connect(db_path) as db:
         assert db.execute("SELECT units FROM api_daily").fetchall() == [("11",)]

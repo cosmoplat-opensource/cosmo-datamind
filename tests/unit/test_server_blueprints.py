@@ -14,10 +14,15 @@ ROUTES = {
         ("/api/build/skill/upload", "POST"), ("/api/build/skill_compare", "POST"),
         ("/api/build/skill_compare/status", "GET"), ("/api/build/skill_compare/results", "GET"),
     },
+    "bp_connections": {
+        ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),
+        ("/api/build/connect/full_table", "POST"), ("/api/build/connect/delete", "POST"),
+        ("/api/conn/api_fetch", "POST"), ("/api/conn/tables", "GET"), ("/api/conn/preview", "GET"),
+    },
 }
 
 
-@pytest.mark.parametrize("module", ROUTES)
+@pytest.mark.parametrize("module", [*ROUTES, "srv_connections", "srv_fetch", "srv_state"])
 def test_module_does_not_import_server(module):
     tree = ast.parse((ROOT / f"{module}.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

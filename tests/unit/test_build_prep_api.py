@@ -3,6 +3,7 @@
 import json
 
 import pytest
+import srv_connections
 
 server = pytest.importorskip("server")
 
@@ -81,7 +82,7 @@ def test_sampled_comments_become_retrievable_data_dictionary(make_sqlite, connec
     assert "_dm_tables" not in ev["tab_cols"] and "_dm_tables" not in ev["schema"]
     assert "ems__alarm_info —— 告警信息" in ev["docs"] and "alarm_id(int):告警id" in ev["docs"]
     assert any(f["name"] == "库表注释" and f["consumed_as_text"] for f in ev["files"])
-    assert "_dm_tables" not in server._sqlite_tables(db)
+    assert "_dm_tables" not in srv_connections._sqlite_tables(db)
 
 
 def test_ui_wires_prep_sampling_and_round_building():

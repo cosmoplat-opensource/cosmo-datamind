@@ -16,6 +16,7 @@ import build_cleaning
 server = pytest.importorskip("server")
 
 from test_cross_check_skill import SKILL, _fixture, _ir  # noqa: E402
+from tests.patching import patch_everywhere
 
 
 def _built(make_sqlite):
@@ -107,8 +108,8 @@ def test_context_text_gives_the_model_codebooks_and_corrections(make_sqlite):
 
 def test_chat_applies_cleaning_end_to_end(make_sqlite, monkeypatch):
     db, ir, _ = _built(make_sqlite)
-    monkeypatch.setattr(server, "DB", db)
-    monkeypatch.setattr(server, "UPLOAD_DB", db + ".missing")
+    patch_everywhere(monkeypatch, "DB", db)
+    patch_everywhere(monkeypatch, "UPLOAD_DB", db + ".missing")
     monkeypatch.setattr(server, "_anchor_ir", lambda keys: (json.loads(json.dumps(ir)), ["built_x"], ""))
     sql = "SELECT energy_type, COUNT(*) AS n FROM measure WHERE rel_obj_no LIKE 'D%' GROUP BY 1"
     monkeypatch.setattr(server, "agent_sql_plan", lambda *_a, **_kw: {"analyses": [{"title": "按能源", "sql": sql}]})

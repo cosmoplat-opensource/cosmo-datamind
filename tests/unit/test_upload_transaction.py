@@ -4,12 +4,13 @@ import sqlite3
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
 def uploads(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "uploads.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "uploads.db"))
     client = server.app.test_client()
 
     def send(raw, name="orders.csv"):

@@ -6,7 +6,10 @@ import pytest
 import bp_engine
 import bp_skills
 import server
+import srv_connections
+import srv_state
 from srv_engine import LLM_ENV
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -34,8 +37,8 @@ def test_sparql_route_reports_busy_instead_of_queueing_forever(client, monkeypat
 def test_state_file_holding_json_null_is_reported_not_treated_as_empty(tmp_path):
     path = tmp_path / "state.json"
     path.write_text("null", encoding="utf-8")
-    with pytest.raises(server._ReadProblem) as caught:
-        server._read_record(str(path), "记录")
+    with pytest.raises(srv_state._ReadProblem) as caught:
+        srv_state._read_record(str(path), "记录")
     assert "内容为空" in str(caught.value)
 
 
@@ -45,7 +48,7 @@ def test_eval_set_missing_is_empty_and_duplicate_ids_are_rejected(monkeypatch, t
     monkeypatch.setattr(server, "_EVAL_SET_F", str(path))
     assert server._eval_items() == []
     path.write_text(json.dumps({"items": [{"id": "a", "q": "x"}, {"id": "a", "q": "y"}]}), encoding="utf-8")
-    with pytest.raises(server._ReadProblem) as caught:
+    with pytest.raises(srv_state._ReadProblem) as caught:
         server._eval_items()
     assert "重复" in str(caught.value)
 
@@ -124,12 +127,12 @@ def test_query_process_cannot_reach_the_network_even_if_the_text_check_is_bypass
 
 
 def test_the_service_governance_database_cannot_be_registered_as_a_source(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "DB", str(tmp_path / "db" / "main.db"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "DB", str(tmp_path / "db" / "main.db"))
     (tmp_path / "governance_ab12cd.sqlite").write_bytes(b"")
     (tmp_path / "uploads_x.db").write_bytes(b"")
-    assert not server._sqlite_path_allowed(str(tmp_path / "governance_ab12cd.sqlite"))
-    assert server._sqlite_path_allowed(str(tmp_path / "uploads_x.db"))
+    assert not srv_connections._sqlite_path_allowed(str(tmp_path / "governance_ab12cd.sqlite"))
+    assert srv_connections._sqlite_path_allowed(str(tmp_path / "uploads_x.db"))
 
 
 def test_a_second_delete_of_the_same_custom_skill_is_not_found_not_a_crash(client, monkeypatch, tmp_path):

@@ -10,6 +10,7 @@ import pytest
 
 import server
 from tests.unit.test_qa_measure import TOTAL, ask, plan, plant
+from tests.patching import patch_everywhere
 
 __all__ = ["plant"]
 
@@ -393,7 +394,7 @@ def test_too_many_gaps_keep_the_previous_score_and_interrupted_runs_hide_details
 def test_scope_mismatch_names_the_tables_and_keeps_a_rejected_draft(tmp_path, monkeypatch):
     import build_inputs
 
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     proposal = {"objects": [{"name": "订单", "table": "orders"}, {"name": "工资", "table": "payroll"}, "noise"]}
     base = {"objects": [{"name": "客户", "table": "customers"}]}
     assert server._scope_table_gaps(proposal["objects"], ["orders", "items", "_dm_notes"], base) == (["payroll"], ["items"])
@@ -433,7 +434,7 @@ def test_month_check_is_stricter_when_dates_carry_a_time_part(make_sqlite, monke
     import qa_measure
 
     db = make_sqlite({"fact_sales_order": ("order_date TEXT, amount REAL", [("2026-03-31", 1.0)])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_DATE_TIME_CACHE", {})
     seen = []
     sales = qa_measure.Source("fact_sales_order", "order_date", "amount", "销售额")
@@ -445,7 +446,7 @@ def test_month_check_is_stricter_when_dates_carry_a_time_part(make_sqlite, monke
         con.execute("INSERT INTO fact_sales_order VALUES ('2026-03-31 10:20:00', 2.0)")
     server._measure_problem("3月销售额", "SELECT 1", {})
     assert seen == [True, False] and len(server._DATE_TIME_CACHE) == 2
-    monkeypatch.setattr(server, "DB", db + ".absent")
+    patch_everywhere(monkeypatch, "DB", db + ".absent")
     assert server._date_has_time(sales) is False and len(server._DATE_TIME_CACHE) == 2
     monkeypatch.setattr(qa_measure, "source", lambda *a: None)
     assert server._measure_problem("客户数", "SELECT 1", {}) == ""
@@ -456,7 +457,7 @@ def test_result_columns_get_chinese_labels_only_when_unambiguous(make_sqlite, mo
                       "items": ("order_no TEXT, qty REAL", [("A", 2.0)]),
                       "_dm_columns": ("table_name TEXT, column_name TEXT, comment TEXT",
                                       [("orders", "note", "备注;内部用"), ("orders", "amount", "别名金额"), ("other", "qty", "无关")])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     ir = {"objects": [{"table": "orders", "attrs": [{"col": "order_no", "cn": "订单号"}, {"col": "amount", "cn": "金额"}, {"col": "x"}]},
                       {"table": "items", "attrs": [{"name": "order_no", "cn": "单据号"}, {"col": "qty", "cn": "数量"}]},
                       {"table": "unused", "attrs": [{"col": "total", "cn": "合计"}]}]}

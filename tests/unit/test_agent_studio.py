@@ -8,6 +8,7 @@ import pytest
 
 import agent_studio as AS
 import mcp_action_server as M
+from tests.patching import patch_everywhere
 
 GRAPHS = {"g1"}
 NOW = "2026-12-20 10:00:00"
@@ -227,7 +228,7 @@ def studio(tmp_path, monkeypatch):
     import server
     work = tmp_path / "work"
     work.mkdir()
-    monkeypatch.setattr(server, "WORK", str(work))
+    patch_everywhere(monkeypatch, "WORK", str(work))
     (work / "uploads_制度.md").write_text(DOC, encoding="utf-8")
     client = server.app.test_client()
     graph = client.get("/api/studio/agents").get_json()["options"]["graphs"][0]["id"]

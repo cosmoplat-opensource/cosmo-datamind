@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from playwright.sync_api import expect
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -26,9 +27,8 @@ def next_paint(page):
 
 @pytest.mark.parametrize("switch", ["unchanged", "after-result", "before-result"])
 def test_sql_results_belong_to_the_displayed_source(page, site, make_sqlite, tmp_path, monkeypatch, switch):
-    import server
 
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     sources = []
     for value in [31415, 92653]:
         db = make_sqlite({"meter": ("reading INTEGER", [(value,)])}, fname=f"meter-{value}.db")

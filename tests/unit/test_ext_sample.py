@@ -11,6 +11,9 @@ import sqlite3
 import pytest
 
 import ext_sample
+from tests.patching import patch_everywhere
+import srv_connections
+import bp_connections
 
 
 class FakeCursor:
@@ -181,10 +184,10 @@ def sample_api(monkeypatch, tmp_path):
     pymysql = importlib.import_module("pymysql")
     path = tmp_path / "connections.json"
     path.write_text(json.dumps([dict(id=x, name=x, kind=x, dsn=x + "://localhost/" + x) for x in ("mysql", "doris")]))
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(path))
-    monkeypatch.setattr(server, "_conn_secret", lambda cid: {})
-    monkeypatch.setattr(server, "_SAMPLE_BUSY", set())
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(path))
+    patch_everywhere(monkeypatch, "_conn_secret", lambda cid: {})
+    patch_everywhere(monkeypatch, "_SAMPLE_BUSY", set())
     sessions = []
 
     def connect(**kwargs):
@@ -208,7 +211,6 @@ def sample_api(monkeypatch, tmp_path):
 
 def test_sample_merges_sources_reports_progress_and_reuses_binding(sample_api):
     from pathlib import Path
-    import server
 
     invoke, sessions = sample_api
     stream = invoke("mysql", "doris")
@@ -217,13 +219,12 @@ def test_sample_merges_sources_reports_progress_and_reuses_binding(sample_api):
     assert done["type"] == "done" and done["tables"] == 6
     binding = done["conn"]
     assert all(c.closed and c.log_readonly_first() for c in sessions)
-    assert {"mysql__small", "doris__small"} <= set(server._sqlite_tables(binding["path"]))
+    assert {"mysql__small", "doris__small"} <= set(srv_connections._sqlite_tables(binding["path"]))
     assert invoke("doris", "mysql")[-1]["conn"]["id"] == binding["id"]
-    assert len(server._load_conns()) == 3 and Path(binding["path"]).is_file()
+    assert len(srv_connections._load_conns()) == 3 and Path(binding["path"]).is_file()
 
 
 def test_sample_reports_missing_driver_write_failure_or_full_registry(sample_api, monkeypatch):
-    import server
     import sys
 
     invoke, _ = sample_api
@@ -237,25 +238,24 @@ def test_sample_reports_missing_driver_write_failure_or_full_registry(sample_api
 
         patch.setattr(ext_sample, "open_readonly", fail)
         assert invoke("mysql")[-1]["type"] == "error"
-    monkeypatch.setattr(server, "MAX_CONNS", 2)
+    patch_everywhere(monkeypatch, "MAX_CONNS", 2)
     assert invoke("mysql")[-1]["type"] == "error"
-    assert len(server._load_conns()) == 2 and not server._SAMPLE_BUSY
+    assert len(srv_connections._load_conns()) == 2 and not bp_connections._SAMPLE_BUSY
 
 
 def test_sample_releases_reservation_if_thread_cannot_start(sample_api, monkeypatch):
-    import server
     import threading
 
     invoke, _ = sample_api
 
     def fail(self):
-        assert server._SAMPLE_BUSY
+        assert bp_connections._SAMPLE_BUSY
         invoke("mysql", expect=409)
         raise RuntimeError("cannot start")
 
     monkeypatch.setattr(threading.Thread, "start", fail)
     invoke("mysql", expect=500)
-    assert not server._SAMPLE_BUSY
+    assert not bp_connections._SAMPLE_BUSY
 
 
 def test_skipped_only_columns_empty_source_and_exact_row_count(tmp_path, monkeypatch):

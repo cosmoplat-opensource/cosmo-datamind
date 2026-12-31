@@ -23,8 +23,12 @@
 | 功能 | 文件 |
 | --- | --- |
 | 构建技能的查看、改写、删除、恢复、上传和对比 | `bp_skills.py` |
+| 数据源的登记、抽样、移除、表清单、预览和 API 取数 | `bp_connections.py` |
+| 连接清单、凭据和外部库只读查询 | `srv_connections.py` |
+| API 数据源的地址核对与请求 | `srv_fetch.py` |
+| 状态文件读写、错误文字、SQL 标识符 | `srv_state.py` |
 
 ## 后果
 
 - Flask 的端点名多了 blueprint 前缀。按端点名判断的代码需要一并核对，本次拆出的接口没有这种用法。
-- 测试替换函数时，要替换新文件里的名字。
+- 同一个名字可能被几个模块导入。测试替换时用 `tests/patching.py` 的 `patch_everywhere`，把各处一起换掉。

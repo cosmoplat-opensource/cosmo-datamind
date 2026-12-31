@@ -2,6 +2,7 @@
 import sqlite3
 
 import server
+from tests.patching import patch_everywhere
 
 
 def test_workload_validation_rejects_non_lists():
@@ -51,7 +52,7 @@ def test_semantic_human_review_is_audited_reversible_and_never_formula_verified(
     ir = {'objects': [{'name': 'f', 'table': 'facts', 'kind': 'object'}], 'relations': [],
           'derived': [{'name': 'Twice', 'formula': 'Output * 2', 'uses': ['Output'], 'status': 'candidate',
                        'origin': 'workload_proposal', 'evidence': {'formula_verified': False}}]}
-    monkeypatch.setattr(server, 'WORK', str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / 'built_semantic.json').write_text(json.dumps(ir))
     client = server.app.test_client()
     row = client.get('/api/ont/review?graph=built_semantic').get_json()['semantic'][0]

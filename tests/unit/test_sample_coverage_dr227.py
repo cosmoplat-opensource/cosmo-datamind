@@ -18,8 +18,10 @@ import quick_build
 import relation_triage
 import runtime_join
 import server
+import srv_connections
 from scripts import test_deployed_ontology as deployed
 from tests.scenarios.fixtures import MySQLSource as Source
+from tests.patching import patch_everywhere
 
 
 def _numbers(n):
@@ -489,7 +491,7 @@ def test_queries_mixing_uploaded_tables_are_still_checked(sampled_graph, connect
     with closing(sqlite3.connect(uploads)) as con:
         con.execute("CREATE TABLE extra (id INTEGER)")
         con.commit()
-    monkeypatch.setattr(server, "UPLOAD_DB", uploads)
+    patch_everywhere(monkeypatch, "UPLOAD_DB", uploads)
     mixed = {"title": "a", "sql": "SELECT COUNT(*) AS n FROM Orders o JOIN up.extra e ON e.id = o.id", "data": {"columns": ["n"], "rows": [{"n": 0}]}}
     assert _partial({"db": sampled_graph, "results": [mixed]})["data_coverage"][0]["table"] == "orders"
 
@@ -557,5 +559,5 @@ def test_sampling_endpoint_reports_and_registers_incomplete_tables(monkeypatch, 
     raw = server.app.test_client().post("/api/build/connect/sample", json={"ids": ["conn_e"]}).get_data(as_text=True)
     done = [json.loads(x[6:]) for x in raw.splitlines() if x.startswith("data: ")][-1]
     assert done["type"] == "done" and done["incomplete_tables"] == 1 and done["foreign_keys_unread"] == ["订单库"]
-    conn = server._load_conns()[0]
+    conn = srv_connections._load_conns()[0]
     assert conn["sample_stats"] == {"tables": 2, "rows": ext_sample.SAMPLE + 3, "incomplete": 1}

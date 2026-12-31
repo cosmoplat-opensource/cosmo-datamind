@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import concept_hints
+from tests.patching import holders
 from tests.scenarios import fixtures
 
 SKILLS = ["ontology-semi-auto", "ontology-build-method", "ontology-cross-check"]
@@ -33,14 +34,14 @@ class Check:
 
 @contextmanager
 def _patched(obj, **attrs):
-    old = {k: getattr(obj, k) for k in attrs}
-    for k, v in attrs.items():
-        setattr(obj, k, v)
+    old = [(m, k, getattr(m, k)) for k in attrs for m in ([obj] if obj.__name__ != "server" else holders(k))]
+    for m, k, _ in old:
+        setattr(m, k, attrs[k])
     try:
         yield
     finally:
-        for k, v in old.items():
-            setattr(obj, k, v)
+        for m, k, v in old:
+            setattr(m, k, v)
 
 
 def _server():

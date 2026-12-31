@@ -10,6 +10,8 @@ import fanout_proof
 import output_columns
 import runtime_join
 import server
+import srv_connections
+from tests.patching import patch_everywhere
 import sql_stats
 
 VALUES = [1, 2, 4, 8, 16.5]
@@ -156,7 +158,7 @@ def test_guidance_is_added_only_when_the_question_asks_for_spread():
 
 def test_the_answer_says_which_formula_was_used(monkeypatch):
     """STATS-03"""
-    monkeypatch.setattr(server, "_source_dialect", lambda path: "mysql")
+    patch_everywhere(monkeypatch, "_source_dialect", lambda path: "mysql")
     resp = {"narrative": "结果如下。", "results": [{"sql": "SELECT STDDEV(units) FROM course"}], "steps": []}
     server._qa_mark_method(resp)
     assert resp["narrative"].startswith("结果如下。") and "总体口径" in resp["narrative"]
@@ -176,12 +178,12 @@ def test_trimming_columns_does_not_change_the_formula():
 def test_the_source_database_is_recorded_with_the_connection(shop, tmp_path, monkeypatch):
     """STATS-05"""
     store = tmp_path / "conns.json"
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(store))
-    monkeypatch.setattr(server, "_sqlite_path_allowed", lambda p: True)
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(store))
+    patch_everywhere(monkeypatch, "_sqlite_path_allowed", lambda p: True)
     client = server.app.test_client()
     post = lambda **kw: client.post("/api/build/connect", json={"kind": "sqlite", "name": "shop", "path": shop, **kw})     # noqa: E731
-    assert post().status_code == 200 and server._source_dialect(shop) == ""
-    assert post(dialect="MySQL").get_json()["deduped"] and server._source_dialect(shop) == "mysql"
+    assert post().status_code == 200 and srv_connections._source_dialect(shop) == ""
+    assert post(dialect="MySQL").get_json()["deduped"] and srv_connections._source_dialect(shop) == "mysql"
     assert json.loads(store.read_text())[0]["dialect"] == "mysql"
     assert post(dialect="nosuch").status_code == 400
     with server.ro_connect(shop) as con:

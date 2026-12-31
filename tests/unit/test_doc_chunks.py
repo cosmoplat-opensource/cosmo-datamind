@@ -8,6 +8,7 @@
 import pytest
 
 import doc_chunks as dc
+from tests.patching import patch_everywhere
 
 
 def _design_doc(n_tables=120, filler=600):
@@ -110,7 +111,7 @@ def test_gather_evidence_reads_whole_document_via_chunks(make_sqlite, tmp_path, 
     server = pytest.importorskip("server")
     work = tmp_path / "work"; work.mkdir()
     (work / "uploads_design.md").write_text(_design_doc(150), encoding="utf-8")
-    monkeypatch.setattr(server, "WORK", str(work))
+    patch_everywhere(monkeypatch, "WORK", str(work))
     db = make_sqlite({"tbl_149": ("id INTEGER PRIMARY KEY, ref_149_no TEXT", [])})
     ev = server._gather_evidence(db, query="关联编号")
     assert len((work / "uploads_design.md").read_text(encoding="utf-8")) > 50_000   # 远超旧的 3500 字上限

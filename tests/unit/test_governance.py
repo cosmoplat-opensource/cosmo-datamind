@@ -6,8 +6,10 @@ import sqlite3
 
 import pytest
 import server
+import srv_state
 import metric_contract
 from tests.ui_page import page_source
+from tests.patching import patch_everywhere
 
 
 def sales_ir():
@@ -231,7 +233,7 @@ def test_governance_lineage_and_scope_isolation(shop, monkeypatch, tmp_path):
     assert post(client, "publish", id=item["id"], reviewer="审核").status_code == 200
     assert "合同金额" in str(client.get("/api/governance?field=orders.state").get_json()["impact"])
     assert "合同金额" not in str(client.get("/api/governance?field=orders.margin").get_json()["impact"])
-    monkeypatch.setattr(server, "DB", str(tmp_path / "another.db"))
+    patch_everywhere(monkeypatch, "DB", str(tmp_path / "another.db"))
     assert not client.get("/api/governance").get_json()["items"]
 
 
@@ -353,11 +355,11 @@ def test_early_read_failure_is_retried_but_corruption_is_not(tmp_path, monkeypat
             raise OSError(errno.EBUSY, "occupied")
         return open(filename, **kwargs)
 
-    monkeypatch.setattr(server, "open", intermittent, raising=False)
-    assert server._read_record(path) == {"items": []} and len(calls) == 2
+    monkeypatch.setattr(srv_state, "open", intermittent, raising=False)
+    assert srv_state._read_record(path) == {"items": []} and len(calls) == 2
     path.write_text("{bad}", encoding="utf-8")
-    with pytest.raises(server._ReadProblem):
-        server._read_record(path)
+    with pytest.raises(srv_state._ReadProblem):
+        srv_state._read_record(path)
     assert len(calls) == 3
 
 

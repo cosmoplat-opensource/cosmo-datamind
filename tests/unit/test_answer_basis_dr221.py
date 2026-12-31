@@ -8,6 +8,7 @@ import answer_basis as B
 import build_inputs
 import concept_hints
 import server
+from tests.patching import patch_everywhere
 
 CTX = "表 aircraft(机型): weight(重量), model(型号)\n表 airline(航空公司): code, name\nhangar(机库): id, size\n说明:无关的一行"
 
@@ -130,7 +131,7 @@ def test_the_three_judgements_are_separate_calls(monkeypatch):
 
 def test_codes_in_the_question_are_located(make_sqlite, monkeypatch):
     db = make_sqlite({"stock": ("stock_code TEXT, area_code INTEGER, dir_code TEXT", [("600165", 640200, "NW"), ("20240101", 2024, "SE")])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     objs = [{"table": "stock", "attrs": [{"col": c, "type": "TEXT"} for c in ("stock_code", "area_code", "dir_code")]}]
 
     def where(q):
@@ -182,7 +183,7 @@ def test_members_of_a_family_stay_in_a_scoped_build_and_can_be_queried(make_sqli
         build_inputs.verify(ir, ["hist", "log"])
     build_inputs.verify(ir, ["hist", "log"], kin=["hist", "hist_1"])
     db = make_sqlite({t: ("v INTEGER", [(1,)]) for t in ("hist", "hist_1", "log", "log_1")})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     assert server._qa_scope_check("SELECT v FROM hist_1", ir, strict=True)[0]
     assert not server._qa_scope_check("SELECT v FROM log_1", ir, strict=True)[0]
     assert server._validate_sql_ontology("SELECT v FROM hist_1", ir, strict=True)[0]
@@ -194,7 +195,7 @@ def test_rare_words_outweigh_common_ones_when_choosing_tables(make_sqlite, monke
     db = make_sqlite({t: (", ".join(f"{c} TEXT" for c in cs), [tuple("v" for _ in cs)]) for t, cs in cols.items()})
     ir = {"objects": [{"id": t, "name": t, "table": t, "tables": [t] + (["ledger_old"] if t == "ledger_book" else []),
                        "attrs": [{"col": c, "type": "TEXT"} for c in cs]} for t, cs in cols.items()], "relations": []}
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_qa_anchor_ir", lambda keys=None: (ir, ["g"], "", {"queryable": True, "bound_tables": names, "available_tables": names,
                                                                                       "unavailable_tables": []}))
     trace = {"objects": []}
@@ -216,7 +217,7 @@ def test_a_table_sharing_its_primary_key_with_another_carries_that_tables_attrib
                       "Fee": ("fee_ref INTEGER PRIMARY KEY", [(3,)]),
                       "Note": ("id INTEGER PRIMARY KEY, Pay_Amount_Id INTEGER UNIQUE", [(1, 4)]),
                       "Shop": ("id INTEGER PRIMARY KEY, name TEXT", [(1, "a"), (2, "b")])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
 
     def rel(a, b, ck, pk, **ev):
         return {"source_concept": a, "target_concept": b, "verb": "引用", "status": ev.pop("status", "verified"),
@@ -235,7 +236,7 @@ def test_a_table_sharing_its_primary_key_with_another_carries_that_tables_attrib
     server._grounded_plan("refund amount", "表 Refund(退款): Pay_Amount_Id\n表 Pay_Amount(金额): amount", [], ir=ir)
     assert "refund 的每一行就是 Pay_Amount 的一行" in prompts[0] and "fee 的每一行" not in prompts[0]
     assert server._primary_key("bad name;") == ()
-    monkeypatch.setattr(server, "DB", db + ".missing")
+    patch_everywhere(monkeypatch, "DB", db + ".missing")
     assert server._primary_key("Refund") == ()
 
 

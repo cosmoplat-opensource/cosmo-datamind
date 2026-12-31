@@ -12,6 +12,8 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from tests.patching import patch_everywhere
+import srv_state
 
 server = pytest.importorskip("server")
 
@@ -20,29 +22,29 @@ class TestStatSig:
     def test_missing_file_has_stable_distinct_signature(self, tmp_path):
         """文件不存在也要有指纹,且与「存在且为空」不同——否则从无到有不会触发失效。"""
         p = str(tmp_path / "nope.json")
-        assert server._stat_sig(p) == ((p, 0, -1),)
+        assert srv_state._stat_sig(p) == ((p, 0, -1),)
         open(p, "w").close()
-        assert server._stat_sig(p) != ((p, 0, -1),)
+        assert srv_state._stat_sig(p) != ((p, 0, -1),)
 
     def test_content_change_changes_signature(self, tmp_path):
         p = tmp_path / "a.json"
         p.write_text("{}")
-        before = server._stat_sig(str(p))
+        before = srv_state._stat_sig(str(p))
         p.write_text('{"objects": []}')          # 长度变化,mtime 精度不足时也能分辨
-        assert server._stat_sig(str(p)) != before
+        assert srv_state._stat_sig(str(p)) != before
 
     def test_signature_covers_all_paths(self, tmp_path):
         a, b = tmp_path / "a", tmp_path / "b"
         a.write_text("x"); b.write_text("y")
-        sig = server._stat_sig(str(a), str(b))
+        sig = srv_state._stat_sig(str(a), str(b))
         assert len(sig) == 2 and [s[0] for s in sig] == [str(a), str(b)]
 
 
 class TestTableInventoryCache:
     @pytest.fixture(autouse=True)
     def inventory(self, make_sqlite, tmp_path, monkeypatch):
-        monkeypatch.setattr(server, "DB", make_sqlite({"t1": ("a", [])}, "m.db"))
-        monkeypatch.setattr(server, "UPLOAD_DB", str(tmp_path / "none.db"))
+        patch_everywhere(monkeypatch, "DB", make_sqlite({"t1": ("a", [])}, "m.db"))
+        patch_everywhere(monkeypatch, "UPLOAD_DB", str(tmp_path / "none.db"))
         monkeypatch.setattr(server, "_INV_CACHE", {})
 
     def test_returns_copies_so_callers_cannot_poison_cache(self):
@@ -78,14 +80,14 @@ class TestGraphRowCache:
         p = tmp_path / "built_cachetest.json"
         p.write_text(json.dumps({"scenario": {"name": "缓存用例"}, "objects": objects,
                                  "relations": []}, ensure_ascii=False), encoding="utf-8")
-        monkeypatch.setattr(server, "WORK", str(tmp_path))
+        patch_everywhere(monkeypatch, "WORK", str(tmp_path))
         server._GRAPH_ROW_CACHE.clear()
         return p
 
     def test_hit_avoids_recomputation(self, tmp_path, monkeypatch):
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order"}, set())
-        sig = server._stat_sig(str(p))
+        sig = srv_state._stat_sig(str(p))
         first = server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
         calls = []
@@ -98,7 +100,7 @@ class TestGraphRowCache:
         """改了本体就必须重算,否则界面上的对象数会一直停在旧值。"""
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order", "dim_customer"}, set())
-        sig = server._stat_sig(str(p))
+        sig = srv_state._stat_sig(str(p))
         assert server._graph_row("built_cachetest", "built", [str(p)], inv, sig)["nodes"] == 1
 
         p.write_text(json.dumps({"scenario": {"name": "缓存用例"},
@@ -106,13 +108,13 @@ class TestGraphRowCache:
                                              {"name": "客户", "table": "dim_customer"}],
                                  "relations": []}, ensure_ascii=False), encoding="utf-8")
         row = server._graph_row("built_cachetest", "built", [str(p)],
-                                inv, server._stat_sig(str(p)))
+                                inv, srv_state._stat_sig(str(p)))
         assert row["nodes"] == 2
 
     def test_inventory_change_invalidates(self, tmp_path, monkeypatch):
         """换了查询连接,同一本体的「可执行」判定会翻转,缓存必须跟着失效。"""
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
-        sig = server._stat_sig(str(p))
+        sig = srv_state._stat_sig(str(p))
         off = server._graph_row("built_cachetest", "built", [str(p)], (set(), set()), sig)
         assert off["queryable"] is False
 
@@ -124,7 +126,7 @@ class TestGraphRowCache:
         """人工编辑走的是编辑栈而非 IR 文件——它变了同样要重算。"""
         p = self._seed(tmp_path, monkeypatch, [{"name": "订单", "table": "fact_order"}])
         inv = ({"fact_order"}, set())
-        sig = server._stat_sig(str(p))
+        sig = srv_state._stat_sig(str(p))
         server._graph_row("built_cachetest", "built", [str(p)], inv, sig)
 
         ep = server._edits_path("built_cachetest")
@@ -142,7 +144,7 @@ class TestGraphRowCache:
             os.path.exists(ep) and os.unlink(ep)
 
     def test_missing_source_returns_none(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(server, "WORK", str(tmp_path))
+        patch_everywhere(monkeypatch, "WORK", str(tmp_path))
         server._GRAPH_ROW_CACHE.clear()
         assert server._graph_row("built_nope", "built", [str(tmp_path / "x.json")],
                                  (set(), set()), ()) is None

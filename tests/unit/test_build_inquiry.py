@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import server
+from tests.patching import patch_everywhere
 
 PROPOSAL = {
     "objects": [{"name": "dept", "table": "dept", "kind": "entity"}, {"name": "emp", "table": "emp", "kind": "entity"}],
@@ -25,9 +26,9 @@ def catalog(tmp_path, make_sqlite, monkeypatch):
             "post": ("code TEXT", [("staff",)]),
         }
     )
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "DB", db)
-    monkeypatch.setattr(server, "_load_conns", lambda: [{"id": "remote", "kind": "mysql", "name": "archive"}])
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "DB", db)
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [{"id": "remote", "kind": "mysql", "name": "archive"}])
     return db
 
 
@@ -45,9 +46,9 @@ def test_scope_errors_and_interrupted_reads(catalog, monkeypatch, make_sqlite, r
     runtime_queue({})
     for args in ({"q": ""}, {"source": "remote"}, {"source": "missing"}, {"base_graph": "built_missing"}):
         assert events(**args)[-1]["type"] == "error"
-    monkeypatch.setattr(server, "DB", make_sqlite({}, "empty.db"))
+    patch_everywhere(monkeypatch, "DB", make_sqlite({}, "empty.db"))
     assert events()[-2]["step"] == "scope_source"
-    monkeypatch.setattr(server, "_sqlite_tables", lambda db: 1 / 0)
+    patch_everywhere(monkeypatch, "_sqlite_tables", lambda db: 1 / 0)
     failure = events()[-1]
     assert failure["type"] == "error" and "ZeroDivisionError" in failure["error"]
 
@@ -201,7 +202,7 @@ def test_evidence_accepts_only_readable_assets_and_caps_workbook(catalog, tmp_pa
 
 
 def test_source_database_mapping(catalog, monkeypatch):
-    monkeypatch.setattr(server, "_load_conns", lambda: [{"id": "other"}, {"id": "local", "path": catalog}])
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [{"id": "other"}, {"id": "local", "path": catalog}])
     assert server._db_for_source("demo") == server._db_for_source("local") == catalog
     assert server._db_for_source("uploads") == server.UPLOAD_DB
     assert server._db_for_source("missing") is None
@@ -221,12 +222,12 @@ def test_sampled_metadata_is_available_to_build_but_internal_tables_are_hidden(c
     assert "职工号" in ev["docs"] and "职工档案" in ev["docs"]
     assert set(ev["tab_cols"]) == {"emp", "dept", "post"}
     assert not server._gather_evidence(tmp_path / "missing.db")["tab_cols"]
-    monkeypatch.setattr(server, "_quote_ident", broken)
+    patch_everywhere(monkeypatch, "_quote_ident", broken)
     assert server._gather_evidence(catalog)["tab_cols"]["emp"] == []
 
 
 def test_upload_query_enriches_scope_and_filters_weak_inferred_keys(catalog, monkeypatch, runtime_queue, tmp_path):
-    monkeypatch.setattr(server, "UPLOAD_DB", catalog)
+    patch_everywhere(monkeypatch, "UPLOAD_DB", catalog)
     runtime_queue((False, "unavailable"), PROPOSAL, {}, "摘要")
     keys = [
         dict(PROPOSAL["relations"][0], child_table="emp", alternative=True),

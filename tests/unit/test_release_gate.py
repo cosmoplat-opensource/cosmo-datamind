@@ -9,6 +9,7 @@ import pytest
 
 import ontology_release as R
 import server
+from tests.patching import patch_everywhere
 
 OBJS = [{"name": "客户", "table": "dim_customer", "kind": "object"}, {"name": "销售订单", "table": "fact_sales_order", "kind": "event"}]
 
@@ -23,7 +24,7 @@ def _graph(tmp_path, key, result, rounds=1, extra=()):
 
 @pytest.fixture
 def work(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "agent_sql_plan", lambda *a, **k: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: None)
     monkeypatch.setattr(server, "narrative_llm", lambda *a, **k: "ok")

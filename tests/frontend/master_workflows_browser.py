@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 import server
+from tests.patching import patch_everywhere
 from tests.frontend.result_scope_browser import page, scope_browser
 from tests.result_scope_support import action_ledger
 from tests.scenarios.fixtures import shift_metrics
@@ -182,8 +183,8 @@ def test_saving_new_board_once_creates_one_persisted_board(page, site, monkeypat
 
 
 def open_shift_metrics(page, site, tmp_path, monkeypatch, same_label):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     db = tmp_path / "shifts.db"
     ir, totals = shift_metrics(db, same_label)
     registered = page.request.post(site + "/api/build/connect", data={

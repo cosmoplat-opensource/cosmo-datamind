@@ -7,6 +7,7 @@ import pytest
 import qa_eval_stats as E
 import query_evidence
 import server
+from tests.patching import patch_everywhere
 
 COUNT = "SELECT count(*) FROM fact_sales_order"
 MONTHS = "SELECT substr(order_date,1,7) AS m, sum(amount) AS v FROM fact_sales_order WHERE order_date>='2026-01-01' GROUP BY 1"
@@ -14,7 +15,7 @@ MONTHS = "SELECT substr(order_date,1,7) AS m, sum(amount) AS v FROM fact_sales_o
 
 @pytest.fixture
 def workdir(monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, "_EVAL_RES_F", str(tmp_path / "eval_results.json"))
     monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
     return tmp_path

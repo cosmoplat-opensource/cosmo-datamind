@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 from playwright.sync_api import expect
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -15,7 +16,6 @@ def page(browser):
 
 @pytest.fixture
 def source(page, site, tmp_path, monkeypatch):
-    import server
 
     db = tmp_path / "readings.db"
     with sqlite3.connect(db) as conn:
@@ -25,7 +25,7 @@ def source(page, site, tmp_path, monkeypatch):
         conn.executemany("INSERT INTO readings VALUES(?,?,?,?)",
                          [(1, 9007199254740992, 123456.1234561, None),
                           (2, 9007199254740993, 123456.1234562, "")])
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     registered = page.request.post(site + "/api/build/connect",
                                    data={"kind": "sqlite", "name": "读数对照库", "path": str(db)})
     assert registered.ok
@@ -205,11 +205,10 @@ def test_last_observation_kpi_discloses_a_partial_result(page, site, source, cou
 
 @pytest.mark.parametrize("kind", ["mysql", "postgres"])
 def test_live_sql_source_is_also_selectable_for_a_chart(page, site, tmp_path, monkeypatch, kind):
-    import server
 
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
-    monkeypatch.setattr(server, "_ext_query", lambda conn, sql: {"columns": ["n"], "rows": [{"n": 33}]})
-    monkeypatch.setattr(server, "_ext_tables", lambda conn: [])
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "_ext_query", lambda conn, sql: {"columns": ["n"], "rows": [{"n": 33}]})
+    patch_everywhere(monkeypatch, "_ext_tables", lambda conn: [])
     saved = page.request.post(site + "/api/build/connect", data={
         "name": "外部验收库", "kind": kind, "dsn": kind + "://localhost/fixture"})
     assert saved.ok

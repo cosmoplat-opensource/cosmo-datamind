@@ -8,6 +8,7 @@ import pytest
 from rdflib import Graph, OWL, RDF
 
 import server
+from tests.patching import patch_everywhere
 from tests.discovery_support import named_graph
 from tests.result_scope_support import action_ledger, review_graph
 
@@ -22,14 +23,14 @@ def client():
 @pytest.fixture
 def api_sources(client, tmp_path, monkeypatch):
     database = tmp_path / "upload.db"
-    monkeypatch.setattr(server, "UPLOAD_DB", str(database))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
+    patch_everywhere(monkeypatch, "UPLOAD_DB", str(database))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "connections.json"))
     feeds = {}
 
     def open_fixture(url, timeout):
         return BytesIO(json.dumps(feeds[url]).encode())
 
-    monkeypatch.setattr(server, "_open_api_url", open_fixture)
+    patch_everywhere(monkeypatch, "_open_api_url", open_fixture)
 
     def register(name, rows):
         url = f"https://192.0.2.15/feed/{len(feeds)}"

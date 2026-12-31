@@ -13,6 +13,7 @@ import zipfile
 import pytest
 
 import code_contracts as cc
+from tests.patching import patch_everywhere
 
 MAPPER = """<mapper namespace="x">
 <select id="trace" resultType="Vo">
@@ -112,7 +113,7 @@ def _lake_db(make_sqlite):
 
 def test_contract_lets_a_differently_named_key_pass_the_name_gate(make_sqlite, tmp_path, monkeypatch):
     """zone_sn → zone_id:数据完全对得上,只因键名不同未通过命名条件;代码里就这么连,契约替代命名证据。"""
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     db = _lake_db(make_sqlite)
     extracted = {"objects": [{"name": "过站", "table": "dwd_f1_pass_record", "kind": "event"},
                              {"name": "区域", "table": "dim_line_zone", "kind": "object"}],
@@ -129,7 +130,7 @@ def test_contract_lets_a_differently_named_key_pass_the_name_gate(make_sqlite, t
 
 
 def test_uploaded_zip_and_docx_become_evidence(make_sqlite, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / "uploads_code.zip").write_bytes(_zip({"X.xml": MAPPER}))
     db = _lake_db(make_sqlite)
     ev = server._gather_evidence(db)
@@ -140,8 +141,8 @@ def test_uploaded_zip_and_docx_become_evidence(make_sqlite, tmp_path, monkeypatc
 def test_qa_runs_on_the_ontologys_source_database(make_sqlite, tmp_path, monkeypatch):
     """用登记的 SQLite 数据源建的本体:图谱列表判为可问数,问数在该库上执行。"""
     db = _lake_db(make_sqlite)
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(tmp_path / "build_connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(tmp_path / "build_connections.json"))
     (tmp_path / "build_connections.json").write_text(json.dumps([{"id": "conn_l", "name": "湖仓抽样", "kind": "sqlite",
                                                                   "path": db}]), encoding="utf-8")
     ir = {"objects": [{"name": "过站", "table": "dwd_f1_pass_record"}, {"name": "区域", "table": "dim_line_zone"}],
@@ -171,7 +172,7 @@ def test_mixed_sources_fall_back_to_main_database(monkeypatch):
     irs = {"built_a": {"build_manifest": {"source": {"id": "conn_a"}}},
            "built_b": {"build_manifest": {"source": {"id": "demo"}}}}
     monkeypatch.setattr(server, "load_ir_edited", lambda k: irs.get(k))
-    monkeypatch.setattr(server, "_load_conns", lambda: [{"id": "conn_a", "kind": "sqlite", "path": __file__}])
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [{"id": "conn_a", "kind": "sqlite", "path": __file__}])
     assert server._qa_source_for(["built_a"]) == __file__
     assert server._qa_source_for(["built_a", "built_b"]) is None
 
@@ -280,7 +281,7 @@ def test_acceptance_accepts_parent_uniqueness_on_valid_rows_only_with_a_named_ru
 def test_chinese_recall_matches_part_of_an_object_name(make_sqlite, monkeypatch):
     db = make_sqlite({"inst_device": ("dev_no TEXT, dev_type TEXT", [("D1", "EMTR")]),
                       "user_ent": ("ent_no TEXT", [("E1",)])})
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     ir = {"objects": [{"name": "device", "cn": "能源计量器具", "table": "inst_device"},
                       {"name": "ent", "cn": "企业", "table": "user_ent"}], "links": []}
     monkeypatch.setattr(server, "_anchor_ir", lambda keys: (json.loads(json.dumps(ir)), ["built_x"], ""))
@@ -357,8 +358,8 @@ def test_soft_deleted_catalogs_must_be_filtered_in_qa():
 def test_build_with_uploaded_code_fills_labels_and_records_contracts(make_sqlite, tmp_path, monkeypatch):
     """带代码包构建一轮:契约、字段中文名进入产物,构建流不中断。"""
     w = tmp_path / "work"; w.mkdir()
-    monkeypatch.setattr(server, "WORK", str(w))
-    monkeypatch.setattr(server, "_BUILD_CONN_F", str(w / "build_connections.json"))
+    patch_everywhere(monkeypatch, "WORK", str(w))
+    patch_everywhere(monkeypatch, "_BUILD_CONN_F", str(w / "build_connections.json"))
     db = _lake_db(make_sqlite)
     (w / "build_connections.json").write_text(json.dumps([{"id": "conn_l", "name": "湖仓", "kind": "sqlite", "path": db}]),
                                               encoding="utf-8")

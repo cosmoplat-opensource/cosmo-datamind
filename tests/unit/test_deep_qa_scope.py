@@ -4,6 +4,7 @@ import server
 import usage_stat
 import os
 import sqlite3
+from tests.patching import patch_everywhere
 
 
 def test_nonstream_chat_uses_selected_graph_and_tables(monkeypatch):
@@ -116,7 +117,7 @@ def test_answer_cache_tracks_graph_and_subsecond_edits(monkeypatch, tmp_path):
     edits = tmp_path / 'built_test.edits.json'
     graph.write_text('{}')
     edits.write_text('[]')
-    monkeypatch.setattr(server, 'WORK', str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(server, '_edits_path', lambda key: str(edits))
     before = server._qa_key('数量', [], graphs=['built_test'])
     graph.write_text('{"objects": []}')

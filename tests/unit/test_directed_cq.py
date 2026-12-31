@@ -5,6 +5,7 @@
 工艺路线要回答的是「能不能按工序顺序从这一步走到下一步」,方向反了、角色错了都不算通。"""
 import cq_check
 import server
+from tests.patching import patch_everywhere
 
 IR = {"objects": [{"name": "工单", "table": "wo"}, {"name": "绕线", "table": "op_wind"}, {"name": "干燥", "table": "op_dry"},
                   {"name": "总装", "table": "op_asm"}, {"name": "检验", "table": "op_qc"}],
@@ -68,7 +69,7 @@ def test_build_requests_keep_the_route_of_an_acceptance_question():
 
 def test_chain_endpoint_can_check_direction(tmp_path, monkeypatch):
     import json
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     (tmp_path / "built_route1.json").write_text(json.dumps(IR, ensure_ascii=False), encoding="utf-8")
     c = server.app.test_client()
     fwd = c.post("/api/ont/chain", json={"graph": "built_route1", "chain": ["绕线", "干燥"], "directed": True}).get_json()

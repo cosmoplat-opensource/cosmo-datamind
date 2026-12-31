@@ -12,6 +12,7 @@ import ir_shape
 import relation_triage
 import server
 from tests.scenarios import bench
+from tests.patching import patch_everywhere
 
 pytestmark = pytest.mark.usefixtures("isolated_model_caches")
 
@@ -76,7 +77,7 @@ def test_a_reference_without_a_role_is_refused_when_it_is_ambiguous():
 
 
 def test_review_rows_carry_the_role_and_ops_address_one_role(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     cand = {**LAST, "status": "candidate"}
     (tmp_path / "built_roles1.json").write_text(json.dumps(_ir(FIRST, cand), ensure_ascii=False), encoding="utf-8")
     c = server.app.test_client()
@@ -96,7 +97,7 @@ def test_review_rows_carry_the_role_and_ops_address_one_role(tmp_path, monkeypat
 # ── 人审保留与分流 ──────────────────────────────────────────────────
 
 def test_reviewed_relations_are_tracked_per_role(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     ir = _ir({**FIRST, "human_review": "approved"}, LAST)
     (tmp_path / "built_roles2.json").write_text(json.dumps(ir, ensure_ascii=False), encoding="utf-8")
     assert server._reviewed_relations("built_roles2") == {("工单", "工序", "首道工序"): "approved"}

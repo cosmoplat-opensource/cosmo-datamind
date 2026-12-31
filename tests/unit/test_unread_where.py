@@ -13,6 +13,7 @@ import metric_pipeline as MP
 import qa_measure
 import query_evidence
 import server
+from tests.patching import patch_everywhere
 
 PAID = "SELECT SUM(amount) AS paid_revenue FROM orders WHERE status = 'paid' OR status = 'settled'"
 TOTAL = "SELECT SUM(amount) AS total_amount FROM orders"
@@ -43,9 +44,9 @@ def _by_name(ir):
 @pytest.fixture
 def build(tmp_path, make_sqlite, monkeypatch, runtime_queue):
     """上传 .sql 文件并构建图谱,返回图谱键。"""
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
-    monkeypatch.setattr(server, "DB", make_sqlite({"orders": (DDL, ROWS)}))
-    monkeypatch.setattr(server, "_load_conns", lambda: [])
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "DB", make_sqlite({"orders": (DDL, ROWS)}))
+    patch_everywhere(monkeypatch, "_load_conns", lambda: [])
     monkeypatch.setattr(server, "_eval_items", lambda: [])
     proposal = {"objects": [{"name": "orders", "cn": "订单", "table": "orders", "kind": "entity"}], "relations": []}
 

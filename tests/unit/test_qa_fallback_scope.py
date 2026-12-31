@@ -6,6 +6,7 @@ import pytest
 
 import server
 import usage_stat
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -20,7 +21,7 @@ def offline_qa(make_sqlite, monkeypatch):
         {"name": "customers", "cn": "客户维度表", "table": "customer_register"},
         {"name": "sales", "cn": "销售订单事实表", "table": "fact_sales_order"},
     ], "relations": []}
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_anchor_ir", lambda _keys=None: (copy.deepcopy(ir), ["custom"], ""))
     monkeypatch.setattr(server, "agent_sql_plan", lambda *_args, **_kw: None)
     monkeypatch.setattr(server, "_match_qa_skill", lambda _q: None)

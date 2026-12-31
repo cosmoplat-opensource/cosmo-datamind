@@ -4,6 +4,7 @@ import pytest
 
 import runtime_join
 import server
+from tests.patching import patch_everywhere
 
 
 def _db(make_sqlite, extra=None):
@@ -80,7 +81,7 @@ def _ir(*tables):
 @pytest.mark.parametrize("strict", [False, True])
 def test_gate_lets_a_runtime_verified_join_through_and_records_it(make_sqlite, monkeypatch, strict):
     db = _db(make_sqlite)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     sql = "SELECT s.name, COUNT(*) FROM hero_power hp JOIN superhero s ON hp.hero_id = s.id GROUP BY s.name"
     runtime_join.reset()
     ok, why = server._validate_sql_ontology(sql, _ir("hero_power", "superhero"), strict=strict)
@@ -92,7 +93,7 @@ def test_gate_lets_a_runtime_verified_join_through_and_records_it(make_sqlite, m
 
 def test_gate_still_refuses_collisions_and_respects_the_switch(make_sqlite, monkeypatch):
     db = _db(make_sqlite)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     bad = "SELECT c.colour, COUNT(*) FROM hero_power hp JOIN colour c ON hp.hero_id = c.id GROUP BY c.colour"
     ok, why = server._validate_sql_ontology(bad, _ir("hero_power", "colour"), strict=True)
     assert not ok and "JOIN" in why
@@ -112,7 +113,7 @@ def test_candidates_are_logged_for_review_and_write_errors_are_ignored(tmp_path)
 
 def test_join_through_a_single_source_cte_is_verified_on_the_physical_columns(make_sqlite, monkeypatch):
     db = _db(make_sqlite)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     sql = ("WITH hp AS (SELECT hero_id, power FROM hero_power) "
            "SELECT s.name, COUNT(*) FROM hp JOIN superhero s ON hp.hero_id = s.id GROUP BY s.name")
     runtime_join.reset()
@@ -132,7 +133,7 @@ def test_composite_key_is_verified_as_a_tuple_and_must_be_written_in_full(make_s
     res = runtime_join.check_composite(db, "scored", ["match_id", "over_id", "ball_id"], "ball", ["match_id", "over_id", "ball_id"])
     assert res["ok"] and res["parent"][0] == "ball"
     assert not runtime_join.check_composite(db, "scored", ["match_id", "over_id"], "ball", ["match_id", "over_id"])["ok"]
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     full = ("SELECT b.bowler, SUM(s.runs) FROM scored s JOIN ball b ON s.match_id = b.match_id AND s.over_id = b.over_id "
             "AND s.ball_id = b.ball_id GROUP BY b.bowler")
     runtime_join.reset()

@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 import server
+from tests.patching import patch_everywhere
 
 
 def test_eval_sql_engine_responses(runtime_queue, monkeypatch):
@@ -172,7 +173,7 @@ def test_sql_baseline_quotes_odd_table_names_and_releases_invalid_databases(make
     with closing(sqlite3.connect(db)) as con:
         con.execute('CREATE TABLE "part""list" (part_id INTEGER)')
     monkeypatch.setattr(server, "_active_db", lambda: db)
-    monkeypatch.setattr(server, "UPLOAD_DB", db)
+    patch_everywhere(monkeypatch, "UPLOAD_DB", db)
     assert 'part"list(part_id)' in server._ctx_naive()
     assert 'up.part"list(part_id)' in server._uploads_schema()
     monkeypatch.setattr(server, "_active_db", lambda: str(tmp_path / "missing"))

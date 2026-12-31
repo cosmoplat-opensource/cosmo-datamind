@@ -6,6 +6,7 @@ import pytest
 
 import metric_choice as choice
 import server
+from tests.patching import patch_everywhere
 
 DELIVERED = {"name": "已交付订单", "synonyms": ["已交付"], "filters": [{"col": "status", "op": "=", "value": "done"}]}
 ALL = {"name": "全部订单", "synonyms": ["全部"], "filters": []}
@@ -43,7 +44,7 @@ def shop(tmp_path, monkeypatch):
             INSERT INTO orders VALUES ('2025-01-01', 1, 'done', 100, 20, 30), ('2025-02-01', 1, 'open', 100, 10, 30),
                                       ('2025-03-01', 2, 'done', 50, 5, 10), ('2026-01-01', 2, 'done', 999, 1, 1);
         """)
-    monkeypatch.setattr(server, "DB", db)
+    patch_everywhere(monkeypatch, "DB", db)
     monkeypatch.setattr(server, "_qa_db", lambda: db)
     server._COLS_CACHE.clear()
     return db

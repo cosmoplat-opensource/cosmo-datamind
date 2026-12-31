@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 import bp_skills
 import server
+from tests.patching import patch_everywhere
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "WORK", str(tmp_path))
+    patch_everywhere(monkeypatch, "WORK", str(tmp_path))
     monkeypatch.setattr(bp_skills, "WORK", str(tmp_path))
     monkeypatch.setattr(bp_skills, "_BUILD_SKILL_D", str(tmp_path / "skills"))
     monkeypatch.setattr(bp_skills, "_SKILL_TOMB_F", str(tmp_path / "hidden.json"))
