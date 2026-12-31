@@ -6942,6 +6942,19 @@
         "tests/unit/test_wait_and_upload_scope.py::test_a_change_in_the_questions_own_database_still_discards_it",
         "tests/unit/test_wait_and_upload_scope.py::test_a_question_that_reads_an_uploaded_table_is_still_discarded"
       ]
+    },
+    {
+      "id": "MET-CASE-01",
+      "decision": "DR-253",
+      "status": "implemented",
+      "criterion": "求和内按条件取登记度量字段的查询，以及回答变化的两期合计之差，通过指标口径检查；混入其他字段、常数或换算系数的仍不通过。",
+      "tests": [
+        "tests/unit/test_conditional_sums.py::test_conditional_sums_of_the_registered_column_are_accepted",
+        "tests/unit/test_conditional_sums.py::test_conditional_sums_are_followed_through_a_cte",
+        "tests/unit/test_conditional_sums.py::test_other_measures_inside_the_condition_are_still_rejected",
+        "tests/unit/test_conditional_sums.py::test_a_difference_answers_only_a_question_about_change",
+        "tests/unit/test_conditional_sums.py::test_a_difference_cannot_carry_the_metric_name"
+      ]
     }
   ],
   "planned_requirements": []
