@@ -1020,7 +1020,7 @@ chk("X8e 恢复后回到列表", r.status_code==200 and "ontology-semi-auto" in 
 # 将实际加载的技能内容与 SKILL.md 正文比对，避免只有摘要时也通过测试。
 _sk_md = open("skills_seed/ontology-semi-auto/SKILL.md", encoding="utf-8").read()
 _sk_probe = [ln.strip() for ln in _sk_md.split("\n")
-             if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description:"))][:1]
+             if len(ln.strip()) > 12 and not ln.strip().startswith(("#", "-", "`", "name:", "description"))][:1]
 _sk_inj = _sv2._skill_method_text(["ontology-semi-auto"])
 chk("X8f 恢复后重新注入", _sk_inj.strip() != "")
 chk("X8f2 ★内置技能注入的是真正的 SKILL.md 正文(非一行摘要)",
@@ -1058,7 +1058,7 @@ r=po("/api/build/skill_compare",json={"skills_a":["no-such-skill"],"skills_b":[]
 chk("Y9 对比:未知技能→400(或运行中 409)", r.status_code in (400,409))
 chk("Y10 对比:状态/结果端点", g("/api/build/skill_compare/status").status_code==200 and g("/api/build/skill_compare/results").status_code==200)
 r=g("/")
-chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "保存为技能" in r.text)
+chk("Y11 UI 含对比弹窗+保存按钮", 'id="skc_modal"' in r.text and "tx('build.distill')" in _ui_mod("build-page.js") and "'build.distill': '保存为技能'" in _i18n)
 r=g("/api/quality")
 chk("Y12 分层对账检查上线(评测发现固化)", any("分层对账" in c["rule"] for c in r.json()["checks"]))
 _rc=[c for c in r.json()["checks"] if "分层对账" in c["rule"]]
