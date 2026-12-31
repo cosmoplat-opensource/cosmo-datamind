@@ -6,10 +6,11 @@ import sqlite3
 
 import pytest
 import server
+import bp_eval
+from tests.patching import patch_everywhere
 import srv_state
 import metric_contract
 from tests.ui_page import page_source
-from tests.patching import patch_everywhere
 
 
 def sales_ir():
@@ -66,7 +67,7 @@ def shop(make_sqlite, monkeypatch, tmp_path):
         narrative_llm=lambda *a, **kw: "结果",
         _QA_CACHE={},
     ).items():
-        monkeypatch.setattr(server, k, v)
+        patch_everywhere(monkeypatch, k, v)
     return server.app.test_client(), db
 
 
@@ -124,11 +125,11 @@ def test_relation_needs_evidence_and_trace_needs_business_key(shop, monkeypatch)
 
 
 def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(monkeypatch, tmp_path):
-    golds = server._eval_items()
+    golds = bp_eval._eval_items()
     for it in (i for i in golds if not i.get("refuse")):
-        assert all(t.lower() in server._ctx_graph(it["q"]).lower() for t in it["gold_tables"]), it["id"]
-    monkeypatch.setattr(server, "_EVAL_RES_F", str(tmp_path / "run.json"))
-    monkeypatch.setattr(server, "EVAL_JOB", {})
+        assert all(t.lower() in bp_eval._ctx_graph(it["q"]).lower() for t in it["gold_tables"]), it["id"]
+    patch_everywhere(monkeypatch, "_EVAL_RES_F", str(tmp_path / "run.json"))
+    patch_everywhere(monkeypatch, "EVAL_JOB", {})
 
     def gen(question, ctx, model=None):
         it = next(i for i in golds if i["q"] == question)
@@ -141,8 +142,8 @@ def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(m
             sql += " AND status <> 'returned'"
         return sql, ""
 
-    monkeypatch.setattr(server, "_eval_sql_gen", gen)
-    server._run_eval_thread("offline")
+    patch_everywhere(monkeypatch, "_eval_sql_gen", gen)
+    bp_eval._run_eval_thread("offline")
     out = json.loads((tmp_path / "run.json").read_text())
     c = out["arms"]["C"]
     assert c["correct"] == 15 and c["strict"] == 8 and c["scope_match"] == 8
@@ -153,14 +154,14 @@ def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(m
 def test_evaluation_reports_corrupt_input_and_history(tmp_path, monkeypatch):
     p = tmp_path / "bad.json"
     for k in ("_EVAL_SET_F", "_EVAL_RES_F"):
-        monkeypatch.setattr(server, k, str(p))
+        patch_everywhere(monkeypatch, k, str(p))
     client = server.app.test_client()
     p.write_bytes(b"\xff\xfe")
     for url in ("/api/eval/set", "/api/eval/results"):
         r = client.get(url)
         assert r.status_code == 422 and "编码" in r.get_json()["error"]
     p.write_text('{"items":[{"q":"中文"}]}', encoding="utf-8-sig")
-    assert server._eval_items()[0]["q"] == "中文"
+    assert bp_eval._eval_items()[0]["q"] == "中文"
 
 
 def post(client, op, **fields):

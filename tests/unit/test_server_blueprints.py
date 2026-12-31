@@ -14,6 +14,10 @@ ROUTES = {
         ("/api/build/skill/upload", "POST"), ("/api/build/skill_compare", "POST"),
         ("/api/build/skill_compare/status", "GET"), ("/api/build/skill_compare/results", "GET"),
     },
+    "bp_eval": {
+        ("/api/eval/set", "GET"), ("/api/eval/coverage", "GET"), ("/api/eval/run", "POST"),
+        ("/api/eval/status", "GET"), ("/api/eval/results", "GET"),
+    },
     "bp_connections": {
         ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),
         ("/api/build/connect/full_table", "POST"), ("/api/build/connect/delete", "POST"),

@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 
 import qa_eval_stats as E
+from tests.patching import patch_everywhere
+import bp_eval
 
 
 def test_result_sets_compare_as_sets_with_numeric_rounding():
@@ -80,10 +82,10 @@ def test_an_evaluation_run_repeats_compares_by_one_rule_and_reports_intervals_an
               "gold_sql": "SELECT round(sum(amount)/10000,1) FROM fact_sales_order"},
              {"id": "Q2", "q": "订单数", "gold": 4731, "tol": 0, "gold_tables": ["fact_sales_order"],
               "gold_sql": "SELECT count(*) FROM fact_sales_order"}]
-    monkeypatch.setattr(server, "_eval_items", lambda: items)
-    monkeypatch.setattr(server, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
-    monkeypatch.setattr(server, "_ctx_naive", lambda: "fact_sales_order(order_id, cust_id)")
-    monkeypatch.setattr(server, "_ctx_graph", lambda q: "表 fact_sales_order: amount(金额), order_id")
+    patch_everywhere(monkeypatch, "_eval_items", lambda: items)
+    patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
+    patch_everywhere(monkeypatch, "_ctx_naive", lambda: "fact_sales_order(order_id, cust_id)")
+    patch_everywhere(monkeypatch, "_ctx_graph", lambda q: "表 fact_sales_order: amount(金额), order_id")
     monkeypatch.setattr(server, "build_context", lambda q: "表 fact_sales_order: amount(金额), order_id")
     calls = {"n": 0}
     good = {"订单总金额": "SELECT round(sum(amount)/10000,1) AS wan, 1 AS extra FROM fact_sales_order",
@@ -94,8 +96,8 @@ def test_an_evaluation_run_repeats_compares_by_one_rule_and_reports_intervals_an
         if "amount" not in ctx:                                    # A 组上下文里没有 amount 列,写不出来
             return "SELECT count(*) FROM fact_sales_order", ""
         return good[q], ""
-    monkeypatch.setattr(server, "_eval_sql_gen", gen)
-    server._run_eval(repeats=2)
+    patch_everywhere(monkeypatch, "_eval_sql_gen", gen)
+    bp_eval._run_eval(repeats=2)
     out = server.json.load(open(tmp_path / "eval.json"))
     assert calls["n"] == 2 * 3 * 2 and out["repeats"] == 2 and out["n"] == 2
     q1 = out["items"][0]["arms"]
@@ -114,10 +116,10 @@ def test_an_evaluation_run_repeats_compares_by_one_rule_and_reports_intervals_an
 def test_the_run_endpoint_accepts_a_bounded_number_of_repeats(monkeypatch):
     import server
     started = {}
-    monkeypatch.setattr(server, "_eval_items", lambda: [{"id": "q", "q": "x", "gold": 1}])
-    monkeypatch.setattr(server, "_run_eval_thread", lambda **kw: started.update(kw))
-    monkeypatch.setattr(server, "_eval_drivers", lambda model=None: ("test",))
-    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
+    patch_everywhere(monkeypatch, "_eval_items", lambda: [{"id": "q", "q": "x", "gold": 1}])
+    patch_everywhere(monkeypatch, "_run_eval_thread", lambda **kw: started.update(kw))
+    patch_everywhere(monkeypatch, "_eval_drivers", lambda model=None: ("test",))
+    patch_everywhere(monkeypatch, "EVAL_JOB", {"running": False})
     r = server.app.test_client().post("/api/eval/run", json={"repeats": 9})
     assert r.status_code == 400
     r = server.app.test_client().post("/api/eval/run", json={"repeats": 3})
@@ -145,10 +147,10 @@ def test_the_run_judges_against_the_value_the_reference_sql_returns(monkeypatch,
     import server
     items = [{"id": "Q", "q": "订单数", "gold": 1, "tol": 0, "gold_tables": ["fact_sales_order"],
               "gold_sql": "SELECT count(*) FROM fact_sales_order"}]            # 题集里写错的参考值:以参考 SQL 的结果为准
-    monkeypatch.setattr(server, "_eval_items", lambda: items)
-    monkeypatch.setattr(server, "_eval_result_file", lambda: str(tmp_path / "e.json"))
-    monkeypatch.setattr(server, "_eval_sql_gen", lambda q, ctx, model=None: ("SELECT count(*) FROM fact_sales_order", ""))
-    server._run_eval()
+    patch_everywhere(monkeypatch, "_eval_items", lambda: items)
+    patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(tmp_path / "e.json"))
+    patch_everywhere(monkeypatch, "_eval_sql_gen", lambda q, ctx, model=None: ("SELECT count(*) FROM fact_sales_order", ""))
+    bp_eval._run_eval()
     out = server.json.load(open(tmp_path / "e.json"))
     assert out["items"][0]["gold"] == 4731 and out["items"][0]["arms"]["C"]["correct"] is True
 
@@ -172,14 +174,13 @@ def test_column_matching_preserves_joint_values_and_multiplicity_of_columns():
 
 def _summarized(**arms):
     """arms: {组: {题号: [每次运行是否正确,None 为未运行]}} → 经评测汇总函数处理后的记录。"""
-    import server
     ids = list(next(iter(arms.values())))
 
     def runs(marks):
         return [{"state": "not_run", "correct": None} if ok is None else {"correct": ok} for ok in marks]
     out = {"items": [{"id": i, "arms": {k: {"runs": runs(v[i])} for k, v in arms.items()}} for i in ids],
            "arms": {k: {} for k in arms}}
-    server._eval_summarize(out, list(arms))
+    bp_eval._eval_summarize(out, list(arms))
     return out
 
 
@@ -256,21 +257,21 @@ def evaluated(monkeypatch, tmp_path):
     """用临时题集跑一轮评测。engines: {引擎名: (模型标识, 应答函数)},不调用真实模型。"""
     import server
     (tmp_path / "set.json").write_text(QUESTION_SET, encoding="utf-8")
-    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "set.json"))
-    monkeypatch.setattr(server, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
-    monkeypatch.setattr(server, "EVAL_JOB", {"running": False})
+    patch_everywhere(monkeypatch, "_EVAL_SET_F", str(tmp_path / "set.json"))
+    patch_everywhere(monkeypatch, "_eval_result_file", lambda: str(tmp_path / "eval.json"))
+    patch_everywhere(monkeypatch, "EVAL_JOB", {"running": False})
     monkeypatch.setattr(server, "_validate_sql_ontology", lambda *a: (True, ""))
     monkeypatch.setattr(server, "_measure_problem", lambda *a: "")
     monkeypatch.setattr(server, "_task_model", lambda task: None)
     for name, text in (("_ctx_naive", "上下文甲"), ("_ctx_graph", "上下文乙"), ("build_context", "上下文丙")):
-        monkeypatch.setattr(server, name, lambda *a, text=text: text)
+        patch_everywhere(monkeypatch, name, lambda *a, text=text: text)
     monkeypatch.setenv("DATAMIND_LLM_KEY", "not-a-real-key")
 
     def run(engines, **kw):
         rts = {name: SimpleNamespace(name=name, model=model, run_turn=turn) for name, (model, turn) in engines.items()}
         monkeypatch.setitem(sys.modules, "agent_runtime", SimpleNamespace(available=lambda: list(rts), get_runtime=rts.get))
         monkeypatch.setattr(server, "_drv_order", lambda: list(rts))
-        server._run_eval(**kw)
+        bp_eval._run_eval(**kw)
         return tmp_path / "eval.json", tmp_path / "eval.json.incomplete"
     return run
 
@@ -311,7 +312,7 @@ def test_an_unfinished_run_also_keeps_its_ledger_and_the_share_of_each_arm(evalu
     checkpoints = []
 
     def turn(sid, prompt, **kw):
-        partial = server.Path(server._eval_result_file() + ".incomplete")
+        partial = server.Path(bp_eval._eval_result_file() + ".incomplete")
         if partial.exists():
             checkpoints.append(json.loads(partial.read_text(encoding="utf-8"))["ledger"]["finished_at"])
         return (False, "") if "上下文丙" in prompt else _answer(sid, prompt)
@@ -324,12 +325,11 @@ def test_an_unfinished_run_also_keeps_its_ledger_and_the_share_of_each_arm(evalu
 
 
 def test_the_job_message_says_when_a_finished_run_must_not_be_quoted(evaluated, monkeypatch):
-    import server
-    monkeypatch.setattr(server, "EVAL_NOT_RUN_TOLERANCE", 0.5)                  # 总数闸放行,只看按组的检查
+    patch_everywhere(monkeypatch, "EVAL_NOT_RUN_TOLERANCE", 0.5)                  # 总数闸放行,只看按组的检查
     saved, _ = evaluated({"openai": ("m", lambda sid, prompt, **kw:
                                      (False, "") if "上下文丙" in prompt else _answer(sid, prompt))})
     assert json.loads(saved.read_text(encoding="utf-8"))["summary"]["healthy"] is False
-    assert "本次结果不可引用" in server.EVAL_JOB["progress"]
+    assert "本次结果不可引用" in bp_eval.EVAL_JOB["progress"]
 
 
 def test_ledger_values_are_empty_when_there_is_no_question_file_or_graph(evaluated, monkeypatch, tmp_path):
@@ -337,13 +337,13 @@ def test_ledger_values_are_empty_when_there_is_no_question_file_or_graph(evaluat
     monkeypatch.setattr(server, "_active_graph_key", lambda path=None: "")
     saved, _ = evaluated({"openai": ("m", _answer)})
     assert json.loads(saved.read_text(encoding="utf-8"))["ledger"]["graph"] == {"key": None, "model_version": None}
-    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "missing.json"))
-    assert server._eval_set_sha256() is None
-    monkeypatch.setattr(server, "_EVAL_SET_F", str(tmp_path / "set.json"))
-    assert server._eval_set_sha256() == QUESTION_SET_SHA256
+    patch_everywhere(monkeypatch, "_EVAL_SET_F", str(tmp_path / "missing.json"))
+    assert bp_eval._eval_set_sha256() is None
+    patch_everywhere(monkeypatch, "_EVAL_SET_F", str(tmp_path / "set.json"))
+    assert bp_eval._eval_set_sha256() == QUESTION_SET_SHA256
     monkeypatch.setattr(server, "_active_source", lambda: {"id": "other"})       # 外部数据源的题目按表生成,没有题集文件
     monkeypatch.setattr(server.database_scope, "same_path", lambda a, b: False)
-    assert server._eval_set_sha256() is None
+    assert bp_eval._eval_set_sha256() is None
 
 
 @pytest.mark.parametrize("name,own,asked,expected", [
@@ -354,7 +354,6 @@ def test_ledger_values_are_empty_when_there_is_no_question_file_or_graph(evaluat
     ("openclaw", None, None, "(引擎缺省)"),
 ])
 def test_the_recorded_model_is_the_one_the_engine_used(monkeypatch, name, own, asked, expected):
-    import server
     monkeypatch.setenv("HERMES_MODEL", "from-env")
     monkeypatch.delenv("OPENCLAW_MODEL", raising=False)
-    assert server._eval_model_id(SimpleNamespace(name=name, model=own), asked) == expected
+    assert bp_eval._eval_model_id(SimpleNamespace(name=name, model=own), asked) == expected

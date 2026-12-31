@@ -6,10 +6,11 @@ import pytest
 import bp_engine
 import bp_skills
 import server
+import bp_eval
+from tests.patching import patch_everywhere
 import srv_connections
 import srv_state
 from srv_engine import LLM_ENV
-from tests.patching import patch_everywhere
 
 
 @pytest.fixture
@@ -45,11 +46,11 @@ def test_state_file_holding_json_null_is_reported_not_treated_as_empty(tmp_path)
 def test_eval_set_missing_is_empty_and_duplicate_ids_are_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "_active_source", lambda: None)
     path = tmp_path / "eval.json"
-    monkeypatch.setattr(server, "_EVAL_SET_F", str(path))
-    assert server._eval_items() == []
+    patch_everywhere(monkeypatch, "_EVAL_SET_F", str(path))
+    assert bp_eval._eval_items() == []
     path.write_text(json.dumps({"items": [{"id": "a", "q": "x"}, {"id": "a", "q": "y"}]}), encoding="utf-8")
     with pytest.raises(srv_state._ReadProblem) as caught:
-        server._eval_items()
+        bp_eval._eval_items()
     assert "重复" in str(caught.value)
 
 
@@ -59,7 +60,7 @@ def test_eval_engines_are_empty_when_runtime_discovery_fails(monkeypatch):
     def broken():
         raise RuntimeError("registry unavailable")
     monkeypatch.setattr(agent_runtime, "available", broken)
-    assert server._eval_drivers() == ()
+    assert bp_eval._eval_drivers() == ()
 
 
 def test_engine_config_rejects_a_non_http_endpoint(client):

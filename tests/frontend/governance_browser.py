@@ -44,6 +44,8 @@ def governance_page(evaluate=False, *, tutorial=False):
             ir = quick_build.build(str(db), str(work / "built_myfirst.json"), "我的第一张本体", metrics=metrics)
             assert len(ir["objects"]) == len(ir["relations"]) == 6
             assert sum(r["status"] == "verified" for r in ir["relations"]) == 4
+        # 环境变量设好之后再导入:工作目录在导入时确定。
+        import bp_eval
         import server
 
         # 在临时库被清理前停止构建和设计任务，避免轮询已删除的数据库。
@@ -52,11 +54,11 @@ def governance_page(evaluate=False, *, tutorial=False):
         if not tutorial:
             server._drv_order = lambda *a, **k: []
         if evaluate:
-            server._eval_sql_gen = lambda *a, **k: (
+            bp_eval._eval_sql_gen = lambda *a, **k: (
                 "SELECT round(sum(amount)/10000,1) FROM fact_sales_order WHERE status<>'returned'",
                 "",
             )
-            server._run_eval_thread(model="offline", limit=1)
+            bp_eval._run_eval_thread(model="offline", limit=1)
         http = make_server("127.0.0.1", 0, server.app, threaded=True)
         worker = Thread(target=http.serve_forever, daemon=True)
         worker.start()
