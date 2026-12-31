@@ -6945,7 +6945,7 @@
     },
     {
       "id": "MET-CASE-01",
-      "decision": "DR-252",
+      "decision": "DR-253",
       "status": "implemented",
       "criterion": "求和内按条件取登记度量字段的查询，以及回答变化的两期合计之差，通过指标口径检查；混入其他字段、常数或换算系数的仍不通过。",
       "tests": [

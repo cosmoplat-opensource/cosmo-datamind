@@ -496,6 +496,6 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 
 [DR-251 等待构建不空转，别人上传表格不让提问作废](decisions/DR-251-wait-and-upload-scope.md)（proposed；implemented） ／ [WAIT-SCOPE-01 验收映射](acceptance.json)。
 
-## 条件求和的口径核对（DR-252）
+## 条件求和的口径核对（DR-253）
 
-[DR-252 条件求和与两期相减按同一口径核对](decisions/DR-252-conditional-sums.md)（proposed；implemented） ／ [MET-CASE-01 验收映射](acceptance.json)。
+[DR-253 条件求和与两期相减按同一口径核对](decisions/DR-253-conditional-sums.md)（proposed；implemented） ／ [MET-CASE-01 验收映射](acceptance.json)。

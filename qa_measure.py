@@ -394,7 +394,7 @@ def _trace(node, scope, src, summed=False):
 
 
 def _trace_case(node, scope, src, factor):
-    """SUM 里的条件取数(CASE WHEN 某一期 THEN 度量列 ELSE 0 END)与写在 WHERE 里的筛选等价(DR-252):
+    """SUM 里的条件取数(CASE WHEN 某一期 THEN 度量列 ELSE 0 END)与写在 WHERE 里的筛选等价(DR-253):
     每个分支要么是登记的度量列,要么是 0 或空值,且各分支的换算系数相同。"""
     branches = [branch.args.get("true") for branch in node.args.get("ifs") or []] + [node.args.get("default")]
     found = [_trace(b, scope, src, True) for b in branches
