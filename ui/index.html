@@ -473,7 +473,7 @@
 <script src="/assets/modules/qa-ontology.js?v=11"></script>
 <script src="/assets/modules/qa-result.js?v=3"></script>
 <script src="/assets/modules/qa-history.js?v=7"></script>
-<script src="/assets/modules/qa-anchor.js?v=13"></script>
+<script src="/assets/modules/qa-anchor.js?v=14"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
 <script src="/assets/modules/governance-views.js?v=4"></script>
 <script src="/assets/modules/governance-register.js?v=1"></script>
@@ -487,7 +487,7 @@
 <script src="/assets/modules/agent-studio.js?v=1"></script>
 <script src="/assets/modules/qa-stream.js?v=5"></script>
 <script src="/assets/modules/action-log.js?v=3"></script>
-<script src="/assets/modules/metrics.js?v=7"></script>
+<script src="/assets/modules/metrics.js?v=8"></script>
 <script src="/assets/modules/home.js?v=1"></script>
 <script src="/assets/modules/review-page.js?v=1"></script><script src="/assets/modules/engine-settings.js?v=1"></script><script src="/assets/modules/charts.js?v=1"></script><script src="/assets/modules/ontology-coverage.js?v=1"></script><script src="/assets/modules/glossary.js?v=1"></script>
 <script>const $=s=>document.querySelector(s);
@@ -1124,7 +1124,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     ${m.caliber?`<div style="margin-top:3px">${tx('qa.anc.rule')}<code style="font-size:12px">${esc(m.caliber)}</code></div>`:''}
     ${m.desc?`<div class="muted" style="margin-top:3px">${tx('qa.anc.desc')}${esc(m.desc)}</div>`:''}
     ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">${tx('qa.anc.rule_unverified')}</div>`:''}
-    <div class="muted" style="margin-top:3px">${tx('qa.anc.source')}${m.table?`<code>${esc(m.table)}.${esc(m.col||'-')}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
+    <div class="muted" style="margin-top:3px">${tx('qa.anc.source')}${m.table?`<code>${esc(dqMetricSource(m))}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
      <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">${tx('qa.anc.lineage')}</a></div></div>`).join('')+`</div>`;
  (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}

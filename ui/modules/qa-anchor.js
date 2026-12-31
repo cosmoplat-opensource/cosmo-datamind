@@ -180,13 +180,15 @@ function dqAnchorHTML(a,bare){
    <section class="qa-proof-panel"><h5>${tx('qa.anc.why')} <span class="n">${tx('qa.anc.by_match')}</span></h5><div class="qa-reason-list">${reasons}</div></section>
   </div>
   <section class="qa-proof-panel"><h5>${tx('qa.anc.joins_h')}</h5><div class="qa-relation-note ${m.joinCount===0?'zero':''}">${esc(relationNote)}</div>${m.contextOnly.length?`<div class="qa-proof-meta">${tx('qa.anc.unused',{n:m.contextOnly.length})}</div>${dqTableChips(m.contextOnly,12)}`:''}${evidence}${relEvidence}<details><summary>${tx('qa.anc.show_graph')}</summary>${dqAnchorGraph(a,m)}</details></section>
-  ${(a.metrics||[]).length?`<div class="qa-proof-meta">${tx('qa.anc.metrics')}${a.metrics.slice(0,LIM).map(x=>`${esc(x.name)} <code>${esc(x.table||'')}.${esc(x.col||'')}</code>`).join(tx('qa.bar.sep'))}</div>`:''}
+  ${(a.metrics||[]).length?`<div class="qa-proof-meta">${tx('qa.anc.metrics')}${a.metrics.slice(0,LIM).map(x=>`${esc(x.name)} <code>${esc(dqMetricSource(x))}</code>`).join(tx('qa.bar.sep'))}</div>`:''}
  </div>`;
  const summary=`${tx('qa.anc.summary',{n:m.all.length})}${m.complete?(m.known?tx('qa.anc.summary_used',{n:m.usedTables.length,j:joinText}):tx('qa.anc.summary_part')):''}`;
  return bare?inner:`<details class="dq-exec" open style="margin:8px 0"><summary class="qa-proof-summary">${summary}</summary>${inner}</details>`;
 }
 
 // 指标分层与状态的显示名;没有登记的取值原样显示
+// 指标按多列公式计算时没有单独的来源列,只写表名
+function dqMetricSource(m){return [m.table,m.col].filter(Boolean).join('.');}
 function dqLayer(layer){return ({atomic:tx('qa.anc.l.atomic'),derived:tx('qa.anc.l.derived'),composite:tx('qa.anc.l.composite'),'原子指标':tx('qa.anc.l.atomic'),'派生指标':tx('qa.anc.l.derived'),'复合指标':tx('qa.anc.l.composite')})[layer]||layer;}
 function dqMetricStatus(status){return ({candidate:tx('qa.anc.m.candidate'),verified:tx('qa.anc.m.verified'),certified:tx('qa.anc.m.certified'),deprecated:tx('qa.anc.m.deprecated')})[status];}
 

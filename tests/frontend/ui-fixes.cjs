@@ -492,6 +492,11 @@ const cases = {
     assert.equal(f.ctx.dqStepSummary([steps[0], asking]), '执行 2 步 · 成功 1 · 待确认 1');
     assert.match(f.ctx.dqStepHTML(asking), /class="ck na" title="待确认">\?</);
   },
+  async metric_source_without_a_column_shows_the_table_only() {
+    const f = fixture(['ui/modules/qa-anchor.js']);
+    assert.equal(f.ctx.dqMetricSource({table: 't', col: 'c'}), 't.c');
+    assert.equal(f.ctx.dqMetricSource({table: 't'}), 't'); assert.equal(f.ctx.dqMetricSource({}), '');
+  },
   async copy_uses_the_clipboard_api_and_falls_back_on_plain_http() {
     const mk = (navigator, exec) => {
       const made = [], doc = {body: {appendChild: el => made.push(el)}, execCommand: exec,
