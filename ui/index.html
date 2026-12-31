@@ -449,7 +449,7 @@
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=14"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=15"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=18"></script>
@@ -471,7 +471,7 @@
 <script src="/assets/modules/build-prep.js?v=7"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=11"></script>
-<script src="/assets/modules/qa-result.js?v=3"></script>
+<script src="/assets/modules/qa-result.js?v=4"></script>
 <script src="/assets/modules/qa-history.js?v=7"></script>
 <script src="/assets/modules/qa-anchor.js?v=14"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
@@ -1133,7 +1133,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
-   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary><pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
+   ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary>${dqCopySqlButton(i)}<pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
  html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
  html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
    ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
