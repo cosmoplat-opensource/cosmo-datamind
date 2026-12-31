@@ -185,10 +185,13 @@ async def main():
             vis = await ev("(d=>d&&d.style.display!=='none')(document.getElementById('at_modal'))")
             await ev("document.getElementById('at_modal').style.display='none'")
             (ok if vis else bad)("actioncenter 类型编辑弹窗")
-        # qaeval:缓存 KPI 三组
+        # qaeval:有成绩时列出逐题结果,没有成绩时给出说明;题集始终可见(DR-254)
         await go("qaeval", 2000)
-        t = await ev("document.getElementById('p_qaeval').innerText", '')
-        (ok if ("8/8" in t or "尚未跑过" in t) else bad)("qaeval KPI 或空态引导", t[:60])
+        t = await ev("document.getElementById('qe_body').innerText", '')
+        rows = await ev("document.querySelectorAll('#qe_body table tbody tr').length", 0)
+        (ok if rows or (t.strip() and "加载中" not in t) else bad)("qaeval 逐题结果或空态说明", t[:60])
+        n = await ev("document.querySelectorAll('#qe_set tr').length", 0)
+        (ok if n > 1 else bad)(f"qaeval 题集({n}行)")
         # enginecfg:掩码 key
         await go("enginecfg", 2000)
         t = await ev("document.getElementById('p_enginecfg').innerText", '')
