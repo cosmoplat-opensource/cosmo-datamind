@@ -120,9 +120,7 @@
 | `srv_connections.py` | 连接清单、SQLite 登记位置、连接凭据和外部库只读查询，供接口层共用 | DR-259 |
 | `srv_fetch.py` | 请求 API 数据源前后核对目标地址，拒绝链路本地等特殊地址 | DR-259 |
 | `srv_state.py` | 状态文件读写、对外错误文字和 SQL 标识符等底层函数 | DR-259 |
-| `bp_pages.py` | 页面与静态文件 | DR-259 |
 | `bp_sparql.py` | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | DR-259 |
-| `bp_viz.py` | 图表与看板接口 | DR-259 |
 | `ontology_shacl.py` | 按 SHACL 约束检查导出的本体 | DR-259 |
 | `ontology_turtle.py` | 本体图谱导出为 Turtle：OWL 类与属性、SHACL 约束和 BFO/IOF 对齐 | DR-259 |
 | `srv_graph_edits.py` | 图谱的人工修改：修改记录、按名称查找对象与关系、逐条应用和重放 | DR-259 |

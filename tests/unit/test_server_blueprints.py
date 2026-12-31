@@ -19,16 +19,8 @@ ROUTES = {
         ("/api/eval/set", "GET"), ("/api/eval/coverage", "GET"), ("/api/eval/run", "POST"),
         ("/api/eval/status", "GET"), ("/api/eval/results", "GET"),
     },
-    "bp_pages": {
-        ("/", "GET"), ("/simple", "GET"), ("/api/uiver", "GET"),
-        ("/vendor/<path:f>", "GET"), ("/assets/<path:f>", "GET"),
-    },
     "bp_sparql": {
         ("/api/sparql", "POST"),
-    },
-    "bp_viz": {
-        ("/api/viz/run", "POST"), ("/api/viz/boards", "GET"), ("/api/viz/delete", "POST"),
-        ("/api/viz/save", "POST"),
     },
     "bp_connections": {
         ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),

@@ -29,8 +29,6 @@ from srv_graph_edits import _replay_ir  # noqa: F401  _QAHost 按名字取用
 from ontology_turtle import _ir_to_turtle
 from ontology_shacl import _shacl_report, _validate_shacl
 import bp_sparql
-import bp_viz
-import bp_pages
 import ontology_release
 import skill_registry
 import ontology_grounding
@@ -138,7 +136,7 @@ from srv_context import (HERE, DB, UPLOAD_DB, WORK, confine, ro_connect, sql_is_
 from srv_engine import (runtime_cached, _drv_order, _looks_like_error,
                         _load_engine_cfg, _apply_engine_cfg)
 from srv_actions import load_action_types as _load_ats
-from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _strip_paths, _load_json, _ReadProblem,
+from srv_state import (_safe_ident, _SQL_IDENT, _public_error, _sql_error_text, _own_error_text, _strip_paths, _load_json, _ReadProblem,
                        _read_record, _read_state, _for_write, _stat_sig, _quote_ident, _sqlite_table, _json_safe_int,
                        _result_columns)
 import srv_build
@@ -147,7 +145,7 @@ import workload_concepts
 from srv_connections import (_load_conns, _source_dialect, _sqlite_tables, _conn_sqlite_path, _api_bound_tables,
                              _single_postgres, _migrate_conn_secrets, _single_statement, _ext_query, _ext_connect,
                              _find_conn, _resolve_src)
-from flask import Flask, jsonify, request, g as _request_g, has_request_context
+from flask import Flask, jsonify, request, send_from_directory, send_file, g as _request_g, has_request_context
 import agent_data
 import database_scope
 
@@ -4688,6 +4686,68 @@ def narrative_llm(question, results, steps, emit=None):
             steps.append({"step": f"llm_insight({_eng_label(drv)})", "ok": False, "info": f"引擎报错,跳过: {reply.strip()[:80]}"})
     return None
 
+# ══════════ 路由 ══════════
+def _uncached_ui(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
+
+@app.get("/")
+def index():
+    response = send_from_directory(os.path.join(HERE, "ui"), "index.html")
+    # 单页应用与后端必须作为同一版本加载。曾出现旧进程仍在、index.html 已更新，
+    # 浏览器拿到新版 HTML 后却请求了旧进程尚未注册的模块路由，最终只剩一个不能
+    # 正常新建问数的半渲染页面。入口和自研模块都禁止中间缓存，重启后立即收敛。
+    return _uncached_ui(response)
+
+
+@app.get("/simple")
+def simple_index():
+    """简易版页面(DR-249):只换界面,构建、指标和问数都调用与专业版相同的接口。"""
+    return _uncached_ui(send_from_directory(os.path.join(HERE, "ui"), "simple.html"))
+
+
+@app.get("/api/uiver")
+def ui_version():
+    """检测整个界面的变更，包括子目录中的模块、样式和被删除的文件。"""
+    root = Path(HERE) / "ui"
+    version = 0
+    if (root / "index.html").is_file():
+        paths = sorted(str(p) for p in root.rglob("*") if p.suffix in (".js", ".css", ".html"))
+        # 保持正整数协议，限制在 JavaScript 的安全整数范围内。
+        digest = hashlib.blake2b(repr(_stat_sig(*paths)).encode(), digest_size=6)
+        version = int.from_bytes(digest.digest(), "big") or 1
+    response = jsonify({"v": version})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/vendor/<path:f>")
+def vendor(f):
+    """本地静态库(echarts 等),不依赖外网 CDN"""
+    # source map 一律不提供:压缩包里带着 //# sourceMappingURL 注释,浏览器会顺手来取。
+    # 本仓不含 .map,但只要有人把构建产物整目录拷进来,前端库(乃至将来自研前端)的
+    # 完整源码就会经这条路径泄露 —— 与其依赖"文件恰好不在",不如把这条路堵死。
+    if f.lower().endswith(".map"): return "not found", 404
+    base = os.path.join(HERE, "ui", "vendor")
+    rp = os.path.realpath(os.path.join(base, f))
+    if not rp.startswith(os.path.realpath(base) + os.sep) or not os.path.exists(rp): return "not found", 404
+    return send_file(rp)
+
+
+@app.get("/assets/<path:f>")
+def ui_asset(f):
+    """自研前端模块；仅开放 modules/*.js 与 styles/*.css，不暴露 ui 下其它文件。"""
+    if ".." in f or not re.match(r"^(modules|styles)/[A-Za-z0-9_./-]+\.(js|css)$", f):
+        return "not found", 404
+    base = os.path.realpath(os.path.join(HERE, "ui"))
+    path = os.path.realpath(os.path.join(base, f))
+    if not path.startswith(base + os.sep) or not os.path.isfile(path):
+        return "not found", 404
+    response = send_file(path)
+    return _uncached_ui(response)
 
 def _overview_charts(ir, db, limit=2, per_chart=3):
     """首页趋势图:本体登记的、带时间列的指标按月计算;来源表与单位相同的指标画在同一张图。
@@ -9908,6 +9968,72 @@ def build_quality_check():
 _migrate_conn_secrets()
 
 
+@app.post("/api/viz/run")
+def viz_run():
+    """可视化取数:在指定数据源上执行只读 SELECT/WITH,返回列与行(供前端 ECharts 出图)"""
+    body = request.json or {}
+    src = body.get("src") or (_active_source() or {}).get('id') or 'demo'; sql = (body.get("sql") or "").strip()
+    if not sql: return jsonify({"error": "请输入查询 SQL"}), 400
+    if not sql_is_readonly(sql): return jsonify({"error": "仅允许只读 SELECT/WITH 查询"}), 400
+    # 本端点的 SQL 由使用者直接给出(SQL 工作台/看板取数是产品能力,不是注入),
+    # 因此防线不在"过滤参数"而在"限制能力":只读 + 单语句 + 只读连接三重约束。
+    if not _single_statement(sql): return jsonify({"error": "仅允许单条查询语句"}), 400
+    db, nm = _resolve_src(src)
+    if not db:
+        conn = _find_conn(src)
+        if conn and conn.get("kind") not in ("sqlite", "api"):    # C7 外部库:真连取数
+            try:
+                return jsonify({"source": nm, "live": True, **_ext_query(conn, sql)})
+            except Exception as e:
+                return jsonify({"error": _own_error_text(e, "外部库取数失败，请检查连接和查询语句")})
+        return jsonify({"error": f"「{nm}」不可取数(外部库离线,需内网与驱动)"})
+    try:
+        data = q(sql, db=db)
+        return jsonify({"source": nm, **data})
+    except Exception as e:
+        return jsonify({"error": _sql_error_text(e)})
+
+_VIZ_BOARDS_F = os.path.join(WORK, "viz_boards.json")
+def _load_boards():
+    v = _load_json(_VIZ_BOARDS_F)
+    return v if isinstance(v, list) else []
+def _boards_for_write():
+    return _for_write(_VIZ_BOARDS_F, "看板记录", list, _load_boards)
+
+@app.get("/api/viz/boards")
+def viz_boards():
+    return jsonify(_load_boards())
+
+@app.post("/api/viz/delete")
+def viz_delete():
+    bid = (request.json or {}).get("id")
+    with _WRITE_LOCK:
+        _atomic_json(_VIZ_BOARDS_F, [b for b in _boards_for_write() if b.get("id") != bid])
+    return jsonify({"ok": True})
+
+MAX_BOARDS = 50
+
+
+@app.post("/api/viz/save")
+def viz_save():
+    """保存/更新数据看板(一组图表卡片规格)"""
+    body = request.json or {}
+    name = (body.get("name") or "").strip()
+    charts = body.get("charts") or []
+    if not name: return jsonify({"error": "需要看板名称"}), 400
+    if not isinstance(charts, list) or not charts: return jsonify({"error": "看板至少含一张图表"}), 400
+    if len(charts) > 24: return jsonify({"error": "每个看板最多可保存 24 张图表"}), 400
+    bid = body.get("id") or ("board_" + uuid.uuid4().hex[:6])
+    board = {"id": bid, "name": name, "charts": charts, "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
+    with _WRITE_LOCK:
+        existing = _boards_for_write()
+        boards = [b for b in existing if b.get("id") != bid]
+        # 新看板在已满时拒绝,不悄悄删掉最早的看板;更新已有看板不受上限影响
+        if len(boards) == len(existing) and len(existing) >= MAX_BOARDS:
+            return jsonify({"error": f"已保存 {MAX_BOARDS} 个看板(上限),请先删除不再使用的看板"}), 409
+        boards.insert(0, board); _atomic_json(_VIZ_BOARDS_F, boards)
+    return jsonify({"ok": True, "id": bid})
+
 def _late(*names):
     """给 blueprint 的函数表:调用时才按名字取本模块的函数,启动后被替换过的也取到新的。键名去掉开头的下划线。"""
     return {name.lstrip("_"): (lambda *a, _name=name, **k: globals()[_name](*a, **k)) for name in names}
@@ -9920,10 +10046,6 @@ srv_graph_edits.configure_graph_edits(QA_HOST=_QA_HOST, **_late(
 bp_sparql.configure_sparql(**_late(
     "_active_graph_key"))
 app.register_blueprint(bp_sparql.bp_sparql)
-bp_viz.configure_viz(**_late(
-    "_active_source", "_atomic_json", "q"))
-app.register_blueprint(bp_viz.bp_viz)
-app.register_blueprint(bp_pages.bp_pages)
 
 
 # ── 指标契约 blueprint(DR-054):契约查看 / 人工确认计算规则 / 重跑核验 / 维度可达性 ──

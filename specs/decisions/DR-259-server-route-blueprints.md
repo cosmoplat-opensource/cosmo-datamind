@@ -29,9 +29,7 @@
 | 连接清单、凭据和外部库只读查询 | `srv_connections.py` |
 | API 数据源的地址核对与请求 | `srv_fetch.py` |
 | 状态文件读写、错误文字、SQL 标识符 | `srv_state.py` |
-| 页面与静态文件 | `bp_pages.py` |
 | SPARQL 查询：在有时限的子进程里对导出的图谱执行只读查询 | `bp_sparql.py` |
-| 图表与看板接口 | `bp_viz.py` |
 | 按 SHACL 约束检查导出的本体 | `ontology_shacl.py` |
 | 本体图谱导出为 Turtle：OWL 类与属性、SHACL 约束和 BFO/IOF 对齐 | `ontology_turtle.py` |
 | 图谱的人工修改：修改记录、按名称查找对象与关系、逐条应用和重放 | `srv_graph_edits.py` |
