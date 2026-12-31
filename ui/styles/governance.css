@@ -8,6 +8,7 @@
 #gov_workspace :is(input,select,textarea):focus-visible {outline:2px solid #3865e8}
 #gov_workspace .gv-form label {display:block; font-size:13px; font-weight:500;color:#38506a;overflow-wrap:anywhere}
 #gov_workspace details {margin-top:11px;border-top:1px solid #e5ebf4;padding-top:11px; overflow-wrap:anywhere}
+#gov_workspace #gv_records {margin-top:14px}
 #gov_workspace summary {font-weight:600;cursor:pointer; color:#1e476a}
 #gov_workspace .gv-details {background:#f6f9fd;padding:12px 15px;border-radius:8px; margin:8px 0;}
 #gov_workspace .gv-result:not(:empty) {color:#1d4d7c;background:#eff6ff; padding:9px 12px;border-radius:7px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}

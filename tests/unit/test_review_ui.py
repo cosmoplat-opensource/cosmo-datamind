@@ -28,4 +28,5 @@ def test_review_ui_behavior(case):
 def test_review_module_is_loaded_and_submissions_are_attributed():
     html = (ROOT / "ui/index.html").read_text(encoding="utf-8")
     assert "/assets/modules/review.js" in html and "/assets/styles/review.css" in html
-    assert "source=review.graphPage?'graph':'review'" in html          # 评审台与图谱页的决定不再记成外部调用
+    page = (ROOT / "ui/modules/review-page.js").read_text(encoding="utf-8")
+    assert "source=review.graphPage?'graph':'review'" in page          # 评审台与图谱页的决定不再记成外部调用

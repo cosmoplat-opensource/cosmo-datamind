@@ -7301,8 +7301,11 @@ def ont_completeness(key):
                          0.15 * frac(obj["withBFO"], nn) +
                          0.20 * frac(grounded, len(edges))), 1) if nn else 0.0
     gaps = [n["name"] for n in nodes if not (n.get("definition") or "").strip()][:20]   # 待补定义清单
+    names = {n["id"]: n["name"] for n in nodes}
+    relation_gaps = [{"source": names.get(e["s"], e["s"]), "target": names.get(e["t"], e["t"]), "verb": e.get("verb") or ""}
+                     for e in edges if e.get("grounding_status") != "mapped"][:20]     # 还没有标准映射的关系
     out = {"key": key, "metric": "metadata_coverage", "score": score,
-           "objects": obj, "relations": rel, "gaps": gaps,
+           "objects": obj, "relations": rel, "gaps": gaps, "relation_gaps": relation_gaps,
            "note": "覆盖率用于元数据补全排查，不等同于本体完备性或正确性"}
     if request.args.get("shacl"):                  # 形状校验按需执行:要生成并解析整张图,不随每次覆盖率请求跑
         out["shacl"] = _shacl_report(key, ir)
@@ -9895,7 +9898,9 @@ def _contract_quality(ir, db):
                 for kind, limit in bounds:
                     if _number(value) is not None and (value < limit if kind == "below" else value > limit):
                         checks.append({"target": table, "rule": f"{name}预警({'<' if kind == 'below' else '>'}{limit}{unit})",
-                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}"})
+                                       "level": "warn", "detail": f"{period} {name} {round(value, 2)}{unit}",
+                                       "code": "alert", "values": {"name": name, "sign": "<" if kind == "below" else ">", "limit": f"{limit}{unit}",
+                                                                   "text": f"{period} {name} {round(value, 2)}{unit}"}})
                         flagged.add(table)
         for ref in (raw.get("reconcile") or [])[:5] if isinstance(raw.get("reconcile"), list) else []:
             if not isinstance(ref, dict) or not isinstance(ref.get("sql"), str):
@@ -9926,7 +9931,9 @@ def _contract_quality(ir, db):
                 detail = f"{period + ' ' if period else ''}汇总层 {av:,}，明细口径 {fv:,}，"
                 detail += (f"差异率 {difference / abs(fv):.2%}" if fv else f"绝对差额 {difference:,}")
                 checks.append({"target": target, "rule": f"分层对账({name})", "level": "warn" if warn else "ok",
-                               "detail": detail})
+                               "detail": detail, "code": "reconcile" if fv else "reconcile_zero",
+                               "values": {"name": name, "period": period, "summary": f"{av:,}", "base": f"{fv:,}",
+                                          "gap": f"{difference / abs(fv):.2%}" if fv else f"{difference:,}"}})
     return checks, flagged
 
 
@@ -9938,9 +9945,9 @@ def data_quality():
         tl = table_list(); scanned = len(tl)
         for t in tl:
             if t["rows"] == 0:
-                checks.append({"target": t["name"], "rule": "空表检测", "level": "warn", "detail": f'{t["name"]}: 0 行(源头无数据)'}); flagged.add(t["name"])
+                checks.append({"target": t["name"], "rule": "空表检测", "level": "warn", "detail": f'{t["name"]}: 0 行(源头无数据)', "code": "empty", "values": {"name": t["name"]}}); flagged.add(t["name"])
             elif t["cols"] == 0:
-                checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段'}); flagged.add(t["name"])
+                checks.append({"target": t["name"], "rule": "无列检测", "level": "error", "detail": f'{t["name"]}: 无字段', "code": "no_columns", "values": {"name": t["name"]}}); flagged.add(t["name"])
     except Exception as e:
         checks.append({"target": "table_list", "rule": "库连通", "level": "error", "detail": _public_error(e, "数据库不可用")})
     contract_checks, contract_flags = _contract_quality(_active_ir(), _active_db())
@@ -9955,7 +9962,8 @@ def data_quality():
         checks.append({"target":result["field"],"rule":item["name"],"level":level,
                        "detail":data_governance.KINDS[item["kind"]]+" · "+
                           {"unchecked":"未检查，范围内无数据","passed":"通过","failed":f"异常 {result.get('invalid')} 行",
-                           "error":"执行失败，检查源表与字段"}[state]})
+                           "error":"执行失败，检查源表与字段"}[state],
+                       "code":"field_"+state,"values":{"name":item["name"],"kind":item["kind"],"n":result.get("invalid")}})
     lv = {"error": 0, "warn": 0, "ok": 0}
     for c in checks: lv[c["level"]] = lv.get(c["level"], 0) + 1
     # 旧 passed 字段仅代表未被基础检查标记的表，字段规则覆盖单列统计。

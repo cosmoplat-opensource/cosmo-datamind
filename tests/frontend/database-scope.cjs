@@ -15,7 +15,8 @@ function fixture(){
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/qa-history.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/query-starters.js'),'utf8'),ctx);
  const ui=fs.readFileSync(path.join(root,'ui/index.html'),'utf8');
- vm.runInContext(ui.slice(ui.indexOf('let VZ_DATA=null'),ui.indexOf('// 初始寻址')),ctx);
+ vm.runInContext(ui.slice(ui.indexOf('async function library()'),ui.indexOf('// 初始寻址')),ctx);
+ vm.runInContext(fs.readFileSync(path.join(root,'ui/modules/charts.js'),'utf8'),ctx);
  return {c,ctx,$,saved,messages,run:s=>vm.runInContext(s,ctx)};
 }
 const cases={

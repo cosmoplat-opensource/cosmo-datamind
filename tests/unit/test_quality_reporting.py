@@ -35,7 +35,9 @@ def test_reconciliation_distinguishes_null_from_zero(monkeypatch, make_sqlite, f
     result = server.app.test_client().get("/api/quality").json
     checks = {r["target"]: r["level"] for r in result["checks"]}
     assert checks["empty"] == "warn" and checks["bad"] == "error"
+    assert {r["target"]: r["code"] for r in result["checks"]}.items() >= {"empty": "empty", "bad": "no_columns"}.items()
     alerts = [c for c in result["checks"] if c["rule"].startswith("比率预警")]
+    assert alerts[0]["code"] == "alert" and alerts[0]["values"]["text"] == alerts[0]["detail"]
     assert [(c["target"], c["detail"]) for c in alerts] == [("fact", "2025-02 比率 7.0")]
     assert checks.get("rollup") == expected
     assert "nowhere" not in checks and not any("已停用" in c["rule"] for c in result["checks"])
@@ -49,6 +51,9 @@ def test_reconciliation_by_period_compares_only_shared_periods(make_sqlite):
         {"sql": "SELECT nope FROM rollup", "table": "rollup"}])]}}
     checks, flagged = server._contract_quality(ir, db)
     assert [(c["level"], c["detail"]) for c in checks] == [("ok", "2025 汇总层 20.0，明细口径 20.0，差异率 0.00%")]
+    # 页面按 code 和 values 组成当前语言的文字(DR-256)
+    assert checks[0]["code"] == "reconcile"
+    assert checks[0]["values"] == {"name": "产出", "period": "2025", "summary": "20.0", "base": "20.0", "gap": "0.00%"}
     assert not flagged
 
 

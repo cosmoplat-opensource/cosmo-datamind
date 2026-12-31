@@ -672,9 +672,14 @@ const cases = {
     const row = (s, t) => ({s, t, sn: s, tn: t, verb: '引用', status: 'candidate', pending: true, human_review: '', overlap: 25, semantic: '', evidence: {}});
     f.ctx.rvRender({graph: 'g', counts: {pending: 2}, rows: [row('订单', '客户'), row('工单', '订单&产品')], set_aside: []});
     const html = body.innerHTML;
+    // 改动词和删除在展开的依据下面,行内只留依据和裁决(DR-256)
+    assert.ok(!html.includes('rvDelRel(') && !html.includes('rvVerb('));
+    f.ctx.rvToggle('订单->客户');
+    const opened = body.innerHTML;
+    f.ctx.rvToggle('订单->客户');
     for (const label of ['查看依据', '通过', '否决']) assert.match(html, new RegExp('<button class="ghost"[^>]*>' + label + '</button>'));
-    assert.match(html, /<button class="ghost rv-del" onclick="rvDelRel\([^)]*\)">删除<\/button>/);   // 仍是原生按钮、原处理函数
-    assert.match(html, /<button class="ghost rv-quiet" onclick="rvVerb\(/);
+    assert.match(opened, /<button class="ghost rv-del" onclick="rvDelRel\([^)]*\)">删除关系<\/button>/);   // 仍是原生按钮、原处理函数
+    assert.match(opened, /<button class="ghost rv-quiet" onclick="rvVerb\(/);
     assert.ok(!/style="color:#b91c1c"/.test(html));
     assert.deepEqual(boxes, []);                                 // 普通重绘不抢焦点
     f.ctx.rvPick('工单->订单&产品', true);

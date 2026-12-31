@@ -4,19 +4,19 @@
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  async function json(url,body){
   const response=await global.fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  let data;try{data=await response.json();}catch(_){throw new Error('响应格式无效，请刷新后重试。');}
-  if(!response.ok)throw new Error(data.error?.message||data.error||'操作未完成，请刷新预览。');
+  let data;try{data=await response.json();}catch(_){throw new Error(tx('lib.lc.bad'));}
+  if(!response.ok)throw new Error(data.error?.message||data.error||tx('lib.lc.not_done'));
   return data;
  }
  let modal=null;
  async function open(item,onDone){
   modal?.remove();
   const operation=item.lifecycle?.state==='deleted'?'restore':'delete',oid=item.ontology_id;
-  const base='/api/ontology-assets/'+encodeURIComponent(oid),label=operation==='delete'?'移到回收站':'恢复',title=operation==='delete'?'移到回收站？':'恢复本体？';
+  const base='/api/ontology-assets/'+encodeURIComponent(oid),label=operation==='delete'?tx('lib.lc.delete'):tx('lib.lc.restore'),title=operation==='delete'?tx('lib.lc.delete_q'):tx('lib.lc.restore_q');
   const dialog=global.document.createElement('div');modal=dialog;
-  dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',label+'本体');
+  dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',label+tx('lib.lc.what'));
   dialog.style.cssText='position:fixed;inset:0;z-index:10000;background:#14213d66;display:flex;align-items:center;justify-content:center;padding:16px';
-  dialog.innerHTML=`<section class="card ol-dialog"><h3>${title}</h3><p class="ol-name">${esc(item.name||item.asset?.name||'当前本体')}</p><p class="ol-note">${operation==='delete'?'可恢复，历史记录和文件保留。':'恢复后需重新检查，旧任务不会自动继续。'}</p><div class="ol-impact" data-preview role="status">正在检查…</div><p class="ol-error" data-error role="alert"></p><div class="ol-actions"><button type="button" data-cancel class="ghost">取消</button><button type="button" data-refresh class="ghost" hidden>重新检查</button><button type="button" data-commit disabled>${label}</button></div></section>`;
+  dialog.innerHTML=`<section class="card ol-dialog"><h3>${title}</h3><p class="ol-name">${esc(item.name||item.asset?.name||tx('lib.lc.current'))}</p><p class="ol-note">${operation==='delete'?tx('lib.lc.delete_note'):tx('lib.lc.restore_note')}</p><div class="ol-impact" data-preview role="status">${tx('lib.lc.checking')}</div><p class="ol-error" data-error role="alert"></p><div class="ol-actions"><button type="button" data-cancel class="ghost">${tx('lib.lc.cancel')}</button><button type="button" data-refresh class="ghost" hidden>${tx('lib.lc.recheck')}</button><button type="button" data-commit disabled>${label}</button></div></section>`;
   global.document.body.append(dialog);
   let preview=null,rid=global.dmRequestId(),busy=false;
   const alive=()=>modal===dialog&&dialog.isConnected;
@@ -39,8 +39,8 @@
     const value=await json(base+'/'+(operation==='delete'?'deletion-preview':'restoration-preview'),{});
     if(!alive())return;preview=value;
     const counts=value.impact_totals||Object.fromEntries(Object.entries(value.impact||{}).map(([k,v])=>[k,v.length]));
-    const summary=esc(counts.version_ids||0)+' 个版本 · '+esc(counts.sessions||0)+' 个对话';
-    dialog.querySelector('[data-preview]').innerHTML=`<p>${summary}</p>${value.protected?'<p>内置本体不可移除。</p>':''}${value.blockers?.some(b=>b.code==='asset_busy')?'<p>任务尚未结束，暂时无法移除。</p>':''}`;
+    const summary=esc(counts.version_ids||0)+tx('lib.lc.versions')+esc(counts.sessions||0)+tx('lib.lc.chats');
+    dialog.querySelector('[data-preview]').innerHTML=`<p>${summary}</p>${value.protected?'<p>'+tx('lib.lc.protected')+'</p>':''}${value.blockers?.some(b=>b.code==='asset_busy')?'<p>'+tx('lib.lc.busy')+'</p>':''}`;
     dialog.querySelector('[data-commit]').disabled=!value.can_apply;
     dialog.querySelector('[data-refresh]').hidden=value.can_apply;
    }catch(error){if(alive()){dialog.querySelector('[data-error]').textContent=error.message;dialog.querySelector('[data-refresh]').hidden=false;}}
@@ -64,17 +64,17 @@
   const area=host.querySelector('.ra-card-actions,.ra-detail-actions')||host;
   if(!item.lifecycle.protected){
    const button=global.document.createElement('button');button.type='button';button.className='ghost';
-   button.textContent=item.lifecycle.state==='deleted'?'恢复':'移到回收站';button.dataset.lifecycleAction=item.lifecycle.state==='deleted'?'restore':'delete';
+   button.textContent=item.lifecycle.state==='deleted'?tx('lib.lc.restore'):tx('lib.lc.delete');button.dataset.lifecycleAction=item.lifecycle.state==='deleted'?'restore':'delete';
    button.onclick=()=>open(item,onDone);area.append(button);
   }
   if(item.lifecycle.state==='deleted'){
-   if(!host.classList.contains('ra-asset')){const banner=global.document.createElement('p');banner.className='ol-deleted-note';banner.setAttribute('role','status');banner.textContent='已删除 · 历史可查看，恢复后需重新检查。';host.prepend(banner);}
+   if(!host.classList.contains('ra-asset')){const banner=global.document.createElement('p');banner.className='ol-deleted-note';banner.setAttribute('role','status');banner.textContent=tx('lib.lc.banner');host.prepend(banner);}
    host.querySelectorAll('a').forEach(a=>{if(/#robotics-task|#graph=|tab=knowledge|#review|#build\?/.test(a.getAttribute('href')||'')){a.removeAttribute('href');a.setAttribute('aria-disabled','true');}});
   }
  }
  async function legacy(key,onDone){
   const data=await json('/api/ontology-assets?state=all');const item=data.items.find(x=>x.legacy_key===key);
-  if(!item)throw new Error('请先完成本体生命周期迁移，再刷新目录。');
+  if(!item)throw new Error(tx('lib.lc.migrate'));
   return open(item,onDone);
  }
  // 页面切换时关闭对话框(提交中保留,等结果回来)

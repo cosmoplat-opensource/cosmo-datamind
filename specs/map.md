@@ -511,3 +511,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 页面内容取自当前数据
 
 [DR-255 页面内容取自当前数据，不预设表名](decisions/DR-255-pages-follow-current-data.md)（proposed；implemented） ／ [PAGE-DATA-01 验收映射](acceptance.json)。
+
+## 评审、可视化与设置页面
+
+[DR-256 评审、可视化、数据质量等页面更新并提供英文](decisions/DR-256-review-charts-settings-pages.md)（proposed；implemented） ／ [PAGE-LANG-01 验收映射](acceptance.json)。

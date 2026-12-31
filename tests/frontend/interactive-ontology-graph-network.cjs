@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const timers=new Map();let serial=0;
 const context=vm.createContext({console,AbortController,DOMException,setTimeout:(fn,ms)=>{assert.equal(ms,30000);timers.set(++serial,fn);return serial;},clearTimeout:id=>timers.delete(id)});
 context.window=context;
-for(const file of ['robotics-assets.js','robotics-design.js'])vm.runInContext(fs.readFileSync('ui/modules/'+file,'utf8'),context);
+for(const file of ['i18n.js','robotics-assets.js','robotics-design.js'])vm.runInContext(fs.readFileSync('ui/modules/'+file,'utf8'),context);
 const read=(fetch,options)=>{assert.equal(typeof context.RoboticsAssets.readJSON,'function');return context.RoboticsAssets.readJSON(fetch,'/synthetic',options);};
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 const timeout=()=>{assert.equal(timers.size,1);[...timers.values()][0]();};

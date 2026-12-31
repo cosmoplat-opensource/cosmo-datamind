@@ -4,7 +4,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/g6.min.js"></script>
-<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=3"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=3"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=2"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"></head><body>
+<link rel="stylesheet" href="/assets/styles/base.css?v=1"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=4"><link rel="stylesheet" href="/assets/styles/robotics.css?v=18"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=2"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">本体建模与问数工作台</small></div>
  <div class="tools">
@@ -93,26 +93,23 @@
    <div class="row"><button onclick="cnCreate()">保存连接</button><button class="ghost" onclick="$('#cn_modal').style.display='none'">取消</button><span class="muted" id="cn_msg"></span></div>
   </div></div></div>
 
- <div class="page" id="p_viz"><h2>数据可视化 <span class="muted">取数 → 出图 → 组装数据看板</span></h2>
-  <div class="grid2" style="grid-template-columns:430px 1fr;align-items:start">
-   <div class="card"><h3>图表构建</h3>
-    <div class="row" style="margin-bottom:8px"><label class="muted" style="width:52px;font-size:12px">数据源</label><select id="vz_src" style="flex:1" onchange="vzSrcChange()"></select></div>
-    <div class="row" style="margin-bottom:6px"><label class="muted" style="width:52px;font-size:12px">快捷</label><select id="vz_quick" onchange="vzQuick()" style="flex:1"><option value="">— 选表 / 指标自动生成 SQL —</option></select></div>
-    <textarea id="vz_sql" aria-label="SQL" style="height:96px;font-family:monospace;font-size:12px"></textarea>
-    <div class="row" style="margin:8px 0"><button onclick="vzRun()">运行取数</button><span class="muted" id="vz_info"></span></div>
-    <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;align-items:center">
-     <label class="muted" style="width:52px;font-size:12px">图表</label>
-     <select id="vz_type" onchange="vzRender()" style="width:100px"><option value="line">折线图</option><option value="bar">柱状图</option><option value="area">面积图</option><option value="pie">饼图</option><option value="table">表格</option><option value="kpi">指标卡</option></select>
-     <select id="vz_x" onchange="vzRender()" style="width:118px" title="维度/X轴"></select>
-     <select id="vz_y" onchange="vzRender()" multiple style="width:130px;height:56px" title="度量/Y轴(可多选)"></select></div>
-    <div class="row"><input id="vz_title" placeholder="图表标题" style="flex:1"><button onclick="vzAdd()">添加到看板</button></div></div>
+ <div class="page" id="p_viz"><h2><span data-i18n="viz.title">数据可视化</span> <span class="muted" data-i18n="viz.subtitle">查询数据，画成图表，再组成看板</span></h2>
+  <div class="vz-cols">
+   <div class="card vz-form"><h3 data-i18n="viz.build">图表</h3>
+    <label for="vz_src" data-i18n="viz.source">数据源</label><select id="vz_src" onchange="vzSrcChange()"></select>
+    <label for="vz_quick" data-i18n="viz.pick">从表或指标开始</label><select id="vz_quick" onchange="vzQuick()"><option value="" data-i18n="viz.quick">— 选表 / 指标自动生成 SQL —</option></select>
+    <label for="vz_sql">SQL</label><textarea id="vz_sql"></textarea>
+    <div class="row"><button onclick="vzRun()" data-i18n="viz.run">运行取数</button><span class="muted" id="vz_info"></span></div>
+    <label for="vz_type" data-i18n="viz.type">图表类型</label><select id="vz_type" onchange="vzRender()"><option value="line" data-i18n="viz.t.line">折线图</option><option value="bar" data-i18n="viz.t.bar">柱状图</option><option value="area" data-i18n="viz.t.area">面积图</option><option value="pie" data-i18n="viz.t.pie">饼图</option><option value="table" data-i18n="viz.t.table">表格</option><option value="kpi" data-i18n="viz.t.kpi">指标卡</option></select>
+    <label for="vz_x" data-i18n="viz.x">横轴</label><select id="vz_x" onchange="vzRender()"></select>
+    <label for="vz_y" data-i18n="viz.y">数值列（可多选）</label><select id="vz_y" onchange="vzRender()" multiple></select>
+    <label for="vz_title" data-i18n="viz.name">图表标题</label><div class="row"><input id="vz_title"><button class="ghost" onclick="vzAdd()" data-i18n="viz.add">添加到看板</button></div></div>
    <div>
-    <div class="card"><h3>预览</h3><div id="vz_prev" class="chart" style="height:300px"><div class="muted" style="padding:40px;text-align:center">运行取数后在此预览图表</div></div></div>
-    <div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <h3 style="margin:0">数据看板 <span class="muted" id="vz_board_n">（0/24 张）</span></h3>
-      <div class="row" style="gap:6px"><select id="vz_board_sel" aria-label="看板" onchange="vzLoadBoard()" style="width:150px"><option value="">— 新建看板 —</option></select>
-       <input id="vz_board_name" placeholder="看板名称" style="width:120px"><button onclick="vzSaveBoard()">保存看板</button></div></div>
-     <div id="vz_grid" class="vz-grid" style="margin-top:12px"><div class="muted" style="padding:20px;text-align:center">运行取数后点「添加到看板」，可拼装多图看板并保存</div></div></div>
+    <div class="card"><h3 data-i18n="viz.preview">预览</h3><div id="vz_prev" class="chart"><div class="muted vz-empty" data-i18n="viz.preview_empty">运行取数后在此预览图表</div></div></div>
+    <div class="card"><div class="row vz-board"><h3><span data-i18n="viz.board">数据看板</span><span class="muted" id="vz_board_n"></span></h3><span class="rv-gap"></span>
+      <select id="vz_board_sel" aria-label="选择看板" data-i18n-aria-label="viz.board_pick" onchange="vzLoadBoard()"><option value="" data-i18n="viz.new_board">— 新建看板 —</option></select>
+      <input id="vz_board_name" placeholder="看板名称" data-i18n-placeholder="viz.board_name"><button onclick="vzSaveBoard()" data-i18n="viz.save_board">保存看板</button></div>
+     <div id="vz_grid" class="vz-grid"><div class="muted vz-empty" data-i18n="viz.empty">运行取数后点「添加到看板」，可拼装多图看板并保存</div></div></div>
    </div></div></div>
 
  <div class="page" id="p_graph"><h2 data-i18n="graph.title">本体图谱</h2>
@@ -135,20 +132,20 @@
   </div>
   <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px" data-i18n="graph.tip">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
 
- <div class="page" id="p_review"><h2>本体评审 <span class="muted">人工确认与数据验证分别记录。可查看评审人及意见，也可撤销操作。</span></h2>
-  <div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">图谱 <select id="rv_sel" aria-label="图谱" style="min-width:280px;max-width:440px" onchange="rvLoad()"></select>
-   评审人 <input id="rv_who" placeholder="姓名或工号(必填)" style="width:150px" onchange="rvSaveWho()" title="记录到每条评审操作与元素上">
-   <span id="rv_kpis"></span><span style="flex:1"></span>
-   <button class="ghost" id="rv_undo" onclick="rvUndo()" disabled title="还没有可撤销的操作">撤销上一步</button><button class="ghost" onclick="rvLoad()">刷新</button></div></div>
-  <div class="card scroll" id="rv_objs" style="margin-top:12px;display:none"></div>
-  <div class="card scroll" id="rv_semantic" style="margin-top:12px;display:none"></div>
-  <div class="card scroll" id="rv_fb" style="margin-top:12px;display:none"></div>
-  <div class="card scroll" id="rv_body" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
- <div class="page" id="p_enginecfg"><h2>引擎设置 <span class="muted">配置模型和接口密钥。保存后配置生效，密钥仅显示掩码。</span></h2>
-  <div class="card" id="eg_llm"><div class="muted">加载中…</div></div>
-  <div class="card" id="eg_runtimes" style="margin-top:12px"><div class="muted">加载中…</div></div>
-  <div class="card" id="eg_tasks" style="margin-top:12px"><div class="muted">加载中…</div></div>
-  <div class="card" id="eg_keys" style="margin-top:12px"><div class="muted">加载中…</div></div></div>
+ <div class="page" id="p_review"><h2><span data-i18n="review.title">本体评审</span> <span class="muted" data-i18n="review.subtitle">逐条确认构建得到的对象和关系，记录评审人和意见，可以撤销</span></h2>
+  <div class="card rv-head"><label><span data-i18n="review.graph">图谱</span> <select id="rv_sel" onchange="rvLoad()"></select></label>
+   <label><span data-i18n="review.who">评审人</span> <input id="rv_who" placeholder="姓名或工号(必填)" data-i18n-placeholder="review.who_hint" onchange="rvSaveWho()" title="记录到每条评审操作与元素上" data-i18n-title="review.who_tip"></label>
+   <span id="rv_kpis"></span><span class="rv-gap"></span>
+   <button class="ghost" id="rv_undo" onclick="rvUndo()" disabled data-i18n="review.undo">撤销上一步</button><button class="ghost" onclick="rvLoad()" data-i18n="review.refresh">刷新</button></div>
+  <div class="card scroll" id="rv_objs" hidden></div>
+  <div class="card scroll" id="rv_semantic" hidden></div>
+  <div class="card scroll" id="rv_fb" hidden></div>
+  <div class="card scroll" id="rv_body"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
+ <div class="page" id="p_enginecfg"><h2><span data-i18n="engine.title">引擎设置</span> <span class="muted" data-i18n="engine.subtitle">配置模型和接口密钥，保存后生效，密钥只显示掩码</span></h2>
+  <div class="card" id="eg_llm"><div class="muted" data-i18n="common.loading">加载中…</div></div>
+  <div class="card" id="eg_runtimes"><div class="muted" data-i18n="common.loading">加载中…</div></div>
+  <div class="card" id="eg_tasks"><div class="muted" data-i18n="common.loading">加载中…</div></div>
+  <div class="card" id="eg_keys"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
 
  <div class="page" id="p_qaeval"><h2><span data-i18n="qa.eval.title">问数评测</span> <span class="muted" data-i18n="qa.eval.subtitle">用有参考答案的问题检查回答是否正确</span></h2>
   <div class="card"><div class="row qe-run">
@@ -233,27 +230,27 @@
   <input id="actm_eff" data-i18n-placeholder="action.effect_hint" placeholder="执行效果说明(登记进审计，如：批次冻结指令已登记)" style="width:100%;margin-bottom:14px">
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="$('#act_modal').style.display='none'" data-i18n="action.cancel">取消</button><button onclick="actmSubmit()" data-i18n="action.save">保存</button></div>
  </div></div>
- <div id="rv_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:460px;padding:18px 20px">
-  <h3 style="margin:0 0 4px" id="rvm_title">评审</h3>
-  <div class="muted" id="rvm_sub" style="font-size:12px;margin-bottom:12px"></div>
-  <div style="margin-bottom:10px"><label for="rvm_who">评审人(姓名或工号，必填)</label><br><input id="rvm_who" placeholder="如：张三 / 10021" style="width:100%;margin-top:4px"></div>
-  <div style="margin-bottom:10px" id="rvm_verb_w" hidden><label for="rvm_verb">新关系动词(1~12字)</label><br><input id="rvm_verb" style="width:100%;margin-top:4px"></div>
-  <div style="margin-bottom:14px"><label for="rvm_comment"><span id="rvm_clabel">评审意见</span></label><br><textarea id="rvm_comment" rows="3" style="width:100%;margin-top:4px;resize:vertical" placeholder="填写评审意见 / 原因"></textarea></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" onclick="rvmClose()">取消</button><button id="rvm_ok" onclick="rvmSubmit()">提交评审</button></div>
+ <div id="rv_modal" class="dq-modal" style="display:none"><div class="dq-modal-box rvm">
+  <h3 id="rvm_title"></h3><div class="muted" id="rvm_sub"></div>
+  <label for="rvm_who" data-i18n="review.m.who">评审人(姓名或工号，必填)</label><input id="rvm_who" placeholder="如：张三 / 10021" data-i18n-placeholder="review.m.who_hint">
+  <div id="rvm_verb_w" hidden><label for="rvm_verb" data-i18n="review.m.new_verb">新关系动词(1~12字)</label><input id="rvm_verb"></div>
+  <label for="rvm_comment" id="rvm_clabel"></label><textarea id="rvm_comment" rows="3"></textarea>
+  <div class="rvm-act"><button class="ghost" onclick="rvmClose()" data-i18n="common.cancel">取消</button><button id="rvm_ok" onclick="rvmSubmit()" data-i18n="review.m.submit">提交评审</button></div>
  </div></div>
  <div class="page" id="p_metrics"><h2><span data-i18n="metric.title">指标中心</span> <span class="muted" data-i18n="metric.intro">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
  <div class="row" style="gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" style="width:300px" onchange="metrics()"></select>
   <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><span id="m_kpi"></span></div>
  <div id="m_body"></div></div>
- <div class="page" id="p_ontquality"><h2>元数据覆盖 <span class="muted">统计定义、反例、开发状态、BFO/IOF 上层类别和标准关系映射；不代表本体完备性或业务正确性</span></h2>
-  <div class="row" style="margin-bottom:10px"><select id="oq_sel" aria-label="图谱" style="width:340px"></select>
-   <button class="ghost" onclick="ontQualityRender()">刷新</button>
-   <button class="ghost" onclick="oqUpgrade(this)" title="提出缺失定义并按官方 IRI、定义域和值域复核关系映射；不会自动宣称符合 IOF 标准">补定义并复核映射</button></div>
-  <div class="kpis" id="oq_kpis" style="grid-template-columns:repeat(5,1fr)"></div>
-  <div class="row" style="gap:16px;align-items:flex-start;margin-top:12px">
-   <div class="card" style="flex:1"><h3>BFO/IOF 上层类别分布</h3><div id="oq_bfo"></div></div>
-   <div class="card" style="flex:1"><h3>成熟度分布</h3><div id="oq_mat"></div></div>
-   <div class="card" style="flex:1"><h3>待补定义（前 20 项）</h3><div id="oq_gaps"></div></div>
+ <div class="page" id="p_ontquality"><h2><span data-i18n="cover.title">元数据覆盖</span> <span class="muted" data-i18n="cover.subtitle">对象有没有定义、反例和上层类别，关系有没有标准映射。只看填没填，不代表内容正确</span></h2>
+  <div class="row oq-bar"><select id="oq_sel" aria-label="图谱" data-i18n-aria-label="cover.graph"></select>
+   <button class="ghost" onclick="ontQualityRender()" data-i18n="cover.refresh">刷新</button>
+   <button class="ghost" onclick="oqUpgrade(this)" title="提出缺失定义并按官方 IRI、定义域和值域复核关系映射；不会自动宣称符合 IOF 标准" data-i18n-title="cover.fill_tip" data-i18n="cover.fill">补定义并复核映射</button></div>
+  <div class="kpis oq-kpis" id="oq_kpis"></div>
+  <div class="oq-cols">
+   <div class="card"><h3 data-i18n="cover.gaps">待补定义（前 20 项）</h3><div id="oq_gaps"></div></div>
+   <div class="card"><h3 data-i18n="cover.rel_gaps">没有标准映射的关系（前 20 项）</h3><div id="oq_rel_gaps"></div></div>
+   <div class="card"><h3 data-i18n="cover.bfo">BFO/IOF 上层类别分布</h3><div id="oq_bfo"></div></div>
+   <div class="card"><h3 data-i18n="cover.mat">成熟度分布</h3><div id="oq_mat"></div></div>
   </div></div>
  <div class="page" id="p_chat">
   <div class="dq-tabbar">
@@ -417,15 +414,15 @@
     <button class="ghost" onclick="clawAudit()" data-i18n="claw.audit.refresh">刷新</button></div>
    <div id="claw_audit" class="muted"></div></div></div>
 
- <div class="page" id="p_library"><h2>本体库 <span class="muted">按领域浏览资产、固定版本和来源</span></h2>
-  <div id="ra_host"></div><div id="lib_legacy"><h3>原数据本体管理</h3>
+ <div class="page" id="p_library"><h2><span data-i18n="lib.title">本体库</span> <span class="muted" data-i18n="lib.subtitle">查看、打开和回收已有的本体</span></h2>
+  <div id="ra_host"></div><div id="lib_legacy" data-empty><h3 data-i18n="lib.legacy_title">原数据本体管理</h3>
   <div class="card scroll" id="lib_list"></div></div></div>
 
- <div class="page" id="p_glossary"><h2>术语管理 <span class="muted">英文↔中文业务词典(表名/列名/短语/词元)，深度问数与中文化共用的词典</span></h2>
-  <div class="card"><div class="row" style="margin-bottom:10px"><input id="gl_q" placeholder="搜索术语、业务域、编码或责任方…" style="width:280px" oninput="glRender()">
-   <select id="gl_type" aria-label="术语类型" onchange="glRender()" style="width:120px"><option value="">全部类型</option><option>表名</option><option>列名</option><option>短语</option><option>词元</option><option>业务术语</option></select>
+ <div class="page" id="p_glossary"><h2><span data-i18n="gloss.title">术语管理</span> <span class="muted" data-i18n="gloss.subtitle">表名、列名和业务说法的中英文对照，提问和显示中文名时使用</span></h2>
+  <div class="card"><div class="row gl-bar"><input id="gl_q" placeholder="搜索术语、业务域、编码或责任方…" data-i18n-placeholder="gloss.search" oninput="glRender()">
+   <select id="gl_type" aria-label="术语类型" data-i18n-aria-label="gloss.type" onchange="glRender()"><option value="" data-i18n="gloss.all_types">全部类型</option><option value="表名" data-i18n="gloss.type.table">表名</option><option value="列名" data-i18n="gloss.type.column">列名</option><option value="短语" data-i18n="gloss.type.phrase">短语</option><option value="词元" data-i18n="gloss.type.token">词元</option><option value="业务术语" data-i18n="gloss.type.term">业务术语</option></select>
    <span class="muted" id="gl_info"></span></div>
-   <div class="scroll" style="max-height:calc(100vh - 260px)" id="gl_list"></div></div></div>
+   <div class="scroll" id="gl_list"></div></div></div>
 
  <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
   <div class="card"><div class="row" style="margin-bottom:8px;align-items:center"><span class="muted" style="font-size:12px">数据源</span>
@@ -434,11 +431,11 @@
    <div class="row" style="margin-top:8px"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
    <div class="scroll" id="sd_out" style="margin-top:10px;max-height:52vh"></div></div></div>
 
- <div class="page" id="p_quality"><h2>数据质量 <span class="muted">按来源字段复核定义、检查质量、追踪下游影响</span></h2>
+ <div class="page" id="p_quality"><h2><span data-i18n="quality.title">数据质量</span> <span class="muted" data-i18n="quality.sub">检查当前数据，登记字段标准，查看下游影响</span></h2>
+  <div class="kpis" id="quality_kpis"></div>
+  <div class="card scroll" id="quality_list"></div>
   <p id="quality_fields" class="muted" aria-live="polite"></p>
-  <div id="gov_workspace" class="card"></div>
-  <div class="kpis" id="quality_kpis" style="grid-template-columns:repeat(4,1fr)"></div>
-  <div class="card scroll" id="quality_list" style="max-height:calc(100vh - 300px)"></div></div>
+  <div id="gov_workspace" class="card"></div></div>
 
  <div class="page" id="p_jobs"><h2>机器人运行 <span class="muted">本体构建历史与工件</span></h2>
   <div class="card rb-content" id="ra_jobs" data-testid="robotics-jobs"></div>
@@ -452,12 +449,12 @@
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=11"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=13"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
-<script src="/assets/modules/robotics-task.js?v=17"></script>
+<script src="/assets/modules/robotics-task.js?v=18"></script>
 <script src="/assets/modules/robotics-task-app.js?v=3"></script>
-<script src="/assets/modules/robotics-assets.js?v=18"></script><script src="/assets/modules/ontology-lifecycle.js?v=2"></script>
+<script src="/assets/modules/robotics-assets.js?v=19"></script><script src="/assets/modules/ontology-lifecycle.js?v=3"></script>
 <script src="/assets/modules/ontology-detail.js?v=7"></script>
 <script src="/assets/modules/robotics-views.js?v=17"></script>
 <script src="/assets/modules/robotics-design.js?v=17"></script>
@@ -469,7 +466,7 @@
 <script src="/assets/modules/database-scope.js?v=6"></script>
 <script src="/assets/modules/build-references.js?v=5"></script>
 <script src="/assets/modules/build-stream.js?v=8"></script>
-<script src="/assets/modules/review.js?v=7"></script>
+<script src="/assets/modules/review.js?v=8"></script>
 <script src="/assets/modules/build-prep.js?v=6"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
 <script src="/assets/modules/qa-ontology.js?v=10"></script>
@@ -477,9 +474,9 @@
 <script src="/assets/modules/qa-history.js?v=6"></script>
 <script src="/assets/modules/qa-anchor.js?v=12"></script>
 <script src="/assets/modules/evidence-card.js?v=4"></script>
-<script src="/assets/modules/governance-views.js?v=3"></script>
-<script src="/assets/modules/governance-register.js"></script>
-<script src="/assets/modules/governance.js?v=5"></script>
+<script src="/assets/modules/governance-views.js?v=4"></script>
+<script src="/assets/modules/governance-register.js?v=1"></script>
+<script src="/assets/modules/governance.js?v=6"></script>
 <script src="/assets/modules/qa-evaluation.js?v=5"></script>
 <script src="/assets/modules/qa-health.js?v=1"></script>
 <script src="/assets/modules/action-objects.js?v=1"></script>
@@ -491,6 +488,7 @@
 <script src="/assets/modules/action-log.js?v=2"></script>
 <script src="/assets/modules/metrics.js?v=7"></script>
 <script src="/assets/modules/home.js?v=1"></script>
+<script src="/assets/modules/review-page.js?v=1"></script><script src="/assets/modules/engine-settings.js?v=1"></script><script src="/assets/modules/charts.js?v=1"></script><script src="/assets/modules/ontology-coverage.js?v=1"></script><script src="/assets/modules/glossary.js?v=1"></script>
 <script>const $=s=>document.querySelector(s);
 // 刚被点击的按钮:写请求在途时置灰,避免重复提交(各页面的提交函数不必各写一遍)
 let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b){CLICKED=b;CLICKED_AT=Date.now();}},true);
@@ -555,31 +553,6 @@ async function load(p){if(loaded[p])return;loaded[p]=1;
  if(p==='glossary')glossaryLoad();
  if(p==='quality')qualityLoad();
  if(p==='ontquality')ontQualityLoad();}
-async function ontQualityLoad(){const gs=await JL('/api/graphs')||[];const cur=$('#oq_sel').value;
- $('#oq_sel').innerHTML=graphOptions(gs,g=>g.name);if(cur&&gs.some(g=>g.id===cur))$('#oq_sel').value=cur;
- $('#oq_sel').onchange=ontQualityRender;ontQualityRender();}
-// DR-187: only the latest read for the selected graph may update coverage.
-let OQ_REQUEST=0;
-async function ontQualityRender(){
- const select=$('#oq_sel'), k=select.value, request=++OQ_REQUEST, kpis=$('#oq_kpis');
- $('#oq_sem')?.remove();
- for(const id of ['#oq_bfo','#oq_mat','#oq_gaps'])$(id).replaceChildren();
- kpis.innerHTML=k?'<div class="muted" role="status">正在读取元数据覆盖…</div>':'';
- if(!k)return;
- const d=await J('/api/ont/completeness/'+encodeURIComponent(k),{timeoutMs:30000});
- if(request!==OQ_REQUEST||select.value!==k)return;
- if(!d||d.error){kpis.innerHTML='<div class="muted" role="alert">加载失败，请刷新重试。</div>';return;}
- const o=d.objects,r=d.relations,sc=d.score,scol=sc>=70?'#16a34a':sc>=40?'#d97706':'#b91c1c';
- kpis.innerHTML=[['元数据覆盖',sc+'%',scol],['对象定义',o.withDefinition+'/'+o.total,'#4A5FF3'],['反例',o.withCounterExample+'/'+o.total,'#4A5FF3'],['开发状态',o.withMaturity+'/'+o.total,'#4A5FF3'],['标准关系映射',r.grounded+'/'+r.total,'#4A5FF3']].map(([l,n,c])=>`<div class="kpi"><div class="n" style="color:${c}">${esc(''+n)}</div><div class="l">${esc(l)}</div></div>`).join('');
- const bar=(obj)=>{const ent=Object.entries(obj||{});const tot=ent.reduce((a,b)=>a+b[1],0)||1;return ent.sort((a,b)=>b[1]-a[1]).map(([kk,v])=>`<div class="step"><b>${esc(kk)}</b> ${v} <span class="muted">(${Math.round(100*v/tot)}%)</span><div style="height:6px;background:#eef2ff;border-radius:3px;margin-top:3px"><div style="height:6px;width:${Math.round(100*v/tot)}%;background:#4A5FF3;border-radius:3px"></div></div></div>`).join('')||'<div class="muted">—</div>';};
- $('#oq_bfo').innerHTML=bar(o.byBFO);$('#oq_mat').innerHTML=bar(o.byMaturity);
- if(r.semanticReviewed>0){const el=document.createElement('div');el.id='oq_sem';el.className='muted';el.style.cssText='margin-top:6px;font-size:12px';el.textContent=`语义评审:${r.semanticReviewed} 条已审 · ${r.semanticDisputed||0} 条存疑`;kpis.after(el);}
- $('#oq_gaps').innerHTML=(d.gaps&&d.gaps.length)?d.gaps.map(g=>`<div class="step">${esc(g)}</div>`).join(''):(o.total?'<div class="muted">所有对象类型均已填写定义。</div>':'<div class="muted">当前模型没有可检查的对象类型。</div>');}
-async function oqUpgrade(btn){const k=$('#oq_sel').value;if(!k)return;const t0=btn.textContent;btn.disabled=true;btn.textContent='补定义中…';
- const P=(p)=>appFetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:k})}).then(x=>x.json());
- try{const a=await P('/api/ont/enrich');btn.textContent='正在核对关系映射…';const b=await P('/api/ont/reground');
-  (window.toast||alert)('处理完成:'+[a.note,b.note].filter(Boolean).join(' · '));ontQualityRender();
- }catch(e){(window.toast||alert)('升级失败:'+e);}finally{btn.disabled=false;btn.textContent=t0;}}
 // SQL 工作台(C7：可选外部库实连数据源)
 async function sdInit(){try{const d=await J('/api/build/sources');const ss=(d.sources||[]).filter(s=>s.kind!=='api');
  $('#sd_src').innerHTML=ss.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ss))}${s.kind!=='sqlite'?' · '+esc((s.kind||'').toUpperCase())+' 实连':''}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.sqlSource||appSourceId();if(ss.some(x=>x.id===selected))$('#sd_src').value=selected;starterFill('sd_q',$('#sd_src').value);}catch(_){}}
@@ -591,16 +564,6 @@ async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#
  $('#sd_out').innerHTML='<table><tr>'+d.columns.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+
   d.rows.map(r=>'<tr>'+d.columns.map(c=>`<td>${cell(r[c])}</td>`).join('')+'</tr>').join('')+'</table>';}
 // 数据质量
-let GLOSS=[];
-async function glossaryLoad(){const d=await J('/api/glossary');
- if(d.error){GLOSS=[];glRender();toast('术语加载失败:'+d.error);return;}
- GLOSS=d.terms||[];glRender();}
-function glRender(){const q=($('#gl_q').value||'').toLowerCase();const tp=$('#gl_type').value;
- const rows=GLOSS.filter(t=>(!tp||t.type===tp)&&(!q||[t.en,t.cn,t.domain,t.owner,t.cde_code,t.reviewer].some(x=>x&&String(x).toLowerCase().includes(q))));
- $('#gl_info').textContent=`共 ${GLOSS.length} 条术语，筛出 ${rows.length}`;
- const TC={'表名':'ok','列名':'idx','短语':'evt','词元':''};
- $('#gl_list').innerHTML='<table><tr><th>英文/原词</th><th>中文</th><th>类型</th><th>业务域与标准</th><th>责任方 / 复核人</th></tr>'+
-  rows.slice(0,600).map(t=>`<tr><td><code>${esc(t.en)}</code></td><td><b>${esc(t.cn)}</b></td><td><span class="tag ${TC[t.type]||''}">${esc(t.type)}</span></td><td>${[t.domain,t.cde_code,t.version].filter(Boolean).map(esc).join(' · ')}${t.ambiguous?' <span class="tag warn">同名需消歧</span>':''}</td><td>${[t.owner,t.reviewer].filter(Boolean).map(esc).join(' / ')}</td></tr>`).join('')+'</table>'+(rows.length>600?`<div class="muted" style="padding:8px">仅显示前 600 条，请用搜索缩小范围</div>`:'');}
 function mk(el,opt){const old=echarts.getInstanceByDom(el);if(old)old.dispose();const c=echarts.init(el,null,{renderer:'canvas'});c.setOption(opt);
  if(!mk._resizeHooked){mk._resizeHooked=true;addEventListener('resize',()=>{document.querySelectorAll('.chart,[_echarts_instance_]').forEach(d=>{const i=echarts.getInstanceByDom(d);if(i)i.resize();})});}
  return c}
@@ -684,8 +647,8 @@ const GKIND=Object.fromEntries(Object.keys(KIND).map(k=>[k,{fill:KCOL(k)+'12',st
 // 关系状态 → 边样式:**集中定义**,本体图谱(G6 画布)与深度问数锚定子图(内联 SVG)共用。
 // 此前两处各有一套配色(图谱 verified=灰实线，锚定 verified=绿)，同一语义两种颜色，看图易误判。
 // path(两跳可达)是锚定特有的「推导所得」概念，故与 inferred 同族(紫点线)，不占用 verified 的灰。
-const EST={verified:{c:'#8394ab',w:1.7,d:null,n:RV_STATUS.verified},asserted:{c:'#4a5ff3',w:1.5,d:[2,2],n:RV_STATUS.asserted},
-           inferred:{c:'#a855f7',w:1.3,d:[1,3],n:RV_STATUS.inferred},candidate:{c:'#d56600',w:1.5,d:[5,4],n:RV_STATUS.candidate},
+const EST={verified:{c:'#8394ab',w:1.7,d:null},asserted:{c:'#4a5ff3',w:1.5,d:[2,2]},
+           inferred:{c:'#a855f7',w:1.3,d:[1,3]},candidate:{c:'#d56600',w:1.5,d:[5,4]},
            gap:{c:'#ff7d00',w:1.2,d:[4,3],n:'证据不足'},path:{c:'#a855f7',w:1.2,d:[1,3],n:'两跳可达'}};
 const estDash=st=>(st&&st.d?st.d.join(' '):'');
 const GEST=EST;   // 兼容既有引用名
@@ -739,121 +702,7 @@ async function showEdgeDetail(e){
    <button class="ghost" onclick="gEdgeOp('reject_relation',${jsAttr(target)})">${esc(tx('graph.edge.reject'))}</button>
    <button class="ghost" onclick="gEdgeOp('verb',${jsAttr(target)},${jsAttr(rd.verb||'')})">${esc(tx('graph.edge.verb'))}</button>
    <a href="#" style="margin-left:6px" onclick="event.preventDefault();goReview(GRAPH_CUR.key)">${esc(tx('graph.edge.queue'))} ↗</a></div>`;}
-function gEdgeOp(op,key,verb){rvmOpen(op,'rel:'+key,'关系 '+key,verb==null?{}:{verb},true);}
-// ── 本体评审(人机协同)：机器提议 → 人逐条裁决；通过→asserted / 否决→剔除；白名单op可撤销 ──
-let RV_KEY=null;
-async function reviewInit(){const gs=await JL('/api/graphs')||[];
- $('#rv_sel').innerHTML=gs.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}(${g.nodes}对象/${g.edges}关系)</option>`).join('');
- if(RV_KEY&&gs.some(g=>g.id===RV_KEY))$('#rv_sel').value=RV_KEY;
- rvLoad();}
-async function rvFbLoad(){const d=await J('/api/chat/feedback').catch(()=>null);const el=$('#rv_fb');if(!el)return;
- if(!d||!d.items||!d.items.length){el.style.display='none';return;}
- const open=d.items.filter(x=>x.verdict==='needs_work'&&!x.resolved);
- el.style.display='block';
- const OC={same:['ok','一致'],changed:['warn','已变化'],no_answer:['warn','没有答案'],no_baseline:['','无可比对'],unstable:['','结果不稳定'],
-  edit_effect:['ok','修改起了作用'],no_effect:['','修改前后相同'],reverse:['warn','修改后更差'],regressed:['warn','修改后退化'],improved:['ok','修改后更好']};
- el.innerHTML=`<h3 style="margin:0 0 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">问数反馈待处理列表<span class="muted" style="font-weight:400;font-size:12px">待处理 ${open.length} · 有用 ${d.useful}</span>
-   <span style="flex:1"></span><button class="ghost" onclick="rvFbRegression(this)" title="用当前本体重新查询，核对结果与反馈时是否一致">回放「有用」的反馈</button>
-   <button class="ghost" onclick="rvFbRegression(this,true)" title="按问题配对比较反馈时和当前的本体版本，给出差值和 95% 区间">修改前后配对回放</button></h3>
-   <div class="muted" style="font-size:12px;margin-bottom:6px">回放时，系统用当前本体重新执行问题，并与提交反馈时的查询结果比较。多次回放结论不一致时标记为“结果不稳定”。配对回放使用同一模型交替查询两个版本，结果差异仍可能受到模型随机性的影响。</div><div id="rv_fb_reg"></div>`
-  +(open.length?'<table><tr><th>时间</th><th>问题</th><th>反馈意见</th><th>来源</th><th>最近一次回放</th><th>操作</th></tr>'+open.map(x=>{const rp=(x.replays||[])[0];const oc=rp?OC[rp.outcome]||['',rp.outcome]:null;
-   return `<tr style="background:#FFFBEB"><td class="muted" style="font-size:12px;white-space:nowrap">${esc(x.ts)}</td><td>${esc(x.question)}</td>
-    <td>${esc(x.comment)||'<span class=muted>-</span>'}</td><td class="muted">${x.mode==='diagnose'?'根因诊断':'深度问数'}</td>
-    <td>${rp?`<span class="tag ${oc[0]}">${esc(oc[1])}</span> <span class="muted" style="font-size:12px" title="${esc(rp.explain||'')}">${esc(rp.ts)}</span>`:(x.snapshot&&x.snapshot.length?'<span class="muted">未回放</span>':'<span class="muted">没有保存答案</span>')}</td>
-    <td style="white-space:nowrap"><button class="ghost" onclick="rvFbReplay(${jsAttr(x.id)},this)">回放</button> ${x.versions&&x.versions.length&&x.snapshot&&x.snapshot.length?`<button class="ghost" onclick="rvFbReplay(${jsAttr(x.id)},this,true)" title="在反馈时的本体和当前本体上交替各问两次">修改前后对比</button> `:''}<button class="ghost" onclick="rvFbResolve(${jsAttr(x.id)})">标记已处理</button></td></tr>`;}).join('')+'</table>'
-   :'<div class="muted">暂无待处理反馈。问数或诊断结果卡上点「待改进」后会出现在这里。</div>');}
-async function rvFbReplay(id,btn,paired){toast(paired?'正在用修改前、修改后的本体交替提问,共四次…':'正在按当前本体重新提问两次…',true);
- const d=await J('/api/chat/feedback/replay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(paired?{id,runs:2,paired:true}:{id,runs:2})});
- if(d.error){toast('回放失败:'+d.error,false);return;}
- if(paired&&d.paired===false){toast('无法对比修改前后:'+(d.reason||''),false);return;}
- toast(d.explain||'回放完成',['changed','edit_effect','improved'].includes(d.outcome));rvFbLoad();}
-async function rvFbRegression(btn,paired){const st=await J('/api/chat/feedback/regression',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(paired?{paired:true}:{})});
- if(st.error){toast(st.error,false);return;}const box=$('#rv_fb_reg');if(box)box.innerHTML='<div class="muted" style="font-size:12px">回放中…</div>';
- const poll=async()=>{const j=await J('/api/chat/feedback/regression');if(j.running){setTimeout(poll,3000);return;}const b=$('#rv_fb_reg');if(!b)return;
-  if(j.error||!j.result){b.innerHTML=`<div style="color:#b91c1c;font-size:12px">读取回放结果失败:${esc(j.error||'没有结果')}</div>`;return;}const r=j.result;
-  if(r.error){b.innerHTML=`<div style="color:#b91c1c;font-size:12px">回放失败:${esc(r.error)}</div>`;return;}
-  if(r.paired){const p=r.paired,pc=v=>v==null?'-':(v*100).toFixed(0)+'%',sk=Object.entries(p.skipped||{});
-   b.innerHTML=`<div class="step" style="font-size:13px;margin-bottom:8px">配对 ${p.n} 题 · 与「有用」答案一致:修改前 ${pc(p.before_mean)},修改后 ${pc(p.after_mean)} · 差值 ${p.n?(p.diff*100).toFixed(1)+' 个百分点':'-'}`
-    +(p.n?`(95% 区间 ${(p.lo*100).toFixed(1)} ~ ${(p.hi*100).toFixed(1)})`:'')+`<div style="margin-top:4px">${esc(p.verdict)}</div>`
-    +((p.worse||[]).length?'<div style="margin-top:4px">修改后一致次数减少:'+p.worse.map(c=>esc(c.question)).join('、')+'</div>':'')
-    +(sk.length?'<div class="muted" style="margin-top:4px">未配对:'+sk.map(([k,v])=>esc(k)+' '+v+' 条').join(';')+'</div>':'')+'</div>';return;}
-  b.innerHTML=`<div class="step" style="font-size:13px;margin-bottom:8px">回放 ${r.replayed} 条 · 一致 ${r.same} · 已变化 ${(r.changed||[]).length} · 没有答案 ${r.no_answer} · 结果不稳定 ${r.unstable||0} · 没有保存答案而跳过 ${r.skipped}`
-   +((r.changed||[]).length?'<div style="margin-top:4px">已变化(可能退化,请复核):'+r.changed.map(c=>esc(c.question)).join('、')+'</div>':'')+'</div>';};
- setTimeout(poll,1500);}
-async function rvFbResolve(id){const d=await J('/api/chat/feedback/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}toast('已标记处理',true);rvFbLoad();}
-async function rvLoad(){RV_KEY=$('#rv_sel').value;if(!RV_KEY)return;
- rvFbLoad();
- if($('#rv_who')&&!$('#rv_who').value)$('#rv_who').value=localStorage.getItem('rv_reviewer')||'';
- const graph=RV_KEY,seq=++RV_LOAD_SEQ,d=await J('/api/ont/review?graph='+encodeURIComponent(graph)).catch(e=>({error:''+e}));
- if(seq!==RV_LOAD_SEQ||RV_KEY!==graph)return;
- if(d.error){$('#rv_body').innerHTML=`<div class="muted">${esc(d.error)}</div>`;return;}
- const semanticEl=$('#rv_semantic');if(semanticEl){semanticEl.style.display=(d.semantic||[]).length?'block':'none';semanticEl.innerHTML=rvSemanticHTML(d.semantic||[]);}
- const c=d.counts;$('#rv_kpis').innerHTML=`<span class="tag warn">待审 ${c.pending}</span> <span class="tag ok">已通过 ${c.approved}</span> <span class="tag evt">已否决 ${c.rejected}</span> <span class="muted" style="margin-left:6px">共 ${c.total} 条${c.disputed?` · 语义存疑 ${c.disputed}`:''}</span>`+((d.replay_failed||[]).length?` <span class="tag warn" title="${esc(d.replay_failed.map(f=>f.op+' '+f.target+':'+f.error).join('\n'))}">${d.replay_failed.length} 条人工审核记录未能应用</span>`:'');
- rvRender(d);                       // 关系表、证据、筛选与批量操作在 modules/review.js
- $('#rv_undo').disabled=!(d.undoable>0);$('#rv_undo').title=d.undoable>0?`可撤销 ${d.undoable} 步`:'还没有可撤销的操作';
- const ob=$('#rv_objs');if(ob){ob.style.display='block';
-  ob.innerHTML=`<details${d.counts.obj_candidate?' open':''}><summary style="cursor:pointer;font-weight:600">对象(${d.counts.objects} · 候选 ${d.counts.obj_candidate})<span class="muted" style="font-weight:400;font-size:12px;margin-left:8px">确认候选对象，或删除错误对象(级联删其关系，可撤销)</span></summary>`+
-  '<table style="margin-top:8px"><tr><th>对象</th><th>类型</th><th>状态</th><th>绑定表</th><th>评审记录</th><th>操作</th></tr>'+(d.objects||[]).map(o=>
-   `<tr style="${o.candidate?'background:#FFFBEB':''}"><td>${esc(o.name)}<div class="muted" style="font-size:12px">${esc(o.id)}</div></td>
-    <td>${esc(KNM(o.kind))}</td><td>${rvObjectStatus(o)}</td>
-    <td class="muted" style="font-size:12px">${esc((o.tables||[]).join('、'))||'-'}</td>
-    <td>${o.by?`<div class="muted" style="font-size:12px">${esc(o.by)}${o.time?' · '+esc(o.time):''}</div>`:''}${o.reason?`<div class="muted" style="font-size:12px">${esc(o.reason)}</div>`:'<span class="muted" style="font-size:12px">-</span>'}</td>
-    <td>${o.candidate?`<button class="ghost" onclick="rvObjConfirm(${jsAttr(o.id)})">确认</button> `:''}<button class="ghost" onclick="rvObjDel(${jsAttr(o.id)})">删除</button></td></tr>`).join('')+'</table></details>';}}
-function rvSemanticHTML(items){
- const labels={concepts:'业务概念',themes:'分析主题',derived:'派生公式建议',caveats:'取数建议'};
- return '<h3>业务语义复核</h3><div class="muted">取数查询有数据支持与业务含义确认分别记录。确认公式含义后，仍需执行指标计算核验。</div>'+
- '<table><tr><th>提议</th><th>含义与绑定</th><th>状态与依据</th><th>操作</th></tr>'+items.map(c=>{
-  const title=c.name||c.statement||'未命名',state=c.status==='asserted'?'人工确认':c.status==='rejected'?'已否决':'待确认';
-  const binding=c.table?`${c.table}.${c.column||c.name_col||''}${c.filter?' WHERE '+c.filter:''}`:(c.formula||'');
-  return `<tr><td>${esc(title)}<div class="muted">${esc(labels[c.kind]||c.kind)}</div></td><td>${esc(c.definition||c.statement||'')}<div style="overflow-wrap:anywhere">${esc(binding)}</div></td>
-   <td>${esc(state)}${c.binding_status==='stale'?'<div class="tag warn">取数依据已失效</div>':c.binding_status==='unresolved'?'<div class="tag warn">取数依据待重新核验</div>':''}${c.review_by?`<div class="muted">${esc(c.review_by)} · ${esc(c.review_time||'')} · ${esc(c.review_reason||'')}</div>`:''}
-   <details><summary>查看取数依据${c.kind==='derived'?'（公式未执行核验）':''}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify({evidence:c.evidence,codes:c.codes,uses:c.uses},null,2))}</pre></details></td>
-   <td><button class="ghost" onclick="rvmOpen('confirm_semantic',${jsAttr(c.target)},${jsAttr(title)})">确认含义</button> <button class="ghost" onclick="rvmOpen('reject_semantic',${jsAttr(c.target)},${jsAttr(title)})">否决</button></td></tr>`;
- }).join('')+'</table>';}
-function rvWho(){return ($('#rv_who')&&$('#rv_who').value.trim())||localStorage.getItem('rv_reviewer')||'';}
-function rvSaveWho(){try{localStorage.setItem('rv_reviewer',$('#rv_who').value.trim());}catch(e){}}
-// ── 页面内评审表单(评审人 + 评审意见 可见输入；不依赖浏览器原生弹窗，防被"阻止对话框"设置吞掉)──
-let RVM=null;   // {op,target,params,needReason,graphPage}
-const RVM_META={confirm_relation:['审核通过','评审意见(可选)',false],reject_relation:['审核否决','否决原因(必填)',true],
- confirm_semantic:['确认业务含义','请核对定义、单位和适用范围；公式执行核验独立进行',false],
- reject_semantic:['否决业务提议','否决原因(必填)',true],
- remove_relation:['删除关系','删除原因(必填)',true],verb:['修改关系动词','修改说明(可选)',false],
- add_relation:['重新确认关系','确认关系的业务依据(必填)',true],
- confirm:['确认候选对象','评审意见(可选)',false],remove_object:['删除对象(级联删除其全部关系)','删除原因(必填)',true]};
-function rvmOpen(op,target,sub,params,graphPage){const[title,clabel,need]=RVM_META[op]||[op,'评审意见',false];
- RVM={op,target,params:params||{},needReason:need,graphPage:!!graphPage,graph:graphPage?GRAPH_CUR.key:RV.data?.graph||RV_KEY};
- $('#rvm_ok').disabled=false;$('#rvm_title').textContent=title;$('#rvm_sub').textContent=sub||target;
- $('#rvm_clabel').textContent=clabel;$('#rvm_comment').value='';
- $('#rvm_who').value=rvWho()||localStorage.getItem('rv_reviewer')||'';
- $('#rvm_verb_w').hidden=(op!=='verb');if(op==='verb')$('#rvm_verb').value=(params&&params.verb)||'';
- $('#rv_modal').style.display='flex';($('#rvm_who').value?$('#rvm_comment'):$('#rvm_who')).focus();}
-function rvmClose(){$('#rv_modal').style.display='none';RVM=null;}
-async function rvmSubmit(){if(!RVM)return;
- const who=$('#rvm_who').value.trim();if(!who){toast('评审人必填(姓名或工号)',false);$('#rvm_who').focus();return;}
- const reason=$('#rvm_comment').value.trim();
- if(RVM.needReason&&!reason){toast('该操作必须填写原因',false);$('#rvm_comment').focus();return;}
- let params=RVM.params;
- if(RVM.op==='verb'){const v=$('#rvm_verb').value.trim();if(!v||v.length>12){toast('动词需 1~12 字',false);$('#rvm_verb').focus();return;}params={verb:v};}
- try{localStorage.setItem('rv_reviewer',who);}catch(e){}
- if($('#rv_who'))$('#rv_who').value=who;
- const review=RVM,graph=review.graph,source=review.graphPage?'graph':'review';
- if(graph!==(review.graphPage?GRAPH_CUR.key:RV.data?.graph||RV_KEY)){rvmClose();toast('本体已切换，请重新选择要评审的关系。',false);return;}
- if(review.busy)return;review.busy=true;$('#rvm_ok').disabled=true;
- const payload=RVM.batch?{graph,reviewer:who,source,ops:RVM.batch.map(target=>({op:RVM.op,target,reason}))}
-  :{graph,reviewer:who,source,op:{op:RVM.op,target:RVM.target,params,reason}};
- const d=await J('/api/ont/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(e=>({error:''+e}));
- if(RVM!==review)return;$('#rvm_ok').disabled=false;review.busy=false;
- if(d.error){toast(d.error,false);return;}
- const gp=RVM.graphPage,n=RVM.batch?RVM.batch.length:1;rvmClose();toast((n>1?'已记录 '+n+' 条':'已记录')+'(评审人:'+who+') · 可撤销',true);
- if(gp){$('#g_detail').style.display='none';drawGraph(GRAPH_CUR.key);}else rvLoad();}
-function rvOp(op,tgt){rvmOpen(op,'rel:'+tgt,'关系 '+tgt);}
-function rvDelRel(tgt){rvmOpen('remove_relation','rel:'+tgt,'关系 '+tgt);}
-function rvVerb(tgt,cur){rvmOpen('verb','rel:'+tgt,'关系 '+tgt,{verb:cur});}
-function rvObjConfirm(id){rvmOpen('confirm','obj:'+id,'对象 '+id);}
-function rvObjDel(id){rvmOpen('remove_object','obj:'+id,'对象 '+id+' 及其全部关系');}
-async function rvUndo(){const d=await J('/api/ont/undo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({graph:RV_KEY})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return;}toast('已撤销',true);rvLoad();}
+function gEdgeOp(op,key,verb){rvmOpen(op,'rel:'+key,tx('review.rel_name')+key,verb==null?{}:{verb},true);}
 // 动作结论(DR-211):状态、是否写回、下一步都按后端给出的 outcome 显示,与 MCP 的说法一致;执行器失败时附上它自己的说明(DR-120)
 function acStatusText(s){switch(s){case 'pending':return tx('action.status.pending');case 'executing':return tx('action.status.executing');case 'executed':return tx('action.status.executed');case 'denied':return tx('action.status.denied');case 'failed':return tx('action.status.failed');case 'unknown':return tx('action.status.unknown');default:return s;}}
 function acWritebackText(w){switch(w){case 'written':return tx('action.writeback.written');case 'not_written':return tx('action.writeback.not_written');default:return tx('action.writeback.unknown');}}
@@ -997,7 +846,6 @@ async function acmSubmit(){if(!ACM)return;
  acmClose();acToast(d);
  if($('#p_actioncenter').classList.contains('on'))acLogLoad();}
 // ── 引擎设置(DR-017)：运行时/模型/Key 实时切换；先测后切 ──
-let EG=null;
 // 注册状态只能说明可以选择该运行时，连接情况由用户发起测试。
 let RT_LAST;function showRuntime(rt){
  const driver=rt?.current||rt?.effective_driver||rt?.driver;
@@ -1010,176 +858,6 @@ let RT_LAST;function showRuntime(rt){
  pill.removeAttribute('data-i18n');pill.removeAttribute('data-i18n-title');pill.title=registered?tx('rt.title_ok',{driver}):known?tx('rt.title_local',{driver}):tx('rt.title_unknown');RT_LAST=rt;
 }
 async function refreshRuntime(){showRuntime(await J('/api/ont/runtimes').catch(()=>null));}
-async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e}));
- if(EG.error){$('#eg_runtimes').innerHTML=`<div class="muted">${esc(EG.error)}</div>`;return;}
- showRuntime(EG);
- egRenderLLM();
- const LBL={'claude-code':['Claude Code','订阅版 claude CLI(Anthropic 订阅计费)'],
-            'hermes':['Hermes','多 provider:openai-codex 订阅 / GLM · DeepSeek · Moonshot 等 API Key'],
-            'openclaw':['OpenClaw','订阅版 Codex/ChatGPT(OpenAI 订阅计费)'],
-            'openai':['OpenAI 兼容端点','任意 /chat/completions 服务(GLM · DeepSeek · Qwen · vLLM 自建)；经 DATAMIND_LLM_BASE/_KEY/_MODEL 配置']};
- const _others=EG.runtimes.filter(r=>r!=='openai');
- const _curOk=EG.runtimes.includes(EG.driver);
- $('#eg_runtimes').innerHTML=`<h3 style="margin:0 0 8px">模型运行时
-   <span class="muted" style="font-weight:400;font-size:12px">当前:${esc(EG.driver)}${_curOk?'':' — 未注册'}${EG.effective_driver&&EG.effective_driver!==EG.driver?' · 实际调用:'+esc(EG.effective_driver):''} · 切换与模型修改即刻生效</span></h3>`
-  +(_curOk?'':`<div class="muted" style="font-size:12px;color:#b45309;margin-bottom:8px">
-     当前运行时 <code>${esc(EG.driver)}</code> 未注册，所有大模型环节会退回内置模板。
-     ${EG.llm&&EG.llm.ready?'上方端点已配置，把当前运行时切到「OpenAI 兼容端点」即可。':'请先在上方配置 OpenAI 兼容端点，或设置 DATAMIND_ENGINE_DIR 接入上游本体引擎。'}</div>`)
-  +(_others.length?'':`<div class="muted" style="font-size:12px">${EG.runtimes.length?'当前仅注册了 OpenAI 兼容端点运行时。':'当前没有已注册的运行时；请配置端点或接入上游本体引擎。'}
-     接入引擎后此处会出现 Claude Code / Hermes / OpenClaw 等可选项。</div>`)
-  +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
-  +EG.runtimes.map(r=>{const[nm,sub]=LBL[r]||[r,''];const cur=r===EG.driver;const m=EG.models[r]||'';const opts=(EG.model_options[r]||[]);
-   return `<div class="step" data-runtime="${esc(r)}" style="border:1px solid ${cur?'#4A5FF3':'#E5E9F2'};border-radius:8px;padding:10px 12px;${cur?'background:#F5F7FF':''}">
-    <b>${esc(nm)}</b> ${cur?'<span class="tag ok">当前引擎</span>':''}${r===EG.effective_driver&&!cur?'<span class="tag warn" title="当前引擎不可用时实际承担调用的运行时">实际调用</span>':''}
-    <div class="muted" style="font-size:12px;margin:3px 0 8px">${esc(sub)}</div>
-    <div style="margin-bottom:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">模型
-     ${opts.length?`<select aria-label="${esc(nm)} 可选模型" onchange="if(this.value){$('#eg_m_${esc(r)}').value=this.value;}" style="width:132px">
-       <option value="">— 选择 —</option>${opts.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:''}
-     <input id="eg_m_${esc(r)}" aria-label="${esc(nm)} 模型" value="${esc(m)}" placeholder="缺省" style="width:150px"></div>
-    ${r==='hermes'?`<div style="margin-bottom:6px">Provider <select id="eg_hp" aria-label="Hermes Provider" style="width:210px">${EG.hermes_providers.map(p=>`<option value="${esc(p)}" ${p===EG.hermes_provider?'selected':''}>${esc(p||'(hermes 默认)')}</option>`).join('')}</select>
-     <div class="muted" style="font-size:12px;margin-top:2px">oauth 类 provider(codex/qwen)需先在终端完成登录；API 类读下方 Key</div></div>`:''}
-    <div style="display:flex;gap:6px;margin-top:4px">
-     ${cur?'':`<button class="ghost" onclick="egSwitch(${jsAttr(r)})">设为当前</button>`}
-     <button class="ghost" onclick="egSaveModel(${jsAttr(r)})">保存模型</button>
-     <button class="ghost" onclick="egTest(${jsAttr(r)},this)">测试连接</button></div>
-    <div class="muted" id="eg_t_${esc(r)}" style="font-size:12px;margin-top:6px"></div></div>`;}).join('')+'</div>';
- // B4 按任务选模:SQL 计划 / 洞察叙述 / 根因诊断 各配独立模型(空=跟随当前引擎)
- const TN={bt_extract:['机器人任务解析','提取零件与目标等任务信息，空值沿用平台 OpenAI 兼容接口的默认模型'],plan:['SQL 计划生成','问数中最耗时的环节,可配轻量模型(如 haiku)降低时延与成本'],narrative:['洞察叙述','结论文字生成,轻量模型足够'],diagnose:['根因诊断','约束生成要求高,建议保持强模型']};
- const allOpts=[...new Set([].concat(...Object.values(EG.model_options||{})))];
- $('#eg_tasks').innerHTML=`<h3 style="margin:0 0 8px">按任务选模 <span class="muted" style="font-weight:400;font-size:12px">每个环节独立指定模型 · 空=跟随当前引擎缺省 · 保存即刻生效</span></h3>`
-  +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
-  +Object.entries(TN).map(([t,[nm,tip]])=>`<div class="step" style="border:1px solid #E5E9F2;border-radius:8px;padding:10px 12px">
-    <b>${esc(nm)}</b>${(EG.task_models||{})[t]?' <span class="tag ok">已覆盖</span>':''}
-    <div class="muted" style="font-size:12px;margin:3px 0 8px">${esc(tip)}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-     ${allOpts.length?`<select aria-label="${esc(nm)} 可选模型" onchange="if(this.value){$('#eg_tm_${t}').value=this.value;}" style="width:150px">
-       <option value="">— 选择 —</option>${allOpts.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:''}
-     <input id="eg_tm_${t}" aria-label="${esc(nm)} 模型" value="${esc((EG.task_models||{})[t]||'')}" placeholder="(跟随引擎缺省)" style="width:180px">
-     <button class="ghost" onclick="egSaveTask(${jsAttr(t)})">保存</button></div></div>`).join('')
-  +`</div>`;
- const KL={OPENAI_API_KEY:'OpenAI',ANTHROPIC_API_KEY:'Anthropic',ZHIPU_API_KEY:'智谱 GLM',DEEPSEEK_API_KEY:'DeepSeek',MOONSHOT_API_KEY:'Moonshot/Kimi',DASHSCOPE_API_KEY:'阿里 DashScope'};
- $('#eg_keys').innerHTML=`<h3 style="margin:0 0 8px">API Keys <span class="muted" style="font-weight:400;font-size:12px">保存后立即生效 · 界面不回显 · 订阅版无需填写</span></h3>`
-  +'<table><tr><th>Provider</th><th>当前</th><th>新值</th><th>操作</th></tr>'
-  +Object.entries(KL).map(([v,l])=>`<tr><td>${esc(l)} <span class="muted" style="font-size:12px">${esc(v)}</span></td>
-    <td>${EG.keys[v]?`<code>${esc(EG.keys[v])}</code>`:'<span class="muted">未设置</span>'}</td>
-    ${EG.locked_keys?.includes(v)?'<td colspan="2" class="muted">由部署环境指定</td>':`
-    <td><input id="eg_k_${esc(v)}" type="password" placeholder="粘贴新 Key" style="width:240px"></td>
-    <td><button class="ghost" onclick="egSaveKey(${jsAttr(v)})">保存</button>${EG.keys[v]?` <button class="ghost" style="color:#b91c1c" onclick="egClearKey(${jsAttr(v)})">清除</button>`:''}</td>`}</tr>`).join('')+'</table>';}
-async function egPost(body){const d=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error,false);return null;}EG=d;return d;}
-async function egSwitch(r){if(await egPost({driver:r})){toast('已切换到 '+r,true);await egLoad();}}
-// ── OpenAI 兼容端点：本仓自带驱动的完整配置(端点/Key/模型/超时/额度)──
-function egRenderLLM(){
- const L=EG.llm||{}, P=EG.llm_presets||[];
- const lock=new Set(L.env_locked||[]);
- const lk=f=>lock.has(f)?' disabled title="该项由环境变量注入，界面不可覆盖"':'';
- $('#eg_llm').innerHTML=`<h3 style="margin:0 0 4px">OpenAI 兼容端点
-   <span class="tag ${L.ready?'ok':'warn'}">${L.ready?'已配置':'未配置'}</span></h3>
-  <div class="muted" style="font-size:14px;margin-bottom:10px">
-   模型辅助建模和问数使用 <code>/chat/completions</code> 接口。更改配置后，请测试连接。</div>${L.key_unused_reason?`<div class="eg-warn" role="alert">${esc(L.key_unused_reason)}</div>`:''}
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-   <span class="muted" style="font-size:14px">常用端点</span>
-   ${P.map(p=>`<button class="ghost eg-preset" onclick="egPreset(${jsAttr(p.base)})"${lk('base')}>${esc(p.name)}</button>`).join('')}</div>
-  <div class="eg-fields">
-   <label for="eg_l_base">端点地址</label>
-   <div><input id="eg_l_base" value="${esc(L.base||'')}"${lk('base')}
-     placeholder="https://…/v1" aria-describedby="eg_base_hint">
-    <div id="eg_base_hint" class="muted">填写接口前缀，不含 /chat/completions。</div></div>
-   <label for="eg_l_key">API Key</label>
-   <input id="eg_l_key" type="password"${lk('key')}
-     placeholder="${L.key_set?'已保存 '+esc(L.key||'')+'，留空保留':'填写 API Key'}">
-   <label for="eg_l_model">模型</label>
-   <div>
-    <div class="eg-options">
-     <select id="eg_l_pick" aria-label="可用模型" onchange="egPickModel()"${lk('model')} style="display:none"></select>
-     <input id="eg_l_model" value="${esc(L.model||'')}"${lk('model')}
-       placeholder="填写服务端提供的模型标识">
-     <button class="ghost" onclick="egFetchModels(this)">拉取可用模型</button>
-    </div>
-    <div class="muted">端点不提供模型列表时，可手动输入模型标识。</div>
-    <div class="muted" id="eg_l_ms" role="status"></div>
-   </div>
-   <label for="eg_l_timeout">请求超时</label>
-   <div class="eg-options"><span><input id="eg_l_timeout" value="${esc(L.timeout||'')}"${lk('timeout')}
-     placeholder="180" aria-label="请求超时（秒）"> 秒</span>
-     <span class="muted">用于生成 SQL 计划和测试连接</span></div>
-   <label for="eg_l_max">回复上限</label>
-   <div class="eg-options"><span><input id="eg_l_max" value="${esc(L.max_tokens||'')}"${lk('max_tokens')}
-     placeholder="16384" aria-label="回复上限（tokens）"> tokens</span>
-     <span class="muted">请按模型支持的范围设置</span></div>
-  </div>
-  <div class="eg-actions">
-   <button class="ghost" onclick="egLLMTest(this)">测试连接</button>
-   <button onclick="egLLMSave(this)">保存并启用</button>
-   ${L.ready?'<button class="ghost" style="color:#b91c1c" onclick="egLLMClear(this)">清除配置</button>':''}</div>
-  <div id="eg_l_out" role="status" class="muted" style="font-size:14px;margin-top:8px"></div>
-  ${lock.size?`<div class="muted" style="font-size:14px;margin-top:6px">灰显项由环境变量注入(${esc([...lock].join('、'))})，以部署配置为准，界面不覆盖。</div>`:''}`;}
-function egPreset(base){const el=$('#eg_l_base'); if(el&&!el.disabled){el.value=base; el.focus();}}
-function egLLMBody(){return {base:($('#eg_l_base')||{}).value||'', key:($('#eg_l_key')||{}).value||'',
-  model:($('#eg_l_model')||{}).value||'', timeout:($('#eg_l_timeout')||{}).value||'',
-  max_tokens:($('#eg_l_max')||{}).value||''};}
-async function egFetchModels(btn){
- const o=$('#eg_l_ms'); btn.disabled=true; o.textContent='拉取中…';
- const b=egLLMBody();
- const r=await J('/api/engine/llm/models',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({base:b.base,key:b.key})}).catch(e=>({error:''+e}));
- btn.disabled=false;
- if(r.error||!r.models||!r.models.length){o.textContent='未获取到模型列表。'+(r.error||'可手动输入模型标识。');return;}
- const cur=($('#eg_l_model')||{}).value||'';
- const sel=$('#eg_l_pick');
- sel.innerHTML='<option value="">— 选择模型 —</option>'
-   +r.models.map(m=>`<option value="${esc(m)}" ${m===cur?'selected':''}>${esc(m)}</option>`).join('')
-   +(cur&&!r.models.includes(cur)?`<option value="${esc(cur)}" selected>${esc(cur)}(自定义)</option>`:'');
- sel.style.display='';                                  // 拉到了才显示下拉，免得空框误导
- o.textContent=`已获取 ${r.count} 个模型，可从列表选择，也可手动输入模型标识`;}
-function egPickModel(){const sel=$('#eg_l_pick'), inp=$('#eg_l_model');
- if(sel&&inp&&sel.value){inp.value=sel.value;}}
-async function egLLMTest(btn){
- const o=$('#eg_l_out'); btn.disabled=true; o.innerHTML='<span class="muted">正在测试连接…</span>';
- const r=await J('/api/engine/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify(egLLMBody())}).catch(e=>({ok:false,error:''+e}));
- btn.disabled=false;
- if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">连接测试未通过。${esc(r.error||r.warn||'服务未返回有效正文。')}</span>`
-   +(r.detail?`<div class="muted" style="margin-top:3px">${esc(r.detail)}</div>`:'');return;}
- const u=r.usage||{};
- o.innerHTML=`<span style="color:#16a34a">✓ 连通</span> · 延迟 ${r.ms} ms · 模型回复「${esc(r.reply)}」`
-  +(u.completion_tokens?` · 本次用 ${u.completion_tokens} tokens`:'')
-  +(r.warn?`<div style="color:#b45309;margin-top:3px">${esc(r.warn)}</div>`:'')
-  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">连接测试通过。点击“保存并启用”以应用配置。</div>');}
-async function egUpdateLLM(btn,llm){
- btn.disabled=true;
- try{
-   const result=await egPost({llm});
-   if(result)await egLoad();
-   return result;
- }finally{btn.disabled=false;}}
-async function egLLMSave(btn){
- const settings=egLLMBody();
- if(!settings.key.trim())delete settings.key;
- for(const field of EG?.llm?.env_locked||[])delete settings[field];
- const r=await egUpdateLLM(btn,settings);
- if(!r)return;
- const ready=!!r.llm?.ready;
- toast(ready?(r.switched_from?`已保存并启用 · 当前运行时已从 ${r.switched_from} 切到 OpenAI 兼容端点`:'已保存并启用')
-          :'已保存，但端点或 Key 不全，尚未启用', ready);}
-async function egLLMClear(btn){
- if(await egUpdateLLM(btn,{base:'',key:'',model:'',timeout:'',max_tokens:''}))
-   toast('已清除本地端点配置，环境变量仍按部署设置生效',true);}
-
-async function egSaveModel(r){const m=($('#eg_m_'+r)&&$('#eg_m_'+r).value.trim())||'';
- const body=r==='claude-code'?{claude_model:m}:r==='hermes'?{hermes_model:m,hermes_provider:($('#eg_hp')&&$('#eg_hp').value)||''}:{};
- if(await egPost(body)){toast('模型配置已保存(即刻生效)',true);egLoad();}}
-async function egSaveKey(v){const el=$('#eg_k_'+v);const val=(el&&el.value.trim())||'';if(!val){toast('请先粘贴 Key',false);return;}
- if(await egPost({keys:{[v]:val}})){toast('Key 已保存',true);egLoad();}}
-async function egClearKey(v){if(await egPost({keys:{[v]:''}})){toast('Key 已清除',true);egLoad();}}
-async function egSaveTask(t){const v=($('#eg_tm_'+t)&&$('#eg_tm_'+t).value.trim())||'';
- if(await egPost({task_models:{[t]:v}})){toast(v?('任务模型已覆盖:'+v+'(即刻生效)'):'已恢复跟随引擎缺省',true);egLoad();}}
-// ══════ 问数评测(C9：三组对照跑分)══════
-async function egTest(r,btn){const out=$('#eg_t_'+r);out.textContent='测试中(最长 60s)…';btn.disabled=true;
- const d=await J('/api/engine/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({driver:r})}).catch(e=>({ok:false,reply:''+e}));
- btn.disabled=false;
- out.innerHTML=d.ok?`<span style="color:#16a34a">✓ 连通 · ${d.seconds}s · 回复:${esc((d.reply||'').slice(0,40))}</span>`
-  :`<span style="color:#b91c1c">✗ 不可用 · ${d.seconds||''}s · ${esc((d.reply||d.error||'').slice(0,120))}</span>`;}
 function acResolve(id){const x=AC_LOG.find(r=>r.id===id);if(!x)return;ACM={mode:'resolve',id};
  $('#acm_title').textContent=tx('action.resolve_title',{name:x.action_cn||''});
  $('#acm_sub').textContent=tx('action.resolve_help');
@@ -1526,7 +1204,7 @@ async function bcVizNode(key,n,viewId){const det=$('#'+viewId+'_detail');if(!det
   +` <a href="#" onclick="event.preventDefault();bcView(${jsAttr(key)})" style="font-size:12px">在图谱中展开↗</a>`;}
 function bcVizEdge(key,e,viewId){const det=$('#'+viewId+'_detail');if(!det||!e)return;det._request=(det._request||0)+1;
  det.innerHTML=`<b>${esc(e.s)}</b> —<span class="k"> ${esc(e.verb||'关联')} </span>→ <b>${esc(e.t)}</b> `
-  +`<span class="tag ${e.status==='verified'?'ok':'warn'}" style="font-size:12px">${esc(RV_STATUS[e.status]||'未记录')}</span>`;}
+  +`<span class="tag ${e.status==='verified'?'ok':'warn'}" style="font-size:12px">${esc(e.status?rvStatusName(e.status):'未记录')}</span>`;}
 async function bcInit(){
  await refreshRuntime();
  try{BC.def=await J('/api/build/defaults');}catch(_){BC.def={};}
@@ -1950,114 +1628,20 @@ async function cnDel(id){if(!confirm('移除该连接?'))return;
  await J('/api/build/connect/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
  if(CN_SRC===id){CN_SRC=null;$('#cn_browse').innerHTML='<h3>选择左侧「就绪」连接以浏览其数据表</h3>';$('#cn_preview').style.display='none';}cnLoad();}
 // ══════ 数据可视化 ══════
-let VZ_DATA=null,VZ_QUICK={},VZ_REQUEST=0,VZ_OPTIONS_SEQ=0,VZ_PICK_SEQ=0;
-async function vzInit(){
- const d=await J('/api/build/sources').catch(()=>({sources:[]}));
- const ready=(d.sources||[]).filter(s=>(s.ready&&s.kind==='sqlite')||(!s.builtin&&s.kind!=='sqlite'&&s.kind!=='api'));   // 外部实连库与 SQL 工作台一致可选
- $('#vz_src').innerHTML=ready.map(s=>`<option value="${esc(s.id)}">${esc(sourceLabel(s,ready))}</option>`).join('')||'<option value="demo">主库</option>';const selected=APP_DATA.draft?.vizSource||appSourceId();if(ready.some(s=>s.id===selected))$('#vz_src').value=selected;
- await vzQuickOpts();starterFill('vz_sql',$('#vz_src').value);vzBoardsLoad();if(VZ_BOARD.length)vzGridRender();}
-async function vzQuickOpts(){
- const seq=++VZ_OPTIONS_SEQ,items={},src=$('#vz_src').value||'demo';
- ++VZ_PICK_SEQ;VZ_QUICK={};$('#vz_quick').innerHTML='';
- let opts='<option value="">— 选表 / 指标自动生成 SQL —</option>';
- // 使用所选数据源的指标规则，不跨库复用。
- {try{const m=await J('/api/metrics',{headers:{'X-DataMind-Source':src}});const flat=[];Object.values(m||{}).forEach(a=>a.forEach(x=>{if(x.table&&(x.value_col||x.measure))flat.push(x)}));
-  if(flat.length){opts+='<optgroup label="指标(按声明规则)">'+flat.slice(0,60).map((x,i)=>{const kk='m'+i;items[kk]={type:'metric',m:x};return `<option value="${kk}">${esc(x.name)}</option>`}).join('')+'</optgroup>';}}catch(_){}}
- // 表(取前若干含数值列的表)
- try{const t=await J('/api/conn/tables?src='+encodeURIComponent(src));(t.tables||[]).forEach((tb,i)=>{const kk='t'+i;items[kk]={type:'table',name:tb.name};});
-  opts+='<optgroup label="表(预览取数)">'+(t.tables||[]).map((tb,i)=>`<option value="t${i}">${esc(tb.name)} (${tb.rows}行)</option>`).join('')+'</optgroup>';}catch(_){}
- if(seq!==VZ_OPTIONS_SEQ)return;
- VZ_QUICK=items;$('#vz_quick').innerHTML=opts;}
-function vzSrcChange(){VZ_DATA=null;++VZ_REQUEST;$('#vz_prev').innerHTML='<div class="muted" style="padding:20px">数据源已切换，请重新取数</div>';$('#vz_info').textContent='';$('#vz_sql').value='';$('#vz_x').innerHTML='';$('#vz_y').innerHTML='';vzQuickOpts();starterFill('vz_sql',$('#vz_src').value);}
-async function vzQuick(){const seq=++VZ_PICK_SEQ,it=VZ_QUICK[$('#vz_quick').value];if(!it)return;
- if(it.type==='metric'){const m=it.m,src=$('#vz_src').value;
-  $('#vz_sql').value='';
-  const d=await J('/api/metric/contract?name='+encodeURIComponent(m.id||m.name),{headers:{'X-DataMind-Source':src}}).catch(e=>({error:String(e)}));
-  if(seq!==VZ_PICK_SEQ||src!==$('#vz_src').value||it!==VZ_QUICK[$('#vz_quick').value])return;
-  if(d.error){toast(d.error,false);return;}
-  if(d.compiled_sql){$('#vz_sql').value=d.compiled_sql;$('#vz_type').value='kpi';}
-  else{toast(d.compile_error||'该指标未声明可编译规则，当前仅预览绑定表');$('#vz_sql').value='SELECT * FROM "'+String(m.table).replace(/"/g,'""')+'" LIMIT 100';}}
- else{$('#vz_sql').value='SELECT * FROM "'+String(it.name).replace(/"/g,'""')+'" LIMIT 100';}}
-async function vzRun(){const sql=$('#vz_sql').value.trim();if(!sql){toast('请输入 SQL');return}
- $('#vz_info').textContent='取数中…';
- const request=++VZ_REQUEST,source=$('#vz_src').value;
- const d=await J('/api/viz/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({src:source,sql})}).catch(e=>({error:''+e}));
- if(request!==VZ_REQUEST||source!==$('#vz_src').value)return;
- if(d.error){$('#vz_info').textContent='';$('#vz_prev').innerHTML=`<div class="tag warn" style="margin:12px">${esc(d.error)}</div>`;VZ_DATA=null;return}
- VZ_DATA={...d,sql,src:source};$('#vz_info').textContent=`${d.rows.length} 行 × ${d.columns.length} 列`+(d.truncated?` · 结果超过上限，仅取前 ${d.rows.length} 行`:'');
- // 自动映射：第一列为 X，其余数值列为 Y(X 若本身是数值列则从 Y 中排除，避免自己画自己)
- const cols=d.columns||[];const x0=cols[0]||'';
- const numCols=cols.filter(c=>d.rows.some(r=>vzNumber(r[c])!==null));
- $('#vz_x').innerHTML=cols.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
- $('#vz_x').value=x0;
- let yc=numCols.filter(c=>c!==x0);if(!yc.length)yc=(numCols.length?numCols:cols.slice(1));  // 单列时回退，保证 KPI 可用
- $('#vz_y').innerHTML=cols.map(c=>`<option value="${esc(c)}" ${yc.includes(c)?'selected':''}>${esc(c)}</option>`).join('');
- vzRender();}
-function vzSel(id){return [...$('#'+id).selectedOptions].map(o=>o.value);}
-function vzNumber(value){
- if(typeof value!=='number' && (typeof value!=='string'||!value.trim()))return null;
- const n=Number(value);return Number.isFinite(n)?n:null;}
-function vzChartOption(data,type,x,ys){const rows=data.rows||[];const cats=rows.map(r=>r[x]);
- if(type==='pie'){const y=ys[0]||(data.columns||[])[1];
-  const slices=rows.map(r=>({name:r[x],value:vzNumber(r[y])})).filter(slice=>slice.value!==null);
-  return {tooltip:{trigger:'item'},legend:{type:'scroll',bottom:0,textStyle:{color:'#64748b'}},series:[{type:'pie',radius:['38%','66%'],stillShowZeroSum:false,data:slices,label:{color:'#475569'}}]};}
- const COLZ=['#4A5FF3','#38bdf8','#4ade80','#f4b13d','#e05377','#7c50e6'];
- return {grid:{top:34,left:12,right:20,bottom:12,containLabel:true},legend:{textStyle:{color:'#64748b'},top:4},tooltip:{trigger:'axis'},
-  xAxis:{type:'category',data:cats,...AX,axisLabel:{...AX.axisLabel,rotate:cats.length>10?35:0}},yAxis:{type:'value',...AX},
-  series:ys.map((y,i)=>({name:y,type:type==='bar'?'bar':'line',data:rows.map(r=>vzNumber(r[y])),smooth:type!=='bar',
-   areaStyle:type==='area'?{opacity:.15}:undefined,itemStyle:{color:COLZ[i%COLZ.length]}}))};}
-function vzRender(){if(!VZ_DATA){return}const type=$('#vz_type').value,x=$('#vz_x').value,ys=vzSel('vz_y');const el=$('#vz_prev');
- if(type==='table'){el.innerHTML=`<div class="scroll" style="max-height:300px"><table><tr>`+(VZ_DATA.columns||[]).map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+(VZ_DATA.rows||[]).map(r=>'<tr>'+(VZ_DATA.columns||[]).map(c=>`<td>${cell(r[c])}</td>`).join('')+'</tr>').join('')+'</table></div>';return;}
- if(type==='kpi'){const y=ys[0]||(VZ_DATA.columns||[])[1];const last=(VZ_DATA.rows||[]).slice(-1)[0]||{};
-  const rowLabel=VZ_DATA.rows.length>1&&x!==y?`<div class="muted" style="font-size:12px">最后一行：${esc(last[x]??'')}</div>`:'';
-  el.innerHTML=`<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%"><div class="muted">${esc(y||'')}</div><div style="font-size:42px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${esc(last[y]??'-')}</div>${rowLabel}</div>`;return;}
- el.innerHTML='';mk(el,vzChartOption(VZ_DATA,type,x,ys));}
-function vzAdd(){if(!VZ_DATA){toast('请先运行取数');return}
- if(VZ_DATA.sql!==$('#vz_sql').value.trim() || VZ_DATA.src!==$('#vz_src').value){toast('查询已修改，请重新运行取数');return}
- if(VZ_BOARD.length>=24){toast('每个看板最多可添加 24 张图表');return}
- const spec={title:$('#vz_title').value||('图表'+(VZ_BOARD.length+1)),src:VZ_DATA.src,sql:VZ_DATA.sql,
-  type:$('#vz_type').value,x:$('#vz_x').value,ys:vzSel('vz_y')};
- VZ_BOARD.push(spec);$('#vz_title').value='';vzGridRender();toast('已添加到看板');}
-let VZ_BOARD=[],VZ_GEN=0;
-function vzGridRender(){const g=$('#vz_grid');$('#vz_board_n').textContent='（'+VZ_BOARD.length+'/24 张）';
- g.querySelectorAll('.vc').forEach(el=>{const i=echarts.getInstanceByDom(el);if(i)i.dispose();});  // 释放旧实例，防重渲染泄漏
- const gen=++VZ_GEN;
- if(!VZ_BOARD.length){g.innerHTML='<div class="muted" style="padding:20px;text-align:center;grid-column:1/-1">运行取数后点「添加到看板」，可拼装多图看板并保存</div>';return}
- g.innerHTML=VZ_BOARD.map((c,i)=>`<div class="vz-card"><div class="hd"><span>${esc(c.title)} <small class="muted">· ${esc((APP_DATA.sources||[]).find(s=>s.id===c.src)?.name||c.src||"主库")}</small></span><span class="x" title="移除" onclick="VZ_BOARD.splice(${i},1);vzGridRender()">✕</span></div><div class="vc" id="vzc_${i}"><div class="muted" style="padding:20px;text-align:center">加载中…</div></div></div>`).join('');
- VZ_BOARD.forEach((c,i)=>vzCardRender(c,i,gen));}
-async function vzCardRender(c,i,gen){const d=await J('/api/viz/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({src:c.src,sql:c.sql})}).catch(e=>({error:''+e}));
- if(gen!==VZ_GEN)return;                     // 该渲染已被更新的取代，丢弃陈旧结果(防串卡)
- const el=$('#vzc_'+i);if(!el)return;
- if(d.error){el.innerHTML=`<div class="tag warn" style="margin:8px">${esc(d.error)}</div>`;return}
- if(c.type==='table'){el.innerHTML=`<div class="scroll" style="max-height:210px"><table><tr>`+(d.columns||[]).map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>'+(d.rows||[]).map(r=>'<tr>'+(d.columns||[]).map(x=>`<td>${cell(r[x])}</td>`).join('')+'</tr>').join('')+'</table></div>';return;}
- if(c.type==='kpi'){const y=c.ys[0]||(d.columns||[])[1];const last=(d.rows||[]).slice(-1)[0]||{};
-  const x=c.x,rowLabel=(d.rows||[]).length>1&&x&&x!==y?`<div class="muted" style="font-size:12px">最后一行：${esc(last[x]??'')}${d.truncated?'(结果已截断)':''}</div>`:'';   // 与取数预览相同,注明取的是哪一行
-  el.innerHTML=`<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%"><div class="muted">${esc(y||'')}</div><div style="font-size:34px;font-weight:700;color:var(--acc)">${esc(last[y]??'-')}</div>${rowLabel}</div>`;return;}
- el.innerHTML='';mk(el,vzChartOption(d,c.type,c.x,c.ys));}
-async function vzBoardsLoad(){const r=await J('/api/viz/boards').catch(e=>({error:''+e}));if(!Array.isArray(r)){$('#vz_board_n').innerHTML=`<div class="tag warn" style="margin:8px 0">加载失败:${esc(r.error||'返回内容不正确')}，请刷新重试</div>`;$('#vz_board_sel').innerHTML='<option value="">看板列表加载失败</option>';return;}const bs=r;
- $('#vz_board_sel').innerHTML='<option value="">— 新建看板 —</option>'+bs.map(b=>`<option value="${esc(b.id)}">${esc(b.name)} (${(b.charts||[]).length}图)</option>`).join('');VZ_BOARDS=bs;}
-let VZ_BOARDS=[];
-function vzLoadBoard(){const id=$('#vz_board_sel').value;if(!id){VZ_BOARD=[];$('#vz_board_name').value='';vzGridRender();return}
- const b=VZ_BOARDS.find(x=>x.id===id);if(!b)return;VZ_BOARD=JSON.parse(JSON.stringify(b.charts||[]));$('#vz_board_name').value=b.name;VZ_CURBOARD=id;vzGridRender();}
-let VZ_CURBOARD='';
-async function vzSaveBoard(){if(!VZ_BOARD.length){toast('看板为空，先添加图表');return}
- const name=$('#vz_board_name').value.trim();if(!name){toast('请输入看板名称');return}
- const id=$('#vz_board_sel').value||undefined;
- const d=await J('/api/viz/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name,charts:VZ_BOARD})}).catch(e=>({error:''+e}));
- if(d.error){toast(d.error);return}toast('看板已保存');await vzBoardsLoad();$('#vz_board_sel').value=d.id;}
 async function library(){const d=await J('/api/ont/forged');
- if(d.error){$('#lib_list').innerHTML=`<div role="alert" style="color:#b91c1c">本体库读取失败:${esc(d.error)}</div>`;return;}
+ if(d.error){$('#lib_legacy').removeAttribute('data-empty');$('#lib_list').innerHTML=`<div role="alert" style="color:#b91c1c">${esc(tx('lib.read_failed',{error:d.error}))}</div>`;return;}
  const rows=(d.ontologies||d.list||[]);
- $('#lib_list').innerHTML='<table><tr><th>ID</th><th>名称</th><th>对象数</th><th>关系数</th><th>操作</th></tr>'+
+ $('#lib_legacy').toggleAttribute('data-empty',!rows.length);if(!rows.length)return;
+ $('#lib_list').innerHTML='<table><tr>'+['ID',tx('lib.col.name'),tx('lib.col.objects'),tx('lib.col.links'),tx('lib.col.ops')].map(x=>`<th>${x}</th>`).join('')+'</tr>'+
   rows.map(o=>`<tr><td>${esc(o.id)}</td><td>${esc(o.name||'')}</td><td>${esc(o.objects??o.entities??'-')}</td><td>${esc(o.links??'-')}</td>
-   <td><a href="#" onclick="event.preventDefault();bcView('forged_'+${jsAttr(o.id)})">查看↗</a>
-   <a href="#" style="margin-left:8px" onclick="event.preventDefault();dqStartFromOntology('forged_'+${jsAttr(o.id)})">问数</a>
-   <a href="#" style="color:#b91c1c;margin-left:8px" onclick="event.preventDefault();libDel(${jsAttr(o.id)})">删除</a></td></tr>`).join('')+'</table>';}
+   <td><a href="#" onclick="event.preventDefault();bcView('forged_'+${jsAttr(o.id)})">${tx('lib.view')}</a>
+   <a href="#" style="margin-left:8px" onclick="event.preventDefault();dqStartFromOntology('forged_'+${jsAttr(o.id)})">${tx('lib.ask')}</a>
+   <a href="#" style="color:#b91c1c;margin-left:8px" onclick="event.preventDefault();libDel(${jsAttr(o.id)})">${tx('review.delete')}</a></td></tr>`).join('')+'</table>';}
 async function libDel(id){
  if(window.OntologyLifecycle){                 // 生命周期对话框自带影响预览和确认,不再先弹原生确认框
-  try{await OntologyLifecycle.legacy('forged_'+id,()=>library());}catch(e){toast('无法删除:'+(e&&e.message||e),false);}
+  try{await OntologyLifecycle.legacy('forged_'+id,()=>library());}catch(e){toast(tx('lib.cannot_delete',{error:e&&e.message||e}),false);}
   return;}
- if(!confirm('删除 '+id+'?'))return;
+ if(!confirm(tx('lib.confirm_delete',{id})))return;
  const d=await J('/api/ont/forged/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
  if(d.error)toast(d.error);library();}
 async function sparqlRun(){$('#sq_info').textContent='查询中…';
@@ -2117,7 +1701,7 @@ new MutationObserver(()=>a11yScan()).observe(document.querySelector('aside'),{ch
 ['#dq_hist','#dq_ds_body','#dq_sk_body','#bc_hist_pop','#bc_built'].forEach(s=>{const el=document.querySelector(s);if(el)new MutationObserver(a11yScan).observe(el,{childList:true,subtree:true});});
 refreshRuntime();
 // 切换界面语言(DR-207):静态文字由 I18N.apply 换好,这里重画脚本拼出的首页与问数页文字;已出的答案保留原语言
-addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.claw)clawRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
+addEventListener('datamind:langchange',()=>{if(RT_LAST!==undefined)showRuntime(RT_LAST);if(loaded.home)home();if(loaded.qaeval)qeRefreshLang();if(loaded.claw)clawRefreshLang();if(loaded.catalog)catRefreshLang();if(loaded.agentstudio)asRefreshLang();if(loaded.qahealth)qhLoad();if(loaded.actioncenter)acCenter();if(loaded.review)rvRefreshLang();if(loaded.enginecfg)egRefreshLang();if(loaded.viz)vzRefreshLang();if(loaded.ontquality)ontQualityRender();if(loaded.glossary)glRender();if(loaded.quality)qualityLoad(false).then(gvRefreshLang);if(loaded.library&&$('#p_library').classList.contains('on')){library();RoboticsAssets.redraw();}if(loaded.metrics)metricsRefreshLang();if(loaded.graph&&$('#g_sel').value)graphs($('#g_sel').value);dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();dqRenderHist();appSourceStatus();
  const s=$('#dq_stream');if(s&&!s.querySelector('.dq-card'))s.innerHTML=dqHero();dqMode(DQ_MODE);});
 dqSkillPick(DQ_SKILL);dqUpdateSourceLabel();   // 输入栏两个标签按当前语言写一次
 </script></body></html>
