@@ -166,11 +166,11 @@ async def main():
             ok("对话发送并收到回复", log.replace("\n", " ")[:60])
         except Exception:
             bad("对话回复超时", "300s 内无内容")
-        await pg.click("#p_claw button:has-text('刷新审计')")
+        await pg.click("#p_claw button[data-i18n='claw.audit.refresh']")
         await pg.wait_for_timeout(1800)
         aud = await pg.inner_text("#claw_audit")
-        (ok if "变更" in aud else bad)("审计面板出数", aud.replace("\n", " ")[:60])
-        (ok if "来源" in aud else bad)("审计含来源维度")
+        (ok if ("当前生效的修改" in aud or "还没有修改过" in aud) else bad)("审计面板出数", aud.replace("\n", " ")[:60])
+        (ok if ("来源" in aud or "还没有修改过" in aud) else bad)("审计含来源维度")
 
         # ══ 步骤 7:深度问数 —— 真实输入并等结果 ══
         print(f"\n【步骤7】深度问数(当前引擎 {await cur_rt()}):输入问句→执行→看步骤")

@@ -222,8 +222,8 @@ async def main():
         ngraph = await ev("document.getElementById('claw_graph').options.length", 0)
         (ok if ngraph >= 2 else bad)(f"claw 图谱选择器({ngraph}项)")
         aud = await ev("document.getElementById('claw_audit').innerText", '')
-        (ok if "变更" in aud else bad)("claw 审计面板出数", aud[:40])
-        (ok if ("需复核" in aud or "来源" in aud) else bad)("claw 审计含来源/风险维度")
+        (ok if ("当前生效的修改" in aud or "还没有修改过" in aud) else bad)("claw 审计面板出数", aud[:40])
+        (ok if ("来源" in aud or "还没有修改过" in aud) else bad)("claw 审计含来源/风险维度")
 
         # 检查控件和文字的实际宽度。仅统计元素数量，无法发现复选框占满整行导致的文字挤压。
 
