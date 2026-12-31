@@ -47,7 +47,7 @@ function qhTerms(){
  if(d.error){out.innerHTML=head+`<div class="muted" role="alert">${esc(d.error)}</div>`;return;}
  if(!d.terms.length){out.innerHTML=head+`<div class="muted">${tx('qa.health.terms_empty')}</div>`;return;}
  const options=g=>`<option value="">${esc(tx('qa.health.choose'))}</option>`+(d.graphs[g]?.objects||[]).map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
- out.innerHTML=head+`<div class="row" style="gap:8px;align-items:center;margin:8px 0"><label for="qh_who">${tx('qa.health.who')}</label>
+ out.innerHTML=head+`<div class="row gap-8 items-center my-8"><label for="qh_who">${tx('qa.health.who')}</label>
   <input id="qh_who" value="${esc(rvWho())}" placeholder="${esc(tx('qa.health.who_hint'))}" style="width:180px"></div>
   <table><thead><tr><th>${tx('qa.health.term')}</th><th>${tx('qa.health.times')}</th><th>${tx('qa.health.last')}</th><th>${tx('qa.health.graph')}</th><th>${tx('qa.health.means')}</th><th></th></tr></thead><tbody>`+
   d.terms.map((t,i)=>`<tr><td><b>${esc(t.term)}</b></td><td>${esc(t.n)}</td><td>${esc(t.last)}</td><td>${esc(d.graphs[t.graph]?.name||t.graph)}</td>

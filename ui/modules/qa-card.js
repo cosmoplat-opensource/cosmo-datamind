@@ -7,7 +7,7 @@ function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
  const rows=showAll||all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
  return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
-  rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted" style="text-align:center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
+  rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted ta-center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(r)};const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
  else if(ys.some(y=>/_pct$/.test(y))&&ys.some(y=>/_元$|_万元?$|_(CNY|USD|EUR|GBP|JPY)$/.test(y))){
@@ -85,11 +85,11 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
   html+=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">`+d.metric_cards.map(m=>
    `<div style="border:1px solid #E5E9F2;border-left:3px solid #4A5FF3;border-radius:6px;padding:8px 12px;font-size:12px;background:#FAFBFF;max-width:min(340px,100%);min-width:0;overflow-wrap:anywhere">
     <b>${esc(m.name)}</b> <span class="tag" style="font-size:12px;background:#EEF2FF;color:#4A5FF3">${esc(dqLayer(m.layer))}</span>${m.status?mstTag(m.status,dqMetricStatus(m.status)):''}
-    ${m.caliber?`<div style="margin-top:3px">${tx('qa.anc.rule')}<code style="font-size:12px">${esc(m.caliber)}</code></div>`:''}
-    ${m.desc?`<div class="muted" style="margin-top:3px">${tx('qa.anc.desc')}${esc(m.desc)}</div>`:''}
+    ${m.caliber?`<div class="mt-3">${tx('qa.anc.rule')}<code class="fs-12">${esc(m.caliber)}</code></div>`:''}
+    ${m.desc?`<div class="muted mt-3">${tx('qa.anc.desc')}${esc(m.desc)}</div>`:''}
     ${m.status==='candidate'?`<div class="muted" style="margin-top:3px;color:var(--warn)">${tx('qa.anc.rule_unverified')}</div>`:''}
-    <div class="muted" style="margin-top:3px">${tx('qa.anc.source')}${m.table?`<code>${esc(dqMetricSource(m))}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
-     <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" style="font-size:12px">${tx('qa.anc.lineage')}</a></div></div>`).join('')+`</div>`;
+    <div class="muted mt-3">${tx('qa.anc.source')}${m.table?`<code>${esc(dqMetricSource(m))}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
+     <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" class="fs-12">${tx('qa.anc.lineage')}</a></div></div>`).join('')+`</div>`;
  (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
   html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}
    <div class="dq-overview"><div class="ov-hd">${tx('qa.card.overview')}</div>
@@ -98,10 +98,10 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
    ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary>${dqCopySqlButton(i)}<pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
- html+=`<div id="dqact_${uid}" style="margin-top:8px"></div>`;
+ html+=`<div id="dqact_${uid}" class="mt-8"></div>`;
  html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
    ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
-   <span style="flex:1"></span>
+   <span class="grow"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">${tx('qa.card.save_skill')}</a><a href="#" onclick="qeFromAnswer(this,${esc(JSON.stringify(q))});return false">${tx('qa.eval.from_answer')}</a>`:''}
    <span class="dq-react"><button type="button" title="${tx('qa.card.copy_title')}" onclick="dqCopyInsight(this)">${tx('qa.card.copy')}</button><span title="${tx('qa.card.useful_title')}" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">${tx('qa.card.useful')}</span><span title="${tx('qa.card.needs_work')}" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">${tx('qa.card.needs_work')}</span></span></div>`;
  card.innerHTML=html;card._d=d;aoAttach(card,d.results);
@@ -112,7 +112,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
    .forEach(m=>tset.add(m.split(/\s+/).pop().toLowerCase()));});
   const rel=(AC_TYPES||[]).filter(t=>t.enabled!==false&&t.object_table&&tset.has(t.object_table.toLowerCase()));
   const el=card.querySelector('#dqact_'+uid);
-  if(el&&rel.length)el.innerHTML='<span class="muted" style="font-size:12px">'+tx('qa.anc.actions')+'</span> '
+  if(el&&rel.length)el.innerHTML='<span class="muted fs-12">'+tx('qa.anc.actions')+'</span> '
    +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?tx('qa.anc.approval'):''}</button>`).join(' ');
  }catch(_){}})();}
 function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,'洞察'):toast('这条回答没有可复制的结论。',false);}
@@ -130,12 +130,12 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
  if(!on)return;
  if(verdict==='needs_work'){const card=el.closest('.dq-card');let box=card.querySelector('.dq-fbbox');
   if(!box){box=document.createElement('div');box.className='dq-fbbox';box.style.cssText='margin-top:8px;display:flex;gap:6px;align-items:center';
-   box.innerHTML='<input placeholder="哪里待改进?(将进入评审页的问数反馈待处理列表)" style="flex:1"><button class="ghost">提交反馈</button>';
+   box.innerHTML='<input placeholder="哪里待改进?(将进入评审页的问数反馈待处理列表)" class="grow"><button class="ghost">提交反馈</button>';
    card.appendChild(box);
    box.querySelector('button').onclick=async()=>{const c=box.querySelector('input').value.trim();
     const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'needs_work',comment:c,mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
     if(r.error){toast(r.error,false);return;}
-    box.innerHTML='<span class="muted" style="font-size:12px">已提交 · 已进入评审页的问数反馈待处理列表 ✓</span>';toast('反馈已进入问数反馈待处理列表',true);};}
+    box.innerHTML='<span class="muted fs-12">已提交 · 已进入评审页的问数反馈待处理列表 ✓</span>';toast('反馈已进入问数反馈待处理列表',true);};}
   return;}
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
  if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}

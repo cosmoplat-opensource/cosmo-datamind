@@ -12,12 +12,12 @@ function egDraw(){
             'openai':[tx('engine.compat'),tx('engine.sub.openai')]};
  const _others=EG.runtimes.filter(r=>r!=='openai');
  const _curOk=EG.runtimes.includes(EG.driver);
- $('#eg_runtimes').innerHTML=`<h3 style="margin:0 0 8px">${tx('engine.runtimes')}
-   <span class="muted" style="font-weight:400;font-size:12px">${tx('engine.current',{name:esc(EG.driver)})}${_curOk?'':tx('engine.unregistered')}${EG.effective_driver&&EG.effective_driver!==EG.driver?tx('engine.effective',{name:esc(EG.effective_driver)}):''} · ${tx('engine.immediate')}</span></h3>`
-  +(_curOk?'':`<div class="muted" style="font-size:12px;color:#b45309;margin-bottom:8px">
+ $('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}
+   <span class="muted fw-400 fs-12">${tx('engine.current',{name:esc(EG.driver)})}${_curOk?'':tx('engine.unregistered')}${EG.effective_driver&&EG.effective_driver!==EG.driver?tx('engine.effective',{name:esc(EG.effective_driver)}):''} · ${tx('engine.immediate')}</span></h3>`
+  +(_curOk?'':`<div class="muted fs-12 c-caution mb-8">
      ${tx('engine.fallback1')}${esc(EG.driver)}${tx('engine.fallback2')}
      ${EG.llm&&EG.llm.ready?tx('engine.switch_hint'):tx('engine.setup_hint')}</div>`)
-  +(_others.length?'':`<div class="muted" style="font-size:12px">${EG.runtimes.length?tx('engine.only_compat'):tx('engine.none')}
+  +(_others.length?'':`<div class="muted fs-12">${EG.runtimes.length?tx('engine.only_compat'):tx('engine.none')}
      ${tx('engine.more_later')}</div>`)
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
   +EG.runtimes.map(r=>{const[nm,sub]=LBL[r]||[r,''];const cur=r===EG.driver;const m=EG.models[r]||'';const opts=(EG.model_options[r]||[]);
@@ -28,17 +28,17 @@ function egDraw(){
      ${opts.length?`<select aria-label="${tx('engine.options',{name:esc(nm)})}" onchange="if(this.value){$('#eg_m_${esc(r)}').value=this.value;}" style="width:132px">
        <option value="">${tx('engine.choose')}</option>${opts.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:''}
      <input id="eg_m_${esc(r)}" aria-label="${tx('engine.model_of',{name:esc(nm)})}" value="${esc(m)}" placeholder="${tx('engine.default')}" style="width:150px"></div>
-    ${r==='hermes'?`<div style="margin-bottom:6px">Provider <select id="eg_hp" aria-label="Hermes Provider" style="width:210px">${EG.hermes_providers.map(p=>`<option value="${esc(p)}" ${p===EG.hermes_provider?'selected':''}>${esc(p||tx('engine.hermes_default'))}</option>`).join('')}</select>
+    ${r==='hermes'?`<div class="mb-6">Provider <select id="eg_hp" aria-label="Hermes Provider" style="width:210px">${EG.hermes_providers.map(p=>`<option value="${esc(p)}" ${p===EG.hermes_provider?'selected':''}>${esc(p||tx('engine.hermes_default'))}</option>`).join('')}</select>
      <div class="muted" style="font-size:12px;margin-top:2px">${tx('engine.oauth')}</div></div>`:''}
     <div style="display:flex;gap:6px;margin-top:4px">
      ${cur?'':`<button class="ghost" onclick="egSwitch(${jsAttr(r)})">${tx('engine.make_current')}</button>`}
      <button class="ghost" onclick="egSaveModel(${jsAttr(r)})">${tx('engine.save_model')}</button>
      <button class="ghost" onclick="egTest(${jsAttr(r)},this)">${tx('engine.test')}</button></div>
-    <div class="muted" id="eg_t_${esc(r)}" style="font-size:12px;margin-top:6px"></div></div>`;}).join('')+'</div>';
+    <div class="muted fs-12 mt-6" id="eg_t_${esc(r)}"></div></div>`;}).join('')+'</div>';
  // B4 按任务选模:SQL 计划 / 洞察叙述 / 根因诊断 各配独立模型(空=跟随当前引擎)
  const TN={bt_extract:[tx('engine.t.robot'),tx('engine.t.robot_tip')],plan:[tx('engine.t.plan'),tx('engine.t.plan_tip')],narrative:[tx('engine.t.narrative'),tx('engine.t.narrative_tip')],diagnose:[tx('engine.t.diagnose'),tx('engine.t.diagnose_tip')]};
  const allOpts=[...new Set([].concat(...Object.values(EG.model_options||{})))];
- $('#eg_tasks').innerHTML=`<h3 style="margin:0 0 8px">${tx('engine.tasks')} <span class="muted" style="font-weight:400;font-size:12px">${tx('engine.tasks_note')}</span></h3>`
+ $('#eg_tasks').innerHTML=`<h3 class="title-gap-8">${tx('engine.tasks')} <span class="muted fw-400 fs-12">${tx('engine.tasks_note')}</span></h3>`
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px">'
   +Object.entries(TN).map(([t,[nm,tip]])=>`<div class="step" style="border:1px solid #E5E9F2;border-radius:8px;padding:10px 12px">
     <b>${esc(nm)}</b>${(EG.task_models||{})[t]?' <span class="tag ok">'+tx('engine.overridden')+'</span>':''}
@@ -50,13 +50,13 @@ function egDraw(){
      <button class="ghost" onclick="egSaveTask(${jsAttr(t)})">${tx('engine.save')}</button></div></div>`).join('')
   +`</div>`;
  const KL={OPENAI_API_KEY:'OpenAI',ANTHROPIC_API_KEY:'Anthropic',ZHIPU_API_KEY:tx('engine.zhipu'),DEEPSEEK_API_KEY:'DeepSeek',MOONSHOT_API_KEY:'Moonshot/Kimi',DASHSCOPE_API_KEY:tx('engine.dashscope')};
- $('#eg_keys').innerHTML=`<h3 style="margin:0 0 8px">API Keys <span class="muted" style="font-weight:400;font-size:12px">${tx('engine.keys_note')}</span></h3>`
+ $('#eg_keys').innerHTML=`<h3 class="title-gap-8">API Keys <span class="muted fw-400 fs-12">${tx('engine.keys_note')}</span></h3>`
   +'<table><tr><th>Provider</th><th>'+tx('engine.col.now')+'</th><th>'+tx('engine.col.new')+'</th><th>'+tx('engine.col.ops')+'</th></tr>'
-  +Object.entries(KL).map(([v,l])=>`<tr><td>${esc(l)} <span class="muted" style="font-size:12px">${esc(v)}</span></td>
+  +Object.entries(KL).map(([v,l])=>`<tr><td>${esc(l)} <span class="muted fs-12">${esc(v)}</span></td>
     <td>${EG.keys[v]?`<code>${esc(EG.keys[v])}</code>`:'<span class="muted">'+tx('engine.not_set')+'</span>'}</td>
     ${EG.locked_keys?.includes(v)?'<td colspan="2" class="muted">'+tx('engine.by_deploy')+'</td>':`
     <td><input id="eg_k_${esc(v)}" type="password" placeholder="${tx('engine.paste')}" style="width:240px"></td>
-    <td><button class="ghost" onclick="egSaveKey(${jsAttr(v)})">${tx('engine.save')}</button>${EG.keys[v]?` <button class="ghost" style="color:#b91c1c" onclick="egClearKey(${jsAttr(v)})">${tx('engine.clear')}</button>`:''}</td>`}</tr>`).join('')+'</table>';}
+    <td><button class="ghost" onclick="egSaveKey(${jsAttr(v)})">${tx('engine.save')}</button>${EG.keys[v]?` <button class="ghost c-error" onclick="egClearKey(${jsAttr(v)})">${tx('engine.clear')}</button>`:''}</td>`}</tr>`).join('')+'</table>';}
 async function egPost(body){const d=await J('/api/engine/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(e=>({error:''+e}));
  if(d.error){toast(d.error,false);return null;}EG=d;return d;}
 async function egSwitch(r){if(await egPost({driver:r})){toast(tx('engine.switched')+r,true);await egLoad();}}
@@ -65,12 +65,12 @@ function egRenderLLM(){
  const L=EG.llm||{}, P=EG.llm_presets||[];
  const lock=new Set(L.env_locked||[]);
  const lk=f=>lock.has(f)?' disabled title="'+tx('engine.env_title')+'"':'';
- $('#eg_llm').innerHTML=`<h3 style="margin:0 0 4px">${tx('engine.compat')}
+ $('#eg_llm').innerHTML=`<h3 class="title-gap">${tx('engine.compat')}
    <span class="tag ${L.ready?'ok':'warn'}">${L.ready?tx('engine.ready'):tx('engine.not_ready')}</span></h3>
-  <div class="muted" style="font-size:14px;margin-bottom:10px">
+  <div class="muted fs-14 mb-10">
    ${tx('engine.compat_note1')}</div>${L.key_unused_reason?`<div class="eg-warn" role="alert">${esc(L.key_unused_reason)}</div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-   <span class="muted" style="font-size:14px">${tx('engine.presets')}</span>
+   <span class="muted fs-14">${tx('engine.presets')}</span>
    ${P.map(p=>`<button class="ghost eg-preset" onclick="egPreset(${jsAttr(p.base)})"${lk('base')}>${esc(({zhipu:tx('engine.p.zhipu'),dashscope:tx('engine.p.dashscope'),local:tx('engine.p.local')})[p.id]||p.name)}</button>`).join('')}</div>
   <div class="eg-fields">
    <label for="eg_l_base">${tx('engine.base')}</label>
@@ -103,9 +103,9 @@ function egRenderLLM(){
   <div class="eg-actions">
    <button class="ghost" onclick="egLLMTest(this)">${tx('engine.test')}</button>
    <button onclick="egLLMSave(this)">${tx('engine.save_enable')}</button>
-   ${L.ready?'<button class="ghost" style="color:#b91c1c" onclick="egLLMClear(this)">'+tx('engine.clear_cfg')+'</button>':''}</div>
-  <div id="eg_l_out" role="status" class="muted" style="font-size:14px;margin-top:8px"></div>
-  ${lock.size?`<div class="muted" style="font-size:14px;margin-top:6px">${tx('engine.locked',{x:esc([...lock].join(tx('metric.sep')))})}</div>`:''}`;}
+   ${L.ready?'<button class="ghost c-error" onclick="egLLMClear(this)">'+tx('engine.clear_cfg')+'</button>':''}</div>
+  <div id="eg_l_out" role="status" class="muted fs-14 mt-8"></div>
+  ${lock.size?`<div class="muted fs-14 mt-6">${tx('engine.locked',{x:esc([...lock].join(tx('metric.sep')))})}</div>`:''}`;}
 function egPreset(base){const el=$('#eg_l_base'); if(el&&!el.disabled){el.value=base; el.focus();}}
 function egLLMBody(){return {base:($('#eg_l_base')||{}).value||'', key:($('#eg_l_key')||{}).value||'',
   model:($('#eg_l_model')||{}).value||'', timeout:($('#eg_l_timeout')||{}).value||'',
@@ -131,13 +131,13 @@ async function egLLMTest(btn){
  const r=await J('/api/engine/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify(egLLMBody())}).catch(e=>({ok:false,error:''+e}));
  btn.disabled=false;
- if(!r.ok){o.innerHTML=`<span style="color:#b91c1c">${tx('engine.failed')}${esc(r.error||r.warn||tx('engine.no_body'))}</span>`
-   +(r.detail?`<div class="muted" style="margin-top:3px">${esc(r.detail)}</div>`:'');return;}
+ if(!r.ok){o.innerHTML=`<span class="c-error">${tx('engine.failed')}${esc(r.error||r.warn||tx('engine.no_body'))}</span>`
+   +(r.detail?`<div class="muted mt-3">${esc(r.detail)}</div>`:'');return;}
  const u=r.usage||{};
  o.innerHTML=`<span style="color:#16a34a">${tx('engine.ok_ms',{ms:r.ms,reply:esc(r.reply)})}`
   +(u.completion_tokens?tx('engine.used',{n:u.completion_tokens}):'')
-  +(r.warn?`<div style="color:#b45309;margin-top:3px">${esc(r.warn)}</div>`:'')
-  +((EG.llm&&EG.llm.ready)?'':'<div style="color:#b45309;margin-top:3px">'+tx('engine.enable_hint')+'</div>');}
+  +(r.warn?`<div class="c-caution mt-3">${esc(r.warn)}</div>`:'')
+  +((EG.llm&&EG.llm.ready)?'':'<div class="c-caution mt-3">'+tx('engine.enable_hint')+'</div>');}
 async function egUpdateLLM(btn,llm){
  btn.disabled=true;
  try{
@@ -170,7 +170,7 @@ async function egTest(r,btn){const out=$('#eg_t_'+r);out.textContent=tx('engine.
  const d=await J('/api/engine/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({driver:r})}).catch(e=>({ok:false,reply:''+e}));
  btn.disabled=false;
  out.innerHTML=d.ok?`<span style="color:#16a34a">${tx('engine.t_ok',{s:d.seconds})}${esc((d.reply||'').slice(0,40))}</span>`
-  :`<span style="color:#b91c1c">${tx('engine.t_bad')}${d.seconds||''}s · ${esc((d.reply||d.error||'').slice(0,120))}</span>`;}
+  :`<span class="c-error">${tx('engine.t_bad')}${d.seconds||''}s · ${esc((d.reply||d.error||'').slice(0,120))}</span>`;}
 // 切换语言:用已有配置重画,没保存的输入保留
 function egRefreshLang(){
  const typed=[...document.querySelectorAll('#p_enginecfg input')].map(x=>[x.id,x.value]);

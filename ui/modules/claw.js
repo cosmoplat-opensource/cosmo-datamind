@@ -10,7 +10,7 @@ async function clawGraphs(pref){const gs=await JL('/api/graphs')||[];const sel=$
 async function clawSwitchGraph(){const key=clawGraph();try{localStorage.setItem('claw_graph',key)}catch(_){}
  CLAW_ID=null;$('#claw_log').innerHTML=`<div class="muted" style="padding:8px">${tx('claw.switched')}</div>`;
  await clawSessions();await clawAudit();}
-async function clawSessions(){const ss=await J('/api/ont/chats?graph='+encodeURIComponent(clawGraph()));if(!Array.isArray(ss)){$('#claw_sessions').innerHTML=`<div class="tag warn" style="margin:8px 0">${esc(tx('claw.load_failed',{error:(ss&&ss.error)||''}))}</div>`;return;}
+async function clawSessions(){const ss=await J('/api/ont/chats?graph='+encodeURIComponent(clawGraph()));if(!Array.isArray(ss)){$('#claw_sessions').innerHTML=`<div class="tag warn my-8">${esc(tx('claw.load_failed',{error:(ss&&ss.error)||''}))}</div>`;return;}
  $('#claw_sessions').innerHTML=ss.map(x=>`<button type="button" class="step" onclick="clawOpen(${jsAttr(x.id)})">${esc(x.title||tx('claw.untitled'))} <span class="muted">${esc(x.n)}</span></button>`).join('')||`<div class="muted">${tx('claw.no_chats')}</div>`;}
 async function clawOpen(id){CLAW_ID=id;const d=await J('/api/ont/chats/'+id);
  if((d.graph||'demo')!==clawGraph()){CLAW_ID=null;toast(tx('claw.other_graph'));return;}
@@ -40,7 +40,7 @@ async function clawAsk(){const q=$('#claw_q').value.trim();if(!q)return;$('#claw
      if(ev.type==='done'){d=ev;}}catch(_){}}}
   if(!d)throw tx('claw.interrupted');
   let h=esc(d.reply||d.error||'').replace(/EDIT_OP:\{[\s\S]*\}/,'').replace(/\n/g,'<br>');
-  if(d.suggested_op)h+=`<div class="step" style="margin-top:8px"><b>${tx('claw.suggested')}</b> ${esc(clawOp(d.suggested_op))}
+  if(d.suggested_op)h+=`<div class="step mt-8"><b>${tx('claw.suggested')}</b> ${esc(clawOp(d.suggested_op))}
    <button class="ghost" onclick="clawApply(${jsAttr(JSON.stringify(d.suggested_op))})">${tx('claw.apply')}</button></div>`;
   h+=agentQueries(d.queries);
   hold.innerHTML=h;clawSessions();
@@ -76,9 +76,9 @@ function clawAuditDraw(){
  if(!d.total){out.innerHTML=`<div class="muted">${tx('claw.audit.none')}</div>`;return;}
  const source=s=>CLAW_SOURCES.includes(s)?tx('claw.source.'+s):s;
  let h=`<div class="muted">${tx('claw.audit.total',{n:d.total})}${d.unsigned?` · <b style="color:#a44305">${tx('claw.audit.unsigned',{n:d.unsigned})}</b>`:''}${d.no_reason?' · '+tx('claw.audit.no_reason',{n:d.no_reason}):''}</div>`;
- if(d.risky?.length)h+=`<div style="margin-top:8px"><b style="color:#b91c1c">${tx('claw.audit.risky',{n:d.risky.length})}</b>${d.risky.map(r=>`<div class="step">${esc(clawOp(r))} · ${esc(r.by)}<div class="muted">${esc(r.why)}</div></div>`).join('')}</div>`;
- if(d.recent?.length)h+=`<div class="scroll"><table style="margin-top:8px"><tr>${['change','by','source','time','reason'].map(k=>`<th>${tx('claw.audit.'+k)}</th>`).join('')}</tr>`
+ if(d.risky?.length)h+=`<div class="mt-8"><b class="c-error">${tx('claw.audit.risky',{n:d.risky.length})}</b>${d.risky.map(r=>`<div class="step">${esc(clawOp(r))} · ${esc(r.by)}<div class="muted">${esc(r.why)}</div></div>`).join('')}</div>`;
+ if(d.recent?.length)h+=`<div class="scroll"><table class="mt-8"><tr>${['change','by','source','time','reason'].map(k=>`<th>${tx('claw.audit.'+k)}</th>`).join('')}</tr>`
   +d.recent.map(r=>`<tr><td>${esc(clawOp(r))}</td><td>${esc(r.by)}</td><td>${esc(source(r.source))}</td><td class="muted">${esc(r.ts||'')}</td><td class="muted">${esc(r.reason||'')}</td></tr>`).join('')+'</table></div>';
- out.innerHTML=h+`<div class="muted" style="margin-top:6px;font-size:12px">${tx('claw.audit.note')}</div>`;
+ out.innerHTML=h+`<div class="muted mt-6 fs-12">${tx('claw.audit.note')}</div>`;
 }
 function clawRefreshLang(){clawFileLabel();clawAuditDraw();}

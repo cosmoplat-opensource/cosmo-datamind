@@ -67,7 +67,7 @@
       <div class="bp-rounds">${rounds}</div>
       <div class="bp-run">
         <textarea class="bp-goal" aria-label="${tx('build.prep.goal')}" placeholder="${tx('build.prep.goal')}${tx('build.prep.goal_ph')}">${esc(goal)}</textarea>
-        <div class="row" style="gap:6px"><button class="bp-go" onclick="bcPlanRun(this)">${tx('build.prep.run')}</button>
+        <div class="row gap-6"><button class="bp-go" onclick="bcPlanRun(this)">${tx('build.prep.run')}</button>
         <button class="ghost bp-stop" style="display:none" onclick="bcPlanStop()">${tx('build.prep.stop')}</button>
         <span class="muted bp-note"></span></div></div>`;
     if (window.a11yScan) a11yScan();

@@ -1,36 +1,57 @@
-/* 页面里反复使用的间距、字号和对齐类,以及个别元素的尺寸(UI-SPLIT-01)。脚本控制显示隐藏的 display:none 仍写在元素上。 */
+/* 页面里反复使用的间距、字号和对齐类,以及个别元素的尺寸(UI-SPLIT-01)。加 !important 使其与内联样式同级，不被其他规则覆盖。脚本控制显示隐藏的 display:none 仍写在元素上。 */
+.c-acc{color:var(--acc) !important}
+.c-caution{color:#b45309 !important}
+.c-error{color:#b91c1c !important}
+.c-sub{color:var(--sub) !important}
+.cursor-hand{cursor:pointer !important}
 .d-flex{display:flex}
 .d-inline-flex{display:inline-flex}
-.flex-wrap{flex-wrap:wrap}
-.fs-12{font-size:12px}
-.fs-13{font-size:13px}
-.gap-10{gap:10px}
-.gap-6{gap:6px}
-.gap-8{gap:8px}
-.grow{flex:1}
-.grow-2{flex:2}
-.items-center{align-items:center}
-.m-0{margin:0}
-.mb-0{margin-bottom:0}
-.mb-10{margin-bottom:10px}
-.mb-12{margin-bottom:12px}
-.mb-14{margin-bottom:14px}
-.mb-6{margin-bottom:6px}
-.mb-8{margin-bottom:8px}
-.min-w-0{min-width:0}
-.mt-0{margin-top:0}
-.mt-10{margin-top:10px}
-.mt-12{margin-top:12px}
-.mt-14{margin-top:14px}
-.mt-4{margin-top:4px}
-.mt-8{margin-top:8px}
-.nowrap{white-space:nowrap}
-.resize-y{resize:vertical}
-.scroll-auto{overflow:auto}
-.spread{justify-content:space-between}
-.title-gap{margin:0 0 4px}
-.to-end{justify-content:flex-end}
-.w-full{width:100%}
+.flex-wrap{flex-wrap:wrap !important}
+.fs-12{font-size:12px !important}
+.fs-13{font-size:13px !important}
+.fs-14{font-size:14px !important}
+.fw-400{font-weight:400 !important}
+.fw-600{font-weight:600 !important}
+.gap-10{gap:10px !important}
+.gap-6{gap:6px !important}
+.gap-8{gap:8px !important}
+.grow{flex:1 !important}
+.grow-2{flex:2 !important}
+.items-center{align-items:center !important}
+.keep-breaks{white-space:pre-wrap !important}
+.m-0{margin:0 !important}
+.mb-0{margin-bottom:0 !important}
+.mb-10{margin-bottom:10px !important}
+.mb-12{margin-bottom:12px !important}
+.mb-14{margin-bottom:14px !important}
+.mb-6{margin-bottom:6px !important}
+.mb-8{margin-bottom:8px !important}
+.min-w-0{min-width:0 !important}
+.ml-6{margin-left:6px !important}
+.ml-8{margin-left:8px !important}
+.mr-8{margin-right:8px !important}
+.mt-0{margin-top:0 !important}
+.mt-10{margin-top:10px !important}
+.mt-12{margin-top:12px !important}
+.mt-14{margin-top:14px !important}
+.mt-3{margin-top:3px !important}
+.mt-4{margin-top:4px !important}
+.mt-6{margin-top:6px !important}
+.mt-8{margin-top:8px !important}
+.my-8{margin:8px 0 !important}
+.nowrap{white-space:nowrap !important}
+.resize-y{resize:vertical !important}
+.scroll-auto{overflow:auto !important}
+.self-center{align-self:center !important}
+.spread{justify-content:space-between !important}
+.ta-center{text-align:center !important}
+.ta-left{text-align:left !important}
+.title-gap{margin:0 0 4px !important}
+.title-gap-8{margin:0 0 8px !important}
+.to-end{justify-content:flex-end !important}
+.w-full{width:100% !important}
+.wrap-anywhere{overflow-wrap:anywhere !important}
+
 
 #cat_q,#m_sel{width:300px}
 #cn_kind,#actm_risk,#actm_creator{width:150px}

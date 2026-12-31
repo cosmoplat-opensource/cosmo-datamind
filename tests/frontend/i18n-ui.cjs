@@ -242,10 +242,10 @@ const cases = {
 
     ctx.J = async () => ({error: 'BAD'});
     await ctx.tbl('broken');
-    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted" style="color:#b91c1c">Failed to load table info: BAD</div>');
+    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted c-error">Failed to load table info: BAD</div>');
     I18N.set('zh');
     ctx.catRefreshLang();
-    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted" style="color:#b91c1c">表信息加载失败:BAD</div>');
+    assert.equal(nodes['#tbl_cols'].innerHTML, '<div class="muted c-error">表信息加载失败:BAD</div>');
   },
   async agent_studio_uses_the_current_language_and_preserves_data() {
     const {ctx, I18N} = load({href: 'http://localhost/?lang=en'});
@@ -273,10 +273,10 @@ const cases = {
     // Error state on init
     responses['/api/studio/agents'] = {error: '后端故障'};
     await ctx.asInit();
-    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted" style="color:#b91c1c">Failed to load agent list: 后端故障</div>');
+    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted c-error">Failed to load agent list: 后端故障</div>');
     I18N.set('zh');
     await ctx.asInit();
-    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted" style="color:#b91c1c">智能体列表加载失败:后端故障</div>');
+    assert.equal(nodes['#as_list'].innerHTML, '<div class="muted c-error">智能体列表加载失败:后端故障</div>');
 
     // Empty graphs / agents in en and zh
     I18N.set('en');

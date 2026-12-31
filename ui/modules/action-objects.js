@@ -18,14 +18,14 @@ async function aoAttach(card,results){
 function aoModal(){
  let m=$('#ao_modal');if(m)return m;
  m=document.createElement('div');m.id='ao_modal';m.className='dq-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.setAttribute('aria-labelledby','ao_title');
- m.innerHTML='<div class="dq-modal-box" style="max-width:760px;padding:18px 20px"><h3 id="ao_title" style="margin:0 0 4px"></h3><div id="ao_body"></div></div>';
+ m.innerHTML='<div class="dq-modal-box" style="max-width:760px;padding:18px 20px"><h3 id="ao_title" class="title-gap"></h3><div id="ao_body"></div></div>';
  document.body.appendChild(m);return m;
 }
 function aoClose(){const m=$('#ao_modal');if(m)m.style.display='none';AO=null;}
 function aoOpen(targets,data){
  AO={targets,data,action:targets.actions[0],check:null,request:0};
  aoModal().style.display='flex';$('#ao_title').textContent=tx('action.obj.title');
- $('#ao_body').innerHTML=`<div class="row" style="gap:8px;align-items:center;margin:8px 0"><label for="ao_action" style="white-space:nowrap">${esc(tx('action.action'))}</label>
+ $('#ao_body').innerHTML=`<div class="row gap-8 items-center my-8"><label for="ao_action" class="nowrap">${esc(tx('action.action'))}</label>
   <select id="ao_action" onchange="aoPick(this.value)">${targets.actions.map(a=>`<option value="${esc(a.id)}">${esc(a.cn)}</option>`).join('')}</select></div>
   <div class="muted" id="ao_note"></div><div class="scroll" id="ao_rows" style="max-height:320px;margin:8px 0"></div><div id="ao_result" role="status"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" class="ghost" onclick="aoClose()">${esc(tx('action.cancel'))}</button>
@@ -77,10 +77,10 @@ async function aoGo(){
 // 动作类型编辑窗口里的前置条件
 function aoConditions(list){ACTM.conditions=(list||[]).map(c=>({...c,value:Array.isArray(c.value)?c.value.join(','):c.value}));aoConditionRows();}
 function aoConditionRows(){
- $('#actm_conditions').innerHTML=ACTM.conditions.map((c,i)=>`<div class="row" style="gap:6px;margin-bottom:6px;align-items:center">
+ $('#actm_conditions').innerHTML=ACTM.conditions.map((c,i)=>`<div class="row gap-6 mb-6 items-center">
   <input placeholder="${esc(tx('action.cond.col'))}" aria-label="${esc(tx('action.cond.col'))}" value="${esc(c.col||'')}" style="width:150px" oninput="ACTM.conditions[${i}].col=this.value">
   <select aria-label="${esc(tx('action.cond.op'))}" style="width:110px" onchange="ACTM.conditions[${i}].op=this.value;aoConditionRows()">${AO_OPS.map(o=>`<option value="${o}" ${c.op===o?'selected':''}>${esc(aoOpText(o))}</option>`).join('')}</select>
-  ${['is_null','not_null'].includes(c.op)?'':`<input placeholder="${esc(tx('action.cond.value'))}" aria-label="${esc(tx('action.cond.value'))}" value="${esc(c.value??'')}" style="flex:1" oninput="ACTM.conditions[${i}].value=this.value">`}
+  ${['is_null','not_null'].includes(c.op)?'':`<input placeholder="${esc(tx('action.cond.value'))}" aria-label="${esc(tx('action.cond.value'))}" value="${esc(c.value??'')}" class="grow" oninput="ACTM.conditions[${i}].value=this.value">`}
   <button type="button" class="ghost" aria-label="${esc(tx('action.delete'))}" onclick="ACTM.conditions.splice(${i},1);aoConditionRows()">✕</button></div>`).join('')
- +`<button type="button" class="ghost" style="font-size:12px" onclick="ACTM.conditions.push({col:'',op:'eq',value:''});aoConditionRows()">+ ${esc(tx('action.cond.add'))}</button>`;
+ +`<button type="button" class="ghost fs-12" onclick="ACTM.conditions.push({col:'',op:'eq',value:''});aoConditionRows()">+ ${esc(tx('action.cond.add'))}</button>`;
 }

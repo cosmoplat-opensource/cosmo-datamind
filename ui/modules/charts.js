@@ -65,7 +65,7 @@ function vzChartOption(data,type,x,ys){const rows=data.rows||[];const cats=rows.
 function vzRender(){if(!VZ_DATA){return}const type=$('#vz_type').value,x=$('#vz_x').value,ys=vzSel('vz_y');const el=$('#vz_prev');
  if(type==='table'){el.innerHTML=`<div class="scroll" style="max-height:300px"><table><tr>`+(VZ_DATA.columns||[]).map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+(VZ_DATA.rows||[]).map(r=>'<tr>'+(VZ_DATA.columns||[]).map(c=>`<td>${cell(r[c])}</td>`).join('')+'</tr>').join('')+'</table></div>';return;}
  if(type==='kpi'){const y=ys[0]||(VZ_DATA.columns||[])[1];const last=(VZ_DATA.rows||[]).slice(-1)[0]||{};
-  const rowLabel=VZ_DATA.rows.length>1&&x!==y?`<div class="muted" style="font-size:12px">${tx('viz.last_row')}${esc(last[x]??'')}</div>`:'';
+  const rowLabel=VZ_DATA.rows.length>1&&x!==y?`<div class="muted fs-12">${tx('viz.last_row')}${esc(last[x]??'')}</div>`:'';
   el.innerHTML=`<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%"><div class="muted">${esc(y||'')}</div><div style="font-size:42px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${esc(last[y]??'-')}</div>${rowLabel}</div>`;return;}
  el.innerHTML='';mk(el,vzChartOption(VZ_DATA,type,x,ys));}
 function vzAdd(){if(!VZ_DATA){toast(tx('viz.run_first'));return}
@@ -87,10 +87,10 @@ async function vzCardRender(c,i,gen){const d=await J('/api/viz/run',{method:'POS
  if(d.error){el.innerHTML=`<div class="tag warn" style="margin:8px">${esc(d.error)}</div>`;return}
  if(c.type==='table'){el.innerHTML=`<div class="scroll" style="max-height:210px"><table><tr>`+(d.columns||[]).map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>'+(d.rows||[]).map(r=>'<tr>'+(d.columns||[]).map(x=>`<td>${cell(r[x])}</td>`).join('')+'</tr>').join('')+'</table></div>';return;}
  if(c.type==='kpi'){const y=c.ys[0]||(d.columns||[])[1];const last=(d.rows||[]).slice(-1)[0]||{};
-  const x=c.x,rowLabel=(d.rows||[]).length>1&&x&&x!==y?`<div class="muted" style="font-size:12px">${tx('viz.last_row')}${esc(last[x]??'')}${d.truncated?tx('viz.cut'):''}</div>`:'';   // 与取数预览相同,注明取的是哪一行
+  const x=c.x,rowLabel=(d.rows||[]).length>1&&x&&x!==y?`<div class="muted fs-12">${tx('viz.last_row')}${esc(last[x]??'')}${d.truncated?tx('viz.cut'):''}</div>`:'';   // 与取数预览相同,注明取的是哪一行
   el.innerHTML=`<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%"><div class="muted">${esc(y||'')}</div><div style="font-size:34px;font-weight:700;color:var(--acc)">${esc(last[y]??'-')}</div>${rowLabel}</div>`;return;}
  el.innerHTML='';mk(el,vzChartOption(d,c.type,c.x,c.ys));}
-async function vzBoardsLoad(){const r=await J('/api/viz/boards').catch(e=>({error:''+e}));if(!Array.isArray(r)){$('#vz_board_n').innerHTML=`<div class="tag warn" style="margin:8px 0">${tx('viz.load_failed')}${esc(r.error||tx('viz.bad_reply'))}${tx('viz.retry')}</div>`;$('#vz_board_sel').innerHTML='<option value="">'+tx('viz.boards_failed')+'</option>';return;}const bs=r;
+async function vzBoardsLoad(){const r=await J('/api/viz/boards').catch(e=>({error:''+e}));if(!Array.isArray(r)){$('#vz_board_n').innerHTML=`<div class="tag warn my-8">${tx('viz.load_failed')}${esc(r.error||tx('viz.bad_reply'))}${tx('viz.retry')}</div>`;$('#vz_board_sel').innerHTML='<option value="">'+tx('viz.boards_failed')+'</option>';return;}const bs=r;
  $('#vz_board_sel').innerHTML='<option value="">'+tx('viz.new_board')+'</option>'+bs.map(b=>`<option value="${esc(b.id)}">${esc(b.name)} (${tx('viz.n_charts',{n:(b.charts||[]).length})})</option>`).join('');VZ_BOARDS=bs;}
 let VZ_BOARDS=[];
 function vzLoadBoard(){const id=$('#vz_board_sel').value;if(!id){VZ_BOARD=[];$('#vz_board_name').value='';vzGridRender();return}

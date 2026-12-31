@@ -36,7 +36,7 @@ let DQ_DS_SEQ=0;async function dqDsTab(t){const seq=++DQ_DS_SEQ;   // 连续切�
   const sel=new Set(DQ_DS.graphs);
   const qgs=DQ_GRAPHS.filter(g=>g.queryable);
   body.innerHTML=`<label style="display:block;margin-bottom:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="ds_all_g" ${qgs.length&&qgs.every(g=>sel.has(g.id))?'checked':''} onchange="dqDsAllG(this.checked)"> ${tx('qa.ds.all_graphs',{n:`<b id="ds_gcount">${sel.size}</b>`})}</label>
-   <div class="muted" style="font-size:12px;margin-bottom:10px">${tx('qa.ds.graph_hint')}</div>
+   <div class="muted fs-12 mb-10">${tx('qa.ds.graph_hint')}</div>
    <div class="ds-grid">`+DQ_GRAPHS.map(g=>`<div class="ds-card ${sel.has(g.id)?'sel':''}" data-g="${esc(g.id)}" onclick="dqDsToggleG(${esc(JSON.stringify(g.id))})" style="${g.queryable?'':'opacity:.58;cursor:not-allowed'}" title="${esc(g.reason||'')}"><div class="ck">${g.queryable?'✓':'—'}</div><div class="nm">${esc(g.name)}</div><div class="ds">${tx('qa.ds.graph_meta',{nodes:g.nodes,edges:g.edges})} · ${g.queryable?tx('qa.ds.queryable',{n:g.available_table_count||0}):tx('qa.ds.not_queryable')}</div></div>`).join('')+`</div>`;
  }else{
   if(!DQ_TABLES)DQ_TABLES=await JL('/api/tables');if(seq!==DQ_DS_SEQ)return;
@@ -51,8 +51,8 @@ async function dqOpenSkill(){$('#dq_skmodal').style.display='flex';const body=$(
  let sinked=[];try{sinked=await J('/api/chat/skills');}catch(e){}
  const cards=[{id:'demo-deep-qa',name:'demo-deep-qa',builtin:true,desc:tx('qa.sk.demo_desc')}]
   .concat((sinked||[]).map(s=>({id:s.id,name:(s.question||s.id).slice(0,24),desc:tx('qa.sk.saved_desc',{n:s.analyses?s.analyses.length:0}),used:s.analyses?s.analyses.length:0})));
- body.innerHTML=cards.map(c=>`<div class="sk-card ${DQ_SKILL===c.id?'sel':''}" onclick="dqSkillPick(${esc(JSON.stringify(c.id))})"><div style="flex:1"><div class="nm">${esc(c.name)}<span class="badge">${tx(c.builtin?'qa.sk.builtin':'qa.sk.saved')}</span></div><div class="ds">${esc(c.desc)}</div></div></div>`).join('')
-  +`<div class="muted" style="text-align:center;margin-top:8px">${tx('qa.sk.single')}</div>`;}
+ body.innerHTML=cards.map(c=>`<div class="sk-card ${DQ_SKILL===c.id?'sel':''}" onclick="dqSkillPick(${esc(JSON.stringify(c.id))})"><div class="grow"><div class="nm">${esc(c.name)}<span class="badge">${tx(c.builtin?'qa.sk.builtin':'qa.sk.saved')}</span></div><div class="ds">${esc(c.desc)}</div></div></div>`).join('')
+  +`<div class="muted ta-center mt-8">${tx('qa.sk.single')}</div>`;}
 function dqSkillPick(id){DQ_SKILL=id;$('#dq_skill_lbl').textContent=tx('qa.skill',{name:id||tx('qa.skill_auto')});$('#dq_skill_chip').title=$('#dq_skill_lbl').textContent;document.querySelectorAll('#dq_sk_body .sk-card').forEach(c=>c.classList.remove('sel'));if($('#dq_skmodal').style.display!=='none')dqOpenSkill();}
 function dqHero(){
  if(typeof dqHeroScoped==='function')return dqHeroScoped();
@@ -78,10 +78,10 @@ function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
   (d.results||[]).forEach((r,j)=>{const data=dqData(r),cols=data.columns;
-   html+=`<h3>${esc(r.title)}</h3>${cols.length>1?`<div class="chart" id="rpc_${i}_${j}"></div>`:''}<div class="muted" style="font-size:12px;margin-top:4px">数据行数：${esc(dqRowSummary(data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
+   html+=`<h3>${esc(r.title)}</h3>${cols.length>1?`<div class="chart" id="rpc_${i}_${j}"></div>`:''}<div class="muted fs-12 mt-4">数据行数：${esc(dqRowSummary(data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
   html+=`</div>`;});
  html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
-  <div style="margin-top:14px"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
+  <div class="mt-14"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
  el.innerHTML=html;
  conv.turns.forEach((t,i)=>{((t.d&&t.d.results)||[]).forEach((r,j)=>{const c=el.querySelector('#rpc_'+i+'_'+j);if(c)dqChart(c,r);});});}
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;disposeCharts($('#dq_stream'));$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}

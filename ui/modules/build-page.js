@@ -22,13 +22,13 @@ async function bcVizNode(key,n,viewId){const det=$('#'+viewId+'_detail');if(!det
  const attrs=(d.attrs||[]).slice(0,8).map(a=>esc(a.col)).join(tx('build.sep'));
  const mets=(d.metrics||[]).slice(0,5).map(m=>esc(m.name)).join(tx('build.sep'));
  det.innerHTML=`<b>${esc(d.cn||d.name)}</b> <span class="k">${esc(KNM(d.kind))}</span> · ${tb}`
-  +(attrs?`<div style="margin-top:3px"><span class="k">${tx('build.cols',{n:(d.attrs||[]).length})}</span>${attrs}${(d.attrs||[]).length>8?'…':''}</div>`:'')
-  +(mets?`<div style="margin-top:3px"><span class="k">${tx('build.mets')}</span>${mets}</div>`:'')
-  +(d.description?`<div style="margin-top:3px" class="k">${esc(d.description)}</div>`:'')
-  +` <a href="#" onclick="event.preventDefault();bcView(${jsAttr(key)})" style="font-size:12px">${tx('build.expand')}</a>`;}
+  +(attrs?`<div class="mt-3"><span class="k">${tx('build.cols',{n:(d.attrs||[]).length})}</span>${attrs}${(d.attrs||[]).length>8?'…':''}</div>`:'')
+  +(mets?`<div class="mt-3"><span class="k">${tx('build.mets')}</span>${mets}</div>`:'')
+  +(d.description?`<div class="k mt-3">${esc(d.description)}</div>`:'')
+  +` <a href="#" onclick="event.preventDefault();bcView(${jsAttr(key)})" class="fs-12">${tx('build.expand')}</a>`;}
 function bcVizEdge(key,e,viewId){const det=$('#'+viewId+'_detail');if(!det||!e)return;det._request=(det._request||0)+1;
  det.innerHTML=`<b>${esc(e.s)}</b> —<span class="k"> ${esc(e.verb||tx('build.related'))} </span>→ <b>${esc(e.t)}</b> `
-  +`<span class="tag ${e.status==='verified'?'ok':'warn'}" style="font-size:12px">${esc(e.status?rvStatusName(e.status):tx('build.unrecorded'))}</span>`;}
+  +`<span class="tag ${e.status==='verified'?'ok':'warn'} fs-12">${esc(e.status?rvStatusName(e.status):tx('build.unrecorded'))}</span>`;}
 // 默认诉求由服务端给中文;英文界面用词典里的同一句话。使用者改过的不动
 function bcDefaultQuery(){const box=$('#bc_q'),old=BC.def.build_query;
  if(!BC._query)return;
@@ -55,11 +55,11 @@ function bcSyncHeight(){const grid=document.querySelector('.bc-grid'),main=docum
 async function bcBuilt(){const bs=await J('/api/build/built').catch(()=>[]);
  if(!Array.isArray(bs)){$('#bc_built_n').textContent='';$('#bc_built').innerHTML='<div class="muted" role="alert">'+esc(bs&&bs.error||tx('build.list_failed'))+'</div><button class="ghost" onclick="bcBuilt()">'+tx('build.reload')+'</button>';return;}
  $('#bc_built_n').textContent='('+bs.length+')';
- $('#bc_built').innerHTML=bs.length?bs.map(b=>`<div class="bc-srow bc-built-row" style="cursor:default"><div class="bc-built-info" style="flex:1;min-width:0">
-   <div class="nm" style="cursor:pointer;color:var(--acc)" onclick="bcView(${jsAttr(b.key)})" title="${tx('build.in_graph')}">${esc(b.name)}</div>
+ $('#bc_built').innerHTML=bs.length?bs.map(b=>`<div class="bc-srow bc-built-row" style="cursor:default"><div class="bc-built-info grow min-w-0">
+   <div class="nm cursor-hand c-acc" onclick="bcView(${jsAttr(b.key)})" title="${tx('build.in_graph')}">${esc(b.name)}</div>
    <div class="mt">${tx('build.built_row',{o:esc(b.objects),e:esc(b.events),l:esc(b.links),v:esc(b.verified),q:esc(qrText(b.quality_result||b.quality_gate||'legacy'))})}${b.rounds>1?tx('build.built_rounds',{n:esc(b.rounds)}):''} · ${esc(b.ts)}</div></div>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="${tx('build.ask_title')}" onclick="event.preventDefault();dqStartFromOntology(${jsAttr(b.key)})">${tx('build.ask')}</a>
-   <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:8px" title="${tx('build.continue_title')}" onclick="event.preventDefault();bcIterate(${jsAttr(b.key)},${jsAttr(b.name)})">${tx('build.continue')}</a>
+   <a href="#" class="fs-12 nowrap self-center mr-8" title="${tx('build.ask_title')}" onclick="event.preventDefault();dqStartFromOntology(${jsAttr(b.key)})">${tx('build.ask')}</a>
+   <a href="#" class="fs-12 nowrap self-center mr-8" title="${tx('build.continue_title')}" onclick="event.preventDefault();bcIterate(${jsAttr(b.key)},${jsAttr(b.name)})">${tx('build.continue')}</a>
    <a href="#" style="font-size:12px;white-space:nowrap;align-self:center;margin-right:6px" title="${tx('build.distill_title')}" onclick="event.preventDefault();bcDistill(${jsAttr(b.key)},this)">${tx('build.distill')}</a>
    <span class="x" title="${tx('build.del_title')}" onclick="bcDelBuilt(${jsAttr(b.key)},this)">✕</span></div>`).join(''):'<div class="muted">'+tx('build.none_built')+'</div>';bcSyncHeight();}
 async function bcIterate(key,name){   // 在已构建本体上继续构建：换上下文、示例与提示，不只是加一条细线
@@ -90,7 +90,7 @@ async function bcIterWelcome(key,name,epoch=BC.contextEpoch){   // 基础本体�
  const rounds=(d&&d.rounds)||[];
  const hist=rounds.length
   ? rounds.slice(-3).map(r=>`<div class="bc-eg" style="cursor:default"><b>${tx('build.round_n',{n:r.round})} ›</b> ${esc(r.request||tx('build.no_request'))}</div>`).join('')
-  : '<div class="muted" style="font-size:12px">'+tx('build.no_rounds')+'</div>';
+  : '<div class="muted fs-12">'+tx('build.no_rounds')+'</div>';
  const egs=[tx('build.eg1'),
             tx('build.eg2'),
             tx('build.eg3')];
@@ -100,9 +100,9 @@ async function bcIterWelcome(key,name,epoch=BC.contextEpoch){   // 基础本体�
   <div style="margin-top:6px;font-size:12.5px">${tx('build.iter_now',{o:d&&d.objects!=null?d.objects:'—',r:d&&d.relations!=null?d.relations:'—'})}${rounds.length?tx('build.iter_rounds',{n:rounds.length}):''}<br>
    ${tx('build.iter_basis',{refs:esc(window.bcRefsText?bcRefsText(d.references):'—')})}<br>
    ${tx('build.iter_merge')}</div>
-  ${rounds.length?'<div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">'+tx('build.iter_past')+'</div>':''}
+  ${rounds.length?'<div class="mt-10 fs-12 c-sub ta-left">'+tx('build.iter_past')+'</div>':''}
   <div class="bc-egs">${hist}</div>
-  <div style="margin-top:10px;font-size:12px;color:var(--sub);text-align:left">${tx('build.iter_egs')}</div>
+  <div class="mt-10 fs-12 c-sub ta-left">${tx('build.iter_egs')}</div>
   <div class="bc-egs">`+egs.map(q=>`<div class="bc-eg" onclick="bcPick(${jsAttr(q)},'')"><b>${tx('build.eg')}</b> ${esc(q)}</div>`).join('')+`</div></div>`;
  a11yScan();}
 async function bcIterHist(){   // 展开/收起该本体的构建历程(存在产物里，换浏览器也还在)
@@ -118,12 +118,12 @@ async function bcIterHist(){   // 展开/收起该本体的构建历程(存在�
                       +(r.merged.relations_upgraded?tx('build.upgraded',{n:r.merged.relations_upgraded}):''):'';
    return `<div style="margin-bottom:5px"><b>${tx('build.round_n',{n:r.round})}</b> <span class="muted">${esc((r.at||'').slice(0,16).replace('T',' '))}</span>`
     +`<div style="margin-left:2px">${esc(r.request||tx('build.no_request'))}</div>`
-    +`<div class="muted" style="font-size:12px">${tx('build.hist_src',{s:esc(r.source||'—'),n:r.tables??'—'})}`
+    +`<div class="muted fs-12">${tx('build.hist_src',{s:esc(r.source||'—'),n:r.tables??'—'})}`
     +(r.documents?tx('build.hist_docs',{n:r.documents}):'')+(r.skills&&r.skills.length?tx('build.hist_skills',{s:esc(r.skills.join(tx('build.sep')))}):'')
     +(r.references&&window.bcRefsText?tx('build.hist_refs',{s:esc(bcRefsText(r.references))}):'')
     +(r.cq_count?tx('build.hist_cq',{n:r.cq_count}):'')+esc(mg)+`</div></div>`;}).join('')
   :'<span class="muted">'+tx('build.no_rounds2')+'</span>')
-  +`<div class="muted" style="font-size:12px;margin-top:4px">${tx('build.hist_now',{o:d.objects,r:d.relations})}</div>`;}
+  +`<div class="muted fs-12 mt-4">${tx('build.hist_now',{o:d.objects,r:d.relations})}</div>`;}
 function bcIterClear(){if(BC_BUSY){toast(tx('build.busy_base'));return;}
  BC.contextEpoch=(BC.contextEpoch||0)+1;BC.contextLoading=false;BC.contextError=false;$('#bc_send').disabled=false;
  BC.base='';BC.baseName='';bcIterSync();
@@ -194,7 +194,7 @@ async function bcSources(){const d=await J('/api/build/sources').catch(()=>({sou
    :(window.bcSampleable&&bcSampleable(s))?`${tx('build.ext')}<a href="#" onclick="event.stopPropagation();event.preventDefault();bcSampleDlg(${jsAttr(s.id)})">${tx('build.sample_link')}</a>${tx('build.sample_then')}`
    :esc(tx('build.ext')+tx('build.sample_kinds'));
   return `<div class="bc-srow${on}" onclick="bcSelectSrc(${jsAttr(s.id)})"><span class="dot ${dot}" aria-hidden="true"></span>
-   <div style="flex:1;min-width:0"><div class="nm">${esc(bcSrcName(s))}</div><div class="mt">${meta}</div></div>${del}</div>`;}).join('');
+   <div class="grow min-w-0"><div class="nm">${esc(bcSrcName(s))}</div><div class="mt">${meta}</div></div>${del}</div>`;}).join('');
  // 辅助资料；未解析格式只登记来源。
  const as=d.assets||[];$('#bc_asset_n').textContent='('+as.length+')';
  $('#bc_assets').innerHTML=as.length?as.map(a=>`<span class="bc-chip bc-mod-${esc(a.modality)}" title="${a.usable?tx('build.asset_use'):tx('build.asset_list')}"><b>${esc(a.modality)}</b>${esc(a.name)} <span class="muted">${a.kb}KB</span><span class="use">${a.usable?tx('build.evidence'):tx('build.listed')}</span><span class="x" title="${tx('build.del_asset')}" onclick="bcDelAsset(${jsAttr(a.name)})">✕</span></span>`).join(''):'<span class="muted">'+tx('build.no_assets')+'</span>';
@@ -250,7 +250,7 @@ function bcResultHTML(done,viewId='bcpreview_'+(++BC_VIZ_SEQ)){const s=done.stat
  const cqtxt=(cq&&cq.provided)?tx('build.r_cq',{a:cc.answerable||0,n:cq.total||0,p:cc.partial||0,u:cc.unanswerable||0}):'';
  const reftxt=window.bcRefsText?bcRefsText(done.references):'';
  return `<div class="bc-result">
-   <div class="hd"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22a058;margin-right:7px;vertical-align:middle"></span>${done.iterated?`${tx('build.r_merged',{name:esc(done.name)})}${done.iterations?tx('build.r_round',{n:esc(done.iterations)}):''}`:tx('build.r_done',{name:esc(done.name)})}</span><span class="muted" style="font-size:12px">${esc(done.elapsed)}s</span></div>
+   <div class="hd"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#22a058;margin-right:7px;vertical-align:middle"></span>${done.iterated?`${tx('build.r_merged',{name:esc(done.name)})}${done.iterations?tx('build.r_round',{n:esc(done.iterations)}):''}`:tx('build.r_done',{name:esc(done.name)})}</span><span class="muted fs-12">${esc(done.elapsed)}s</span></div>
    ${done.iterated&&done.merge?`<div style="margin:8px 14px 0;padding:7px 10px;border:1px solid #cfe0ff;background:#f2f7ff;border-radius:6px;font-size:12px;color:#24406e">
     ${tx('build.r_added',{o:esc(done.merge.objects_added||0),l:esc(done.merge.relations_added||0),u:esc(done.merge.relations_upgraded||0),c:esc(done.merge.objects_enriched||0)})}<br>
     <span class="muted">${tx('build.r_kept',{n:esc(done.merge.relations_kept||0)})}</span></div>`:''}
@@ -260,13 +260,13 @@ function bcResultHTML(done,viewId='bcpreview_'+(++BC_VIZ_SEQ)){const s=done.stat
     ${reftxt?`<span class="tag" style="background:#eef6ff;color:#315d8f">${tx('build.r_ref',{t:esc(reftxt)})}</span>`:''}
     <span class="tag ${result==='pass'?'ok':'warn'}">${tx('build.r_check',{t:esc(qrText(result))})}</span>
     ${cqtxt?`<span class="tag ${(cc.partial||cc.unanswerable)?'warn':'ok'}">${esc(cqtxt)}</span>`:''}</div>
-   <div class="bc-stats" style="margin-top:8px">
+   <div class="bc-stats mt-8">
     <div><b>${esc(s.objects??0)}</b><span>${tx('build.r_nodes')}</span></div><div><b>${esc(s.events??0)}</b><span>${tx('build.r_events')}</span></div><div><b>${esc(s.actions??0)}</b><span>${tx('build.r_actions')}</span></div>
     <div><b>${esc(s.links??0)}</b><span>${tx('build.r_links')}</span></div><div><b>${esc(s.verified??0)}</b><span>${tx('build.r_verified')}</span></div>
     <div><b>${esc(s.candidate??0)}</b><span>${tx('build.r_candidate')}</span></div></div>
    ${(s.concepts||s.themes||s.derived||s.caveats)?`<div class="muted" style="padding:8px 14px">${tx('build.r_extra',{c:esc(s.concepts||0),t:esc(s.themes||0),d:esc(s.derived||0),q:esc(s.caveats||0)})}</div>`:''}
-   <div class="bc-summary">${esc(done.summary||'').replace(/\n/g,'<br>')}${done.note?`<div class="muted" style="margin-top:6px;font-size:12px">${tx('build.r_note',{t:esc(done.note)})}</div>`:''}</div>
-   <div class="bc-viz-wrap"><div class="bc-viz-hd">${tx('build.r_preview')} <span class="muted" style="font-weight:400">${tx('build.r_hint')}</span></div>
+   <div class="bc-summary">${esc(done.summary||'').replace(/\n/g,'<br>')}${done.note?`<div class="muted mt-6 fs-12">${tx('build.r_note',{t:esc(done.note)})}</div>`:''}</div>
+   <div class="bc-viz-wrap"><div class="bc-viz-hd">${tx('build.r_preview')} <span class="muted fw-400">${tx('build.r_hint')}</span></div>
     <div class="bc-viz" id="${esc(viewId)}"></div>
     <div class="bc-vizdet" id="${esc(viewId)}_detail"><span class="k">${tx('build.r_pick')}</span></div></div>
    <div class="bc-acts"><button onclick="bcView(${jsAttr(done.graph_key)})">${tx('build.r_open')}</button>
@@ -280,7 +280,7 @@ function bcSaveConv(){if(!BC_CONV||!BC_CONV.turns.length)return;let all=bcAllCon
  try{localStorage.setItem('bc_convs',JSON.stringify(all))}catch(e){}}
 function bcHistToggle(){const p=$('#bc_hist_pop');const show=p.style.display==='none';p.style.display=show?'block':'none';if(show)bcRenderHist();}
 function bcRenderHist(){const all=bcAllConv();
- $('#bc_hist_pop').innerHTML=all.length?all.map(c=>`<div class="it ${BC_CONV&&c.id===BC_CONV.id?'on':''}" onclick="bcOpen(${esc(JSON.stringify(c.id))})"><span class="t">${esc(c.title||tx('build.untitled'))}</span><span class="muted" style="font-size:12px">${tx('build.times',{n:(c.turns||[]).length})}</span><span class="del" title="${tx('build.delete')}" onclick="event.stopPropagation();bcDelConv(${esc(JSON.stringify(c.id))})">✕</span></div>`).join(''):'<div class="muted" style="padding:8px 6px">'+tx('build.no_conv')+'</div>';}
+ $('#bc_hist_pop').innerHTML=all.length?all.map(c=>`<div class="it ${BC_CONV&&c.id===BC_CONV.id?'on':''}" onclick="bcOpen(${esc(JSON.stringify(c.id))})"><span class="t">${esc(c.title||tx('build.untitled'))}</span><span class="muted fs-12">${tx('build.times',{n:(c.turns||[]).length})}</span><span class="del" title="${tx('build.delete')}" onclick="event.stopPropagation();bcDelConv(${esc(JSON.stringify(c.id))})">✕</span></div>`).join(''):'<div class="muted" style="padding:8px 6px">'+tx('build.no_conv')+'</div>';}
 function bcDelConv(id){if(BC_BUSY){toast(tx('build.busy_hist'));return;}let all=bcAllConv().filter(c=>c.id!==id);try{localStorage.setItem('bc_convs',JSON.stringify(all))}catch(e){}
  if(BC_CONV&&BC_CONV.id===id){BC_CONV=null;bcNew();}bcRenderHist();}
 function bcOpen(id){if(BC_BUSY){toast(tx('build.busy'));return;}const c=bcAllConv().find(x=>x.id===id);if(!c)return;
