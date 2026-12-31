@@ -32,6 +32,12 @@ import metric_pipeline
 import observability
 import relation_triage
 import workload_concepts
+from build_assembly import (_attach_arithmetic, _attach_build_manifest, _attach_data_catalog,
+                            _bind_fallback_objects, _build_rule_summary,
+                            _codebook_relations, _dedupe_parents, _disambiguate_cn,
+                            _fill_uncovered_tables, _keep_reviewed,
+                            _mark_sample_limited, _merge_ir, _overlap_probe,
+                            _stability_annotate, _used_child_keys, _value_link_proposals)
 from key_values import _column_comments, _table_comments
 from srv_context import HERE, WORK, _WRITE_LOCK, confine
 from srv_state import _load_json, _public_error, _safe_argv, _stat_sig
@@ -345,7 +351,7 @@ class BuildRun:
         # DR-072 本轮范围内模型没覆盖到的表补一个基础对象(名称取库表注释),否则这些表上的关系无从建立
         if self.scope:
             build_inputs.restrict(found, self.scope, self.base_ir)
-        filled = _host.fill_uncovered_tables(found, self.scope, self.base_ir, _table_comments(self.db))
+        filled = _fill_uncovered_tables(found, self.scope, self.base_ir, _table_comments(self.db))
         if filled:
             yield self.push("coverage_fill", True,
                             f"覆盖补齐 · 本轮 {filled} 张表模型未建对象,按库表注释补建基础对象(待审)")
@@ -362,7 +368,7 @@ class BuildRun:
         yield self.status("正在再次生成关系候选，以比较两次结果…")
         second = yield from self._extract()
         if second and second.get("relations") is not None:
-            self.stability, _both = _host.stability_annotate(self.extracted, second)
+            self.stability, _both = _stability_annotate(self.extracted, second)
             yield self.push("stability", True,
                             f"关系候选的 Jaccard 相似度为 {self.stability['jaccard']} · "
                             f"两次均提出 {self.stability['both']}/{self.stability['union']} 条"
@@ -380,14 +386,14 @@ class BuildRun:
         links = key_links.propose(
             self.ev["tab_cols"], objects, tables,
             existing={_pair_of(r) for r in _dicts(found.get("relations"))},
-            probe=_host.overlap_probe(self.db),
-            used_keys=_host.used_child_keys(found),
+            probe=_overlap_probe(self.db),
+            used_keys=_used_child_keys(found),
             labels=_table_comments(self.db), col_labels=_column_comments(self.db, cap=80),
             explicit=[(r["a"][0], r["a"][1], r["b"][0]) for r in self.ev.get("contracts_resolved") or []
                       if r.get("file") == "库表注释"])
-        used = _host.used_child_keys(found) | {(p["child_table"], p["child_key"]) for p in links}
+        used = _used_child_keys(found) | {(p["child_table"], p["child_key"]) for p in links}
         have = {(p["source"], p["target"]) for p in links} | {_pair_of(r) for r in _dicts(found.get("relations"))}
-        links += [p for p in _host.value_link_proposals(self.db, self.ev, objects, tables, used)
+        links += [p for p in _value_link_proposals(self.db, self.ev, objects, tables, used)
                   if (p["source"], p["target"]) not in have]
         by_pair = {_pair_of(r): r for r in _dicts(found.get("relations"))}
         for p in links:
@@ -468,7 +474,7 @@ class BuildRun:
             except FileNotFoundError:
                 pass
         if isinstance(self.ir, dict):
-            _host.bind_fallback_objects(self.ir, self.ev, _table_comments(self.db), _column_comments(self.db))
+            _bind_fallback_objects(self.ir, self.ev, _table_comments(self.db), _column_comments(self.db))
 
     # ── 标注与构建记录 ──────────────────────────────────────────────
     def annotate(self):
@@ -512,7 +518,7 @@ class BuildRun:
 
     def record_manifest(self):
         req, ev, ir = self.req, self.ev, self.ir
-        _host.attach_build_manifest(
+        _attach_build_manifest(
             ir, q=req.q, source_id=req.source, source_name=self.source_name, skills=req.skills, cqs=req.cqs,
             stability=req.stability, method=self.method,
             evidence={"tables": len(self.scope) or len(ev["tab_cols"]), "docs": ev["n_docs"], "refs": ev["refs"],
@@ -531,12 +537,12 @@ class BuildRun:
         而不是只评估本轮增量——否则「本轮没提到的部分」会被算成缺失。"""
         if self.base_ir is None:
             return
-        self.ir, mg = _host.merge_ir(self.base_ir, self.ir)
+        self.ir, mg = _merge_ir(self.base_ir, self.ir)
         # DR-097 人工做过决定的关系:留一份并入后的副本,后续步骤不得把它们移出图谱或改写
         decided = _host.reviewed_relations(self.req.base_graph)
         self.reviewed = {ir_shape.rel_id(r): json.loads(json.dumps(r)) for r in _dicts(self.ir.get("relations"))
                          if ir_shape.rel_id(r) in decided}
-        mg["cn_disambiguated"] = _host.disambiguate_cn(self.ir)
+        mg["cn_disambiguated"] = _disambiguate_cn(self.ir)
         self.merge = mg
         # 本轮选择作用于合并后的整张图，避免基础本体残留上一次标准的专用字段。
         build_references.apply_profile(self.ir, self.references)
@@ -550,7 +556,7 @@ class BuildRun:
     def catalog(self):
         """只读的名称—取值目录,LLM 和离线两条路径都执行。"""
         try:
-            named, documented = _host.attach_data_catalog(self.db, self.ir)
+            named, documented = _attach_data_catalog(self.db, self.ir)
             yield self.push("data_catalog", True, f'字段文档 {documented} 张表 · 名称—取值目录 {named} 张表；多单位保留歧义')
         except Exception as exc:
             yield self.push("data_catalog", False, f'目录整理未完成:{type(exc).__name__}；不影响关系产物')
@@ -626,7 +632,7 @@ class BuildRun:
     def witness_arithmetic(self):
         """DR-135 算术见证:与派生公式核对;失败不影响关系产物。"""
         try:
-            held, verified = _host.attach_arithmetic(self.db, self.ir)
+            held, verified = _attach_arithmetic(self.db, self.ir)
             yield self.push("arithmetic_witness", True,
                             f"列间算术关系 · {held} 条逐行成立(如金额 = 数量 × 单价)· 派生公式核验通过 {verified} 条")
         except Exception as exc:                 # noqa: BLE001
@@ -680,7 +686,7 @@ class BuildRun:
         yield self.push("cross_check", True, build_cleaning.build_step_text(found))
         yield self.push("data_clean", True, build_cleaning.clean_step_text(found))
         try:                                   # DR-070 码表判定转成本体关系(按字典分组关联)
-            added = _host.codebook_relations(self.ir, self.db)
+            added = _codebook_relations(self.ir, self.db)
             yield self.push("codebook_links", True, f"码表关系 · 新增 {added} 条(编码字段 → 字典,按分组关联)")
         except Exception as exc:
             yield self.push("codebook_links", False, f"码表关系生成失败:{type(exc).__name__}")
@@ -688,11 +694,11 @@ class BuildRun:
     def triage(self):
         """重复父表、抽样不全和自相矛盾的证据降为候选,再凭已记录的证据分流。"""
         ir = self.ir
-        repeated = _host.dedupe_parents(ir)
+        repeated = _dedupe_parents(ir)
         if repeated:
             yield self.push("codebook_links", True,
                             f"同一子键指向多个父表 · {repeated} 条改为候选(保留名称最吻合的父表)")
-        limited = _host.mark_sample_limited(ir, self.db)
+        limited = _mark_sample_limited(ir, self.db)
         if limited:
             yield self.push("relation_triage", True,
                             f"抽样截断 · {limited} 条关系的一端在本地没有取全,证据标为不完整;"
@@ -711,7 +717,7 @@ class BuildRun:
                         f"候选分流 · 自动驳回 {sorted_out['rejected']} 条 · 无数据暂缓 {sorted_out['deferred']} 条 · "
                         f"待人工审阅 {sorted_out['review']} 条(已按证据强弱排序)")
         if self.reviewed:
-            kept = _host.keep_reviewed(ir, self.reviewed)
+            kept = _keep_reviewed(ir, self.reviewed)
             yield self.push("review_kept", True,
                             f"人审结论保留 · 人工决定过的关系 {len(self.reviewed)} 条留在图谱 · "
                             f"放回 {kept['restored']} 条 · 恢复被改写的 {kept['reverted']} 条")
@@ -766,7 +772,7 @@ class BuildRun:
             yield self.push("verify_diagnosis", True, "未产生 verified 关系的原因:" + diag["reason"])
         yield self.status("智能引擎生成本体说明与建模摘要…")
         text = (_host.bounded(lambda: _host.build_summary(req.q, self.title, ir), 35)
-                or _host.build_rule_summary(self.title, ir))
+                or _build_rule_summary(self.title, ir))
         yield self.push("narrate", True, f"生成本体说明 · {len(text)} 字")
         stats = {"objects": len(graph["nodes"]), "events": events, "actions": actions,
                  "links": len(graph["edges"]), "verified": verified, "candidate": candidate,

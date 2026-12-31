@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 import server
-import srv_build
+import build_assembly
 from tests.patching import patch_everywhere
+import srv_build
 
 PROPOSAL = {
     "objects": [{"name": "dept", "table": "dept", "kind": "entity"}, {"name": "emp", "table": "emp", "kind": "entity"}],
@@ -129,7 +130,7 @@ def test_optional_stage_failure_is_reported_without_losing_graph(catalog, runtim
 
     monkeypatch.setattr(server, "_cancellable_stream", stage)
     for name in ("_attach_arithmetic", "_attach_data_catalog"):
-        monkeypatch.setattr(server, name, broken)
+        patch_everywhere(monkeypatch, name, broken)
     monkeypatch.setattr(srv_build.metric_pipeline, "run", broken)
     clean = server.build_cleaning
     monkeypatch.setattr(clean, "available", lambda directory: deadline)
@@ -242,7 +243,7 @@ def test_upload_query_enriches_scope_and_filters_weak_inferred_keys(catalog, mon
     monkeypatch.setattr(clean, "run_after_build", lambda *a: {})
     monkeypatch.setattr(clean, "build_step_text", lambda _: "核验完毕")
     monkeypatch.setattr(clean, "clean_step_text", lambda _: "无调整")
-    monkeypatch.setattr(server, "_codebook_relations", broken)
+    patch_everywhere(monkeypatch, "_codebook_relations", broken)
     stream = events(source="uploads", tables=["emp", "dept", "post"], skills=[clean.SKILL])
     assert stream[-1]["type"] == "done", stream[-3:]
     steps = {item["step"]: item["ok"] for item in stream if item["type"] == "step"}
@@ -293,9 +294,9 @@ def test_partial_evidence_budget_preserves_existing_attributes(catalog, monkeypa
     ir = {"objects": [{"table": "emp", "name": "员工"}], "derived": [None]}
     clock = Mock(side_effect=[0, 35])
     monkeypatch.setattr(server, "time", SimpleNamespace(monotonic=clock))
-    server._attach_arithmetic(catalog, ir)
+    build_assembly._attach_arithmetic(catalog, ir)
     assert ir["arithmetic"] == []
-    merged, _ = server._merge_ir(ir, {"objects": [dict(ir["objects"][0], attrs=[{"col": "eid"}])]})
+    merged, _ = build_assembly._merge_ir(ir, {"objects": [dict(ir["objects"][0], attrs=[{"col": "eid"}])]})
     assert merged["objects"][0]["field_count"] == 1
 
 
@@ -306,7 +307,7 @@ def test_legacy_scenario_is_preserved_across_reports_and_iteration():
     legacy = {"scenario": "采购", "objects": [{"name": "供应商", "table": "vendors"}], "relations": []}
     assert "采购" in osi_export.to_yaml(legacy)
     assert evaluate(legacy)["result"]
-    merged, _ = server._merge_ir(legacy, {"objects": []})
+    merged, _ = build_assembly._merge_ir(legacy, {"objects": []})
     assert merged["scenario"]["name"] == "采购" and legacy["scenario"] == "采购"
     assert "采购" in server._ir_to_turtle("test", legacy)
 
@@ -363,7 +364,7 @@ def test_build_summary_preserves_role_and_distinguishes_semantic_review(runtime_
     assert row["role"] == "末道工序" and row["semantic"] == "disputed" and not row["usable_for_cq"]
     assert data["统计"] == ("本体“工艺”包含 2 个对象类型，其中 1 个为事件类型。对象类型包括工单、工序。"
                           "共记录 1 条关系，标为已通过数据验证的有 1 条。语义审核存疑或否决的关系有 1 条。")
-    assert "对象类型包括" not in server._build_rule_summary("空模型", {})
+    assert "对象类型包括" not in build_assembly._build_rule_summary("空模型", {})
     assert server._build_summary("工序", "工艺", {"objects": [{"name": "工" * 8001}]}) is None
     assert len(calls) == 1
 

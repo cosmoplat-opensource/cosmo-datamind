@@ -5,6 +5,7 @@
 import sqlite3
 
 import arithmetic_witness as W
+import build_assembly
 
 
 def _db(make_sqlite, rows=None):
@@ -68,13 +69,12 @@ def test_columns_that_are_mostly_zero_do_not_make_a_witness(make_sqlite):
 # ── 接入构建与问数 ───────────────────────────────────────────────────────────
 
 def test_the_build_records_witnesses_and_verifies_matching_derived_formulas(make_sqlite):
-    import server
     db = _db(make_sqlite)
     ir = {"objects": [{"id": "orders", "table": "orders"}],
           "derived": [{"name": "利润", "formula": "amount - cost", "evidence": {"inputs_bound": True, "formula_verified": False}},
                       {"name": "利润率", "formula": "(amount - cost) / amount", "evidence": {"formula_verified": False}},
                       {"name": "错的", "formula": "amount + cost", "evidence": {"formula_verified": False}}]}
-    n, verified = server._attach_arithmetic(db, ir)
+    n, verified = build_assembly._attach_arithmetic(db, ir)
     assert n == 2 and verified == 1
     assert {(w["column"], w["formula"]) for w in ir["arithmetic"]} == {("amount", "price * qty"), ("profit", "amount - cost")}
     d = ir["derived"]
@@ -124,14 +124,13 @@ def test_a_witness_only_supports_formulas_on_its_own_table():
 
 
 def test_formulas_written_with_concept_names_are_checked_through_their_bindings(make_sqlite):
-    import server
     db = _db(make_sqlite)
     concepts = [{"name": "金额", "table": "orders", "column": "amount"}, {"name": "成本", "table": "orders", "column": "cost"},
                 {"name": "退货金额", "table": "returns", "column": "amount"}, {"name": "退货成本", "table": "returns", "column": "cost"}]
     ir = {"objects": [{"id": "orders", "table": "orders"}], "concepts": concepts,
           "derived": [{"name": "毛利", "formula": "金额 - 成本", "uses": ["金额", "成本"], "evidence": {}},
                       {"name": "退货毛利", "formula": "退货金额 - 退货成本", "uses": ["退货金额", "退货成本"], "evidence": {}}]}
-    _n, verified = server._attach_arithmetic(db, ir)
+    _n, verified = build_assembly._attach_arithmetic(db, ir)
     assert verified == 1
     assert ir["derived"][0]["evidence"]["arithmetic_witness"]["column"] == "profit"
     assert ir["derived"][1]["evidence"]["formula_verified"] is False

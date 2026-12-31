@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import server
+import build_assembly
 
 
 def test_build_manifest_persists_reproducible_inputs_without_paths():
     ir = {"scenario": {"name": "测试"}, "objects": [{"name": "dim_customer"}]}
-    manifest = server._attach_build_manifest(
+    manifest = build_assembly._attach_build_manifest(
         ir,
         q="从数据库和指标 Excel 构建客户本体",
         source_id="demo",

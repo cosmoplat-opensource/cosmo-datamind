@@ -11,8 +11,9 @@ import pytest
 
 import relation_triage
 import server
-from tests.scenarios import bench, fixtures
+import build_assembly
 from tests.patching import patch_everywhere
+from tests.scenarios import bench, fixtures
 
 PAIR = ("计量关系", "计量器具")          # 业务库夹具里唯一留作候选的关系(60 条孤儿记录,重叠率不足)
 
@@ -63,7 +64,7 @@ def test_keep_reviewed_restores_a_removed_relation_and_reverts_a_rewritten_one()
                          "evidence": {"child_key": "kind", "parent_key": "dict_value", "source": "codebook"}}],
           "rejected_relations": [dict(kept, triage={"decision": "reject", "reason": "x"})],
           "deferred_relations": []}
-    stat = server._keep_reviewed(ir, snapshot)
+    stat = build_assembly._keep_reviewed(ir, snapshot)
     assert stat == {"restored": 1, "reverted": 1}
     assert _rel(ir, ("A", "B")) == kept and ir["rejected_relations"] == []
     assert _rel(ir, ("C", "D")) == rewritten
@@ -75,7 +76,7 @@ def test_keep_reviewed_accepts_stronger_data_evidence_on_the_same_key():
     after = {"source_concept": "A", "target_concept": "B", "status": "verified",
              "evidence": {"child_key": "b_id", "parent_key": "id", "overlap": 100}}
     ir = {"relations": [copy.deepcopy(after)]}
-    assert server._keep_reviewed(ir, {("A", "B"): before}) == {"restored": 0, "reverted": 0}
+    assert build_assembly._keep_reviewed(ir, {("A", "B"): before}) == {"restored": 0, "reverted": 0}
     assert ir["relations"] == [after]
 
 
@@ -159,7 +160,7 @@ def test_rejected_relation_is_not_rewritten_as_verified_by_a_later_step(business
         r = _rel(ir)
         r.update(status="verified", evidence={"child_key": "energy_type", "parent_key": "dev_no", "source": "codebook"})
         return 0
-    monkeypatch.setattr(server, "_dedupe_parents", rewrite)
+    patch_everywhere(monkeypatch, "_dedupe_parents", rewrite)
     _steps, done, revised, error = bench._build(server, conn, fx["proposal"], base_graph=graph)
     assert done and not error
     assert _rel(revised)["evidence"].get("child_key") == before["evidence"].get("child_key")

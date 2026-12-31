@@ -133,6 +133,7 @@
 | `workload_concepts.py` | 根据业务问题提出概念、字段绑定和查询范围建议，保留候选状态及复核依据 | DR-093 |
 | `relation_adjudication.py` | 用真实数据裁决模型提议的对象和关系，记录状态与证据 | DR-260 |
 | `key_values.py` | 裁决用的取值比对：去重取值、编码形态、多态引用、类别作用域编码 | DR-260 |
+| `build_assembly.py` | 补齐模型提议、并入已有本体、码表关系、抽样标记和构建记录 | DR-260 |
 | `relation_triage.py` | 按验证证据区分自动排除、暂缓和待审的候选关系，按证据强弱排列待审项 | DR-073 |
 | `ontology_domain.py` | 加载 `specs/models/valid_rows_rules.json`，供验收与问数共同判定有效记录 | DR-066 |
 | `observability.py` | 记录构建和问数过程的运行指标，使用摘要标识问句和 SQL | DR-066 |

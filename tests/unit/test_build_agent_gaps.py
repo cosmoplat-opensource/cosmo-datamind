@@ -13,6 +13,7 @@ import dao_core
 import intent_check
 import key_links
 import server
+import build_assembly
 
 
 # ── 键名:缩写与驼峰 ──────────────────────────────────────────────
@@ -229,7 +230,7 @@ def test_merge_rebinds_object_to_table_matching_its_name():
     new = {"objects": [{"name": "enterprise", "cn": "企业", "table": "user__enterprise"},
                        {"name": "user_rel", "table": "user__enterprise_user_rel"}],
            "relations": [_rel("user_rel", "enterprise", "verified")]}
-    out, stat = server._merge_ir(base, new)
+    out, stat = build_assembly._merge_ir(base, new)
     ent = next(o for o in out["objects"] if o["name"] == "enterprise")
     assert ent["table"] == "user__enterprise" and ent["rebound_from"] == "biz__enterprise_survey"
     rels = {(r["source_concept"], r["target_concept"]): r for r in out["relations"]}
@@ -242,7 +243,7 @@ def test_merge_keeps_base_binding_when_new_is_not_better():
     base = {"objects": [{"name": "enterprise", "table": "user__enterprise"}], "relations": []}
     new = {"objects": [{"name": "enterprise", "table": "biz__enterprise_survey"}, {"name": "x", "table": "x"}],
            "relations": [_rel("x", "enterprise", "verified")]}
-    out, _ = server._merge_ir(base, new)
+    out, _ = build_assembly._merge_ir(base, new)
     assert next(o for o in out["objects"] if o["name"] == "enterprise")["table"] == "user__enterprise"
     rel = next(r for r in out["relations"] if r["source_concept"] == "x")
     assert rel["status"] == "candidate"                                       # 本轮按另一张表取的证据不能沿用

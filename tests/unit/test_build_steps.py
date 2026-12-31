@@ -13,7 +13,7 @@ from relation_adjudication import RelationAdjudicator
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("name", ["srv_build", "relation_adjudication", "key_values"])
+@pytest.mark.parametrize("name", ["srv_build", "build_assembly", "relation_adjudication", "key_values"])
 def test_modules_do_not_import_server(name):
     tree = ast.parse((ROOT / f"{name}.py").read_text(encoding="utf-8"))
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

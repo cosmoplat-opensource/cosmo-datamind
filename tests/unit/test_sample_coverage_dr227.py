@@ -18,6 +18,7 @@ import quick_build
 import relation_triage
 import runtime_join
 import server
+import build_assembly
 import srv_connections
 from scripts import test_deployed_ontology as deployed
 from tests.scenarios.fixtures import MySQLSource as Source
@@ -302,7 +303,7 @@ def test_adjudication_follows_the_recorded_coverage(tmp_path):
     db, _ = _sample(tmp_path, source)
     ir = {"objects": [{"name": t, "table": t} for t in ("alarm", "device", "region", "site")],
           "relations": [_relation("device"), _relation("region"), _relation("site", "candidate", overlap=0.0)]}
-    assert server._mark_sample_limited(ir, db) == 2
+    assert build_assembly._mark_sample_limited(ir, db) == 2
     device, region, site = ir["relations"]
     assert device["status"] == "candidate" and device["evidence"]["evidence_complete"] is False       # 估计 30、实取 50:截断了
     assert device["evidence"]["sample_limited"] == {"parent": "本地 50 行，源库行数更多"}
