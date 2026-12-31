@@ -6968,6 +6968,25 @@
       "tests": [
         "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
       ]
+    },
+    {
+      "id": "EVAL-REAL-01",
+      "decision": "DR-254",
+      "status": "implemented",
+      "criterion": "问数评测可以按提问页的完整流程作答并判分，需要先确认口径的提问按没有作答处理；使用者可以按数据源添加和删除自己的题，参考 SQL 须为只读查询并能查到数据；答案有多行时按行比对；每次完整的评测在历次成绩里增加一行。",
+      "tests": [
+        "tests/unit/test_eval_product.py::test_multi_row_answers_are_matched_row_by_row",
+        "tests/unit/test_eval_product.py::test_a_column_cannot_stand_in_for_two_reference_columns",
+        "tests/unit/test_eval_product.py::test_own_questions_are_checked_saved_and_removed",
+        "tests/unit/test_eval_product.py::test_questions_without_a_usable_reference_are_rejected",
+        "tests/unit/test_eval_product.py::test_the_number_of_own_questions_is_limited",
+        "tests/unit/test_eval_product.py::test_own_questions_replace_the_generated_count_questions",
+        "tests/unit/test_eval_product.py::test_the_answer_of_the_product_is_read_as_one_attempt",
+        "tests/unit/test_eval_product.py::test_a_crash_while_answering_is_not_counted_as_a_wrong_answer",
+        "tests/unit/test_eval_product.py::test_the_product_is_asked_on_the_selected_database",
+        "tests/unit/test_eval_product.py::test_a_product_run_scores_rows_and_is_added_to_the_history",
+        "tests/unit/test_eval_product.py::test_the_groups_to_run_are_checked"
+      ]
     }
   ],
   "planned_requirements": []

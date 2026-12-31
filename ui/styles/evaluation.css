@@ -1,0 +1,18 @@
+/* 问数评测页(DR-254) */
+.qe-run{flex-wrap:wrap;gap:12px} .qe-run label{display:inline-flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+.qe-run select{width:auto} .qe-run label[hidden],.qe-run input[hidden]{display:none} #qe_model{width:200px}
+.qe-help{margin-top:10px;font-size:13px} .qe-help summary{cursor:pointer;color:var(--acc)} .qe-help p{margin-top:6px;line-height:1.7;font-size:13px}
+.qe-kpis:empty{display:none} .qe-kpis .kpi dl{margin-top:10px;border-top:1px solid #eef1f6;padding-top:6px}
+.qe-kpis dl>div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0} .qe-kpis dt{color:var(--sub)}
+#qe_kpis .kpi:only-child dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px} #qe_kpis .kpi:only-child dl>div{display:block} #qe_kpis .kpi:only-child dd{font-weight:600;font-size:16px}
+.qe-detail pre{white-space:pre-wrap;overflow-wrap:anywhere} .qe-ok{color:#08735d} .qe-bad{color:#a44305!important}
+.qe-tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.qe-tabs button{background:none;color:var(--sub);border-radius:0;padding:8px 2px;border-bottom:2px solid transparent} .qe-tabs button[aria-selected=true]{color:var(--acc);border-color:var(--acc);font-weight:600}
+.qe-table td,.qe-table th{white-space:normal;overflow-wrap:anywhere;vertical-align:top;max-width:none} .qe-table small{color:var(--sub)}
+.qe-table code{font-size:12px} #qe_p_results,#qe_p_history,#qe_set{overflow-x:auto}
+.qe-more{background:none;color:var(--acc);padding:2px 0;font-size:12px} .qe-detail h4{font-size:13px;margin:8px 0 4px} .qe-detail:hover td{background:none}
+.qe-meta{margin:6px 0;line-height:1.7;font-size:13px} .qe-pairs{font-size:13px;margin:8px 0;line-height:1.8}
+.qe-filter{display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:6px 0}
+.qe-add input:not([type=checkbox]),.qe-add textarea{margin-bottom:8px} .qe-add .row{flex-wrap:wrap}
+.qe-set-head{justify-content:space-between;margin-bottom:8px} .qe-counts{display:flex;gap:16px;margin:6px 0}
+@media (max-width:820px){.qe-kpis{grid-template-columns:minmax(0,1fr)!important} .qe-table{min-width:560px}}

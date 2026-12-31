@@ -19,14 +19,7 @@
 #gov_workspace .gv-note {font-size:13px;color:#576e83}
 #gov_workspace .gv-reviews {max-height:440px;overflow:auto}
 #gov_workspace .gv-reviews:has(details[open]:not([hidden]) .gvr-review:not([hidden])) {max-height:none}
-#qe_body table {width:100%; min-width:760px; table-layout:fixed}
-#qe_body table th:first-child {width:24%}
-#qe_body table th:nth-child(2) {width:12%}
-#qe_body table :is(td,th,code) {white-space:normal; overflow-wrap:anywhere;word-break:break-word;vertical-align:top}
-#qe_body small {display:block; font-size:13px; color:#58718e;line-height:1.6;margin:4px 0}
-#qe_body small[data-alert] {color:#9a4706}
-#qe_kpis .l { white-space:normal; line-height:1.65;overflow-wrap:anywhere }
-@media(max-width:760px){ #gov_workspace {padding:13px} #qe_kpis {grid-template-columns:1fr!important} }
+@media(max-width:760px){ #gov_workspace {padding:13px} }
 
 #gv_schedule {text-align:right; margin-top:6px}
 #gv_alerts:not(:empty) {margin:14px 0; overflow-wrap:anywhere}

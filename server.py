@@ -9001,8 +9001,9 @@ def _eval_generated():
 
 
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
-EVAL_SCORING_VERSION = 3          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);结果文件据此区分不可直接比较的旧成绩
+EVAL_SCORING_VERSION = 4          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);4:可评测实际问数、多行答案按行比对(DR-254);结果文件据此区分不可直接比较的旧成绩
 EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
+MAX_EVAL_ITEMS = 300
 EVAL_JOB = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
 
 _EVAL_START_LOCK = threading.Lock()
@@ -9023,7 +9024,33 @@ def _eval_result_file():
     if not _active_source() or database_scope.same_path(_active_db(), DB): return _EVAL_RES_F
     return os.path.join(WORK, "eval_" + _source_record_fields()["source_path_fp"][:16] + ".json")
 
+def _eval_store(kind):
+    """当前数据源自己添加的题(set)或历次成绩(history)。"""
+    return store.JsonStore(os.path.join(WORK, f"eval_{kind}_{_source_record_fields()['source_path_fp'][:16]}.json"), default=[], mode=0o600)
+
+
 def _eval_items():
+    """题集自带的题,加上当前数据源自己添加的题。自己的库添加了题目后,不再用按表自动生成的计数题。"""
+    own = [it for it in _eval_store("set").load() if isinstance(it, dict) and isinstance(it.get("q"), str) and it.get("id")]
+    if own and _eval_generated():
+        return own
+    return _eval_base_items() + own
+
+
+def _eval_check_sql(sql):
+    """参考 SQL 须为当前数据源上能执行的只读查询。→ (使用的表, 列名, 行)"""
+    if not sql_is_readonly(sql):
+        raise ValueError("参考 SQL 只能是一条只读查询")
+    try:
+        data = q(sql, attach_uploads=True)
+    except Exception as exc:                                    # noqa: BLE001 —— 错误原因返回给填写的人
+        raise ValueError("参考 SQL 无法执行：" + _strip_paths(exc)[:160]) from exc
+    names = {t["name"].lower(): t["name"] for t in table_list()}
+    used = [names[t] for t in dict.fromkeys(re.findall(r"[^\W\d]\w*", sql.lower())) if t in names]
+    return used, data["columns"], data["rows"]
+
+
+def _eval_base_items():
     if _eval_generated():
         # Source-specific smoke questions, not a replacement for a business benchmark.
         rows = [t for t in table_list() if t['name'].lower() in _qa_table_inventory()[0]][:5]
@@ -9054,12 +9081,16 @@ def _eval_items():
 
 def _eval_set_sha256():
     """题集文件的 SHA-256(DR-232)。题目按当前数据源的表生成、没有题集文件时为 None。"""
+    own = _eval_store("set").load()
     if _eval_generated():
-        return None
+        return hashlib.sha256(json.dumps(own, ensure_ascii=False, sort_keys=True).encode()).hexdigest() if own else None
     try:
-        return hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes()).hexdigest()
+        digest = hashlib.sha256(Path(_eval_custom_set() or _EVAL_SET_F).read_bytes())
     except OSError:
         return None
+    if own:
+        digest.update(json.dumps(own, ensure_ascii=False, sort_keys=True).encode())
+    return digest.hexdigest()
 
 
 def _ctx_naive():
@@ -9131,11 +9162,45 @@ def _eval_sql_gen(question, ctx, model=None):
                 return "", refusal.strip()[:200]
     return None, reason
 
-def _eval_value(data):
-    """结果 → 单值:首行第一个数值列;无数值取第一格字符串。"""
+def _eval_ask(question):
+    """按使用者提问的同一流程作答(DR-254),不读缓存,不计入问数质量的统计。→ (sql, err),含义同 _eval_sql_gen。
+    需要先确认口径的提问没有给出答案,按没有作答处理,err 写明。"""
+    scope, body = _active_source(), {"q": question, "cache_policy": "bypass"}
+    try:
+        with app.test_request_context("/api/chat", method="POST", json=body):
+            if scope:
+                _request_g.data_scope = scope
+            token = _with_qa_source(_qa_scope(body)[1])
+            try:
+                resp = _requested_chat(body)
+            finally:
+                _reset_qa_source(token)
+            data = resp.get_json(silent=True) or {}
+    except Exception as exc:                                    # noqa: BLE001 —— 一题失败不影响其余题目
+        return None, f"问数未完成（{type(exc).__name__}）"
+    if resp.status_code >= 500 or any(s.get("step") == "plan_timeout" for s in data.get("steps") or []):
+        return None, "问数没有取得模型的回复"
+    _EVAL_ANSWERED.update(_eval_model_id(rt, _task_model("plan")) for rt in _eval_runtime())
+    results = data.get("results") or []
+    if results and results[0].get("sql"):
+        return results[0]["sql"], ""
+    state = (data.get("answer_status") or {}).get("state")
+    return "", ("需要先确认口径：" if state == "awaiting_choice" else "") + str(data.get("narrative") or data.get("error") or "未给出查询")[:200]
+
+
+def _eval_runtime():
+    from agent_runtime import get_runtime
+    return [get_runtime(d) for d in _eval_drivers()[:1]]
+
+
+def _eval_value(data, text=None):
+    """结果 → 单值:首行第一个数值列;无数值取第一格字符串。text 是名称类题目的参考答案。"""
     rows = data.get("rows") or []
     if not rows: return None
     row = rows[0]
+    if text:                                    # 参考答案是名称时,结果里附带的数值不参与比较
+        cells = [v for v in row.values() if isinstance(v, str)]
+        return next((v for v in cells if v.strip() == text), cells[0] if cells else next(iter(row.values()), None))
     for v in row.values():
         if isinstance(v, (int, float)) and not isinstance(v, bool): return v
     for v in row.values():
@@ -9144,7 +9209,7 @@ def _eval_value(data):
 
 def _eval_judge(item, val):
     """判分:数值容差(万元题同时接受以元为单位、相差 10000 倍的数值);字符串等值/包含。"""
-    if val is None: return False
+    if val is None or not ({"gold", "gold_str"} & set(item)): return False
     if "gold_str" in item:
         return str(val).strip() == item["gold_str"] or item["gold_str"] in str(val)
     try: v = float(val)
@@ -9154,11 +9219,11 @@ def _eval_judge(item, val):
     def near(g): return abs(v - g) <= max(tol * abs(g), 1e-9) + (0.5 if tol == 0 else 0)
     return near(gold) or (item.get("unit") == "万元" and near(gold * 10000))
 
-def _run_eval_thread(model=None, limit=None, repeats=1):
+def _run_eval_thread(model=None, limit=None, repeats=1, groups=None):
     """评测线程入口。任何异常都要把任务标回未运行(DR-098):此前一次异常就让 running 一直为 True,
     之后每次启动都返回 409,只能重启服务。"""
     try:
-        _run_eval(model, limit, repeats)
+        _run_eval(model, limit, repeats, groups)
     except Exception as e:                                      # noqa: BLE001
         EVAL_JOB.update(running=False, progress=_public_error(e, "评测中断，已完成的题目保存在未完成记录中"))
 
@@ -9195,6 +9260,15 @@ def _eval_groups():
             ("C", "本体全量(语义+关系+指标+术语+本体约束校验)", lambda it: build_context(it["q"]), True)]
 
 
+# D 组走使用者提问的同一流程;上下文只用于核对参考表列是否齐全,查询已由该流程校验过,不再重复校验
+EVAL_PRODUCT = ("D", "实际问数", lambda it: build_context(it["q"]), False)
+
+
+def _eval_arms(keys=None):
+    groups = [*_eval_groups(), EVAL_PRODUCT]
+    return [g for g in groups if g[0] in keys] if keys else groups[:3]
+
+
 def _eval_covered(item, context):
     return query_evidence.in_context(str(context), item.get("gold_sql") or "", item.get("gold_tables") or [])
 
@@ -9213,13 +9287,13 @@ def eval_coverage():
     return jsonify(items=rows, n=len(rows), counts=counts)
 
 
-def _run_eval(model=None, limit=None, repeats=1):
-    """三组同题对照(DR-134 起):各组用同一套比对规则;可重复多次;报告候选上限与按题配对的组间差。
+def _run_eval(model=None, limit=None, repeats=1, groups=None):
+    """同题对照(DR-134 起),groups 缺省为 A、B、C 三组:各组用同一套比对规则;可重复多次;报告候选上限与按题配对的组间差。
     correct 沿用题集声明的判定(数值容差 / 字符串);另按参考 SQL 的结果集给出严格一致与列容忍两种口径。"""
-    items = _eval_items()[: (limit or 99)]
+    items = _eval_items()[: (limit or MAX_EVAL_ITEMS)]
     repeats = max(1, min(int(repeats or 1), 5))
     ir = _active_ir()
-    arms = _eval_groups()
+    arms = _eval_arms(groups)
     EVAL_JOB.update(running=True, done=0, incomplete=False, total=len(items) * len(arms) * repeats,
                     started=time.strftime("%Y-%m-%d %H:%M:%S"), progress="启动", **_source_record_fields())
     out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "model": model or (_task_model("plan") or "(引擎缺省)"),
@@ -9243,21 +9317,24 @@ def _run_eval(model=None, limit=None, repeats=1):
     path = _eval_result_file()
     for it in items:
         ref = _eval_reference(it, refs)
-        if ref and ref["rows"]:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
+        by_rows = bool(it.get("rows") and ref and ref["rows"])
+        if ref and ref["rows"] and not by_rows:                  # 参考值以参考 SQL 当场的结果为准:演示库重建后题集里的数值曾长期过时
             v = _eval_value({"rows": ref["rows"]})
             if v is not None:
                 it = {**{k: x for k, x in it.items() if k not in ("gold", "gold_str")}, **({"gold_str": v} if isinstance(v, str) else {"gold": v})}
         row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {},
+               **({"gold_rows": {"columns": ref["columns"], "rows": ref["rows"][:20], "total": len(ref["rows"])}} if by_rows and ref else {}),
                **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
             arm = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
-                EVAL_JOB["progress"] = f'{it["id"]} · {key} 组' + (f" · 第 {rep + 1}/{repeats} 次" if repeats > 1 else "")
-                sql, err = _eval_sql_gen(it["q"], ctx, model=model)
+                EVAL_JOB["progress"] = " · ".join([str(it["id"]), *([key] if len(arms) > 1 else []), *([f"{rep + 1}/{repeats}"] if repeats > 1 else [])])
+                ask = (lambda q=it["q"]: _eval_ask(q)) if key == "D" else (lambda q=it["q"], c=ctx: _eval_sql_gen(q, c, model=model))
+                sql, err = ask()
                 if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
-                    sql, err = _eval_sql_gen(it["q"], ctx, model=model)
+                    sql, err = ask()
                 rec = {"sql": sql or "", "err": err, "exec": False, "value": None, "correct": False, "cite": False,
                        "gate_block": False, "strict": None, "columns": None, "refused": sql == ""}
                 gold_sql = it.get("gold_sql") or ""
@@ -9274,10 +9351,16 @@ def _run_eval(model=None, limit=None, repeats=1):
                     if not rec["gate_block"]:
                         try:
                             data = q(sql, attach_uploads=True)
-                            rec["exec"] = True; rec["value"] = _eval_value(data)
+                            rec["exec"] = True; rec["value"] = _eval_value(data, it.get("gold_str"))
+                            if ref and gold_sql:
+                                rec["scope_match"] = query_evidence.score_scope(sql, gold_sql, len(data["rows"]))
                             rec["correct"] = not it.get("refuse") and _eval_judge(it, rec["value"])
                             if ref:
                                 rec.update(qa_eval_stats.compare((ref["columns"], ref["rows"]), (data["columns"], data["rows"])))
+                            if by_rows and ref:
+                                rec["correct"] = qa_eval_stats.rows_match((ref["columns"], ref["rows"]), (data["columns"], data["rows"]),
+                                                                          float(it.get("tol") or 0))
+                                rec["rows"] = {"columns": data["columns"][:12], "rows": data["rows"][:20], "total": len(data["rows"])}
                         except Exception as e:
                             rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
@@ -9316,6 +9399,7 @@ def _run_eval(model=None, limit=None, repeats=1):
     # 少量未运行在容许范围内:照常出分,未运行的那几次单独标注、不进分母
     _eval_summarize(out, [k for k, *_r in arms])
     _atomic_json(path, out)
+    _eval_set.remember(out)
     Path(path + ".incomplete").unlink(missing_ok=True)      # 进度文件已被完整结果取代
     EVAL_JOB.update(running=False, progress=("完成" if not missing else f"完成（{missing} 次未生成 SQL，已标为未运行，不计入得分）")
                     + ("" if out["summary"]["healthy"] else "。本次结果不可引用"))
@@ -9349,7 +9433,7 @@ def _eval_summarize(out, keys):
                  references=round(mean("reference")), accepted=round(mean("accepted")))
     if summary["healthy"]:
         summary["pairs"] = {}
-        for x, y in (("C", "A"), ("C", "B"), ("B", "A")):
+        for x, y in (("C", "A"), ("C", "B"), ("B", "A"), ("D", "C"), ("D", "A")):
             if x in per_q and y in per_q:
                 # 配对只取两组都实际运行过的题,一组未运行的题没有可比的差值
                 ids = [row["id"] for row in rows if all((row["arms"].get(k) or {}).get("runs") for k in (x, y))]
@@ -9361,7 +9445,8 @@ def _eval_summarize(out, keys):
 @app.get("/api/eval/set")
 def eval_set():
     items = _eval_items()
-    return jsonify({"items": items, "n": len(items)})
+    return jsonify({"items": items, "n": len(items), "own": sum(bool(it.get("own")) for it in items),
+                    "origin": "file" if _eval_custom_set() else "tables" if items and items[0].get("dataset_type") else "own" if _eval_generated() else "sample"})
 
 @app.post("/api/eval/run")
 def eval_run():
@@ -9378,10 +9463,13 @@ def eval_run():
     repeats = body.get("repeats", 1)
     if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 5:
         return jsonify({"error": "repeats 须为 1 到 5 的整数", "field": "repeats"}), 400
+    groups = body.get("groups")
+    if groups is not None and (not isinstance(groups, list) or not groups or not set(map(str, groups)) <= set("ABCD")):
+        return jsonify({"error": "groups 须为 A、B、C、D 中的一项或几项", "field": "groups"}), 400
     if not _eval_drivers(model):
         return jsonify(error="没有可用的评测模型。请检查引擎设置和模型标识，原有成绩已保留。",
                        code="evaluation_unavailable"), 503
-    total = len(items[: (limit or 99)]) * 3 * repeats
+    total = len(items[: (limit or MAX_EVAL_ITEMS)]) * len(_eval_arms(groups)) * repeats
     ctx = contextvars.copy_context()
     with _EVAL_START_LOCK:
         if EVAL_JOB["running"]:
@@ -9389,7 +9477,7 @@ def eval_run():
         EVAL_JOB.update(running=True, progress="准备评测", incomplete=False, done=0, total=total,
                         **_source_record_fields())
         try:
-            threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats),
+            threading.Thread(target=lambda: ctx.run(_run_eval_thread, model=model, limit=limit, repeats=repeats, groups=groups),
                              daemon=True).start()
         except RuntimeError:
             EVAL_JOB.update(running=False, progress="评测线程启动失败")
@@ -14731,6 +14819,10 @@ _configure_qa_health(obs_dir=observability.obs_dir, source=lambda: _source_recor
                      graph_name=_graph_name, terms=_TERMS_STORE,
                      feedback=lambda: [f for f in _load_fb() if _source_record_matches(f)])
 app.register_blueprint(_bp_qa_health)
+import bp_eval_set as _eval_set  # noqa: E402
+_eval_set.configure_eval_set(own=lambda: _eval_store("set"), history=lambda: _eval_store("history"), items=lambda: _eval_items(),
+                             check=lambda sql: _eval_check_sql(sql))
+app.register_blueprint(_eval_set.bp_eval_set)
 
 # ── 智能体工坊 blueprint(DR-210):本体 + MCP 工具白名单 + 知识库检索 + 护栏 → 可试聊、可导出的智能体 ──
 from bp_agents import bp_agents as _bp_agents, configure_agents as _configure_agents  # noqa: E402
