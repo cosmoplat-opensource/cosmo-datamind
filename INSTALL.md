@@ -47,7 +47,7 @@ pip install -r requirements.txt
 |---|---|---|
 | `DATAMIND_DB` | 只读 SQLite 数据源 | 默认使用 `examples/demo_metrics.db`。显式指定的库不可读时，后台脚本拒绝启动，前台服务的数据库检查接口报告错误 |
 | `DATAMIND_SAMPLE_LANG` | 内置示例数据的语言，`zh` 或 `en` | 默认 `zh`。只在使用随附示例库时生效 |
-| `DATAMIND_EVAL_SET` | 问数评测使用的自有题集文件 | 示例库使用自带题集，其他库按表生成计数题 |
+| `DATAMIND_EVAL_SET` | 问数评测使用的自有题集文件 | 示例库使用自带题集，其他库使用在评测页添加的题，没有时按表生成计数题 |
 | `DATAMIND_QA_TERMS` | 记录没答成的提问里本体没有的词，只存词不存问题 | 默认开启；设为 `0` 关闭 |
 | `DATAMIND_WORKDIR` | 保存本体、上传库、引擎配置和审计记录 | 默认使用 `workdir`。正式部署建议设置独立的可写目录 |
 | `DATAMIND_OUTPUTS_DIR` | 成果库目录 | 默认使用 `../outputs` |

@@ -142,9 +142,9 @@ def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(m
     server._run_eval_thread("offline")
     out = json.loads((tmp_path / "run.json").read_text())
     c = out["arms"]["C"]
-    assert c["correct"] == 12 and c["strict"] == 5 and c["scope_match"] == 4
+    assert c["correct"] == 15 and c["strict"] == 8 and c["scope_match"] == 8
     assert out["items"][1]["arms"]["C"]["scope_match"] is False
-    assert c["coverage"] == 8
+    assert c["coverage"] == 12
 
 
 def test_evaluation_reports_corrupt_input_and_history(tmp_path, monkeypatch):
@@ -400,7 +400,7 @@ def test_review_and_query_ui():
     assert "scope_match" in evaluation and "r.strict" in evaluation and "r.coverage" in evaluation
     assert "govNode(n)" in html
     assert "KCOL(x)" in html and "gvGraphLayer(g)" in html
-    assert "table-layout:fixed" in evaluation
+    assert "只看有问题的题" in (root / "modules/i18n.js").read_text()
     js = (root / "modules/governance.js").read_text()
     assert 'data-op="publish"' in js and 'data-op="retire"' in js and "checked_at" in js
 

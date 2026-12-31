@@ -368,7 +368,26 @@ const cases = {
     const body = f.$('#qe_body').innerHTML, kpis = f.$('#qe_kpis').innerHTML;
     assert.match(body, /应拒答/); assert.match(body, /正确拒答/); assert.match(body, /缺少数据仍给出结果/); assert.match(body, />拒答</);
     assert.doesNotMatch(body, /未执行/);
-    assert.match(kpis, />2\/2</); assert.match(kpis, /答错 0\.0% · 能答却拒答 0\.0% · 应拒答时拒答 100\.0%/);
+    assert.match(kpis, />2\/2</); assert.match(kpis, /答错<\/dt><dd>0\.0%.*能答却拒答<\/dt><dd>0\.0%.*应拒答时拒答<\/dt><dd>100\.0%/);
+  },
+  evaluation_can_show_only_the_questions_with_problems() {
+    const f = fixture(['ui/modules/qa-evaluation.js']), ok = {sql: 'SELECT 1', exec: true, correct: true, scope_match: true};
+    const items = [{id: 'Q1', q: '答对的题', gold: 1, arms: {D: ok}}, {id: 'Q2', q: '答错的题', gold: 1, arms: {D: {...ok, correct: false, value: 1234.5678}}},
+      {id: 'N1', q: '编造的题', refuse: true, arms: {D: ok}}];
+    f.ctx.qeRender({items, arms: {D: {}}, summary: {healthy: true, arms: {D: {}}}});
+    assert.match(f.$('#qe_body').innerHTML, /答对的题/); assert.match(f.$('#qe_kpis').innerHTML, /D 组 · 实际问数/);
+    f.ctx.qeOnly(true);
+    const body = f.$('#qe_body').innerHTML;
+    assert.doesNotMatch(body, /答对的题/); assert.match(body, /答错的题/); assert.match(body, /编造的题/); assert.match(body, /1,234\.57/);
+  },
+  async an_answer_is_added_to_the_question_set_with_its_query() {
+    const f = fixture(['ui/modules/qa-evaluation.js']), sent = [];
+    f.state.replies['/api/eval/set'] = (url, o) => { sent.push(JSON.parse(o.body)); return {ok: true}; };
+    const card = d => ({closest: () => ({_d: d})});
+    await f.ctx.qeFromAnswer(card({results: []}), '没有查询');
+    assert.equal(sent.length, 0); assert.equal(f.state.toasts[0][1], false);
+    await f.ctx.qeFromAnswer(card({results: [{sql: 'SELECT 1'}]}), '订单数');
+    assert.deepEqual(sent, [{q: '订单数', gold_sql: 'SELECT 1'}]); assert.equal(f.state.toasts[1][1], true);
   },
   evaluation_pairs_list_the_questions_that_changed() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
@@ -396,9 +415,10 @@ const cases = {
   },
   evaluation_records_saved_before_the_health_check_still_open() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
-    f.ctx.qeRender(JSON.parse(read('workdir/eval_results.json')));                 // 随仓的历史记录，没有 summary
-    assert.equal((f.$('#qe_body').innerHTML.match(/<tr>/g) || []).length, 9);
     const ok = {sql: 'SELECT 1', exec: true, correct: true};
+    f.ctx.qeRender({ts: '2026-08-13', model: '(引擎缺省)', n: 1, items: [{id: 'Q1', q: '订单总数', gold: 62744.06213099999, arms: {A: ok, B: ok, C: ok}}],
+      arms: {A: {}, B: {}, C: {}}});                                                 // 早期记录没有 summary、ledger 和 repeats
+    assert.match(f.$('#qe_body').innerHTML, />62,744\.06</); assert.match(f.$('#qe_kpis').innerHTML, />1\/1</);
     const items = [1, 2].map(id => ({id, q: '题目', arms: {A: ok, B: ok, C: ok}}));
     f.ctx.qeRender({items, summary: {arms: {}, pairs: {'C-A': {n: 2, diff: 0.5, lo: 0, hi: 1}}}});
     const body = f.$('#qe_body').innerHTML;

@@ -1,4 +1,4 @@
-/* 业务题同时报告题设判分和取数范围。旧记录没有参考查询时沿用题设判分。 */
+/* 问数评测(DR-134、DR-232、DR-241、DR-254)。答案和取数范围分开报告;没有参考查询的旧记录只按答案判分。 */
 let QE_TIMER=null;
 // qeVersion 管页面装载与进度轮询;qeViewVersion 只管「未完成评测」视图的请求,两者互不作废。
 let qeVersion=0,qeCheckVersion=0,qeViewVersion=0;
@@ -7,28 +7,26 @@ const QE_RETRY_DELAYS=[4000,8000,16000,30000];
 async function qeCheck(){
  const version=++qeCheckVersion,out=$('#qe_coverage');
  out.hidden=false;
- out.textContent='正在核对每道题的参考表和字段…';
+ out.textContent=tx('qa.eval.checking');
  $('#qe_check').disabled=true;
- const data=await J('/api/eval/coverage').catch(()=>({error:'无法核对参考表列，请稍后重试。'}));
+ const data=await J('/api/eval/coverage').catch(()=>({error:tx('qa.eval.check_failed')}));
  if(version!==qeCheckVersion)return;
  $('#qe_check').disabled=false;
- if(data.error||!data.n){out.textContent=data.error||'没有可检查的题目。';return;}
+ if(data.error||!data.n){out.textContent=data.error||tx('qa.eval.nothing_to_check');return;}
  const keys=['A','B','C'];
- const summary=keys.map(k=>'<b>'+k+' 组 '+esc(data.counts[k])+'/'+esc(data.n)+'</b>').join('');
- const rows=data.items.map(it=>'<tr><td>'+esc(it.q)+'</td>'+
-  keys.map(k=>'<td>'+(it.covered[k]?'完整':'缺失')+'</td>').join('')+'</tr>').join('');
- out.innerHTML='<strong>当前参考表列覆盖情况</strong><div class="qe-counts">'+summary+'</div>'+
-  '<div class="muted">按题核对检索结果，不调用模型，不计入问数成绩。</div>'+
-  '<details><summary>逐题查看</summary><table><thead><tr><th>题目</th><th>A 组</th><th>B 组</th><th>C 组</th></tr></thead><tbody>'+rows+'</tbody></table></details>';
+ out.innerHTML=`<strong>${tx('qa.eval.coverage')}</strong><div class="qe-counts">${keys.map(k=>`<b>${tx('qa.eval.group_n',{k})} ${esc(data.counts[k])}/${esc(data.n)}</b>`).join('')}</div>
+  <div class="muted">${tx('qa.eval.coverage_note')}</div><details><summary>${tx('qa.eval.by_question')}</summary><table><thead><tr><th>${tx('qa.eval.question')}</th>${keys.map(k=>`<th>${tx('qa.eval.group_n',{k})}</th>`).join('')}</tr></thead><tbody>`
+  +data.items.map(it=>`<tr><td>${esc(it.q)}</td>${keys.map(k=>`<td>${it.covered[k]?tx('qa.eval.complete'):tx('qa.eval.missing')}</td>`).join('')}</tr>`).join('')+'</tbody></table></details>';
 }
 // 「查看未完成的评测」按钮的文字只由 dataset.open 决定,所有改动状态的地方都经这里刷新。
 function qeAttemptLabel(){
  const button=$('#qe_attempt');
- button.textContent=button.dataset.open==='true'?'返回上次完整结果':'查看未完成的评测';
+ button.textContent=button.dataset.open==='true'?tx('qa.eval.back'):tx('qa.eval.unfinished');
 }
 async function qeLoad(){
  ++qeCheckVersion;
  $('#qe_coverage').hidden=true;
+ qeMode();qeSet();qeHistory();
  $('#qe_check').disabled=false;
  $('#qe_run').disabled=true;
  const version=++qeVersion;
@@ -36,19 +34,19 @@ async function qeLoad(){
  clearTimeout(QE_TIMER);
  $('#qe_attempt').dataset.open='';
  qeAttemptLabel();
- const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
+ const data=await J('/api/eval/results').catch(()=>({error:tx('qa.eval.unreadable')}));
  if(version!==qeVersion)return;
  qeRender(data);
  qePoll(version);
 }
 async function qePoll(version=qeVersion, refresh=false, failures=0){
  clearTimeout(QE_TIMER);
- const st=await J('/api/eval/status').catch(()=>({error:'无法读取评测状态'}));
+ const st=await J('/api/eval/status').catch(()=>({error:tx('qa.eval.no_status')}));
  if(version!==qeVersion)return;
  if(st.error){
   // 状态读不到时不知道是否仍在评测:按钮保持原样,隔一会儿自动重读(4→8→16→30 秒),恢复后照常更新。
   const wait=QE_RETRY_DELAYS[Math.min(failures,QE_RETRY_DELAYS.length-1)];
-  $('#qe_status').textContent=`${st.error}，${wait/1000} 秒后自动重试。`;
+  $('#qe_status').textContent=tx('qa.eval.retry_in',{error:st.error,s:wait/1000});
   QE_TIMER=setTimeout(()=>qePoll(version,refresh,failures+1),wait);
   return;
  }
@@ -57,16 +55,17 @@ async function qePoll(version=qeVersion, refresh=false, failures=0){
  toggle.hidden=!st.incomplete;
  if(!st.incomplete)toggle.dataset.open='';
  qeAttemptLabel();
- $('#qe_status').textContent=st.notice||(st.ready===false?'当前没有可用模型，请先在引擎设置中配置。':st.running
-  ?`运行中 · ${st.done}/${st.total} · ${st.progress}`
-  :st.progress==='完成'?'上轮开始时间　'+(st.started||''):st.progress||'');
+ $('#qe_status').textContent=st.notice||(st.ready===false?tx('qa.eval.no_model'):st.running
+  ?tx('qa.eval.running',{done:st.done,total:st.total,at:st.progress})
+  :st.progress==='完成'?tx('qa.eval.started',{ts:st.started||''}):st.progress||'');
  if(refresh&&!st.running){
-  const data=await J('/api/eval/results').catch(()=>({error:'无法读取评测记录'}));
+  const data=await J('/api/eval/results').catch(()=>({error:tx('qa.eval.unreadable')}));
   if(version!==qeVersion)return;
   ++qeViewVersion;
   toggle.dataset.open='';
   qeAttemptLabel();
   qeRender(data);
+  qeHistory();
  }
  if(st.running)QE_TIMER=setTimeout(()=>qePoll(version,true),4000);
 }
@@ -75,14 +74,14 @@ async function qeAttempt(){
  if(button.dataset.open==='true'){button.dataset.open='';return qeLoad();}
  // 查看未完成记录只换下方的表格,不能动 qeVersion:否则正在进行的进度轮询会被判为过期而停住。
  const page=qeVersion,view=++qeViewVersion;
- const data=await J('/api/eval/results?attempt=incomplete').catch(()=>({error:'无法读取评测记录'}));
+ const data=await J('/api/eval/results?attempt=incomplete').catch(()=>({error:tx('qa.eval.unreadable')}));
  if(page!==qeVersion||view!==qeViewVersion)return;
  button.dataset.open='true';
  qeAttemptLabel();
  qeRender(data);
 }
 async function qeRun(){
- const model=$('#qe_model').value.trim();
+ const groups=[...($('#qe_groups').value||'D')],model=groups.some(k=>k!=='D')?$('#qe_model').value.trim():'';
  const repeats=+$('#qe_repeats').value||1;
  const version=++qeVersion;
  ++qeViewVersion;
@@ -92,7 +91,7 @@ async function qeRun(){
  $('#qe_attempt').dataset.open='';
  qeAttemptLabel();
  const data=await J('/api/eval/run',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify(model?{model,repeats}:{repeats})}).catch(e=>({error:String(e)}));
+  body:JSON.stringify({groups,repeats,...(model?{model}:{})})}).catch(e=>({error:String(e)}));
  if(version!==qeVersion)return;
  if(data.error){
   toast(data.error,false);
@@ -102,7 +101,7 @@ async function qeRun(){
   $('#qe_status').textContent=data.error;
   return;
  }
- toast('已开始评测，完成后更新结果。',true);
+ toast(tx('qa.eval.begun'),true);
  qePoll(version,true);
 }
 function qeRuns(record){
@@ -113,89 +112,166 @@ function qeMissing(x){
 }
 // 拒答包括模型说明缺少数据,以及本体约束拦下的查询。应当拒答的题没有参考表,只看有没有给出结果。
 function qeRefused(x){return x.refused||x.gate_block;}
+const QE_GROUPS=['D','A','B','C'];
+const qeName=k=>({A:tx('qa.eval.arm_a'),B:tx('qa.eval.arm_b'),C:tx('qa.eval.arm_c'),D:tx('qa.eval.arm_d')}[k]||k);
+// 数值保留两位小数并加千分位,完整数值放在悬停提示里
+function qeNum(v){
+ const n=typeof v==='number'?v:/^-?\d+(\.\d+)?$/.test(String(v??''))?Number(v):NaN;
+ return Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2}):String(v??'');
+}
+// 选「实际问数」时用引擎设置里的模型,不能另行指定
+function qeMode(){const own=($('#qe_groups').value||'D')==='D';$('#qe_model').hidden=own;$('#qe_model_label').hidden=own;}
+
 function qeRefuseCell(runs,missing){
  const n=runs.length,ok=runs.filter(qeRefused).length,wrong=runs.filter(x=>x.exec).length;
- const label=ok===n?'正确拒答':wrong?'缺少数据仍给出结果':'执行失败';
+ const label=ok===n?tx('qa.eval.refused_ok'):wrong?tx('qa.eval.made_up'):tx('qa.eval.exec_failed');
  const first=runs.find(x=>x.exec)||runs[0];
- const flags=[...(n>1?[`拒答 ${ok}/${n}`]:[]),...(missing?[`未执行 ${missing}/${n+missing}`]:[])];
- return `<td title="${esc(first.sql||first.err||'')}"><strong style="color:${ok===n?'#08735d':'#a44305'}">${label}</strong>
-  <div>${esc(first.exec?String(first.value??'空'):first.err||'')}</div><small>${flags.join(' · ')}</small></td>`;
+ const flags=[...(n>1?[tx('qa.eval.refused_n',{ok,n})]:[]),...(missing?[tx('qa.eval.not_run_n',{k:missing,n:n+missing})]:[])];
+ return `<td><strong class="${ok===n?'qe-ok':'qe-bad'}">${label}</strong><div>${esc(first.exec?qeNum(first.value??tx('qa.eval.empty')):first.err||'')}</div><small>${flags.join(' · ')}</small></td>`;
 }
 function qeCell(r,refuse){
- const all=qeRuns(r);
- const missing=all.filter(qeMissing);
- if(missing.length===all.length)return '<td><strong>未执行 '+missing.length+'/'+all.length+'</strong><div>'+esc(missing[0].err||'未生成 SQL')+'</div></td>';
+ const all=qeRuns(r),missing=all.filter(qeMissing);
+ if(missing.length===all.length)return `<td><strong>${tx('qa.eval.not_run_n',{k:missing.length,n:all.length})}</strong><div>${esc(missing[0].err||tx('qa.eval.no_sql'))}</div></td>`;
  // 部分运行未执行:其余各次照常显示,未执行的次数单独注明(服务端同样不把它们计入分母)
- const runs=all.filter(x=>!qeMissing(x)), n=runs.length;
+ const runs=all.filter(x=>!qeMissing(x)),n=runs.length;
  if(refuse)return qeRefuseCell(runs,missing.length);
- const count=key=>runs.filter(x=>x[key]===true).length;
- const ok=count('correct');
+ const count=key=>runs.filter(x=>x[key]===true).length,ok=count('correct');
  const scoped=runs.some(x=>x.reference||x.scope_match!=null);
  const mismatch=runs.some(x=>x.correct&&x.scope_match!==true&&scoped);
- const value=r.value!=null?String(r.value):r.err||'';
  const flags=[];
- if(r.coverage!=null)flags.push(r.coverage?'表列齐全':'缺少表列');
+ if(r.coverage===false)flags.push(tx('qa.eval.lacks_columns'));
  if(n>1){
-  flags.push(`答案相符 ${ok}/${n}`);
-  if(scoped)flags.push(`范围一致 ${count('scope_match')}/${n}`);
-  if(r.strict!=null)flags.push(`结果一致 ${count('strict')}/${n}`);
- }else{
-  if(r.strict!=null&&!r.refused)flags.push(r.strict?'结果集一致':'结果集有差异');
-  if(r.scope_match!=null)flags.push(r.scope_match?'范围一致':'取数范围有差异');
-  if(!r.cite&&!r.refused)flags.push('未引用全部参考表');
- }
- if(missing.length)flags.push(`未执行 ${missing.length}/${all.length}`);
- const label=mismatch?'范围待核对':ok===n?'符合题设':ok?'部分符合':r.gate_block?'已拦截':r.refused?'拒答':'不符合题设';
- const detail=n>1?'':`<div>${esc(value)}</div>`;
- return `<td title="${esc(r.sql||r.err||'')}"><strong style="color:${!mismatch&&ok===n?'#08735d':'#a44305'}">${label}</strong>
-  ${detail}<small>${flags.join(' · ')}</small></td>`;
+  flags.push(tx('qa.eval.match_n',{ok,n}));
+  if(scoped)flags.push(tx('qa.eval.scope_n',{ok:count('scope_match'),n}));
+ }else if(r.scope_match===false&&!r.refused)flags.push(tx('qa.eval.scope_differs'));
+ if(missing.length)flags.push(tx('qa.eval.not_run_n',{k:missing.length,n:all.length}));
+ const label=mismatch?tx('qa.eval.check_scope'):ok===n?tx('qa.eval.right'):ok?tx('qa.eval.partly'):r.gate_block?tx('qa.eval.blocked'):r.refused?tx('qa.eval.refused'):r.exec?tx('qa.eval.wrong'):tx('qa.eval.exec_failed');
+ const value=r.rows?tx('qa.eval.rows_n',{n:r.rows.total}):r.value!=null?qeNum(r.value):r.err||'';
+ return `<td title="${esc(r.value??'')}"><strong class="${!mismatch&&ok===n?'qe-ok':'qe-bad'}">${label}</strong>${n>1?'':`<div>${esc(value)}</div>`}<small>${flags.join(' · ')}</small></td>`;
 }
+// 一题是否需要查看:任一组有答错、误拒、范围不一致或未执行
+function qeProblem(it,groups){
+ return groups.some(k=>qeRuns(it.arms?.[k]||{}).some(x=>qeMissing(x)||(it.refuse?!qeRefused(x):x.correct!==true||x.scope_match===false)));
+}
+function qeDetail(it,groups){
+ const block=(title,sql,note)=>`<h4>${esc(title)}</h4>${sql?`<pre>${esc(sql)}</pre>`:''}${note?`<div class="muted">${esc(note)}</div>`:''}`;
+ const table=d=>d?`<div class="scroll"><table><tr>${d.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${d.rows.map(r=>`<tr>${(Array.isArray(r)?r:d.columns.map(c=>r[c])).map(v=>`<td>${esc(qeNum(v))}</td>`).join('')}</tr>`).join('')}</table></div>`:'';
+ return (it.gold_rows?`<h4>${tx('qa.eval.reference')}</h4>${table(it.gold_rows)}`:'')
+  +groups.map(k=>{const r=qeRuns(it.arms?.[k]||{})[0]||{};return block(qeName(k),r.sql,[r.err,r.strict?tx('qa.eval.identical'):''].filter(Boolean).join(' · '))+table(r.rows);}).join('');
+}
+let QE_DATA=null,QE_ONLY_PROBLEMS=false;
 function qeRender(d){
+ QE_DATA=d;
  const kpis=$('#qe_kpis'),body=$('#qe_body');
  kpis.textContent='';
- if(d?.error){body.textContent='加载失败，请刷新重试。'+d.error;return;}
- if(!d||d.empty||!d.items?.length){
-  body.textContent=appSourceId()!=='demo'?'当前数据源仅支持简单的计数测试。':'尚未运行评测。点击“开始评测”后可查看逐题结果。';
-  return;
- }
- const n=d.items.length;
- const pct=v=>v==null?'—':(v*100).toFixed(1)+'%';
- const pp=v=>(v>=0?'+':'')+(v*100).toFixed(1);
- const groups={A:'表结构',B:'图谱增强',C:'本体约束'};
- const repeats=d.repeats||1;
+ if(d?.error){body.textContent=tx('qa.eval.load_failed',{error:d.error});return;}
+ if(!d||d.empty||!d.items?.length){body.textContent=tx('qa.eval.none');return;}
+ const pct=v=>v==null?'—':(v*100).toFixed(1)+'%',pp=v=>(v>=0?'+':'')+(v*100).toFixed(1);
+ const groups=QE_GROUPS.filter(k=>d.arms?.[k]||d.items.some(it=>it.arms?.[k])),repeats=d.repeats||1,n=d.items.length;
  // 只有服务端明确标为不可引用时才提示;旧记录没有这个字段,照旧显示。
  const unfit=d.summary?.healthy===false;
  const note=(d.incomplete?d.health?.note:unfit?d.summary.note:'')||'';
- kpis.innerHTML=Object.entries(groups).map(([k,title])=>{
-  const a=d.arms?.[k]||{},s=d.summary?.arms?.[k]||{};
+ kpis.style.gridTemplateColumns=`repeat(${Math.min(groups.length,4)||1},minmax(0,1fr))`;
+ kpis.innerHTML=groups.map(k=>{
+  const s=d.summary?.arms?.[k]||{},name=`${tx('qa.eval.group_n',{k})} · ${qeName(k)}`;
+  if(d.incomplete)return `<div class="kpi"><div class="l">${name}</div><div class="n">${tx('qa.eval.unscored')}</div><div class="l">${tx('qa.eval.run_unfinished')}</div></div>`;
   const all=d.items.map(it=>qeRuns(it.arms?.[k]||{}));
   const scoped=all.some(list=>list.some(x=>x.reference||x.scope_match!=null));
-  if(d.incomplete)
-   return '<div class="kpi"><div class="n">未计分</div><div class="l">'+k+' 组 · '+title+'<br>本轮评测未完成</div></div>';
   // 服务端只在未执行次数很少时出分,且不把它们计入分母;这里按同样口径计算
   const notRun=all.reduce((v,list)=>v+list.filter(qeMissing).length,0);
-  const runs=all.map(list=>list.filter(x=>!qeMissing(x))).filter(list=>list.length);
-  const scoredN=runs.length;
+  const runs=all.map(list=>list.filter(x=>!qeMissing(x))).filter(list=>list.length),scored=runs.length;
   // 先对每题的各次运行求平均，再按题求平均。不要用四舍五入后的题数计算比例。
   const match=runs.reduce((v,list)=>v+list.filter(x=>x.correct&&(!scoped||x.scope_match===true||qeRefused(x))).length/list.length,0);
-  const score=!scoredN?'—':repeats===1?`${match}/${scoredN}`:pct(match/scoredN);
-  return `<div class="kpi"><div class="n" style="color:${unfit?'#a44305':'#1d5286'}">${score}</div>
-   <div class="l">${k} 组 · ${title} · ${scoped?'答案与取数范围均相符':'符合题设'}<br>
-   符合题设 ${pct(s.accuracy)} · 结果集一致 ${pct(s.strict)}<br>
-   参考表列覆盖率 ${pct(s.ceiling)} · 覆盖时答对 ${pct(s.accuracy_given_ceiling)}<br>
-   允许增加列时一致 ${pct(s.columns)}${s.wrong_rate==null?'':`<br>答错 ${pct(s.wrong_rate)} · 能答却拒答 ${pct(s.over_refusal)}${s.unanswerable?` · 应拒答时拒答 ${pct(s.refusal_hit)}`:''}`}${k==='C'&&a.gate_block?` · 约束拦截 ${esc(a.gate_block)}`:''}${notRun?`<br>${notRun} 次未生成 SQL，不计分`:''}${unfit?'<br><b>本次结果不可引用</b>':''}</div></div>`;
+  const score=!scored?'—':repeats===1?`${match}/${scored}`:pct(match/scored);
+  const lines=[[tx('qa.eval.k_right'),s.accuracy],[tx('qa.eval.k_wrong'),s.wrong_rate],[tx('qa.eval.k_over'),s.over_refusal],
+   ...(s.unanswerable?[[tx('qa.eval.k_hit'),s.refusal_hit]]:[]),[tx('qa.eval.k_ceiling'),s.ceiling]].filter(([,v])=>v!=null);
+  return `<div class="kpi"><div class="l">${name}</div><div class="n${unfit?' qe-bad':''}">${score}</div><div class="l">${scoped?tx('qa.eval.score_scope'):tx('qa.eval.score_answer')}</div>
+   ${lines.length?`<dl>${lines.map(([t,v])=>`<div><dt>${t}</dt><dd>${pct(v)}</dd></div>`).join('')}</dl>`:''}${notRun?`<div class="l">${tx('qa.eval.not_scored',{n:notRun})}</div>`:''}${unfit?`<b class="qe-bad">${tx('qa.eval.unfit')}</b>`:''}</div>`;
  }).join('');
- const named=ids=>ids.length+' 题'+(ids.length?'（'+ids.map(esc).join('、')+'）':'');
- const changes=v=>v.fixed&&v.broke?` · 变好 ${named(v.fixed)} · 变坏 ${named(v.broke)}`:'';
- const compared=Object.values(d.summary?.pairs||{}).some(v=>v.fixed&&v.broke);
- const pairs=n<2||d.incomplete?'':Object.entries(d.summary?.pairs||{}).map(([k,v])=>`<div>${esc(k.replace('-',' 对 '))}　${pp(v.diff)} 个百分点 [${pp(v.lo)}, ${pp(v.hi)}]（${esc(v.n)} 题）${changes(v)}</div>`).join('');
- const method=d.model==='offline'?'固定 SQL 测试（未调用模型）':d.model||'未记录';
- body.innerHTML=`<div class="muted" style="font-size:13px;margin-bottom:6px">题集　${d.dataset_type==='source_count_smoke'?'当前库简单计数检查':'业务参考题集'} · 运行方式　${esc(method)} · 每题 ${esc(repeats)} 次 · ${esc(d.ts||'')}</div>`
-  +(d.incomplete?'<p role="status">本轮评测未完成，仅列出逐题记录，不计入成绩。</p>':'')
+ const named=ids=>tx('qa.eval.n_questions',{n:ids.length})+(ids.length?`（${ids.map(esc).join('、')}）`:'');
+ const pairs=n<2||d.incomplete?[]:Object.entries(d.summary?.pairs||{});
+ const changed=pairs.some(([,v])=>v.fixed&&v.broke);
+ const pairText=pairs.map(([k,v])=>{const [x,y]=k.split('-');
+  return `<div>${tx('qa.eval.pair',{x:esc(x),y:esc(y),d:pp(v.diff),lo:pp(v.lo),hi:pp(v.hi),n:esc(v.n)})}${v.fixed&&v.broke?` · ${tx('qa.eval.better')} ${named(v.fixed)} · ${tx('qa.eval.worse')} ${named(v.broke)}`:''}</div>`;}).join('');
+ const used=[...new Set(Object.values(d.ledger?.models||{}))].join('、');
+ const method=d.model==='offline'?tx('qa.eval.offline'):used||d.model||tx('qa.eval.unrecorded');
+ const shown=d.items.map((it,i)=>[it,i]).filter(([it])=>!QE_ONLY_PROBLEMS||qeProblem(it,groups));
+ body.innerHTML=`<div class="qe-meta muted">${tx('qa.eval.meta',{n,model:esc(method),r:esc(repeats),ts:esc(d.ts||'')})}${d.dataset_type==='source_count_smoke'?' · '+tx('qa.eval.count_only'):''}</div>`
+  +(d.incomplete?`<p role="status">${tx('qa.eval.unfinished_note')}</p>`:'')
   +(note?`<p role="status"><b>${esc(note)}</b></p>`:'')
-  +(pairs?`<div style="font-size:13px;margin-bottom:6px"><b>题设正确率之差（按题配对的 95% 置信区间）</b>${pairs}${compared?'<div class="muted">变好、变坏按题判断：重复运行中过半数符合题设，才算这道题答对。</div>':''}</div>`:'')
-  +'<div class="muted" style="font-size:13px;margin-bottom:8px">答案按题设的数值容差或文本规则判断。取数范围按参考查询的结构核对，等价写法也可能提示差异。</div>'
-  +'<table style="table-layout:fixed"><tr><th>题目</th><th>参考答案</th><th>A 表结构</th><th>B 图谱增强</th><th>C 本体约束</th></tr>'
-  +d.items.map(it=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}</td><td>${it.refuse?`应拒答<div class="muted">${esc(it.why||'')}</div>`:`<code>${esc(String(it.gold??'—'))}</code>`}</td>`+
-   Object.keys(groups).map(k=>qeCell(it.arms?.[k]||{},it.refuse)).join('')+'</tr>').join('')+'</table>';
+  +(pairText?`<div class="qe-pairs"><b>${tx('qa.eval.pairs')}</b>${pairText}${changed?`<div class="muted">${tx('qa.eval.pairs_note')}</div>`:''}</div>`:'')
+  +`<label class="qe-filter"><input type="checkbox" ${QE_ONLY_PROBLEMS?'checked':''} onchange="qeOnly(this.checked)">${tx('qa.eval.only_problems')}</label>`
+  +(shown.length?`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th>${groups.map(k=>`<th>${k} ${qeName(k)}</th>`).join('')}</tr>`
+  +shown.map(([it,i])=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}<div><button type="button" class="qe-more" aria-expanded="false" aria-controls="qe_d${i}" onclick="qeToggle(${i},this)">${tx('qa.eval.detail')}</button></div></td>
+   <td>${it.refuse?`${tx('qa.eval.should_refuse')}<div class="muted">${esc(it.why||'')}</div>`:it.gold_rows?tx('qa.eval.rows_n',{n:it.gold_rows.total}):`<span title="${esc(it.gold??'')}">${esc(qeNum(it.gold??'—'))}</span>`}</td>`
+   +groups.map(k=>qeCell(it.arms?.[k]||{},it.refuse)).join('')+`</tr>`+`<tr id="qe_d${i}" class="qe-detail" hidden><td colspan="${groups.length+2}"></td></tr>`).join('')+'</table>'
+   :`<div class="muted">${tx('qa.eval.no_problems')}</div>`)
+  +`<div class="muted qe-meta">${tx('qa.eval.rules')}</div>`;
 }
+function qeOnly(on){QE_ONLY_PROBLEMS=on;qeRender(QE_DATA);}
+function qeToggle(i,button){
+ const row=document.getElementById('qe_d'+i),open=row.hidden,d=QE_DATA;
+ if(open)row.firstElementChild.innerHTML=qeDetail(d.items[i],QE_GROUPS.filter(k=>d.items[i].arms?.[k]));
+ row.hidden=!open;button.setAttribute('aria-expanded',String(open));
+}
+
+// ── 题集:随仓的示例题只读,自己添加的题可以删除 ──
+let QE_SET=null,QE_SIDE=0;
+async function qeSet(){
+ const seq=++QE_SIDE,d=await J('/api/eval/set').catch(()=>({error:tx('qa.eval.unreadable')}));
+ if(seq!==QE_SIDE)return;
+ QE_SET=d;qeSetDraw();
+}
+function qeSetDraw(){
+ const d=QE_SET,out=$('#qe_set');if(!d)return;
+ if(d.error){out.innerHTML=`<div role="alert">${esc(d.error)}</div>`;return;}
+ const items=d.items||[];
+ $('#qe_set_n').textContent=tx('qa.eval.n_questions',{n:items.length});
+ out.innerHTML=(d.origin==='tables'?`<p>${tx('qa.eval.set_tables')}</p>`:'')+`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th><th></th></tr>`
+  +items.map(it=>`<tr><td>${esc(it.q)}</td><td>${it.refuse?`${tx('qa.eval.should_refuse')}<div class="muted">${esc(it.why||'')}</div>`:it.gold_sql?`<code>${esc(it.gold_sql)}</code>`:esc(qeNum(it.gold??it.gold_str??'—'))}</td>
+   <td>${it.own?`<button type="button" class="ghost" onclick="qeRemove(${jsAttr(it.id)})">${tx('qa.eval.remove')}</button>`:''}</td></tr>`).join('')+'</table>';
+}
+function qeRefuseToggle(){const on=$('#qe_add_refuse').checked;$('#qe_add_sql').hidden=on;$('#qe_add_why').hidden=!on;}
+async function qeAdd(){
+ const refuse=$('#qe_add_refuse').checked,body={q:$('#qe_add_q').value,...(refuse?{refuse,why:$('#qe_add_why').value}:{gold_sql:$('#qe_add_sql').value})};
+ const d=await qePost('/api/eval/set',body);
+ $('#qe_add_msg').textContent=d.error||'';
+ if(d.error)return;
+ for(const id of ['#qe_add_q','#qe_add_sql','#qe_add_why'])$(id).value='';
+ toast(tx('qa.eval.added'),true);qeSet();
+}
+async function qeRemove(id){
+ const d=await qePost('/api/eval/set/delete',{id});
+ if(d.error)return toast(d.error,false);
+ qeSet();
+}
+const qePost=(url,body)=>J(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>({error:tx('qa.eval.save_failed')}));
+// 问数页「加入评测」:用这次回答的第一条查询作参考 SQL,由使用者确认答案正确后再点
+async function qeFromAnswer(button,q){
+ const sql=(button.closest('.dq-card')?._d?.results||[])[0]?.sql;
+ if(!sql)return toast(tx('qa.eval.no_answer_sql'),false);
+ const d=await qePost('/api/eval/set',{q,gold_sql:sql});
+ toast(d.error||tx('qa.eval.added'),!d.error);
+}
+
+// ── 历次成绩:题集或判分规则变过的两次不能直接比较,用题集编号标出 ──
+let QE_RUNS=null,QE_HIST=0;
+async function qeHistory(){
+ const seq=++QE_HIST,d=await J('/api/eval/history').catch(()=>({error:tx('qa.eval.unreadable')}));
+ if(seq!==QE_HIST)return;
+ QE_RUNS=d;qeHistoryDraw();
+}
+function qeHistoryDraw(){
+ const d=QE_RUNS,out=$('#qe_history');if(!d)return;
+ if(d.error){out.innerHTML=`<div role="alert">${esc(d.error)}</div>`;return;}
+ const runs=d.runs||[];
+ if(!runs.length){out.innerHTML=`<div class="muted">${tx('qa.eval.history_none')}</div>`;return;}
+ const groups=QE_GROUPS.filter(k=>runs.some(r=>r.arms?.[k])),pct=v=>v==null?'—':(v*100).toFixed(1)+'%';
+ out.innerHTML=`<table class="qe-table"><tr><th>${tx('qa.eval.h_time')}</th><th>${tx('qa.eval.h_model')}</th><th>${tx('qa.eval.h_set')}</th>${groups.map(k=>`<th>${k} ${qeName(k)}</th>`).join('')}</tr>`
+  +runs.map(r=>`<tr><td>${esc(r.ts)}</td><td>${esc([...new Set(Object.values(r.models||{}))].join('、'))}</td><td>${tx('qa.eval.h_set_n',{n:esc(r.n),r:esc(r.repeats)})}<div class="muted">${esc((r.set||'').slice(0,8))}</div></td>
+   ${groups.map(k=>`<td>${pct(r.arms?.[k]?.accuracy)}${r.healthy===false&&r.arms?.[k]?`<div class="qe-bad">${tx('qa.eval.unfit')}</div>`:''}</td>`).join('')}</tr>`).join('')+`</table><div class="muted qe-meta">${tx('qa.eval.history_note')}</div>`;
+}
+function qeTab(name){
+ for(const k of ['results','set','history']){$('#qe_t_'+k).setAttribute('aria-selected',String(k===name));$('#qe_p_'+k).hidden=k!==name;}
+}
+function qeRefreshLang(){qeAttemptLabel();if(QE_DATA)qeRender(QE_DATA);qeSetDraw();qeHistoryDraw();qePoll();}

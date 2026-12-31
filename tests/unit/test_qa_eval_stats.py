@@ -133,7 +133,11 @@ def test_the_reference_values_in_the_question_set_match_the_bundled_database():
     items = json.load(open(root / "benchmark/qa_set.json"))["items"]
     con = sqlite3.connect(f"file:{root / 'examples/demo_metrics.db'}?mode=ro", uri=True)
     for it in (i for i in items if not i.get("refuse")):
-        got = con.execute(it["gold_sql"]).fetchone()[0]
+        rows = con.execute(it["gold_sql"]).fetchall()
+        if it.get("rows"):                       # 多行答案不写死参考值,只核对参考 SQL 有结果
+            assert len(rows) > 1 and not {"gold", "gold_str"} & set(it), it["id"]
+            continue
+        got = rows[0][0]
         assert got == it.get("gold", it.get("gold_str")), (it["id"], got)
 
 

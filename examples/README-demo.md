@@ -42,7 +42,7 @@ DATAMIND_WORKDIR="$demo_dir/workdir" DATAMIND_DB="$PWD/examples/demo_metrics.db"
 
 ## 历史记录与本地配置
 
-- `ont_chats.json`、`action_log.json`、`qa_feedback.json` 和 `ont_usage.json` 保存本体对话、动作记录、问答反馈和使用统计，随仓提供的是空文件，试用时从零开始记录。`eval_results.json` 与 `skill_compare.json` 是历史评测和技能对比记录。部分记录来自旧版数据库，不宜据此判断当前数据或模型性能。
+- `ont_chats.json`、`action_log.json`、`qa_feedback.json` 和 `ont_usage.json` 保存本体对话、动作记录、问答反馈和使用统计，随仓提供的是空文件，试用时从零开始记录。评测成绩和技能对比记录不随仓提供，运行后才会生成。
 - `ont_rules.json`、`qa_skills.json` 和 `action_types.json` 提供规则、问数技能与动作类型示例。内置的[本体构建技能](../skills_seed/ontology-semi-auto/SKILL.md)可在没有上游本体引擎时使用。
 - 服务地址、访问凭据和上传文件由部署人员在本机管理。演示时使用新的工作目录或示例副本，避免覆盖已有的会话和编辑。
 

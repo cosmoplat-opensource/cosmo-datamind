@@ -258,9 +258,33 @@ def scope_signature(sql):
     return sig
 
 
-def score_scope(sql, reference):
+def _spelled_out(sql, returned=None):
+    """把分组、排序里的列序号和列别名还原成表达式。结果行数少于最外层 LIMIT 时没有截断,去掉 LIMIT。"""
+    tree = parse(sql)
+    for node in tree.find_all(exp.Select):
+        named = {e.alias.lower(): e.this for e in node.expressions if isinstance(e, exp.Alias)}
+
+        def plain(x, keep=()):
+            if isinstance(x, exp.Literal) and x.is_int and 0 < int(x.this) <= len(node.expressions):
+                return node.expressions[int(x.this) - 1].unalias().copy()
+            if isinstance(x, exp.Column) and not x.table and x.name.lower() in named and x.name.lower() not in keep:
+                return named[x.name.lower()].copy()
+            return x
+        own = {c.name.lower() for e in node.expressions for c in e.find_all(exp.Column)}        # 与源表列同名的别名不替换
+        if group := node.args.get("group"):
+            group.set("expressions", [plain(x, own) for x in group.expressions])
+        for item in node.args["order"].expressions if node.args.get("order") else []:
+            item.set("this", plain(item.this))
+    limit = tree.args.get("limit")
+    if returned is not None and limit and isinstance(limit.expression, exp.Literal) and returned < int(limit.expression.this):
+        tree.set("limit", None)
+    return tree.sql(dialect="sqlite")
+
+
+def score_scope(sql, reference, returned=None):
+    """取数范围是否一致。returned 是 sql 实际返回的行数,用来判断 LIMIT 有没有截断结果。"""
     try:
-        return scope_signature(sql) == scope_signature(reference)
+        return scope_signature(_spelled_out(sql, returned)) == scope_signature(_spelled_out(reference))
     except (ValueError, SqlglotError, RecursionError):
         return None
 

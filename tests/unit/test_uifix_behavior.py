@@ -21,6 +21,8 @@ CASES = [
     "completed_results_with_a_few_unrun_attempts_are_scored_without_them",
     "questions_without_data_are_scored_by_refusal",
     "evaluation_pairs_list_the_questions_that_changed",
+    "evaluation_can_show_only_the_questions_with_problems",
+    "an_answer_is_added_to_the_question_set_with_its_query",
     "evaluation_results_unfit_to_quote_say_so_next_to_the_numbers",
     "evaluation_records_saved_before_the_health_check_still_open",
     "results_without_data_are_stored_and_summarised_as_empty",
