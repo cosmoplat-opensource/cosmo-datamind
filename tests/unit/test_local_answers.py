@@ -1,5 +1,8 @@
 """没有接入模型时的本地回答(DR-268):能对上的直接算,数值与直接写的 SQL 一致;有一个词对不上就不答。"""
+import os
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
@@ -40,6 +43,7 @@ def same(got, want):
     ("销售订单总金额最高的前5个客户叫什么名字，各是多少元?", f"SELECT cust_name, sum(amount) {ORDERS} GROUP BY cust_id ORDER BY 2 DESC LIMIT 5"),
     ("2026年6月广东省客户的销售订单总金额是多少元?", f"SELECT sum(amount) {ORDERS} WHERE province='广东' AND order_date LIKE '2026-06%'"),
     ("2026年上半年广东客户按月销售额", f"SELECT substr(order_date,1,7), sum(amount) {ORDERS} WHERE province='广东' AND order_date >= '2026-01' AND order_date < '2026-07' GROUP BY 1 ORDER BY 1"),
+    ("上海客户2025年销售额", f"SELECT sum(amount) {ORDERS} WHERE city='上海' AND order_date LIKE '2025%'"),      # 省份和城市同名,记录相同
     ("广东省各客户的销售额", f"SELECT cust_name, sum(amount) {ORDERS} WHERE province='广东' GROUP BY cust_id ORDER BY 2 DESC"),
 ])
 def test_answers_match_the_detail_rows(question, sql):
@@ -93,3 +97,24 @@ def test_sql_is_unchanged_without_a_linked_filter(demo):
         except ValueError:
             continue
         assert plain == metric_contract.compile_sql(contract, only=()) and " IN (SELECT" not in plain
+
+
+def test_the_same_question_is_read_the_same_way_in_every_process():
+    """词的先后不能随进程的哈希种子变化,否则同一问题时答时不答。"""
+    code = ("import json, metric_options as m; ir = json.load(open('workdir/demo_ir.json', encoding='utf-8'))\n"
+            "for q in ('按生产产出明细记录累计,产量最高的产线叫什么名字?', '广东客户各产品的毛利前3名'):\n"
+            "    u = m.understand('examples/demo_metrics.db', ir, q); print(u['metric'], u['by'], u['where'], u['unknown'])")
+    seen = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env={**os.environ, "PYTHONHASHSEED": seed}).stdout for seed in ("0", "3", "5")}
+    assert len(seen) == 1 and "'广东'" in seen.pop()
+
+
+def test_a_value_in_two_columns_is_used_only_when_both_mean_the_same_rows(tmp_path):
+    import contextlib
+    with contextlib.closing(sqlite3.connect(tmp_path / "x.db")) as con:
+        con.executescript("CREATE TABLE c(id TEXT, a TEXT, b TEXT); INSERT INTO c VALUES('1','甲地','甲地'),('2','乙地','甲地');")
+        path = [{"table": "c"}]
+        dims = [{"id": f"obj:c:{x}", "col": x, "words": [], "entry": {"table": "c", "path": path}} for x in "ab"]
+        assert metric_options._linked(con, dims, "乙地的收入", "乙地的\0", lambda t: ["客户"])[0] == [{"dim": "obj:c:a", "value": "乙地"}]
+        assert metric_options._linked(con, dims, "甲地的收入", "甲地的\0", lambda t: ["客户"])[0] == []       # 两列筛出的记录不同
+        con.execute("UPDATE c SET b = '乙地' WHERE id = '2'")
+        assert metric_options._linked(con, dims, "甲地客户的收入", "甲地客户的\0", lambda t: ["客户"])[0] == [{"dim": "obj:c:a", "value": "甲地"}]

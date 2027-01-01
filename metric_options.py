@@ -346,6 +346,13 @@ def _find(words, text):
     return None
 
 
+def _narrower(con, dim, owners, value):
+    """同一对象的几列都有这个取值(省份和城市都叫「上海」):按哪一列筛选得到的记录不同时,不能替使用者选。"""
+    table = _q(dim["entry"]["table"])
+    return any(con.execute(f"SELECT 1 FROM {table} WHERE ({_q(dim['col'])} = ?) IS NOT ({_q(o['col'])} = ?) LIMIT 1", (value, value)).fetchone()
+               for o in owners if o["col"] != dim["col"])
+
+
 def _linked(con, dims, text, rest, named):
     """关联对象的取值(「广东客户的」「合金线的」)→ ([{"dim","value"}], 剩下的文字)。
     取值到关联表里查,不限个数。同一个词在几个对象里都有时,取问题里点了名的那个;仍不唯一就不认,留给使用者说明。"""
@@ -363,6 +370,8 @@ def _linked(con, dims, text, rest, named):
         owners = found[v]
         if len(owners) > 1:
             owners = [d for d in owners if any(w in text for w in named(d["entry"]["table"]))]
+        if len({d["entry"]["table"] for d in owners}) == 1 and len({str(d["entry"]["path"]) for d in owners}) == 1:
+            owners = [d for d in owners if not _narrower(con, d, owners, v)][:1]
         if len(owners) != 1:
             continue
         tail = rest[hit.end():]
@@ -415,7 +424,7 @@ def understand(db, ir, text, english=False, today=None):
     hits: list[str] = []
     said: list[str] = []
     for tried in (rest, rest.replace("的", "")):                # 「订单的总金额」与「订单总金额」是同一个说法
-        for word in sorted({w for w, _i in terms} | set(families), key=len, reverse=True):
+        for word in sorted({w for w, _i in terms} | set(families), key=lambda w: (-len(w), w)):      # 等长的词也要有固定顺序,否则同一问题时答时不答
             hit = question_text.term(word).search(tried)
             if hit:
                 tried = tried[:hit.start()] + "\0" + tried[hit.end():]
