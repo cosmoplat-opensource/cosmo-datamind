@@ -7093,6 +7093,19 @@
         "tests/unit/test_qa_eval_stats.py::test_the_english_sample_uses_english_questions_and_matching_queries",
         "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
       ]
+    },
+    {
+      "id": "UI-SWEEP-01",
+      "decision": "DR-264",
+      "status": "implemented",
+      "criterion": "每个页面在两种语言、两种宽度、正常和出错时没有已列出的界面缺陷；文字字段类型不对时返回 400；所有自带本体都能在简易版打开。",
+      "tests": [
+        "tests/frontend/page_sweep.py::test_every_page",
+        "tests/frontend/page_sweep.py::test_the_probe_itself_reports_planted_defects",
+        "tests/unit/test_wrong_field_types.py::test_text_fields_must_be_strings",
+        "tests/unit/test_wrong_field_types.py::test_other_malformed_values_are_rejected",
+        "tests/unit/test_metric_options.py::test_every_bundled_ontology_can_be_opened_in_the_simple_version"
+      ]
     }
   ],
   "planned_requirements": []

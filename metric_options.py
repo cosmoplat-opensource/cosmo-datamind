@@ -547,7 +547,8 @@ def overview(db, ir, english=False):
     for r in ir_shape.bound_relations(ir):
         s, t, _role = ir_shape.rel_id(r)
         ev = r.get("evidence") or {}
-        if s in objects and t in objects:
+        # 模型提出、还没找到连接列的关系说不出怎么对上,不列
+        if s in objects and t in objects and ev.get("child_key") and ev.get("parent_key"):
             out["links"].append({"from": names.table(objects[s]), "to": names.table(objects[t]), "child": ev["child_key"], "parent": ev["parent_key"],
                                  "overlap": ev.get("overlap", r.get("overlap")), "checked": r.get("status") == "verified"})
     return out

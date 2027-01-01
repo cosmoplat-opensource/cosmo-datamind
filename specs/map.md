@@ -543,3 +543,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 评测题类型
 
 [DR-263 自带评测题标出类型，成绩按类型查看](decisions/DR-263-evaluation-question-types.md)（proposed；implemented） ／ [QA-EVAL-TYPE-01 验收映射](acceptance.json)。
+
+## 逐页矩阵检查
+
+[DR-264 逐页矩阵检查收进界面检查](decisions/DR-264-page-sweep.md)（proposed；implemented） ／ [UI-SWEEP-01 验收映射](acceptance.json)。

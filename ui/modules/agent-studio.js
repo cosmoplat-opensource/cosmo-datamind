@@ -124,13 +124,14 @@ function asRefreshLang(){
  if(AS_STATE.harness)asRenderHarness(AS_STATE.harness);
  else if(!AS_STATE.cur.id)$('#as_harness').innerHTML=`<div class="muted">${esc(tx('studio.harness_hint'))}</div>`;}
 
-async function asSearch(){const a=AS_STATE.cur,q=$('#as_q').value.trim();if(!a||!a.id||!q)return;
+async function asSearch(){const a=AS_STATE.cur,q=$('#as_q').value.trim();if(!a||!a.id)return;
+ if(!q){$('#as_q').focus();toast(tx('studio.need_text'),false);return;}
  const d=await J('/api/knowledge/search?agent='+encodeURIComponent(a.id)+'&q='+encodeURIComponent(q));
  if(d.error){$('#as_hits').innerHTML=`<div class="muted c-error">${esc(tx('studio.search_failed',{error:d.error}))}</div>`;return;}
  $('#as_hits').innerHTML=(d.hits||[]).length?d.hits.map((h,i)=>`<div class="step"><b>[${i+1}] ${esc(h.source)}${h.path?' · '+esc(h.path):''}</b><pre class="as-pre">${esc(h.text)}</pre></div>`).join('')
   :`<div class="muted">${esc(tx('studio.search_empty'))}</div>`;}
 
-async function asRun(){const a=AS_STATE.cur,q=$('#as_run_q').value.trim();if(!a||!a.id||!q)return;
+async function asRun(){const a=AS_STATE.cur,q=$('#as_run_q').value.trim();if(!a||!a.id)return;if(!q){$('#as_run_q').focus();toast(tx('studio.need_text'),false);return;}
  $('#as_run_out').innerHTML=`<div class="muted">${esc(tx('studio.running'))}</div>`;
  const d=await J('/api/studio/agents/'+encodeURIComponent(a.id)+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q}),timeoutMs:600000});
  if(d.error){$('#as_run_out').innerHTML=`<div class="muted c-error">${esc(d.error)}</div>`;return;}

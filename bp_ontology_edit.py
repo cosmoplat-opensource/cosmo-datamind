@@ -47,7 +47,10 @@ def ont_accuracy():
 @bp_ontology_edit.get("/api/ont/rejected-patterns")
 def ont_rejected_patterns():
     """人审否决过的关系模式(即注入构建提示的『已知误判模式』),供页面展示与审计。"""
-    return jsonify({"patterns": _rejected_patterns(limit=int(request.args.get("limit") or 8))})
+    limit = request.args.get("limit") or "8"
+    if not limit.isdecimal():
+        return jsonify({"error": "limit 须为正整数", "field": "limit"}), 400
+    return jsonify({"patterns": _rejected_patterns(limit=min(int(limit), 200))})
 
 
 def _review_evidence(l):

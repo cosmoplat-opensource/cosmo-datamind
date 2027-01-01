@@ -285,7 +285,7 @@ def build_asset_delete():
     （_safe_fname + _confined），穿越形态在此路径上同样不可达。"""
     body = request.json or {}
     fn = str(body.get("name") or "").strip()
-    if not fn or fn != _safe_fname(fn):
+    if not fn or "\x00" in fn or fn != _safe_fname(fn):
         return jsonify({"error": "文件名缺失或不合法"}), 400
     path = confine(WORK, "uploads_" + fn)
     if not os.path.exists(path):

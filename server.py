@@ -368,6 +368,10 @@ def _chat_history(body):
     return [{**item, "summary": item.get("summary") or ""} for item in (body.get("history") or [])]
 
 
+_TEXT_FIELDS = ("name", "message", "question", "sql", "object", "path")
+_OWN_VALIDATION = {"robotics", "robotics_review", "robotics_task", "robotics_application", "asset_lifecycle", "application_contracts"}
+
+
 @app.before_request
 def _json_object_guard():
     # All JSON write APIs use named fields. Reject malformed/scalar/array payloads
@@ -394,6 +398,11 @@ def _json_object_guard():
         for field in ("graph", "key", "id", "base_graph"):
             if field in body and not isinstance(body[field], (str, int, type(None))) or isinstance(body.get(field), bool):
                 return jsonify({"error": f"字段 {field} 须为字符串", "field": field}), 400
+        # 文字字段传成数字、true 或数组时,路由里的 .strip() 会抛异常(500)。机器人接口自有一套校验,不在此处理
+        if request.blueprint not in _OWN_VALIDATION:
+            for field in _TEXT_FIELDS:
+                if body.get(field) is not None and not isinstance(body[field], str):
+                    return jsonify({"error": f"字段 {field} 须为字符串", "field": field}), 400
 
 
 app.after_request(compress_json)
