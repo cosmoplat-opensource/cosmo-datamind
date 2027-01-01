@@ -5,6 +5,7 @@
 取数全部经 metric_options.query 按登记的计算规则编译,不另算一套;只做比较和汇总,不调用大模型。"""
 import calendar
 import re
+from typing import Any
 
 import metric_contract
 import metric_options
@@ -94,7 +95,10 @@ def breakdown(run, db, ir, metric, month, scope=None, english=False):
     entry = next((m for m in metric_options.catalog(db, ir, english) if m["id"] == metric), None)
     if not entry:
         raise metric_options.Refused("指标不存在或已停用。" if not english else "This metric does not exist or is retired.")
-    total, out, seen, additive = {}, [], [], False
+    total: dict[str, Any] = {}
+    out: list[dict[str, Any]] = []
+    seen: list[list[float]] = []
+    additive = False
     for m in (before, month):
         picked = metric_options.query(db, ir, {"metric": metric, "by": "time:month", "period": [m, m], "scope": scope}, english)
         additive = metric_contract.algebra(picked["contract"])["kind"] == "additive"
@@ -111,7 +115,7 @@ def breakdown(run, db, ir, metric, month, scope=None, english=False):
         if None in values or max(map(len, values)) > MAX_VALUES:
             continue
         old, new = dict(values[0]), dict(values[1])
-        moves = [{"value": "" if k is None else str(k), "before": old.get(k), "now": new.get(k),
+        moves: list[dict[str, Any]] = [{"value": "" if k is None else str(k), "before": old.get(k), "now": new.get(k),
                   "delta": (new.get(k) or 0) - (old.get(k) or 0)} for k in {**new, **old}
                  if additive or (old.get(k) is not None and new.get(k) is not None)]
         spread = sum(abs(x["delta"]) for x in moves)
