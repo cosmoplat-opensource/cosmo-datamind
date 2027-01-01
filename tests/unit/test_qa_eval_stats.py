@@ -145,6 +145,28 @@ def test_the_reference_values_in_the_question_set_match_the_bundled_database():
         assert got == it.get("gold", it.get("gold_str")), (it["id"], got)
 
 
+def test_the_english_sample_uses_english_questions_and_matching_queries(monkeypatch, tmp_path):
+    """英文示例库的取值也是英文:中文取值的参考 SQL 在那里查不到数据(DR-263)。"""
+    import json
+    import re
+    import sqlite3
+    import bp_eval
+    import sample_locale
+    chinese = [it["q"] for it in bp_eval._eval_base_items()]
+    path, _ = sample_locale.prepare(str(sample_locale.SAMPLE_DB), str(tmp_path))
+    monkeypatch.setenv("DATAMIND_SAMPLE_LANG", "en")
+    monkeypatch.setattr(bp_eval, "DB", path)
+    items = bp_eval._eval_base_items()
+    assert len(items) == len(chinese) and not set(chinese) & {it["q"] for it in items}
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    for it in items:
+        assert "en" not in it and not re.search("[\u3400-\u9fff]", json.dumps([it["q"], it.get("why"), it.get("gold_sql"), it.get("gold_str")], ensure_ascii=False)), it["id"]
+        if it.get("refuse"):
+            continue
+        rows = con.execute(it["gold_sql"]).fetchall()
+        assert len(rows) > 1 if it.get("rows") else rows[0][0] == it.get("gold", it.get("gold_str")), it["id"]
+
+
 def test_the_run_judges_against_the_value_the_reference_sql_returns(monkeypatch, tmp_path):
     import server
     items = [{"id": "Q", "q": "订单数", "gold": 1, "tol": 0, "gold_tables": ["fact_sales_order"],

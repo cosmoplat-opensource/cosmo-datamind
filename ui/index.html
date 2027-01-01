@@ -75,7 +75,7 @@
    <div class="card"><div class="row spread items-center"><h3 class="m-0"><span data-i18n="conn.list">连接列表</span> <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()" data-i18n="conn.new">+ 新建连接</button></div>
     <div id="cn_list" class="mt-10"><div class="muted" data-i18n="common.loading">加载中…</div></div>
     <div class="muted mt-10 fs-12" data-i18n="conn.note">SQLite 文件登记后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到，查询在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
-   <div><div class="card" id="cn_browse"><h3 data-i18n="conn.pick">选择左侧的连接，查看它的数据表</h3></div>
+   <div><div class="card" id="cn_browse"><h3 data-i18n="conn.pick">选择一个连接，查看它的数据表</h3></div>
     <div class="card scroll mt-12" id="cn_preview" style="display:none"></div></div></div>
   <div id="cn_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px">
    <h3 class="mt-0" data-i18n="conn.dlg">新建数据连接</h3>
@@ -409,7 +409,7 @@
    <div class="card min-w-0 mb-0"><div id="claw_log"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
   <div class="row claw-compose mt-10"><input id="claw_q" placeholder="例如：本体里有哪些对象" data-i18n-placeholder="claw.input" aria-label="消息" data-i18n-aria-label="claw.message" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
    <input type="file" id="claw_file" multiple hidden onchange="clawFileLabel()">
-   <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()">选择附件</button>
+   <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()" data-i18n="claw.files">选择附件</button>
    <button onclick="clawAsk()" id="claw_btn" data-i18n="claw.send">发送</button><button class="ghost" onclick="clawUndo()" data-i18n="claw.undo">撤销上次编辑</button><button class="ghost" onclick="clawDel()" data-i18n="claw.delete">删除会话</button></div>
   <div class="card mt-14"><div class="row items-center mb-8">
     <h3 class="m-0 grow" data-i18n="claw.audit.title">变更记录</h3>
@@ -435,7 +435,7 @@
     <div class="scroll" id="sd_tables"></div></div>
    <div class="card min-w-0"><textarea id="sd_q" aria-label="SQL" onkeydown="sdKey(event)"></textarea>
     <div class="row mt-8 items-center"><button onclick="sqlDevRun()" data-i18n="sql.run" title="Ctrl/⌘ + Enter">运行</button><button class="ghost" id="sd_csv" onclick="sdCsv()" data-i18n="sql.csv" hidden>导出 CSV</button><span class="muted" id="sd_info"></span></div>
-    <div class="scroll" id="sd_out"><div class="muted" data-i18n="sql.hint">点左侧的表名可以预览数据，也可以自己写语句后运行。</div></div></div></div></div>
+    <div class="scroll" id="sd_out"><div class="muted" data-i18n="sql.hint">点表名可以预览数据，也可以自己写语句后运行。</div></div></div></div></div>
 
  <div class="page" id="p_quality"><h2 aria-level="1"><span data-i18n="quality.title">数据质量</span> <span class="muted" data-i18n="quality.sub">检查当前数据，登记字段标准，查看下游影响</span></h2>
   <div class="kpis" id="quality_kpis"></div>

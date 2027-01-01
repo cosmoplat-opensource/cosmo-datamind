@@ -20,6 +20,7 @@ from flask import Blueprint, g, jsonify, request
 
 import bp_eval_set as _eval_set
 import database_scope
+import sample_locale
 import llm_json
 import metric_contract
 import qa_eval_stats
@@ -128,7 +129,11 @@ def _eval_base_items():
         it.setdefault("id", f"item_{index}")
     if len({it["id"] for it in items}) != len(items):
         raise _ReadProblem("评测题号重复，请核对题集", 422)
-    return items
+    if custom:
+        return items
+    # 自带题集带英文题目:英文示例库里的取值也是英文,参考 SQL 要一起换(DR-263)
+    english = sample_locale.language() == "en" and sample_locale.is_sample(DB)
+    return [{**{k: v for k, v in it.items() if k != "en"}, **(it.get("en") or {} if english else {})} for it in items]
 
 
 def _eval_set_sha256():

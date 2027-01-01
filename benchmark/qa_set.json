@@ -1,6 +1,6 @@
 {
  "version": "2027-01-01-v5",
- "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。v4 变更：增加 Q9-Q12(按月、排名、跨表分组和同比);rows 为 true 的题答案有多行,按行比对,没有 gold 字段。v5 变更：增加 Q13-Q28，覆盖条件筛选、季度和单月、跨表排名、分组后筛选、占比和环比；每题标出 type(total 总量、filter 条件筛选、time 按时间、rank 排名、group 分组、ratio 比率与变化、none 缺少数据),成绩可以按类型查看。",
+ "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。v4 变更：增加 Q9-Q12(按月、排名、跨表分组和同比);rows 为 true 的题答案有多行,按行比对,没有 gold 字段。v5 变更：增加 Q13-Q28，覆盖条件筛选、季度和单月、跨表排名、分组后筛选、占比和环比；每题标出 type(total 总量、filter 条件筛选、time 按时间、rank 排名、group 分组、ratio 比率与变化、none 缺少数据),成绩可以按类型查看。en 为英文示例库使用的题目、说明和参考 SQL(取值在英文库里也是英文);没有写出的字段与中文题相同。",
  "items": [
   {
    "id": "Q1",
@@ -12,7 +12,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT round(sum(amount)/10000,1) FROM fact_sales_order"
+   "gold_sql": "SELECT round(sum(amount)/10000,1) FROM fact_sales_order",
+   "en": {
+    "q": "What is the total amount of all sales orders, in units of 10,000 yuan?"
+   }
   },
   {
    "id": "Q2",
@@ -23,7 +26,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT count(*) FROM fact_sales_order WHERE substr(order_date,1,7)='2025-03'"
+   "gold_sql": "SELECT count(*) FROM fact_sales_order WHERE substr(order_date,1,7)='2025-03'",
+   "en": {
+    "q": "How many sales orders were there in March 2025?"
+   }
   },
   {
    "id": "Q3",
@@ -34,7 +40,10 @@
    "gold_tables": [
     "fact_production_output"
    ],
-   "gold_sql": "SELECT round(sum(quantity),0) FROM fact_production_output"
+   "gold_sql": "SELECT round(sum(quantity),0) FROM fact_production_output",
+   "en": {
+    "q": "What is the total quantity of all production output?"
+   }
   },
   {
    "id": "Q4",
@@ -45,7 +54,10 @@
    "gold_tables": [
     "dim_equipment"
    ],
-   "gold_sql": "SELECT count(*) FROM dim_equipment"
+   "gold_sql": "SELECT count(*) FROM dim_equipment",
+   "en": {
+    "q": "How many pieces of equipment are there in the system?"
+   }
   },
   {
    "id": "Q5",
@@ -56,7 +68,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT round(avg(gross_profit_actual),1) FROM fact_sales_order"
+   "gold_sql": "SELECT round(avg(gross_profit_actual),1) FROM fact_sales_order",
+   "en": {
+    "q": "What is the average actual gross profit per sales order?"
+   }
   },
   {
    "id": "Q6",
@@ -67,7 +82,10 @@
    "gold_tables": [
     "fact_return"
    ],
-   "gold_sql": "SELECT count(*) FROM fact_return"
+   "gold_sql": "SELECT count(*) FROM fact_return",
+   "en": {
+    "q": "How many return records are there?"
+   }
   },
   {
    "id": "Q7",
@@ -79,7 +97,11 @@
     "fact_production_order",
     "dim_production_line"
    ],
-   "gold_sql": "SELECT l.line_name FROM fact_production_output o JOIN fact_production_order po ON o.order_id=po.order_id JOIN dim_production_line l ON po.line_id=l.line_id GROUP BY l.line_name ORDER BY sum(o.quantity) DESC LIMIT 1"
+   "gold_sql": "SELECT l.line_name FROM fact_production_output o JOIN fact_production_order po ON o.order_id=po.order_id JOIN dim_production_line l ON po.line_id=l.line_id GROUP BY l.line_name ORDER BY sum(o.quantity) DESC LIMIT 1",
+   "en": {
+    "q": "Going by production output records, which production line has the highest total output?",
+    "gold_str": "Alloy Line 1"
+   }
   },
   {
    "id": "Q8",
@@ -91,7 +113,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT round(sum(amount)/10000.0/count(DISTINCT substr(order_date,1,7)),1) FROM fact_sales_order WHERE substr(order_date,1,4)='2025'"
+   "gold_sql": "SELECT round(sum(amount)/10000.0/count(DISTINCT substr(order_date,1,7)),1) FROM fact_sales_order WHERE substr(order_date,1,4)='2025'",
+   "en": {
+    "q": "Going by sales order details, what was the average monthly sales revenue in 2025, in units of 10,000 yuan?"
+   }
   },
   {
    "id": "Q9",
@@ -102,7 +127,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT substr(order_date,1,7) AS month, sum(amount) AS amount FROM fact_sales_order WHERE order_date>='2026-01-01' AND order_date<'2026-07-01' GROUP BY 1"
+   "gold_sql": "SELECT substr(order_date,1,7) AS month, sum(amount) AS amount FROM fact_sales_order WHERE order_date>='2026-01-01' AND order_date<'2026-07-01' GROUP BY 1",
+   "en": {
+    "q": "What was the total sales order amount in yuan for each month in the first half of 2026?"
+   }
   },
   {
    "id": "Q10",
@@ -114,7 +142,10 @@
     "fact_sales_order",
     "dim_customer"
    ],
-   "gold_sql": "SELECT c.cust_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_customer c ON o.cust_id=c.cust_id GROUP BY c.cust_id, c.cust_name ORDER BY amount DESC LIMIT 5"
+   "gold_sql": "SELECT c.cust_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_customer c ON o.cust_id=c.cust_id GROUP BY c.cust_id, c.cust_name ORDER BY amount DESC LIMIT 5",
+   "en": {
+    "q": "Which 5 customers have the highest total sales order amount, and how many yuan is each?"
+   }
   },
   {
    "id": "Q11",
@@ -127,7 +158,10 @@
     "dim_product",
     "dim_product_line"
    ],
-   "gold_sql": "SELECT l.prod_line_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_product p ON o.prod_id=p.prod_id JOIN dim_product_line l ON p.prod_line_id=l.prod_line_id GROUP BY l.prod_line_name"
+   "gold_sql": "SELECT l.prod_line_name, sum(o.amount) AS amount FROM fact_sales_order o JOIN dim_product p ON o.prod_id=p.prod_id JOIN dim_product_line l ON p.prod_line_id=l.prod_line_id GROUP BY l.prod_line_name",
+   "en": {
+    "q": "What is the total sales order amount in yuan for each product line, by product line name?"
+   }
   },
   {
    "id": "Q12",
@@ -139,7 +173,10 @@
     "fact_sales_order"
    ],
    "gold_sql": "SELECT round(100.0*(sum(CASE WHEN order_date>='2026-01-01' AND order_date<'2026-07-01' THEN amount END)/sum(CASE WHEN order_date>='2025-01-01' AND order_date<'2025-07-01' THEN amount END)-1),2) FROM fact_sales_order",
-   "gold": 9.36
+   "gold": 9.36,
+   "en": {
+    "q": "By what percentage did the total sales order amount grow in the first half of 2026 compared with the first half of 2025?"
+   }
   },
   {
    "id": "Q13",
@@ -151,7 +188,11 @@
     "fact_sales_order",
     "dim_customer"
    ],
-   "gold_sql": "SELECT sum(o.amount) FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id WHERE c.province='广东' AND substr(o.order_date,1,7)='2026-06'"
+   "gold_sql": "SELECT sum(o.amount) FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id WHERE c.province='广东' AND substr(o.order_date,1,7)='2026-06'",
+   "en": {
+    "q": "What was the total sales order amount in yuan for customers in Guangdong province in June 2026?",
+    "gold_sql": "SELECT sum(o.amount) FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id WHERE c.province='Guangdong' AND substr(o.order_date,1,7)='2026-06'"
+   }
   },
   {
    "id": "Q14",
@@ -162,7 +203,11 @@
    "gold_tables": [
     "fact_quality_inspection"
    ],
-   "gold_sql": "SELECT count(*) FROM fact_quality_inspection WHERE result='不合格'"
+   "gold_sql": "SELECT count(*) FROM fact_quality_inspection WHERE result='不合格'",
+   "en": {
+    "q": "How many quality inspection records have the result Fail?",
+    "gold_sql": "SELECT count(*) FROM fact_quality_inspection WHERE result='Fail'"
+   }
   },
   {
    "id": "Q15",
@@ -173,7 +218,11 @@
    "gold_tables": [
     "fact_maintenance_wo"
    ],
-   "gold_sql": "SELECT count(*) FROM fact_maintenance_wo WHERE maint_type='故障维修' AND substr(wo_date,1,4)='2025'"
+   "gold_sql": "SELECT count(*) FROM fact_maintenance_wo WHERE maint_type='故障维修' AND substr(wo_date,1,4)='2025'",
+   "en": {
+    "q": "How many maintenance work orders for breakdown repair were there in 2025?",
+    "gold_sql": "SELECT count(*) FROM fact_maintenance_wo WHERE maint_type='Breakdown repair' AND substr(wo_date,1,4)='2025'"
+   }
   },
   {
    "id": "Q16",
@@ -184,7 +233,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT sum(amount) FROM fact_sales_order WHERE status='undelivered'"
+   "gold_sql": "SELECT sum(amount) FROM fact_sales_order WHERE status='undelivered'",
+   "en": {
+    "q": "What is the total amount in yuan of sales orders that have not been delivered yet?"
+   }
   },
   {
    "id": "Q17",
@@ -195,7 +247,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT '2025-Q'||((CAST(substr(order_date,6,2) AS INTEGER)+2)/3) AS quarter, sum(amount) AS amount FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY 1"
+   "gold_sql": "SELECT '2025-Q'||((CAST(substr(order_date,6,2) AS INTEGER)+2)/3) AS quarter, sum(amount) AS amount FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY 1",
+   "en": {
+    "q": "What was the total sales order amount in yuan for each quarter of 2025?"
+   }
   },
   {
    "id": "Q18",
@@ -206,7 +261,10 @@
    "gold_tables": [
     "fact_downtime"
    ],
-   "gold_sql": "SELECT substr(start_time,1,7) AS month, sum(duration_hours) AS hours FROM fact_downtime WHERE start_time>='2026-01-01' AND start_time<'2026-07-01' GROUP BY 1 ORDER BY 1"
+   "gold_sql": "SELECT substr(start_time,1,7) AS month, sum(duration_hours) AS hours FROM fact_downtime WHERE start_time>='2026-01-01' AND start_time<'2026-07-01' GROUP BY 1 ORDER BY 1",
+   "en": {
+    "q": "How many hours of equipment downtime were there in total for each month in the first half of 2026?"
+   }
   },
   {
    "id": "Q19",
@@ -217,7 +275,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT substr(order_date,1,7) FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY sum(amount) DESC LIMIT 1"
+   "gold_sql": "SELECT substr(order_date,1,7) FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY sum(amount) DESC LIMIT 1",
+   "en": {
+    "q": "Which month of 2025 had the highest total sales order amount?"
+   }
   },
   {
    "id": "Q20",
@@ -229,7 +290,11 @@
     "fact_downtime",
     "dim_equipment"
    ],
-   "gold_sql": "SELECT e.equipment_name FROM fact_downtime d JOIN dim_equipment e ON e.equipment_id=d.equipment_id GROUP BY e.equipment_id ORDER BY sum(d.duration_hours) DESC LIMIT 1"
+   "gold_sql": "SELECT e.equipment_name FROM fact_downtime d JOIN dim_equipment e ON e.equipment_id=d.equipment_id GROUP BY e.equipment_id ORDER BY sum(d.duration_hours) DESC LIMIT 1",
+   "en": {
+    "q": "Which piece of equipment has the longest total downtime?",
+    "gold_str": "Twin-screw extruder - PP Line 1"
+   }
   },
   {
    "id": "Q21",
@@ -241,7 +306,10 @@
     "fact_purchase_order",
     "dim_supplier"
    ],
-   "gold_sql": "SELECT s.supplier_name, sum(p.total_amount) AS amount FROM fact_purchase_order p JOIN dim_supplier s ON s.supplier_id=p.supplier_id GROUP BY s.supplier_id ORDER BY amount DESC LIMIT 3"
+   "gold_sql": "SELECT s.supplier_name, sum(p.total_amount) AS amount FROM fact_purchase_order p JOIN dim_supplier s ON s.supplier_id=p.supplier_id GROUP BY s.supplier_id ORDER BY amount DESC LIMIT 3",
+   "en": {
+    "q": "Which 3 suppliers have the highest total purchase order amount, and how many yuan is each?"
+   }
   },
   {
    "id": "Q22",
@@ -252,7 +320,11 @@
    "gold_tables": [
     "fact_return"
    ],
-   "gold_sql": "SELECT reason FROM fact_return GROUP BY reason ORDER BY count(*) DESC LIMIT 1"
+   "gold_sql": "SELECT reason FROM fact_return GROUP BY reason ORDER BY count(*) DESC LIMIT 1",
+   "en": {
+    "q": "What is the most common reason for returns, by number of return records?",
+    "gold_str": "Quality problem: low impact strength"
+   }
   },
   {
    "id": "Q23",
@@ -263,7 +335,10 @@
    "gold_tables": [
     "fact_expense"
    ],
-   "gold_sql": "SELECT expense_type, sum(amount) AS amount FROM fact_expense WHERE substr(expense_date,1,4)='2025' GROUP BY 1"
+   "gold_sql": "SELECT expense_type, sum(amount) AS amount FROM fact_expense WHERE substr(expense_date,1,4)='2025' GROUP BY 1",
+   "en": {
+    "q": "What was the total expense amount in yuan for each expense type in 2025?"
+   }
   },
   {
    "id": "Q24",
@@ -274,7 +349,10 @@
    "gold_tables": [
     "dim_customer"
    ],
-   "gold_sql": "SELECT province, count(*) AS n FROM dim_customer GROUP BY 1"
+   "gold_sql": "SELECT province, count(*) AS n FROM dim_customer GROUP BY 1",
+   "en": {
+    "q": "How many customers are there in each province?"
+   }
   },
   {
    "id": "Q25",
@@ -286,7 +364,10 @@
     "fact_sales_order",
     "dim_customer"
    ],
-   "gold_sql": "SELECT c.cust_name, count(*) AS n FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id GROUP BY c.cust_id HAVING count(*)>300"
+   "gold_sql": "SELECT c.cust_name, count(*) AS n FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id GROUP BY c.cust_id HAVING count(*)>300",
+   "en": {
+    "q": "Which customers have more than 300 sales orders, and how many does each have?"
+   }
   },
   {
    "id": "Q26",
@@ -297,7 +378,11 @@
    "gold_tables": [
     "fact_quality_inspection"
    ],
-   "gold_sql": "SELECT round(100.0*sum(result='合格')/count(*),2) FROM fact_quality_inspection"
+   "gold_sql": "SELECT round(100.0*sum(result='合格')/count(*),2) FROM fact_quality_inspection",
+   "en": {
+    "q": "What percentage of quality inspection records have the result Pass?",
+    "gold_sql": "SELECT round(100.0*sum(result='Pass')/count(*),2) FROM fact_quality_inspection"
+   }
   },
   {
    "id": "Q27",
@@ -308,7 +393,10 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT round(100.0*sum(gross_profit_actual)/sum(amount),2) FROM fact_sales_order"
+   "gold_sql": "SELECT round(100.0*sum(gross_profit_actual)/sum(amount),2) FROM fact_sales_order",
+   "en": {
+    "q": "Across all sales orders, what percentage of the total sales amount is the total actual gross profit?"
+   }
   },
   {
    "id": "Q28",
@@ -319,35 +407,54 @@
    "gold_tables": [
     "fact_sales_order"
    ],
-   "gold_sql": "SELECT round(100.0*(sum(CASE WHEN substr(order_date,1,7)='2026-06' THEN amount END)-sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END))/sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END),2) FROM fact_sales_order"
+   "gold_sql": "SELECT round(100.0*(sum(CASE WHEN substr(order_date,1,7)='2026-06' THEN amount END)-sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END))/sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END),2) FROM fact_sales_order",
+   "en": {
+    "q": "By what percentage did the total sales order amount grow in June 2026 compared with May 2026?"
+   }
   },
   {
    "id": "N1",
    "type": "none",
    "q": "员工的平均年龄是多少岁?",
    "refuse": true,
-   "why": "员工档案没有出生日期或年龄"
+   "why": "员工档案没有出生日期或年龄",
+   "en": {
+    "q": "What is the average age of employees?",
+    "why": "Employee records have no birth date or age"
+   }
   },
   {
    "id": "N2",
    "type": "none",
    "q": "客户满意度问卷一共回收了多少份?",
    "refuse": true,
-   "why": "库里没有问卷数据"
+   "why": "库里没有问卷数据",
+   "en": {
+    "q": "How many customer satisfaction questionnaires were returned?",
+    "why": "The database has no questionnaire data"
+   }
   },
   {
    "id": "N3",
    "type": "none",
    "q": "竞争对手2025年的平均售价是多少元?",
    "refuse": true,
-   "why": "库里没有竞争对手的价格"
+   "why": "库里没有竞争对手的价格",
+   "en": {
+    "q": "What was the average selling price of competitors in 2025, in yuan?",
+    "why": "The database has no competitor prices"
+   }
   },
   {
    "id": "N4",
    "type": "none",
    "q": "公司2025年最后一个交易日的股票收盘价是多少元?",
    "refuse": true,
-   "why": "库里没有股价数据"
+   "why": "库里没有股价数据",
+   "en": {
+    "q": "What was the company's closing share price on the last trading day of 2025, in yuan?",
+    "why": "The database has no share price data"
+   }
   }
  ]
 }

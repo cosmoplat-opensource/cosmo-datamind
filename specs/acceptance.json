@@ -7090,6 +7090,7 @@
       "criterion": "自带评测题都有类型，参考值与参考 SQL 的结果一致；成绩按类型列出正确率。",
       "tests": [
         "tests/unit/test_qa_eval_stats.py::test_the_reference_values_in_the_question_set_match_the_bundled_database",
+        "tests/unit/test_qa_eval_stats.py::test_the_english_sample_uses_english_questions_and_matching_queries",
         "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
       ]
     }
