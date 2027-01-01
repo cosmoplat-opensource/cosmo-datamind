@@ -1,6 +1,7 @@
 /* Fixed-version read-only relationship and behavior tree canvases — DR-150. */
 (function (global) {
   'use strict';
+  const tx = (key, vars) => global.tx(key, vars);
   const escape = value => global.RoboticsAssets.escape(value);
   const link = (oid, vid, view='interactive-ontology-graph', deleted=false) => '#robotics-view?asset=' + encodeURIComponent(oid) + '&version=' + encodeURIComponent(vid) + '&view=' + encodeURIComponent(view) + (deleted ? '&state=deleted' : '');
   const colors = {business:'#4a5ff3',skills:'#7c3aed',other:'#0891b2'};
@@ -19,15 +20,15 @@
     function taskAction(mode) {
       if (history || !['demo', 'real'].includes(mode)) return '';
       const href = global.RoboticsTask.link(oid, vid, mode) + '&assess=1';
-      return `<a class="ra-button" href="${escape(href)}">基于此本体生成行为树</a>`;
+      return `<a class="ra-button" href="${escape(href)}">${tx('rv.make')}</a>`;
     }
-    host.innerHTML = '<p class="ra-empty" role="status">正在读取本体视图…</p>';
+    host.innerHTML = `<p class="ra-empty" role="status">${tx('rv.loading')}</p>`;
     let canvas = null, resize = null, data = null, visibleNodes = [], selectedTree = null;
     const treeHistory = [];
     const abort = new AbortController();
     const disposeCanvas = () => {resize?.disconnect();resize=null;canvas?.destroy();canvas=null;};
     active = {dispose:()=>{abort.abort();disposeCanvas();}};
-    const fail = error => {if(current!==token)return;disposeCanvas();host.innerHTML=`<a class="ra-back" href="#library">← 返回本体目录</a><div class="rt-error" role="alert">${escape(error.message || error)}</div>`;};
+    const fail = error => {if(current!==token)return;disposeCanvas();host.innerHTML=`<a class="ra-back" href="#library">${tx('rv.lib')}</a><div class="rt-error" role="alert">${escape(error.message || error)}</div>`;};
     const fit = () => {
       if(!canvas)return;
       const nodes=canvas.getNodes().map(item=>item.getModel());
@@ -46,29 +47,29 @@
       const side = host.querySelector('#rv_properties');
       const props = view==='relations' ? node.properties : Object.entries(node.attributes).map(([name,value])=>({name,value}));
       side.innerHTML=`<h3>${escape(node.label)}</h3><p class="muted">${escape(view==='relations'?node.type_labels.join(' · '):node.tag)}</p>
-        ${props.length?'<dl>'+props.map(p=>`<div><dt>${escape(p.name)}</dt><dd>${escape(p.value)}</dd></div>`).join('')+'</dl>':'<p class="rv-help">此节点没有额外参数。</p>'}
-        ${view==='relations'?`<details class="rv-identity"><summary>对象标识</summary><code>${escape(node.id)}</code></details>`:''}`;
+        ${props.length?'<dl>'+props.map(p=>`<div><dt>${escape(p.name)}</dt><dd>${escape(p.value)}</dd></div>`).join('')+'</dl>':`<p class="rv-help">${tx('rv.noparam')}</p>`}
+        ${view==='relations'?`<details class="rv-identity"><summary>${tx('rv.id')}</summary><code>${escape(node.id)}</code></details>`:''}`;
       if(view==='relations'){
         const related=data.edges.filter(e=>e.source===id||e.target===id);
         const nodes=new Map(data.nodes.map(n=>[n.id,n]));
-        side.innerHTML+='<h4>关联关系</h4>'+(related.length?'<ul>'+related.map(e=>`<li>${escape(nodes.get(e.source)?.label)} → <b>${escape(e.label)}</b> → ${escape(nodes.get(e.target)?.label)}</li>`).join('')+'</ul>':'<p class="rv-help">没有实例间关系。</p>');
+        side.innerHTML+=`<h4>${tx('rv.related')}</h4>`+(related.length?'<ul>'+related.map(e=>`<li>${escape(nodes.get(e.source)?.label)} → <b>${escape(e.label)}</b> → ${escape(nodes.get(e.target)?.label)}</li>`).join('')+'</ul>':`<p class="rv-help">${tx('rv.norel')}</p>`);
       }else if(node.tag==='SubTree' && data.trees.some(t=>t.name===node.attributes.ID)){
-        const button=global.document.createElement('button');button.className='ghost';button.textContent='查看子树 '+node.attributes.ID;
+        const button=global.document.createElement('button');button.className='ghost';button.textContent=tx('rv.subtree',{id:node.attributes.ID});
         button.onclick=()=>{treeHistory.push({tree:selectedTree,node:id});host.querySelector('#rv_tree').value=node.attributes.ID;selectedTree=node.attributes.ID;draw();};side.append(button);
       }
     }
     function draw() {
       disposeCanvas();
       const back=host.querySelector('#rv_tree_back');
-      if(back){back.hidden=!treeHistory.length&&selectedTree===data.main_tree;back.textContent=treeHistory.length?'返回上一级':'返回主流程';}
+      if(back){back.hidden=!treeHistory.length&&selectedTree===data.main_tree;back.textContent=treeHistory.length?tx('rv.up'):tx('rv.main');}
       const plot=host.querySelector('#rv_canvas'), side=host.querySelector('#rv_properties');
-      plot.innerHTML='';side.innerHTML='<div class="rv-side-empty">选择图中的节点，查看对象关系或节点参数。<br>也可以使用上方的节点列表。</div>';
+      plot.innerHTML='';side.innerHTML=`<div class="rv-side-empty">${tx('rv.pick')}</div>`;
       let edges=[];
       if(view==='relations'){
         const group=host.querySelector('#rv_group').value, typeSelect=host.querySelector('#rv_type'), selectedType=typeSelect.value;
         const grouped=data.nodes.filter(n=>group==='all'||n.group===group);
         const types=new Map();for(const node of grouped)(node.types||[]).forEach((type,i)=>types.set(type,node.type_labels?.[i]||type));
-        typeSelect.innerHTML='<option value="">全部类型</option>'+[...types.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,label])=>`<option value="${escape(id)}">${escape(label)}</option>`).join('');
+        typeSelect.innerHTML=`<option value="">${tx('rv.alltypes')}</option>`+[...types.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,label])=>`<option value="${escape(id)}">${escape(label)}</option>`).join('');
         typeSelect.value=types.has(selectedType)?selectedType:'';
         visibleNodes=grouped.filter(n=>!typeSelect.value||(n.types||[]).includes(typeSelect.value));
         const ids=new Set(visibleNodes.map(n=>n.id));edges=data.edges.filter(e=>ids.has(e.source)&&ids.has(e.target));
@@ -87,12 +88,12 @@
         }
         if(tree)walk(tree.root,null);
       }
-      host.querySelector('#rv_counts').textContent=view==='relations'?`当前显示 ${visibleNodes.length} / ${data.nodes.length} 个实例 · ${edges.length} 条连线`:`${visibleNodes.length} 个节点 · ${edges.length} 条连线`;
+      host.querySelector('#rv_counts').textContent=view==='relations'?tx('rv.count.rel',{n:visibleNodes.length,all:data.nodes.length,e:edges.length}):tx('rv.count.tree',{n:visibleNodes.length,e:edges.length});
       const select=host.querySelector('#rv_node');
-      select.innerHTML='<option value="">选择节点查看详情</option>'+visibleNodes.map((n,i)=>`<option value="${escape(n.id)}">${i+1}. ${escape(n.label)}</option>`).join('');
+      select.innerHTML=`<option value="">${tx('rv.choose')}</option>`+visibleNodes.map((n,i)=>`<option value="${escape(n.id)}">${i+1}. ${escape(n.label)}</option>`).join('');
       host.querySelector('#rv_search_result').textContent='';
-      if(!visibleNodes.length){plot.innerHTML='<div class="ra-empty">'+(view==='relations'&&host.querySelector('#rv_group').value==='business'?'该本体尚未包含业务对象与配置实例。可切换至“技能与流程”或“全部对象”。':'当前范围没有可展示的实例，请切换筛选范围或所属类。')+'</div>';return;}
-      if(!global.G6)throw Error('图形组件加载失败，请刷新页面重试。');
+      if(!visibleNodes.length){plot.innerHTML='<div class="ra-empty">'+(view==='relations'&&host.querySelector('#rv_group').value==='business'?tx('rv.nobiz'):tx('rv.nothing'))+'</div>';return;}
+      if(!global.G6)throw Error(tx('rv.g6'));
       canvas=new global.G6.Graph({container:plot,width:plot.clientWidth,height:plot.clientHeight,
         ...(view==='relations'?{layout:{type:'dagre',rankdir:'LR',nodesep:24,ranksep:95}}:{}),
         modes:{default:['drag-canvas','zoom-canvas','drag-node']},animate:false,fitView:false,minZoom:.02,maxZoom:3,
@@ -112,15 +113,15 @@
     }
     function render() {
       const tree=view==='behavior-tree';selectedTree=tree?data.main_tree:null;
-      host.innerHTML=`<a class="ra-back" href="${escape(detailLink)}">← 返回本体详情</a>
-        <header class="rt-heading"><div><span class="rt-eyebrow">机器人本体 · ${tree?'行为树视图':'关系图'}</span><h2>${escape(data.name)}</h2><p>${history ? '历史查看' : '当前'}：版本 ${escape(data.version_number)} · 只读浏览</p></div><p>${escape(data.application_compatibility?.status==='not_assessed'?'尚未检查':(data.application_compatibility?.reasons||[]).join('；'))}</p>${taskAction(data.mode || 'real')}</header>
-        <p class="rv-help">${tree?'当前版本保存的流程与参数绑定如下。任务的实际参数请查看行为树生成结果。':'展示当前版本的实例及实例间关系。类与属性定义见本体详情的“术语层”。'}</p>
-        <section class="card rv-toolbar">${tree?`<label>行为树<select id="rv_tree" aria-label="行为树">${data.trees.map(t=>`<option value="${escape(t.name)}">${escape(t.name)}${t.name===data.main_tree?' · 主流程':' · 子树'}</option>`).join('')}</select></label>`:'<label>展示范围<select id="rv_group" aria-label="展示范围"><option value="business">业务对象与配置</option><option value="skills">技能与流程</option><option value="other">参数与其他对象</option><option value="all">全部对象</option></select></label><label>所属类<select id="rv_type" aria-label="所属类"><option value="">全部类型</option></select></label>'}
-        <form id="rv_search"><label>查找节点<input id="rv_query" placeholder="输入节点名称" autocomplete="off"></label><button class="ghost" type="submit">查找</button></form><span id="rv_search_result" role="status"></span>
-        ${tree?'<button type="button" class="ghost" id="rv_tree_back" hidden>返回上一级</button>':''}<div class="rv-controls"><button type="button" data-zoom="in" aria-label="放大">＋</button><button type="button" data-zoom="out" aria-label="缩小">−</button><button type="button" id="rv_fit">适应画布</button></div></section>
+      host.innerHTML=`<a class="ra-back" href="${escape(detailLink)}">${tx('rv.detail')}</a>
+        <header class="rt-heading"><div><span class="rt-eyebrow">${tx('rv.eyebrow',{view:tree?tx('rv.treeview'):tx('rv.relview')})}</span><h2>${escape(data.name)}</h2><p>${tx('rv.version',{state:history ? tx('rv.past') : tx('rv.current'),n:escape(data.version_number)})}</p></div><p>${escape(data.application_compatibility?.status==='not_assessed'?tx('rv.unchecked'):(data.application_compatibility?.reasons||[]).join(tx('metric.sep')))}</p>${taskAction(data.mode || 'real')}</header>
+        <p class="rv-help">${tree?tx('rv.help.tree'):tx('rv.help.rel')}</p>
+        <section class="card rv-toolbar">${tree?`<label>${tx('rv.tree')}<select id="rv_tree" aria-label="${tx('rv.tree')}">${data.trees.map(t=>`<option value="${escape(t.name)}">${escape(t.name)}${t.name===data.main_tree?tx('rv.t.main'):tx('rv.t.sub')}</option>`).join('')}</select></label>`:`<label>${tx('rv.scope')}<select id="rv_group" aria-label="${tx('rv.scope')}"><option value="business">${tx('rv.g.biz')}</option><option value="skills">${tx('rv.g.skills')}</option><option value="other">${tx('rv.g.other')}</option><option value="all">${tx('rv.g.all')}</option></select></label><label>${tx('rv.class')}<select id="rv_type" aria-label="${tx('rv.class')}"><option value="">${tx('rv.alltypes')}</option></select></label>`}
+        <form id="rv_search"><label>${tx('rv.find')}<input id="rv_query" placeholder="${tx('rv.find.ph')}" autocomplete="off"></label><button class="ghost" type="submit">${tx('rv.go')}</button></form><span id="rv_search_result" role="status"></span>
+        ${tree?`<button type="button" class="ghost" id="rv_tree_back" hidden>${tx('rv.up')}</button>`:''}<div class="rv-controls"><button type="button" data-zoom="in" aria-label="${tx('rv.in')}">＋</button><button type="button" data-zoom="out" aria-label="${tx('rv.out')}">−</button><button type="button" id="rv_fit">${tx('rv.fit')}</button></div></section>
         <p class="rv-help" id="rv_scope_notice" role="status"></p>
-        <div class="rv-workspace"><section class="card rv-graph"><div class="ra-section-heading"><h3>${tree?'流程结构':'对象关联'}</h3><span id="rv_counts"></span></div><div id="rv_canvas" role="img" aria-label="${tree?'行为树流程图':'机器人本体关系图'}"></div><p class="rv-legend">${tree?'从上到下执行，同级节点从左到右排列；点击 SubTree 节点可查看子树。':'方框：业务对象与配置　圆角长条：技能与流程　虚线框：参数与其他对象'} · 拖动画布移动，滚轮缩放</p></section>
-        <aside class="card rv-sidebar"><label for="rv_node">节点详情</label><select id="rv_node"></select><div id="rv_properties"></div></aside></div>`;
+        <div class="rv-workspace"><section class="card rv-graph"><div class="ra-section-heading"><h3>${tree?tx('rv.h.tree'):tx('rv.h.rel')}</h3><span id="rv_counts"></span></div><div id="rv_canvas" role="img" aria-label="${tree?tx('rv.aria.tree'):tx('rv.aria.rel')}"></div><p class="rv-legend">${tree?tx('rv.lg.tree'):tx('rv.lg.rel')}${tx('rv.pan')}</p></section>
+        <aside class="card rv-sidebar"><label for="rv_node">${tx('rv.node')}</label><select id="rv_node"></select><div id="rv_properties"></div></aside></div>`;
       if(tree){
         host.querySelector('#rv_tree').value=selectedTree;
         host.querySelector('#rv_tree').onchange=e=>{treeHistory.length=0;selectedTree=e.target.value;draw();};
@@ -130,7 +131,7 @@
         };
       }
       else {const hasBusiness=data.nodes.some(n=>n.group==='business');host.querySelector('#rv_group').value=hasBusiness?'business':data.nodes.some(n=>n.group==='skills')?'skills':'all';
-        if(!hasBusiness)host.querySelector('#rv_scope_notice').textContent='该本体尚未包含业务对象与配置实例；可切换展示范围查看技能、参数及其他实例。';
+        if(!hasBusiness)host.querySelector('#rv_scope_notice').textContent=tx('rv.notice');
         host.querySelector('#rv_group').onchange=()=>{host.querySelector('#rv_type').value='';draw();};host.querySelector('#rv_type').onchange=draw;}
       host.querySelector('#rv_node').onchange=e=>selectNode(e.target.value);
       host.querySelector('#rv_fit').onclick=fit;
@@ -138,23 +139,23 @@
       let searchIndex=0,lastQuery='';
       host.querySelector('#rv_search').onsubmit=e=>{e.preventDefault();const q=host.querySelector('#rv_query').value.trim().toLocaleLowerCase();const matches=q?visibleNodes.filter(n=>n.label.toLocaleLowerCase().includes(q)):[];
         if(q!==lastQuery){searchIndex=0;lastQuery=q;}const index=matches.length?searchIndex++%matches.length:0;
-        host.querySelector('#rv_search_result').textContent=matches.length?`找到 ${matches.length} 项 · ${index+1}/${matches.length}`:'当前范围未找到匹配节点';if(matches.length)selectNode(matches[index].id);};
+        host.querySelector('#rv_search_result').textContent=matches.length?tx('rv.found',{n:matches.length,i:index+1}):tx('rv.notfound');if(matches.length)selectNode(matches[index].id);};
       draw();
     }
     (async()=>{
       try {
-        if(!oid||!vid||!['interactive-ontology-graph','relations','behavior-tree'].includes(view))throw Error('缺少本体、版本或有效视图，请从本体库重新打开。');
+        if(!oid||!vid||!['interactive-ontology-graph','relations','behavior-tree'].includes(view))throw Error(tx('rv.missing'));
         // DR-150 scope update: source workflows are not user-facing task results.
         if(view==='behavior-tree'){
-          host.innerHTML=`<section class="card ra-overview"><h2>请在任务生成完成后查看行为树</h2><p class="rv-help" role="status">本体构建来源中的流程暂不展示。请进入本体详情，输入任务描述并生成行为树。</p><div class="ra-detail-actions"><a class="ra-button" href="${escape(detailLink)}">返回本体详情</a><a class="ra-button" href="${escape(link(oid, vid, 'interactive-ontology-graph', history))}">打开本体图谱</a></div></section>`;
+          host.innerHTML=`<section class="card ra-overview"><h2>${tx('rv.after')}</h2><p class="rv-help" role="status">${tx('rv.after.d')}</p><div class="ra-detail-actions"><a class="ra-button" href="${escape(detailLink)}">${tx('rv.todetail')}</a><a class="ra-button" href="${escape(link(oid, vid, 'interactive-ontology-graph', history))}">${tx('rv.tograph')}</a></div></section>`;
           return;
         }
         const body=await global.RoboticsAssets.readJSON(global.fetch.bind(global),viewUrl,{signal:abort.signal});
         if(current!==token)return;
-        if(body.ontology_id!==oid||body.version_id!==vid||(view==='relations'&&body.view!==view))throw Error('返回的本体版本不匹配。');
+        if(body.ontology_id!==oid||body.version_id!==vid||(view==='relations'&&body.view!==view))throw Error(tx('rv.mismatch'));
         if(view==='interactive-ontology-graph'){
           const module=await import('/assets/modules/interactive-ontology-graph/panel.js');if(current!==token)return;
-          host.innerHTML=`<a class="ra-back" href="${escape(detailLink)}">← 返回本体详情</a><header class="rt-heading"><div><h2>${escape(body.name)}</h2><p>${history ? '历史查看' : '当前'}：版本 ${escape(body.version_number)} · 只读浏览</p></div>${taskAction(body.mode)}</header><div class="rv-interactive-ontology-graph"></div>`;
+          host.innerHTML=`<a class="ra-back" href="${escape(detailLink)}">${tx('rv.detail')}</a><header class="rt-heading"><div><h2>${escape(body.name)}</h2><p>${tx('rv.version',{state:history ? tx('rv.past') : tx('rv.current'),n:escape(body.version_number)})}</p></div>${taskAction(body.mode)}</header><div class="rv-interactive-ontology-graph"></div>`;
           const panel=module.mountPanel(host.querySelector('.rv-interactive-ontology-graph'),{canvasId:'rv_canvas'});
           active={dispose:()=>{abort.abort();panel.destroy();}};
           const display=global.RoboticsTask.displayLabel;
