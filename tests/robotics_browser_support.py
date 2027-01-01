@@ -192,7 +192,7 @@ class LiveSite:
 
 def choose_robotics(page, site):
     page.goto(site.url+'/#build', wait_until='domcontentloaded')
-    selector = page.get_by_label('本体构建配方', exact=True)
+    selector = page.get_by_label('从什么建', exact=True)
     selector.wait_for(state='visible', timeout=2500)
     selector.select_option('robotics')
     page.get_by_label('主行为树 XML', exact=True).wait_for(state='visible')
