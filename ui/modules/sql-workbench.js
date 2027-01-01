@@ -1,5 +1,5 @@
 /* SQL 工作台(DR-261):左侧列出所选数据源的表,点表名预览;右侧写语句、看结果、导出 CSV。 */
-let SD_RESULT=null,SD_TABLES_SEQ=0;
+let SD_RESULT=null,SD_TABLES_SEQ=0,SD_RUN_SEQ=0;
 const sdSource=()=>$('#sd_src').value||'demo';
 async function sdInit(){const d=await J('/api/build/sources');
  pageNotice('sqldev',d.error?'failed':'',d.error,sdInit);if(d.error)return;
@@ -17,9 +17,10 @@ function sdFilter(){const q=$('#sd_find').value.trim().toLowerCase();document.qu
 function sdPeek(name){const kind=$('#sd_src').selectedOptions[0]?.dataset.kind,quote=['mysql','doris','hive'].includes(kind)?'`':'"';
  $('#sd_q').value=`SELECT * FROM ${name.split('.').map(part=>starterName(part,quote)).join('.')} LIMIT 50`;sqlDevRun();}
 function sdKey(event){if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){event.preventDefault();sqlDevRun();}}
-async function sqlDevRun(){const sql=$('#sd_q').value.trim();if(!sql)return;$('#sd_info').textContent=tx('sql.running');$('#sd_csv').hidden=true;
+async function sqlDevRun(){const sql=$('#sd_q').value.trim(),seq=++SD_RUN_SEQ;if(!sql)return;$('#sd_info').textContent=tx('sql.running');$('#sd_csv').hidden=true;
  const src=sdSource(),source=(($('#sd_src').selectedOptions||[])[0]?.textContent||src).trim();   // 结果注明出自哪个库:切换数据源后旧结果不会被误认成新库的
  const d=await J('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,src})});
+ if(seq!==SD_RUN_SEQ)return;                     // 先发的查询后到时不覆盖后发的结果
  if(d.error){SD_RESULT=null;$('#sd_info').textContent='';$('#sd_out').innerHTML=`<div class="tag warn" role="alert">${esc(d.error)}</div>`;return}
  SD_RESULT={d,source};sdDraw();}
 function sdDraw(){if(!SD_RESULT)return;const {d,source}=SD_RESULT;

@@ -299,7 +299,7 @@ def test_sparql_replaces_previous_answer_after_empty_or_invalid_query(page, site
     with page.expect_response(lambda r: "/api/sparql" in r.url) as error:
         run.click()
     assert error.value.status == 400
-    expect(page.locator("#sq_info")).to_contain_text(error.value.json()["error"])
+    expect(page.locator("#sq_out")).to_contain_text(error.value.json()["error"])
     expect(page.locator("#sq_out td")).to_have_count(0)
     query.fill("SELECT ?s WHERE { ?s ?p ?o } LIMIT 2")
     run.click()

@@ -12,7 +12,7 @@ function egDraw(){
             'openai':[tx('engine.compat'),tx('engine.sub.openai')]};
  const _others=EG.runtimes.filter(r=>r!=='openai');
  const _curOk=EG.runtimes.includes(EG.driver);
- if(!EG.runtimes.length)$('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}</h3><div class="muted">${tx('engine.none')}</div>`;
+ if(!EG.runtimes.length)$('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}</h3><div class="muted">${tx('engine.none')}</div>${EG.driver?`<div class="muted fs-12 mt-4">${tx('engine.none_driver',{name:esc(EG.driver)})}</div>`:''}`;
  else $('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}
    <span class="muted fw-400 fs-12">${tx('engine.current',{name:esc(EG.driver)})}${_curOk?'':tx('engine.unregistered')}${EG.effective_driver&&EG.effective_driver!==EG.driver?tx('engine.effective',{name:esc(EG.effective_driver)}):''} · ${tx('engine.immediate')}</span></h3>`
   +(_curOk?'':`<div class="muted fs-12 c-caution mb-8">

@@ -388,7 +388,7 @@ const cases = {
     await f.ctx.egLoad();
     assert.match(f.$('#eg_runtimes').innerHTML,/还没有接入模型.*内置模板/);
     assert.ok(!f.$('#eg_runtimes').innerHTML.includes('仅 OpenAI 兼容端点一种运行时'));
-    assert.ok(!f.$('#eg_runtimes').innerHTML.includes('hermes'));          // 没配过的运行时名不显示
+    assert.match(f.$('#eg_runtimes').innerHTML,/当前设定的运行时是 hermes，本机没有接入/);
   },
   async engine_shows_effective_driver_and_unused_key_reason() {
     const f=fixture();
