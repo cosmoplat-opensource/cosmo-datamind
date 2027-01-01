@@ -6,7 +6,7 @@ COSMO DataMind · 数据智脑 — 数据治理、本体与深度问数原型
 深度问数:hermes/claude-code(经 agent_runtime)生成 SQL 计划 → 本地 SQLite 执行 → 洞察;引擎不可用时降级为内置模板。
 启动:python3 server.py  → http://127.0.0.1:8092
 """
-import collections, json, math, os, re, sqlite3, threading, time, uuid, sys, glob, hashlib
+import collections, json, math, os, re, sqlite3, threading, time, uuid, sys, glob, hashlib, functools
 import dataclasses
 from pathlib import Path
 import logging
@@ -2306,11 +2306,15 @@ def _trace_objs(trace, objs, reason, hits=None):
                                  "ncol": len(o.get("attrs") or [])})
 
 
+@functools.lru_cache(maxsize=8192)
+def _table_word(table):
+    """按完整标识符匹配表名的表达式。表多时超出 re 自带的缓存,每次提问都要重新编译,所以单独缓存。"""
+    return re.compile(r'(?<![A-Za-z0-9_])' + re.escape(table) + r'(?![A-Za-z0-9_])', re.I)
+
+
 def _qa_literal_tables(question, objects):
     """DR-156: recognize bound SQL identifiers beside Chinese, without prefix matches."""
-    return {o['table'] for o in objects if o.get('table') and re.search(
-        r'(?<![A-Za-z0-9_])' + re.escape(o['table']) + r'(?![A-Za-z0-9_])',
-        question, re.I)}
+    return {o['table'] for o in objects if o.get('table') and _table_word(o['table']).search(question)}
 
 
 @_shared_column_reads()
