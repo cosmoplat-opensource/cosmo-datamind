@@ -16,7 +16,7 @@ function fixture(files, replies = {}, lang = 'en') {
     localStorage: {getItem: () => null, setItem() {}}, setTimeout, toast: m => notices.push(m), cell: String, mk() {}, AX: {axisLabel: {}},
     echarts: {getInstanceByDom: () => null}, APP_DATA: {sources: []}, sourceLabel: s => s.name, appSourceId: () => 'demo', KNM: k => k, graphOptions: () => '',
     document: {activeElement: null, documentElement: {}, querySelectorAll: () => [], createElement: () => ({style: {}}), getElementById: id => $('#' + id)},
-    showRuntime() {}, JL: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}]});
+    showRuntime() {}, pageNotice() {}, JL: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}], graphList: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}]});
   ctx.J = async (url, options) => { calls.push([url, options]); const key = Object.keys(replies).find(k => url.startsWith(k)); const r = replies[key]; return typeof r === 'function' ? r(url, options) : r || {}; };
   ctx.window = ctx;
   for (const f of ['i18n.js', ...files]) vm.runInContext(read(f), ctx);
@@ -24,6 +24,59 @@ function fixture(files, replies = {}, lang = 'en') {
   return {ctx, $, calls, notices, run: code => vm.runInContext(code, ctx)};
 }
 const cases = {
+  async pages_explain_missing_ontology_and_failed_reads() {
+    const f = fixture([], {}), pages = {};
+    const page = id => pages[id] ||= {children: [], classes: new Set(), classList: {toggle(c, on) { on ? pages[id].classes.add(c) : pages[id].classes.delete(c); }},
+      append(x) { x.remove = () => { pages[id].children = []; }; x.classList = {contains: c => x.className.includes(c)}; this.children.push(x); }};
+    f.ctx.$ = sel => page(sel); f.ctx.document.createElement = () => ({setAttribute(k, v) { this[k] = v; }});
+    const core = read('app-core.js'); f.run(core.slice(core.indexOf('const PAGE_RETRY'), core.indexOf('// 数据格子统一格式化')));
+    let reply = [], tried = 0; f.ctx.J = async () => reply; const retry = () => { tried++; };
+    assert.equal(await f.ctx.graphList('review', retry), null);
+    const box = pages['#p_review'].children[0]; assert.match(box.innerHTML, /no ontology yet.*goPage\(&quot;build&quot;\)/s); assert.equal(box.role, 'status'); assert.ok(pages['#p_review'].classes.has('noticed'));
+    reply = {error: '<HTTP 500>'}; assert.equal(await f.ctx.graphList('review', retry), null);
+    assert.match(box.innerHTML, /&lt;HTTP 500&gt;/); assert.equal(box.role, 'alert'); f.run("PAGE_RETRY['review']()"); assert.equal(tried, 1);
+    reply = [{id: 'g'}]; assert.equal((await f.ctx.graphList('review', retry)).length, 1);
+    assert.equal(pages['#p_review'].children.length, 0); assert.ok(!pages['#p_review'].classes.has('noticed'));
+  },
+  async example_questions_come_from_the_metrics_of_the_ontology() {
+    const f = fixture(['ask-examples.js'], {}), dims = [{id: 'time:m', label: 'month'}, {id: 'obj:c', label: '仓库'}];
+    const metrics = [{name: '入库量', range: ['a', 'b'], scopes: [], dims}, {name: '未定范围', scopes: [{name: 'x'}], dims}, {name: '仓库数', count: true, scopes: [], dims: []}];
+    assert.deepEqual([...f.ctx.askExamples(metrics, false)], ['按月统计入库量', '入库量最高的前5个仓库', '仓库数']);
+    assert.deepEqual([...f.ctx.askExamples([], false)], []);
+    assert.deepEqual([...f.ctx.askExamples([{name: '金额', range: ['a', 'b'], scopes: [], dims: [{id: 'obj:c', label: 'dim_customer'}]}], false)], ['按月统计金额']);
+    assert.equal(f.ctx.askExamples(metrics, true)[0], '入库量 by month');
+  },
+  async csv_export_quotes_values_and_neutralises_formulas() {
+    const f = fixture(['sql-workbench.js'], {});
+    for (const [v, want] of [[null, ''], [-3.5, '-3.5'], ['-3.5', '-3.5'], ['=1+1', "'=1+1"], ['@x', "'@x"], ['a,"b"', '"a,""b"""'], ['一\n二', '"一\n二"'], [0, '0']]) assert.equal(f.ctx.csvCell(v), want);
+  },
+  async metrics_can_be_searched_and_filtered_by_status() {
+    const f = fixture(['metrics.js'], {});
+    f.run("M_DATA={atomic:[{name:'plain',table:'t'},{name:'sales',table:'orders',measure:{agg:'sum',col:'a'}}],derived:[{name:'rate'}]}");
+    f.$('#m_find').value = ''; f.ctx.metricTables(); let html = f.$('#m_tables').innerHTML;
+    assert.ok(html.indexOf('sales') < html.indexOf('plain'));                       // 能计算的在前
+    f.$('#m_find').value = 'ORDERS'; f.ctx.metricFilter(); html = f.$('#m_tables').innerHTML; assert.match(html, /sales/); assert.doesNotMatch(html, /plain|rate/);
+    f.$('#m_find').value = ''; f.ctx.metricPick('candidate'); html = f.$('#m_tables').innerHTML; assert.match(html, /1 \/ 2/); assert.doesNotMatch(html, /plain/);
+    f.ctx.metricPick('candidate'); assert.match(f.$('#m_tables').innerHTML, /plain/); assert.doesNotMatch(f.$('#m_kpi').innerHTML, CJK);
+  },
+  async sparql_page_never_fills_over_what_the_user_is_typing() {
+    const make = () => { const f = fixture(['query-starters.js', 'sparql-page.js'], {'/api/sparql': {type: 'SELECT', vars: [], rows: []}}); f.$('#sq_example').value = 'classes'; f.$('#sq_q').value = ''; f.runs = () => f.calls.filter(c => c[0] === '/api/sparql').length; return f; };
+    let f = make(); await f.ctx.sparqlInit(); assert.match(f.$('#sq_q').value, /owl:Class/); assert.equal(f.runs(), 1);
+    f = make(); f.ctx.document.activeElement = f.$('#sq_q'); await f.ctx.sparqlInit(); assert.equal(f.$('#sq_q').value, ''); assert.equal(f.runs(), 0);
+    f = make(); f.$('#sq_q').value = 'ASK {}'; await f.ctx.sparqlInit(); assert.equal(f.$('#sq_q').value, 'ASK {}'); assert.equal(f.runs(), 0);
+  },
+  async query_pages_are_english() {
+    const f = fixture(['query-starters.js', 'sql-workbench.js', 'sparql-page.js', 'connections.js'], {
+      '/api/build/sources': {sources: [{id: 'demo', name: 'D', kind: 'sqlite', ready: true, tables: 2, builtin: true}, {id: 'a', name: 'A', kind: 'api'}, {id: 'm', name: 'M', kind: 'mysql', live_status: 'failed'}]},
+      '/api/conn/tables': {tables: [{name: 'orders', rows: 1200, cols: 3}]}, '/api/conn/preview': {columns: ['a'], rows: [{a: 1}]},
+      '/api/query': {columns: ['a'], rows: [], truncated: false}, '/api/sparql': {type: 'SELECT', vars: ['s'], rows: [{s: 'x'}], total: 1}});
+    Object.assign(f.ctx, {sourceName: s => s.name, a11yScan() {}, goPage() {}}); f.$('#sd_src').value = 'demo'; f.$('#sd_src').selectedOptions = [{textContent: 'D', dataset: {kind: 'mysql'}}]; f.$('#sd_find').value = '';
+    await f.ctx.cnLoad(); await new Promise(r => setTimeout(r)); assert.match(f.$('#cn_list').innerHTML, /2 tables.*not fetched yet.*last attempt failed/s); assert.match(f.$('#cnb_list').innerHTML, /1,200/);
+    await f.ctx.sdTables(); assert.match(f.$('#sd_tables').innerHTML, /orders/);
+    f.ctx.sdPeek('db.orders'); assert.equal(f.$('#sd_q').value, 'SELECT * FROM `db`.`orders` LIMIT 50'); await new Promise(r => setTimeout(r)); assert.match(f.$('#sd_out').innerHTML, /returned no rows/);
+    await f.ctx.sparqlRun(); assert.equal(f.$('#sq_info').textContent, 'SELECT · 1 rows');
+    assert.doesNotMatch(['#cn_list', '#cn_browse', '#sd_tables', '#sd_out', '#sq_out'].map(id => f.$(id).innerHTML).join('') + f.$('#sd_info').textContent, CJK);
+  },
   async review_page_is_english() {
     const rel = {s: 'a', t: 'b', sn: 'Order', tn: 'Customer', verb: 'placed by', status: 'candidate', pending: true, evidence: {child_key: 'k', parent_key: 'id', overlap: 90, child_distinct: 10, matched_distinct: 9, orphan_rate: .1,
       condition: {column: 'c', value: 'v'}, evidence_complete: false, sample_limited: {child: '10 rows'}, verified_on_sample: true, direction: 'reverse'}};

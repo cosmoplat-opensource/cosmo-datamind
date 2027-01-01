@@ -59,8 +59,8 @@ async def main():
             (ok if current_cards == [initial_rt] else bad)("标出已注册的当前引擎", str(current_cards))
         else:
             empty_text = await pg.inner_text("#eg_runtimes")
-            (ok if not current_cards and "未注册" in empty_text and "退回内置模板" in empty_text else bad)(
-                "未注册当前引擎明确显示模板回退", empty_text[:140])
+            (ok if not current_cards and "还没有接入模型" in empty_text and "内置模板" in empty_text else bad)(
+                "没有接入模型时说明由内置模板回答", empty_text[:140])
 
         async def switch_to(label):
             """点击某运行时卡上的「设为当前」按钮(真实交互)"""

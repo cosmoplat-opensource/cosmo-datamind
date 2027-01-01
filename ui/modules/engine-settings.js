@@ -1,7 +1,7 @@
 /* 引擎设置页:运行时、模型、接口密钥(DR-256 从主页面移出)。先测试再切换。 */
 let EG=null;
 async function egLoad(){EG=await J('/api/engine/config').catch(e=>({error:''+e}));
- if(EG.error){$('#eg_runtimes').innerHTML=`<div class="muted">${esc(EG.error)}</div>`;return;}
+ pageNotice('enginecfg',EG.error?'failed':'',EG.error,egLoad);if(EG.error)return;
  showRuntime(EG);
  egDraw();}
 function egDraw(){
@@ -12,7 +12,8 @@ function egDraw(){
             'openai':[tx('engine.compat'),tx('engine.sub.openai')]};
  const _others=EG.runtimes.filter(r=>r!=='openai');
  const _curOk=EG.runtimes.includes(EG.driver);
- $('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}
+ if(!EG.runtimes.length)$('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}</h3><div class="muted">${tx('engine.none')}</div>${EG.driver?`<div class="muted fs-12 mt-4">${tx('engine.none_driver',{name:esc(EG.driver)})}</div>`:''}`;
+ else $('#eg_runtimes').innerHTML=`<h3 class="title-gap-8">${tx('engine.runtimes')}
    <span class="muted fw-400 fs-12">${tx('engine.current',{name:esc(EG.driver)})}${_curOk?'':tx('engine.unregistered')}${EG.effective_driver&&EG.effective_driver!==EG.driver?tx('engine.effective',{name:esc(EG.effective_driver)}):''} · ${tx('engine.immediate')}</span></h3>`
   +(_curOk?'':`<div class="muted fs-12 c-caution mb-8">
      ${tx('engine.fallback1')}${esc(EG.driver)}${tx('engine.fallback2')}
@@ -134,7 +135,7 @@ async function egLLMTest(btn){
  if(!r.ok){o.innerHTML=`<span class="c-error">${tx('engine.failed')}${esc(r.error||r.warn||tx('engine.no_body'))}</span>`
    +(r.detail?`<div class="muted mt-3">${esc(r.detail)}</div>`:'');return;}
  const u=r.usage||{};
- o.innerHTML=`<span style="color:#16a34a">${tx('engine.ok_ms',{ms:r.ms,reply:esc(r.reply)})}`
+ o.innerHTML=`<span style="color:#15803d">${tx('engine.ok_ms',{ms:r.ms,reply:esc(r.reply)})}`
   +(u.completion_tokens?tx('engine.used',{n:u.completion_tokens}):'')
   +(r.warn?`<div class="c-caution mt-3">${esc(r.warn)}</div>`:'')
   +((EG.llm&&EG.llm.ready)?'':'<div class="c-caution mt-3">'+tx('engine.enable_hint')+'</div>');}
@@ -169,7 +170,7 @@ async function egSaveTask(t){const v=($('#eg_tm_'+t)&&$('#eg_tm_'+t).value.trim(
 async function egTest(r,btn){const out=$('#eg_t_'+r);out.textContent=tx('engine.testing_long');btn.disabled=true;
  const d=await J('/api/engine/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({driver:r})}).catch(e=>({ok:false,reply:''+e}));
  btn.disabled=false;
- out.innerHTML=d.ok?`<span style="color:#16a34a">${tx('engine.t_ok',{s:d.seconds})}${esc((d.reply||'').slice(0,40))}</span>`
+ out.innerHTML=d.ok?`<span style="color:#15803d">${tx('engine.t_ok',{s:d.seconds})}${esc((d.reply||'').slice(0,40))}</span>`
   :`<span class="c-error">${tx('engine.t_bad')}${d.seconds||''}s · ${esc((d.reply||d.error||'').slice(0,120))}</span>`;}
 // 切换语言:用已有配置重画,没保存的输入保留
 function egRefreshLang(){

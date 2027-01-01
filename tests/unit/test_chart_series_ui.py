@@ -33,4 +33,4 @@ def test_the_page_loads_the_module_and_uses_it_for_result_charts():
 def test_a_failed_graph_listing_does_not_replace_the_cached_list():
     index = page_source()
     block = index[index.index("async function graphs(pref)"):][:400]
-    assert "if(got)DQ_GRAPHS=gs" in block
+    assert "if(ok)DQ_GRAPHS=gs" in block

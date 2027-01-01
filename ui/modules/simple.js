@@ -119,7 +119,7 @@
     chart.setOption({tooltip: {formatter: x => echarts.format.encodeHTML(x.data.tip || '')}, series: [{type: 'graph', layout: 'force', roam: true, draggable: true,
       force: {repulsion: few ? 420 : 140, edgeLength: few ? 130 : 60}, label: {show: few, position: 'right', color: '#1f2d3d', fontSize: 14}, symbolSize: few ? 26 : 12, itemStyle: {color: '#4A5FF3'},
       emphasis: {label: {show: true}}, data: g.nodes.map(n => ({id: n.id, name: name(n), tip: name(n)})),
-      links: g.edges.map(e => ({source: e.s, target: e.t, tip: (e.child_key || '') + ' = ' + (e.parent_key || ''), lineStyle: e.usable ? {color: '#8b97b1', width: 2} : {color: '#d97706', type: 'dashed'}}))}]});
+      links: g.edges.map(e => ({source: e.s, target: e.t, tip: (e.child_key || '') + ' = ' + (e.parent_key || ''), lineStyle: e.usable ? {color: '#8b97b1', width: 2} : {color: '#b45309', type: 'dashed'}}))}]});
   }
   async function build(note) {
     if (S.building) return;
@@ -199,16 +199,7 @@
       h('button', {type: 'button', class: 'main', onclick: () => ask(S.pick)}, tx('simple.show')));
   }
   function drawExamples() {
-    const own = metrics().filter(m => !m.count), out = [];
-    const en = I18N.lang === 'en', add = text => { if (!out.includes(text)) out.push(text); };
-    for (const m of own.filter(m => !m.scopes.length || m.scopes.some(s => s.default)).slice(0, 2)) {
-      if (m.range) add(en ? m.name + ' by month' : '按月统计' + m.name);
-      const d = m.dims.find(d => /^obj:[^:]+$/.test(d.id)) || m.dims.find(d => !d.id.startsWith('time:'));
-      if (d) add(en ? 'Top 5 ' + d.label + ' by ' + m.name : m.name + '最高的前5个' + (/^[A-Za-z]/.test(d.label) ? ' ' : '') + d.label);
-    }
-    const c = metrics().find(m => m.count && own.some(o => o.dims.some(d => /^obj:[^:]+$/.test(d.id) && (m.name.startsWith(d.label) || m.name.endsWith(d.label))))) || metrics().find(m => m.count);
-    if (c) add(c.name);
-    $('s_examples').replaceChildren(...out.slice(0, 5).map(q => chip(q, () => { $('s_q').value = q; ask({text: q}); })));
+    $('s_examples').replaceChildren(...askExamples(metrics(), I18N.lang === 'en').map(q => chip(q, () => { $('s_q').value = q; ask({text: q}); })));
   }
 
   // ── 提问和结果 ──

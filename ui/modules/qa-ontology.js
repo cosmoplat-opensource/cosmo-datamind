@@ -78,7 +78,7 @@ function dqRestoreScope(conv) {
 
 function dqHeroScoped() {
   const graphs = (DQ_DS && DQ_DS.graphs) || [];
-  if (!graphs.length && window.APP_DATA && APP_DATA.ready && appSourceId() !== 'demo') {
+  if (!graphs.length && window.APP_DATA && APP_DATA.ready && APP_DATA.context && !APP_DATA.context.has_ontology) {
     return `<div class="dq-hero"><h1>${tx('qa.hero.title')}</h1><p>${tx('qa.hero.no_ontology', {name: esc(APP_DATA.context.source.name)})}</p><button class="ghost" onclick="goPage('build');location.hash='build'">${tx('qa.hero.build')}</button></div>`;
   }
   const names = dqScopeNames(DQ_DS);
@@ -90,7 +90,8 @@ function dqHeroScoped() {
       + (usable == null ? tx('qa.hero.pending_tables') : tx('qa.hero.tables', {n: esc(String(usable))}))   // 数量可能来自浏览器里保存的会话,同样转义
       + `${tx('qa.hero.keep')}</div>`
     : '';
-  const examples = names.length ? '' : egHTML();
+  const examples = egHTML();
+  setTimeout(dqExamples);
   return `<div class="dq-hero"><h1>${title}</h1>`
     + `<p>${tx('qa.hero.lead')}</p>`
     + status + examples + `</div>`;

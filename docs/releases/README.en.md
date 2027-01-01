@@ -90,6 +90,10 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- Pages explain what is missing and what to do next when there is no ontology, no table, or a read fails. Example questions come from the metrics of the current ontology
+- The SQL workbench lists the tables of the data source, previews a table on click and exports results to CSV. The SPARQL page lets you pick an ontology. Metrics can be searched and filtered by status. Connections, the SQL workbench and SPARQL are available in English
+- Page files are compressed and are not downloaded again unless they change
+- The bundled evaluation set has 32 questions, and results are broken down by question type
 - The Build ontology page is available in English, keeps optional inputs under More settings, and shows the result with a button to ask questions when a build finishes. Skills can carry an English summary
 - Review, Ontology library, Metadata coverage, Glossary, Data quality, Charts and Engine settings are available in English. Metadata coverage lists the relationships without a standard mapping, and the library shows how many objects and relationships each ontology has
 - View SQL has a button that copies the query

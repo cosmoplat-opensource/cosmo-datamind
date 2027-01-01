@@ -4,7 +4,7 @@ let CAT=[],CAT_DOM='',CAT_CUR='',CAT_DATA=null,CAT_ERR=null;
 const catPrefix=n=>{const i=String(n).indexOf('_');return i>0?String(n).slice(0,i).toLowerCase():'';};
 function catPrefixes(){const count={};for(const t of CAT){const p=catPrefix(t.name);if(p)count[p]=(count[p]||0)+1;}
  return Object.entries(count).filter(([,n])=>n>2&&n<CAT.length).sort((a,b)=>b[1]-a[1]).slice(0,8);}
-async function catalog(){CAT=await JL('/api/tables')||[];const list=catPrefixes();if(!list.some(([p])=>p===CAT_DOM))CAT_DOM='';catTags();catRender();if(CAT.length&&!CAT.some(t=>t.name===CAT_CUR))tbl(CAT[0].name);}
+async function catalog(){const got=await J('/api/tables'),ok=Array.isArray(got);pageNotice('catalog',!ok?'failed':got.length?'':'no_table',got&&got.error,catalog);if(!ok||!got.length)return;CAT=got;const list=catPrefixes();if(!list.some(([p])=>p===CAT_DOM))CAT_DOM='';catTags();catRender();if(CAT.length&&!CAT.some(t=>t.name===CAT_CUR))tbl(CAT[0].name);}
 function catTags(){const list=catPrefixes();$('#cat_tags').innerHTML=(list.length?[['',CAT.length],...list]:[]).map(([p,n])=>`<button type="button" class="cat-tag" aria-pressed="${p===CAT_DOM}" onclick="CAT_DOM=${jsAttr(p)};catTags();catRender()">${esc(p||tx('catalog.dom.all'))} <span class="muted">${n}</span></button>`).join('');}
 function catRender(){const q=($('#cat_q').value||'').toLowerCase();
  const rows=CAT.filter(t=>(!CAT_DOM||catPrefix(t.name)===CAT_DOM)&&(!q||(t.name+' '+(t.cn||'')).toLowerCase().includes(q)));
@@ -13,7 +13,7 @@ function catLoading(){$('#tbl_cols').innerHTML=`<div class="muted">${esc(tx('com
 function catError(err){$('#tbl_cols').innerHTML=`<div class="muted c-error">${esc(tx('catalog.load_failed',{error:err||tx('catalog.incomplete')}))}</div>`;}
 function catShow(n,d,info){
  const chips=(info.objects||[]).map(o=>`<span class="tag" style="background:${KCOL(o.kind)}22;color:${KCOL(o.kind)}">${esc(o.name)}</span>`).join('')||`<span class=muted>${esc(tx('catalog.no_object'))}</span>`;
- const mchips=(info.metrics||[]).map(m=>`<a href="#" class="tag" style="background:#EEF2FF" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click();setTimeout(()=>lineage(${esc(JSON.stringify(m.name))}),400)">${esc(m.name)}</a>`).join('')||`<span class=muted>${esc(tx('catalog.none'))}</span>`;
+ const mchips=(info.metrics||[]).map(m=>`<a href="#" class="tag tag-link" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click();setTimeout(()=>lineage(${esc(JSON.stringify(m.name))}),400)">${esc(m.name)}</a>`).join('')||`<span class=muted>${esc(tx('catalog.none'))}</span>`;
  $('#tbl_cols').innerHTML=`<div class="step mb-8"><b>${esc(tx('catalog.basic'))}</b>· ${esc(tx('catalog.dims',{rows:info.rows,cols:info.cols}))} &nbsp; <b>${esc(tx('catalog.objects'))}</b>: ${chips} &nbsp; <b>${esc(tx('catalog.metrics'))}</b>: ${mchips}</div><h3>${esc(n)} · ${esc(tx('catalog.fields'))}</h3><div class="scroll" style="max-height:26vh"><table><tr><th>${esc(tx('catalog.th.col'))}</th><th>${esc(tx('catalog.th.cn'))}</th><th>${esc(tx('catalog.th.type'))}</th><th>PK</th></tr>`+
   d.columns.map(c=>`<tr><td>${esc(c.col)}</td><td>${esc(c.cn)}</td><td>${esc(c.type)}</td><td>${c.pk?'✓':''}</td></tr>`).join('')+'</table></div>';
  const p=d.preview;$('#tbl_prev').hidden=false;$('#tbl_prev').innerHTML=`<h3>${esc(tx('catalog.preview'))}</h3><table><tr>${p.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`+

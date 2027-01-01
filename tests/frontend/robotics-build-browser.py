@@ -268,7 +268,7 @@ def test_disabled_robotics_preserves_data_build_and_legacy_deep_links(live):
     key = site.seed_legacy()
     page.goto(site.url+'/#build')
     expect(page.locator('#bc_q')).to_be_visible()
-    selector = page.get_by_label('本体构建配方', exact=True)
+    selector = page.get_by_label('从什么建', exact=True)
     expect(selector).to_have_value('data', timeout=2500)
     robot = selector.locator('option[value="robotics"]')
     assert robot.count() == 0 or robot.is_disabled()

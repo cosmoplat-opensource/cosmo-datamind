@@ -317,7 +317,7 @@ options 接受 fetch、onChange；构建控制器另接受 schedule、cancelSche
 #### 可访问名称、页面与观察标记
 
 沿用 #build、#library、#jobs；#build 默认保留数据构建。
-配方选择器的可访问名称为“本体构建配方”，值 data/robotics；关闭机器人功能时机器人选项不出现或不可选。
+配方选择器的可访问名称为“从什么建”（DR-261 起，原为“本体构建配方”），值 data/robotics；关闭机器人功能时机器人选项不出现或不可选。
 机器人表单可访问名称为“机器人本体名称”“主行为树 XML”“节点模型 XML”“构建模板”，profile 值 ur_pick_place；提交按钮“构建机器人本体”支持键盘 Enter。
 本体库筛选器名“本体领域”，机器人筛选值 robotics。
 主要链接/按钮名：“查看本体候选”“重试构建”“下载 OWL”“下载报告”“下载 manifest”；下载先检查 HTTP 错误，不能把 409 JSON 当作成功文件保存。

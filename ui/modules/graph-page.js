@@ -61,9 +61,10 @@ window.addEventListener('ontology-lifecycle-changed',e=>{
  }
  if(keys.includes(BC.base))bcIterClear();
 });
-async function graphs(pref){const seq=++G_LIST_SEQ;const got=await JL('/api/graphs');const gs=got||[];
+async function graphs(pref){const seq=++G_LIST_SEQ;const got=await J('/api/graphs'),ok=Array.isArray(got),gs=ok?got:[];
  if(seq!==G_LIST_SEQ)return;            // 只认最后一次调用:重访重取与「在本体图谱中查看」先后返回不定
- if(got)DQ_GRAPHS=gs;                   // 请求失败时保留原来的列表,不用空列表顶替
+ pageNotice('graph',!ok?'failed':gs.length||G_DELETED_SELECTION?'':'no_graph',got&&got.error,()=>graphs(pref));
+ if(ok)DQ_GRAPHS=gs;                   // 请求失败时保留原来的列表,不用空列表顶替
  $('#g_sel').innerHTML=graphOptions(gs,g=>tx('graph.option',{name:g.name,nodes:g.nodes,edges:g.edges}));
  $('#g_sel').onchange=()=>{G_DELETED_SELECTION=false;const k=$('#g_sel').value;gQaSync(k);drawGraph(k);};
  if(pref&&!gs.some(g=>g.id===pref)){
@@ -94,7 +95,7 @@ async function drawGraph(k){const seq=++graphDrawSequence;++graphDetailSequence;
  GRAPH_CUR={key:k,nodes:g.nodes,edges:g.edges};
  $('#g_info').textContent=tx('graph.count',{nodes:g.nodes.length,edges:g.edges.length});
  // 元数据覆盖率仅用于定位待补项，不代表本体完备性。
- if(business)J('/api/ont/completeness/'+k).then(cp=>{if(seq===graphDrawSequence&&cp&&cp.score!=null&&GRAPH_CUR.key===k){const c=cp.score>=70?'#16a34a':cp.score>=40?'#d97706':'#b91c1c';
+ if(business)J('/api/ont/completeness/'+k).then(cp=>{if(seq===graphDrawSequence&&cp&&cp.score!=null&&GRAPH_CUR.key===k){const c=cp.score>=70?'#15803d':cp.score>=40?'#b45309':'#b91c1c';
   $('#g_info').innerHTML=`${esc(tx('graph.count',{nodes:g.nodes.length,edges:g.edges.length}))} · <span title="${esc(tx('graph.coverage_hint',{d:cp.objects.withDefinition,o:cp.objects.total,x:cp.objects.withCounterExample,m:cp.relations.grounded,r:cp.relations.total}))}" style="color:${c};font-weight:600">${esc(tx('graph.coverage',{n:cp.score}))}</span>`;}}).catch(()=>{});
  const kset=[...new Set(g.nodes.map(n=>n.kind))].filter(x=>x);
  // 图例:对象类型(色块)+ 图中出现的关系状态(线型与颜色,附文字,不只靠颜色区分)
@@ -152,7 +153,7 @@ function showNodeDetail(n){if(!n)return;const seq=++graphDetailSequence;if(n.gov
   const iof=$('#gd_iof');if(iof){                       // IOF/BFO 语义标注(借鉴 Industrial Ontology Foundry)
    const bits=[];
    if(d.bfo)bits.push(`<span class="tag" style="background:#eef2ff;color:#4a5ff3" title="${esc(tx('graph.node.bfo'))}">BFO · ${esc(d.bfo)}</span>`);
-   const mat=d.maturity||'';if(mat)bits.push(`<span class="tag" style="background:${mat==='Released'?'#e7f7ec':'#fff4e5'};color:${mat==='Released'?'#16a34a':'#d97706'}" title="${esc(tx('graph.node.maturity'))}">${esc(matName(mat))}</span>`);
+   const mat=d.maturity||'';if(mat)bits.push(`<span class="tag" style="background:${mat==='Released'?'#e7f7ec':'#fff4e5'};color:${mat==='Released'?'#15803d':'#b45309'}" title="${esc(tx('graph.node.maturity'))}">${esc(matName(mat))}</span>`);
    if(d.isPrimitive)bits.push(`<span class="tag" style="background:#f3f4f6;color:#6b7280" title="${esc(tx('graph.node.primitive_hint'))}">${esc(tx('graph.node.primitive'))}</span>`);
    let h=bits.length?`<div style="margin:6px 0;display:flex;gap:6px;flex-wrap:wrap">${bits.join('')}</div>`:'';
    if(d.definition)h+=`<div class="step"><b>${esc(tx('graph.node.definition'))}</b> ${esc(d.definition)}</div>`;

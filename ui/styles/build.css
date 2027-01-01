@@ -29,12 +29,12 @@
 .bc-srow .x{margin-left:auto;color:#c0c6d0;font-size:13px;cursor:pointer}.bc-srow .x:hover{color:#b91c1c}
 .bc-assets{display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto}
 .bc-chip{display:inline-flex;align-items:center;gap:4px;background:#F4F6FB;border:1px solid var(--line);border-radius:9999px;padding:2px 9px;font-size:12px}
-.bc-chip b{font-weight:600;background:#EEF2FF;color:#4A5FF3;border-radius:9999px;padding:0 6px;font-size:12px}
+.bc-chip b{font-weight:600;background:#EEF2FF;color:var(--acc-ink);border-radius:9999px;padding:0 6px;font-size:12px}
 .bc-chip .use{font-size:12px;color:#94a3b8}
 .bc-chip .x{cursor:pointer;color:#c0c6d0;font-size:12px;padding:0 1px}.bc-chip .x:hover{color:#b91c1c}
 .bc-mod-文档 b{background:#FCF1DE;color:#F4B13D}.bc-mod-图像 b{background:#E8F7EE;color:#22a058}.bc-mod-代码 b{background:#F0EBFB;color:#7c50e6}.bc-mod-音频 b{background:#FDEBEF;color:#e05377}
 .bc-skcard{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:.15s}
-.bc-skcard:hover{border-color:var(--acc)} .bc-skcard.on{border-color:var(--acc);background:#EEF2FF}
+.bc-skcard:hover{border-color:var(--acc)} .bc-skcard.on{border-color:var(--acc);background:#EEF2FF} .bc-skcard.on a{color:var(--acc-ink)}
 .bc-skcard input{margin-top:2px}.bc-skcard .nm{font-weight:600;font-size:12.5px}.bc-skcard .nm .tg{font-size:12px;font-weight:400}
 .bc-skcard .ds{font-size:12px;color:var(--muted);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 /* 对话面板动态高度：起始为原始高度(min)，随对话增长，最多长到与左栏总高一致(max 由 JS 设为左栏高度) */
@@ -98,7 +98,7 @@
 .bc-mhd button{padding:4px 12px;font-size:12px;min-height:32px}
 .bc-hist-pop{position:absolute;top:calc(100% + 4px);right:0;width:min(270px,100%);max-height:340px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 30px rgba(31,45,61,.16);z-index:20;padding:6px;font-weight:400}
 .bc-hist-pop .it{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:6px;cursor:pointer;font-size:12.5px}
-.bc-hist-pop .it:hover{background:#F2F4FF} .bc-hist-pop .it.on{background:#EEF2FF;color:var(--acc)}
+.bc-hist-pop .it:hover{background:#F2F4FF} .bc-hist-pop .it.on{background:#EEF2FF;color:var(--acc-ink)}
 .bc-hist-pop .it .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bc-hist-pop .it .del{color:#52617a;font-size:12px;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px}
 .bc-hist-pop .it .del:hover{color:#b91c1c}

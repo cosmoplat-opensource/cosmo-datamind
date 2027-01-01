@@ -8,15 +8,15 @@ function acToast(d){const o=d.outcome||{status:d.status,writeback:'unknown',next
 // ── 动作中心(Palantir ActionType 式)：类型化动作 · 风险分级 · 审批 · 审计 ──
 let AC_TYPES=null,ACM=null;
 async function acTypes(){if(!AC_TYPES){const d=await J('/api/actions').catch(()=>({types:[]}));AC_TYPES=d.types||[];}return AC_TYPES;}
-async function acCenter(){const d=await J('/api/actions').catch(()=>({types:[],pending:0}));AC_TYPES=d.types||[];
+async function acCenter(){const d=await J('/api/actions');pageNotice('actioncenter',d.error?'failed':'',d.error,acCenter);if(d.error)return;AC_TYPES=d.types||[];
  const en=AC_TYPES.filter(t=>t.enabled!==false).length;
  $('#ac_types').innerHTML=`<div class="row spread items-center mb-8">
    <h3 class="m-0">${esc(tx('action.types'))} <span class="muted fw-400 fs-12">${esc(tx('action.enabled_summary',{count:en,total:AC_TYPES.length}))}</span></h3>
    <button onclick="actNew()">+ ${esc(tx('action.new_type'))}</button></div>`
   +`<div class="kpis" style="grid-template-columns:repeat(5,1fr);margin-bottom:10px">
     <div class="kpi"><div class="n" style="color:#4A5FF3">${en}/${AC_TYPES.length}</div><div class="l">${esc(tx('action.enabled_types'))}</div></div>
-    <div class="kpi"><div class="n" style="color:#d97706">${d.pending||0}</div><div class="l">${esc(acStatusText('pending'))}</div></div>
-    <div class="kpi"><div class="n" style="color:#16a34a">${d.executed||0}</div><div class="l">${esc(acStatusText('executed'))}</div></div>
+    <div class="kpi"><div class="n" style="color:#b45309">${d.pending||0}</div><div class="l">${esc(acStatusText('pending'))}</div></div>
+    <div class="kpi"><div class="n" style="color:#15803d">${d.executed||0}</div><div class="l">${esc(acStatusText('executed'))}</div></div>
     <div class="kpi"><div class="n" style="color:#dc2626">${d.denied||0}</div><div class="l">${esc(acStatusText('denied'))}</div></div>
     <div class="kpi"><div class="n c-caution">${d.failed||0}</div><div class="l">${esc(acStatusText('failed'))}</div></div></div>`
   +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px">'

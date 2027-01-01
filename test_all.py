@@ -255,8 +255,9 @@ _graph_render=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","grap
 _qa_anchor=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","qa-anchor.js"),encoding="utf-8").read()
 _i18n=open(_os.path.join(_os.path.dirname(__file__),"ui","modules","i18n.js"),encoding="utf-8").read()
 _qa_anchor_css=open(_os.path.join(_os.path.dirname(__file__),"ui","styles","qa-anchor.css"),encoding="utf-8").read()
-_m=_re.search(r'id="sq_q"[^>]*>(.*?)</textarea>', _ui, _re.S)
-_defq=_m.group(1).strip() if _m else ""
+# 默认示例写在 query-starters.js:公共前缀加“全部对象”那一条
+_starters=_ui_mod("query-starters.js")
+_defq=(_re.search(r"SPARQL_PREFIX='(.*?)'",_starters)[1].replace("\\n","\n")+_re.search(r" classes:'(.*?)'",_starters)[1])
 r=po("/api/sparql",json={"query":_defq,"graph":"demo"}); chk("sparql 页面默认示例可跑", r.status_code==200 and len(r.json().get("rows",[]))>0)
 # 数据格子去浮点噪声:统一 cell() 定义存在,且数据预览值格用 cell()(防再退回 esc() 露出 14.74000…02)
 chk("前端 cell() 去浮点噪声助手存在", "const cell=" in _ui and "toPrecision(15)" in _ui)   # 15 位:去噪且不改动双精度能保真的值(DR-164)
@@ -656,7 +657,7 @@ r=po("/api/engine/config",json={"task_models":{"bogus":"x"}})
 chk("V10 未知任务→400", r.status_code==400)
 po("/api/engine/config",json={"task_models":{"plan":_tm0.get("plan","")}})
 # V11 评测端点
-r=g("/api/eval/set"); chk("V11 评测题集 16 题，其中 4 题应当拒答(DR-241)", r.status_code==200 and r.json()["n"]==16 and sum(bool(x.get("refuse")) for x in r.json()["items"])==4)
+r=g("/api/eval/set"); chk("V11 评测题集 32 题，其中 4 题应当拒答(DR-263)", r.status_code==200 and r.json()["n"]==32 and sum(bool(x.get("refuse")) for x in r.json()["items"])==4)
 r=g("/api/eval/status"); chk("V12 评测状态端点", r.status_code==200 and "running" in r.json())
 r=g("/api/eval/results"); chk("V13 评测结果端点", r.status_code==200)
 # V14 C8 API 源:登记→取数→SQL 可查(自指向 /api/overview,零外网依赖)

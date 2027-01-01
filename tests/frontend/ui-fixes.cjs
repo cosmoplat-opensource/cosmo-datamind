@@ -261,6 +261,14 @@ const cases = {
   },
 
   // ── 问数评测状态机 ──
+  evaluation_reports_the_share_for_each_question_type() {
+    const f = fixture(['ui/modules/qa-evaluation.js']);
+    const run = (correct, scope) => ({D: {runs: [{correct, scope_match: scope, sql: 'x', value: 1}]}});
+    const html = f.ctx.qeByType([{type: 'rank', arms: run(true, true)}, {type: 'rank', arms: run(true, false)}, {type: 'total', arms: run(true, true)}, {arms: run(false, true)}], ['D']);
+    assert.ok(html.indexOf('总量') < html.indexOf('排名') && html.indexOf('排名') < html.indexOf('其他'));
+    assert.match(html, /排名 <small class="muted">2<\/small>.*?50%/s); assert.match(html, /总量.*?100%/s);
+    assert.equal(f.ctx.qeByType([{type: 'rank', arms: {}}], ['D']), '');             // 只有一类时不单列
+  },
   async viewing_the_unfinished_attempt_keeps_progress_polling() {
     const f = fixture(['ui/modules/qa-evaluation.js']);
     let done = 3;

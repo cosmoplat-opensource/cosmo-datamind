@@ -84,13 +84,17 @@ function homeAsk(event) {
 
 // 侧栏分组的折叠状态按浏览器保存
 const NAV_FOLDED = 'datamind_nav_folded';
+// 展开还是收起也告诉读屏软件
+function navFoldState() { document.querySelectorAll('.nav-group').forEach(g => g.querySelector('.gh').setAttribute('aria-expanded', String(!g.classList.contains('collapsed')))); }
 function dqGroup(gh) {
   gh.parentElement.classList.toggle('collapsed');
+  navFoldState();
   const folded = [...document.querySelectorAll('.nav-group.collapsed')].map(g => g.dataset.g);
   try { localStorage.setItem(NAV_FOLDED, JSON.stringify(folded)); } catch (_) {}
 }
 (() => {
-  let folded = [];
-  try { folded = JSON.parse(localStorage.getItem(NAV_FOLDED) || '[]'); } catch (_) {}
+  let folded = ['robotics'];                    // 没有保存过时只收起机器人一组
+  try { folded = JSON.parse(localStorage.getItem(NAV_FOLDED) || '["robotics"]'); } catch (_) {}
   if (Array.isArray(folded)) document.querySelectorAll('.nav-group').forEach(g => g.classList.toggle('collapsed', folded.includes(g.dataset.g)));
+  navFoldState();
 })();

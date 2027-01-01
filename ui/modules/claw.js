@@ -1,12 +1,14 @@
 /* 本体对话:会话、附件、建议编辑、撤销和变更记录(DR-255 从主页面移出)。依赖主应用提供的 J/JL/$/esc/jsAttr/tx/toast。 */
 let CLAW_ID=null;
 function clawGraph(){return ($('#claw_graph')&&$('#claw_graph').value)||'demo';}
-async function clawGraphs(pref){const gs=await JL('/api/graphs')||[];const sel=$('#claw_graph');
+// 进入页面:先选本体,再读会话和变更记录
+async function clawStart(){if(!await clawGraphs())return;clawSessions();clawFileLabel();clawAudit();}
+async function clawGraphs(pref){const gs=await graphList('claw',clawStart);if(!gs)return false;const sel=$('#claw_graph');
  sel.innerHTML=graphOptions(gs,g=>tx('claw.graph_option',{name:g.name,n:g.nodes,e:g.edges}));
  let saved='';try{saved=localStorage.getItem('claw_graph')||''}catch(_){}
  const want=[pref,saved,'demo',gs[0]&&gs[0].id].find(k=>k&&gs.some(g=>g.id===k));
  if(want)sel.value=want;
- sel.onchange=clawSwitchGraph;}
+ sel.onchange=clawSwitchGraph;return true;}
 async function clawSwitchGraph(){const key=clawGraph();try{localStorage.setItem('claw_graph',key)}catch(_){}
  CLAW_ID=null;$('#claw_log').innerHTML=`<div class="muted" style="padding:8px">${tx('claw.switched')}</div>`;
  await clawSessions();await clawAudit();}

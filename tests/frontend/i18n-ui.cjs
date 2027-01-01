@@ -75,7 +75,7 @@ const cases = {
       evidence: {executed: true, match: true, value: 150, checked_at: '2026-12-01', reference: {source: 'a.sql'}}};
     Object.assign(ctx, {
       $: id => nodes[id], esc: s => String(s == null ? '' : s), jsAttr: s => JSON.stringify(s),
-      toast: (...args) => notices.push(args), graphOptions: () => '', JL: async () => [{id: 'demo', name: 'demo'}],
+      toast: (...args) => notices.push(args), pageNotice() {}, graphOptions: () => '', JL: async () => [{id: 'demo', name: 'demo'}],
       J: async url => { calls.push(url);
         if (url.includes('/lineage')) return {version: 'v1', metric, source_table: 'fact_sales', source_col: 'amount', source_fields: ['fact_sales.amount'], unresolved_inputs: ['x'], standard_changes: [{cde_code: 'C1', before: 'v1'}], standards: [{name: 'S', check: {state: 'passed'}, expression: 'e', inputs: ['i']}], referenced_by: [{object: '订单', kind: 'entity'}]};
         if (url.includes('/contract')) return {version: 'v1', is_contract: true, caliber: url.includes('lang=en') ? 'SUM(amount) by order_date' : 'SUM(amount) 按 order_date', compiled_sql: 'SELECT 1', allowed_dimensions: {columns: ['region'], objects: [{object: '客户', role: '买方', table: 'dim_customer', fan_out_risk: true}]}};
@@ -89,7 +89,7 @@ const cases = {
     const data = /销售收入|毛利率|已付|订单|客户|买方|元/g;            // 指标名、取值和对象名来自数据,两种语言都原样显示
     assert.equal(await ctx.metrics(), true);
     await ctx.lineage('m1');
-    for (const s of ['Atomic metrics(1)', '<th>Rule</th>', 'Verified', 'Not verified', 'Not declared', 'by order_date/month', '销售收入', '已付',
+    for (const s of ['Atomic metrics <span class="muted">1 ', '<th>Rule</th>', 'Verified', 'Not verified', 'Not declared', 'by order_date/month', '销售收入', '已付',
                      'Matches the reference', 'Available dimensions', 'parent side, rows may be repeated', 'Used by ontology objects (1)', 'Columns used', 'from version v1 to Disabled', 'Confirm</button>', '订单'])
       assert.ok(text().includes(s), s);
     assert.doesNotMatch(text().replace(data, ''), CJK);
@@ -104,7 +104,7 @@ const cases = {
     assert.deepEqual(calls.slice(before).map(u => u.split('?')[0] + u.slice(-8)), ['/api/metric/contract&lang=zh']);
     assert.ok(text().includes('SUM(amount) 按 order_date<'));
     assert.equal(nodes['#ml_who'].value + nodes['#ml_reason'].value, '王五ok');
-    for (const s of ['原子指标(1)', '<th>状态</th><th>计算规则</th>', '已核验', '未声明', '按 order_date/month', '与参照一致', '有扇出风险', '被本体对象引用(1)', '业务确认</button>'])
+    for (const s of ['原子指标 <span class="muted">1 ', '<th>状态</th><th>计算规则</th>', '已核验', '未声明', '按 order_date/month', '与参照一致', '有扇出风险', '被本体对象引用(1)', '业务确认</button>'])
       assert.ok(text().includes(s), s);
     await ctx.metricReadjudicate();
     nodes['#ml_who'].value = '';
@@ -115,7 +115,7 @@ const cases = {
     I18N.set('en');
     assert.equal(await ctx.metricsRefreshLang(), true);
     assert.equal(await loading, false);
-    assert.ok(text().includes('Atomic metrics(1)'));
+    assert.ok(text().includes('Atomic metrics <span class="muted">1 '));
   },
   result_csv_holds_the_rows_on_the_page_in_both_languages() {
     const {ctx, I18N} = load();
@@ -155,7 +155,7 @@ const cases = {
   async catalog_uses_the_current_language_and_preserves_selection() {
     const index = require('./ui-page.cjs').pageSource();
     const pCatalog = index.slice(index.indexOf('id="p_catalog"'), index.indexOf('id="p_conn"'));
-    assert.ok(pCatalog.includes('<h2 data-i18n="catalog.title">数据目录</h2>'));
+    assert.ok(pCatalog.includes('<h2 aria-level="1" data-i18n="catalog.title">数据目录</h2>'));
     assert.ok(pCatalog.includes('data-i18n-placeholder="catalog.search"'));
     assert.ok(pCatalog.includes('data-i18n="catalog.select_table">选择数据表查看字段和数据预览</h3>'));
 
@@ -167,19 +167,19 @@ const cases = {
       .map(id => [id, {innerHTML: '', value: '', style: {}}]));
     const calls = [];
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-    Object.assign(ctx, {
+    Object.assign(ctx, {pageNotice() {}, 
       $: s => nodes[s],
       esc,
       jsAttr: s => esc(JSON.stringify(s)),
       cell: s => `<td>${esc(s)}</td>`,
       KCOL: () => '#4A5FF3',
-      JL: async url => { calls.push(url); return [
+      J: async url => { calls.push(url); if (url === '/api/tables') return [
         {name: 'fact_sales', cn: '销售订单', rows: 12, cols: 2},
         {name: 'dim_customer', cn: '客户', rows: 3, cols: 1},
         {name: 'metadata_log', cn: '', rows: 1, cols: 1},
         ...['a', 'b', 'c'].map(x => ({name: 'ods_' + x, cn: '', rows: 1234, cols: 1})),
-      ]; },
-      J: async url => { calls.push(url); return url.endsWith('/info')
+      ];
+        return url.endsWith('/info')
         ? {rows: 12, cols: 2, objects: [{kind: 'entity', name: '订单对象'}], metrics: [{name: '销售收入'}]}
         : {columns: [{col: 'order_id', cn: '订单编号', type: 'INTEGER', pk: true},
                      {col: 'amount', cn: '金额', type: 'REAL', pk: false}],

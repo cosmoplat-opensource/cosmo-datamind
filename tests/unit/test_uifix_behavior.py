@@ -21,6 +21,7 @@ CASES = [
     "completed_results_with_a_few_unrun_attempts_are_scored_without_them",
     "questions_without_data_are_scored_by_refusal",
     "evaluation_pairs_list_the_questions_that_changed",
+    "evaluation_reports_the_share_for_each_question_type",
     "evaluation_can_show_only_the_questions_with_problems",
     "a_starting_query_is_written_from_the_tables_at_hand",
     "a_starting_query_never_replaces_what_was_typed",

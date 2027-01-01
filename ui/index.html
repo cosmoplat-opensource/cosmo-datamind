@@ -4,7 +4,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/g6.min.js"></script>
-<link rel="stylesheet" href="/assets/styles/base.css?v=2"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=5"><link rel="stylesheet" href="/assets/styles/robotics.css?v=19"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=3"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=1"><link rel="stylesheet" href="/assets/styles/layout.css?v=2"></head><body>
+<link rel="stylesheet" href="/assets/styles/base.css?v=3"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=5"><link rel="stylesheet" href="/assets/styles/robotics.css?v=20"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=4"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=2"><link rel="stylesheet" href="/assets/styles/layout.css?v=3"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">本体建模与问数工作台</small></div>
  <div class="tools">
@@ -31,8 +31,7 @@
   <div class="nav" data-p="claw" data-i18n="nav.claw">本体对话</div>
   <div class="nav" data-p="library" data-i18n="nav.library">本体库</div>
   <div class="nav" data-p="ontquality" data-i18n="nav.ontquality">元数据覆盖</div>
-  <div class="nav" data-p="sparql" data-i18n="nav.sparql">SPARQL 查询</div>
-  <div class="nav" data-p="robotics-view" data-i18n="nav.robotics_view" hidden>机器人本体视图</div></div>
+  <div class="nav" data-p="sparql" data-i18n="nav.sparql">SPARQL 查询</div></div>
 <div class="nav-group" data-g="governance"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.governance">指标与治理</span> <span class="ar">▾</span></div>
   <div class="nav" data-p="metrics" data-i18n="nav.metrics">指标中心</div>
   <div class="nav" data-p="quality" data-i18n="nav.quality">数据质量</div>
@@ -40,6 +39,9 @@
 <div class="nav-group" data-g="apps"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.apps">应用</span> <span class="ar">▾</span></div>
   <div class="nav" data-p="agentstudio" data-i18n="nav.agentstudio">智能体工坊</div>
   <div class="nav" data-p="actioncenter" data-i18n="nav.actioncenter">动作中心</div>
+</div>
+<div class="nav-group" data-g="robotics"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.robotics">机器人</span> <span class="ar">▾</span></div>
+  <div class="nav" data-p="robotics-view" data-i18n="nav.robotics_view" hidden>机器人本体视图</div>
   <div class="nav" data-p="robotics-task" data-i18n="nav.robotics_task">行为树生成</div>
   <div class="nav" data-p="jobs" data-i18n="nav.jobs">机器人运行</div></div>
 <div class="nav-group" data-g="ops"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.ops">评测与设置</span> <span class="ar">▾</span></div>
@@ -50,7 +52,7 @@
 <a class="side-help" href="https://github.com/cosmoplat-opensource/cosmo-datamind/issues/new?template=own_database.yml" target="_blank" rel="noopener noreferrer" data-i18n="side.help" data-i18n-title="side.help_title" title="在 GitHub 上填写表单，不会自动附带你的数据">接自己的库遇到问题？</a>
 </aside>
 <main>
- <div class="page on" id="p_home"><h2><span data-i18n="home.title">首页</span> <span class="muted" id="home_scope"></span></h2>
+ <div class="page on" id="p_home"><h2 aria-level="1"><span data-i18n="home.title">首页</span> <span class="muted" id="home_scope"></span></h2>
   <form class="home-ask card" onsubmit="homeAsk(event)"><input id="home_q" autocomplete="off" aria-label="向当前数据提问" data-i18n-aria-label="home.ask_label" placeholder="用一句话问当前数据，例如某个指标按月怎么变化" data-i18n-placeholder="home.ask_hint"><button data-i18n="home.ask">提问</button></form>
   <div class="kpis" id="kpis"></div>
   <div class="home-grid"><div>
@@ -60,7 +62,7 @@
     <div class="card"><h3 data-i18n="home.recent">最近的提问</h3><div id="home_recent"></div></div>
     <div class="card"><h3 data-i18n="home.week">最近 7 天问数</h3><div id="home_week"></div></div></div></div></div>
 
- <div class="page" id="p_catalog"><h2 data-i18n="catalog.title">数据目录</h2>
+ <div class="page" id="p_catalog"><h2 aria-level="1" data-i18n="catalog.title">数据目录</h2>
   <div class="row mb-10"><input id="cat_q" data-i18n-placeholder="catalog.search" placeholder="搜索表名 / 中文注释…" oninput="catRender()">
    <span id="cat_tags"></span></div>
   <div class="grid2" style="grid-template-columns:360px minmax(0,1fr)">
@@ -68,32 +70,32 @@
    <div><div class="card" id="tbl_cols"><h3 data-i18n="catalog.select_table">选择数据表查看字段和数据预览</h3></div>
       <div class="card scroll" id="tbl_prev" hidden></div></div></div></div>
 
- <div class="page" id="p_conn"><h2>数据连接 <span class="muted">配置数据源 · 连接原始数据库</span></h2>
-  <div class="grid2" style="grid-template-columns:390px 1fr;align-items:start">
-   <div class="card"><div class="row spread items-center"><h3 class="m-0">连接列表 <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()">+ 新建连接</button></div>
-    <div id="cn_list" class="mt-10"><div class="muted">加载中…</div></div>
-    <div class="muted mt-10 fs-12">示例库不用连接就能使用。SQLite 文件保存后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到数据库，查询时直接在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
-   <div><div class="card" id="cn_browse"><h3>选择左侧「就绪」连接以浏览其数据表</h3></div>
+ <div class="page" id="p_conn"><h2 aria-level="1"><span data-i18n="conn.title">数据连接</span> <span class="muted" data-i18n="conn.subtitle">登记数据库和接口，查看里面的表</span></h2>
+  <div class="grid2 side-main">
+   <div class="card"><div class="row spread items-center"><h3 class="m-0"><span data-i18n="conn.list">连接列表</span> <span class="muted" id="cn_n"></span></h3><button onclick="cnDlg()" data-i18n="conn.new">+ 新建连接</button></div>
+    <div id="cn_list" class="mt-10"><div class="muted" data-i18n="common.loading">加载中…</div></div>
+    <div class="muted mt-10 fs-12" data-i18n="conn.note">SQLite 文件登记后直接读取。MySQL、Doris、PostgreSQL 和 Hive 需要本机能访问到，查询在源库上只读执行；建本体时读取表结构和抽样数据。</div></div>
+   <div><div class="card" id="cn_browse"><h3 data-i18n="conn.pick">选择一个连接，查看它的数据表</h3></div>
     <div class="card scroll mt-12" id="cn_preview" style="display:none"></div></div></div>
   <div id="cn_modal" class="dq-modal" style="display:none"><div class="dq-modal-box" style="max-width:480px">
-   <h3 class="mt-0">新建数据连接</h3>
-   <div class="row mb-8"><select id="cn_kind" onchange="cnKind()">
-    <option value="sqlite">SQLite 文件</option><option value="mysql">MySQL</option><option value="doris">Apache Doris</option><option value="hive">Hive</option><option value="postgresql">PostgreSQL</option><option value="api">API 接口</option><option value="external">其它(自定义 DSN)</option></select>
-    <input id="cn_name" placeholder="连接名称" class="grow"></div>
-   <div id="cn_sqlite_f"><input id="cn_path" placeholder="SQLite 文件绝对路径，如 /data/sales.db" class="w-full mb-8"></div>
+   <h3 class="mt-0" data-i18n="conn.dlg">新建数据连接</h3>
+   <div class="row mb-8"><select id="cn_kind" aria-label="连接类型" data-i18n-aria-label="conn.kind" onchange="cnKind()">
+    <option value="sqlite" data-i18n="conn.kind.sqlite">SQLite 文件</option><option value="mysql">MySQL</option><option value="doris">Apache Doris</option><option value="hive">Hive</option><option value="postgresql">PostgreSQL</option><option value="api" data-i18n="conn.kind.api">API 接口</option><option value="external" data-i18n="conn.kind.other">其他（自己填 DSN）</option></select>
+    <input id="cn_name" placeholder="连接名称" data-i18n-placeholder="conn.name" class="grow"></div>
+   <div id="cn_sqlite_f"><input id="cn_path" placeholder="SQLite 文件的完整路径，如 /data/sales.db" data-i18n-placeholder="conn.path" class="w-full mb-8"></div>
    <div id="cn_api_f" style="display:none">
-    <input id="cn_url" placeholder="API 地址(http(s)://…,返回 JSON)" class="w-full mb-8">
-    <input id="cn_jpath" placeholder="json_path：对象数组所在路径，如 data.items(可空=根)" class="w-full mb-8">
-    <div class="muted fs-12 mb-8">登记后点「取数」把返回的对象数组导入为 <code>up.api_*</code> 表(≤2MB/5000 行)—— 深度问数 / SQL 工作台 / 可视化即刻可用。</div></div>
+    <input id="cn_url" placeholder="API 地址（http 或 https，返回 JSON）" data-i18n-placeholder="conn.url" class="w-full mb-8">
+    <input id="cn_jpath" placeholder="数组所在路径，如 data.items；就在最外层时留空" data-i18n-placeholder="conn.json_path" class="w-full mb-8">
+    <div class="muted fs-12 mb-8" data-i18n="conn.api_note">登记后点“取数”，把返回的数组导入为 up.api_ 开头的表（不超过 2MB、5000 行），问数、SQL 工作台和图表都能用。</div></div>
    <div id="cn_ext_f" style="display:none">
-    <div class="row mb-8"><input id="cn_host" placeholder="主机 host" class="grow-2" oninput="cnDsn()"><input id="cn_port" placeholder="端口" aria-label="端口" oninput="this.dataset.user=this.value?'1':'';cnDsn()"></div>
-    <div class="row mb-8"><input id="cn_db" placeholder="数据库 / schema" class="grow" oninput="cnDsn()"><input id="cn_user" placeholder="用户名"><input id="cn_pass" type="password" placeholder="密码(可空)"></div>
-    <input id="cn_dsn" placeholder="DSN 连接串(可自动生成或手填)" class="w-full mb-8">
-    <div class="muted fs-12 mb-8">MySQL、Doris 和 PostgreSQL 的驱动已随系统安装，Hive 需要另行准备 JDBC 驱动。账号建议使用只读权限。密码单独保存，界面不再显示。</div></div>
-   <div class="row"><button onclick="cnCreate()">保存连接</button><button class="ghost" onclick="$('#cn_modal').style.display='none'">取消</button><span class="muted" id="cn_msg"></span></div>
+    <div class="row mb-8"><input id="cn_host" placeholder="主机" data-i18n-placeholder="conn.host" class="grow-2" oninput="cnDsn()"><input id="cn_port" placeholder="端口" data-i18n-placeholder="conn.port" aria-label="端口" data-i18n-aria-label="conn.port" oninput="this.dataset.user=this.value?'1':'';cnDsn()"></div>
+    <div class="row mb-8"><input id="cn_db" placeholder="数据库或 schema" data-i18n-placeholder="conn.db" class="grow" oninput="cnDsn()"><input id="cn_user" placeholder="用户名" data-i18n-placeholder="conn.user"><input id="cn_pass" type="password" placeholder="密码（可留空）" data-i18n-placeholder="conn.pass"></div>
+    <input id="cn_dsn" placeholder="DSN（按上面自动生成，也可以改）" data-i18n-placeholder="conn.dsn" class="w-full mb-8">
+    <div class="muted fs-12 mb-8" data-i18n="conn.ext_note">MySQL、Doris 和 PostgreSQL 的驱动已随系统安装，Hive 需要另行准备 JDBC 驱动。建议使用只读账号。密码单独保存，界面不再显示。</div></div>
+   <div class="row"><button onclick="cnCreate()" data-i18n="conn.save">保存连接</button><button class="ghost" onclick="$('#cn_modal').style.display='none'" data-i18n="common.cancel">取消</button><span class="muted" id="cn_msg"></span></div>
   </div></div></div>
 
- <div class="page" id="p_viz"><h2><span data-i18n="viz.title">数据可视化</span> <span class="muted" data-i18n="viz.subtitle">查询数据，画成图表，再组成看板</span></h2>
+ <div class="page" id="p_viz"><h2 aria-level="1"><span data-i18n="viz.title">数据可视化</span> <span class="muted" data-i18n="viz.subtitle">查询数据，画成图表，再组成看板</span></h2>
   <div class="vz-cols">
    <div class="card vz-form"><h3 data-i18n="viz.build">图表</h3>
     <label for="vz_src" data-i18n="viz.source">数据源</label><select id="vz_src" onchange="vzSrcChange()"></select>
@@ -112,7 +114,7 @@
      <div id="vz_grid" class="vz-grid"><div class="muted vz-empty" data-i18n="viz.empty">运行取数后点「添加到看板」，可拼装多图看板并保存</div></div></div>
    </div></div></div>
 
- <div class="page" id="p_graph"><h2 data-i18n="graph.title">本体图谱</h2>
+ <div class="page" id="p_graph"><h2 aria-level="1" data-i18n="graph.title">本体图谱</h2>
   <!-- 工具条按「组」排布：组内 white-space:nowrap，组间由 flex-wrap 整体换行。
        约束的是「标签被从中间拆开」这一形态——JSON-LD / RDF/XML / 补定义/反例 都含
        连字符或斜杠，是浏览器的合法断行点，一旦容器压缩就会拆成「JSON-」「LD」两行。
@@ -121,9 +123,10 @@
    <label><span data-i18n="graph.layer">关系</span><select id="g_layer" onchange="drawGraph($('#g_sel').value)"><option value="business" data-i18n="graph.layer.business">业务逻辑</option><option value="annotation" data-i18n="graph.layer.annotation">治理标注</option><option value="lineage" data-i18n="graph.layer.lineage">加工血缘</option><option value="constraint" data-i18n="graph.layer.constraint">规则约束</option></select></label>
    <span class="muted" id="g_info"></span><span class="grow"></span>
    <span id="g_legend"></span>
+   <button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核" data-i18n-title="graph.enrich_hint" data-i18n="graph.enrich">补定义/反例</button>
    <button id="g_ask" onclick="dqStartFromOntology($('#g_sel').value)" title="以当前本体为语义与数据边界新建深度问数" data-i18n-title="graph.ask_hint" data-i18n="graph.ask">基于此本体问数</button>
-   <span class="g-toolbar-group d-inline-flex items-center gap-8 nowrap"><span data-i18n="graph.export">导出:</span><button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button><button class="ghost" onclick="enrichOnt(this)" title="调用智能引擎为缺定义的对象提出属加种差定义、正例和反例；结果仍需人工复核" data-i18n-title="graph.enrich_hint" data-i18n="graph.enrich">补定义/反例</button></span>
-   <span class="g-toolbar-group d-inline-flex items-center gap-6 nowrap"><span data-i18n="graph.view">视图</span><button class="ghost" onclick="gReadable()" data-i18n="graph.readable">可读</button><button class="ghost" onclick="gFitAll()" data-i18n="graph.fit_all">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱" data-i18n-aria-label="graph.zoom_in">＋</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱" data-i18n-aria-label="graph.zoom_out">－</button></span>
+   <span class="g-toolbar-group d-inline-flex items-center gap-8 nowrap"><span data-i18n="graph.export">导出:</span><button class="ghost" onclick="expOnt('ttl')">TTL</button><button class="ghost" onclick="expOnt('jsonld')">JSON-LD</button><button class="ghost" onclick="expOnt('owl')">RDF/XML</button></span>
+   <span class="g-toolbar-group d-inline-flex items-center gap-6 nowrap"><span data-i18n="graph.view">视图</span><button class="ghost" onclick="gReadable()" data-i18n="graph.readable">可读</button><button class="ghost" onclick="gFitAll()" data-i18n="graph.fit_all">全图</button><button class="ghost" onclick="gZoom(1.25)" aria-label="放大图谱" data-i18n-aria-label="graph.zoom_in">+</button><button class="ghost" onclick="gZoom(.8)" aria-label="缩小图谱" data-i18n-aria-label="graph.zoom_out">−</button></span>
    <span class="g-toolbar-group d-inline-flex items-center gap-8 nowrap"><span data-i18n="graph.layout">布局</span><select id="g_layout" aria-label="布局" data-i18n-aria-label="graph.layout" onchange="this.dataset.userSelected='true';drawGraph($('#g_sel').value)"><option value="dagre" data-i18n="graph.layout.dagre">分层</option><option value="force" data-i18n="graph.layout.force">力导向</option><option value="circular" data-i18n="graph.layout.circular">环形</option><option value="radial" data-i18n="graph.layout.radial">辐射</option></select></span></div>
   <div id="g_evidence" hidden></div>
   <div id="g_hlbar" style="display:none"></div>
@@ -132,7 +135,7 @@
   </div>
   <div class="muted" style="font-size:13px;line-height:1.6;margin-top:6px" data-i18n="graph.tip">选择「全图」查看整体布局，选择「可读」查看局部。拖动画布平移，点击节点或连线查看详情。</div></div>
 
- <div class="page" id="p_review"><h2><span data-i18n="review.title">本体评审</span> <span class="muted" data-i18n="review.subtitle">逐条确认构建得到的对象和关系，记录评审人和意见，可以撤销</span></h2>
+ <div class="page" id="p_review"><h2 aria-level="1"><span data-i18n="review.title">本体评审</span> <span class="muted" data-i18n="review.subtitle">逐条确认构建得到的对象和关系，记录评审人和意见，可以撤销</span></h2>
   <div class="card rv-head"><label><span data-i18n="review.graph">图谱</span> <select id="rv_sel" onchange="rvLoad()"></select></label>
    <label><span data-i18n="review.who">评审人</span> <input id="rv_who" placeholder="姓名或工号(必填)" data-i18n-placeholder="review.who_hint" onchange="rvSaveWho()" title="记录到每条评审操作与元素上" data-i18n-title="review.who_tip"></label>
    <span id="rv_kpis"></span><span class="rv-gap"></span>
@@ -141,13 +144,13 @@
   <div class="card scroll" id="rv_semantic" hidden></div>
   <div class="card scroll" id="rv_fb" hidden></div>
   <div class="card scroll" id="rv_body"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
- <div class="page" id="p_enginecfg"><h2><span data-i18n="engine.title">引擎设置</span> <span class="muted" data-i18n="engine.subtitle">配置模型和接口密钥，保存后生效，密钥只显示掩码</span></h2>
+ <div class="page" id="p_enginecfg"><h2 aria-level="1"><span data-i18n="engine.title">引擎设置</span> <span class="muted" data-i18n="engine.subtitle">配置模型和接口密钥，保存后生效，密钥只显示掩码</span></h2>
   <div class="card" id="eg_llm"><div class="muted" data-i18n="common.loading">加载中…</div></div>
   <div class="card" id="eg_runtimes"><div class="muted" data-i18n="common.loading">加载中…</div></div>
   <div class="card" id="eg_tasks"><div class="muted" data-i18n="common.loading">加载中…</div></div>
   <div class="card" id="eg_keys"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
 
- <div class="page" id="p_qaeval"><h2><span data-i18n="qa.eval.title">问数评测</span> <span class="muted" data-i18n="qa.eval.subtitle">用有参考答案的问题检查回答是否正确</span></h2>
+ <div class="page" id="p_qaeval"><h2 aria-level="1"><span data-i18n="qa.eval.title">问数评测</span> <span class="muted" data-i18n="qa.eval.subtitle">用有参考答案的问题检查回答是否正确</span></h2>
   <div class="card"><div class="row qe-run">
     <label><span data-i18n="qa.eval.what">评测内容</span> <select id="qe_groups" onchange="qeMode()"><option value="D" data-i18n="qa.eval.opt_d">实际问数</option><option value="ABC" data-i18n="qa.eval.opt_abc">三种做法对照</option><option value="DABC" data-i18n="qa.eval.opt_all">实际问数和三种做法</option></select></label>
     <label><span data-i18n="qa.eval.repeats">每题次数</span> <select id="qe_repeats"><option selected>1</option><option>3</option><option>5</option></select></label>
@@ -167,19 +170,19 @@
    <div class="card"><div class="row qe-set-head"><h3><span data-i18n="qa.eval.t_set">题集</span> <span class="muted" id="qe_set_n"></span></h3><button id="qe_check" class="ghost" onclick="qeCheck()" data-i18n="qa.eval.check">核对参考表列</button></div>
     <div id="qe_coverage" hidden aria-live="polite"></div><div id="qe_set"></div></div></div>
   <div class="card" id="qe_p_history" role="tabpanel" aria-labelledby="qe_t_history" hidden><div id="qe_history"></div></div></div>
- <div class="page" id="p_qahealth"><h2><span data-i18n="nav.qahealth">问数质量</span> <span class="muted" data-i18n="qa.health.subtitle">近期提问的回答情况、没答成的原因和本体里没有的说法；不保存问题原文</span></h2>
+ <div class="page" id="p_qahealth"><h2 aria-level="1"><span data-i18n="nav.qahealth">问数质量</span> <span class="muted" data-i18n="qa.health.subtitle">近期提问的回答情况、没答成的原因和本体里没有的说法；不保存问题原文</span></h2>
   <div class="card"><div class="row items-center gap-10"><label for="qh_days" data-i18n="qa.health.days">统计范围</label>
     <select id="qh_days" onchange="qhLoad()"><option value="7" data-i18n="qa.health.d7">最近 7 天</option><option value="14" selected data-i18n="qa.health.d14">最近 14 天</option><option value="30" data-i18n="qa.health.d30">最近 30 天</option><option value="90" data-i18n="qa.health.d90">最近 90 天</option></select>
     <button type="button" class="ghost" onclick="qhLoad()" data-i18n="qa.health.refresh">刷新</button><span class="muted" role="status" id="qh_note"></span></div></div>
   <div class="kpis mt-12" id="qh_kpis"></div><div class="card" id="qh_chart" hidden></div>
   <div class="card scroll mt-12" id="qh_reasons"></div><div class="card scroll mt-12" id="qh_terms"></div></div>
- <div class="page" id="p_agentstudio"><h2><span data-i18n="nav.agentstudio">智能体工坊</span> <span class="muted" data-i18n="studio.subtitle">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
+ <div class="page" id="p_agentstudio"><h2 aria-level="1"><span data-i18n="nav.agentstudio">智能体工坊</span> <span class="muted" data-i18n="studio.subtitle">选本体 · 开放工具 · 挂知识库 · 设护栏，生成可试聊、可导出的业务智能体</span></h2>
   <div class="as-layout"><div class="card scroll" id="as_list"><div class="muted" data-i18n="common.loading">加载中…</div></div>
    <div><div class="card" id="as_form"></div><div class="card mt-12" id="as_harness"></div>
     <div class="card mt-12" id="as_try"><h4 data-i18n="studio.search_title">检索知识库</h4><div class="row gap-8"><input id="as_q" aria-label="检索内容" data-i18n-aria-label="studio.search_label" placeholder="输入要找的内容" data-i18n-placeholder="studio.search_placeholder" class="grow" onkeydown="if(event.key==='Enter')asSearch()"><button onclick="asSearch()" data-i18n="studio.search_btn">检索</button></div><div id="as_hits"></div>
      <h4 data-i18n="studio.try_title">试聊</h4><div class="row gap-8"><input id="as_run_q" aria-label="试聊问题" data-i18n-aria-label="studio.try_label" placeholder="问一个业务问题，看智能体如何调用工具" data-i18n-placeholder="studio.try_placeholder" class="grow" onkeydown="if(event.key==='Enter')asRun()"><button onclick="asRun()" data-i18n="qa.send">发送</button></div>
      <div class="muted" data-i18n="studio.try_note">试聊需要已配置智能引擎；试聊中不会真正发起业务动作。</div><div id="as_run_out"></div></div></div></div></div>
- <div class="page" id="p_actioncenter"><h2><span data-i18n="action.title">动作中心</span> <span class="muted" data-i18n="action.intro">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
+ <div class="page" id="p_actioncenter"><h2 aria-level="1"><span data-i18n="action.title">动作中心</span> <span class="muted" data-i18n="action.intro">类型化参数 · 低风险直接登记，高风险须人工审批 · 操作均有记录 · 当前不写回业务系统</span></h2>
   <div class="card" id="ac_types"><div class="muted" data-i18n="action.loading">加载中…</div></div>
   <div class="card scroll mt-12" id="ac_pending" style="display:none"></div>
   <div class="card scroll mt-12" id="ac_log"><div class="muted" data-i18n="action.loading">加载中…</div></div></div>
@@ -237,11 +240,11 @@
   <label for="rvm_comment" id="rvm_clabel"></label><textarea id="rvm_comment" rows="3"></textarea>
   <div class="rvm-act"><button class="ghost" onclick="rvmClose()" data-i18n="common.cancel">取消</button><button id="rvm_ok" onclick="rvmSubmit()" data-i18n="review.m.submit">提交评审</button></div>
  </div></div>
- <div class="page" id="p_metrics"><h2><span data-i18n="metric.title">指标中心</span> <span class="muted" data-i18n="metric.intro">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
+ <div class="page" id="p_metrics"><h2 aria-level="1"><span data-i18n="metric.title">指标中心</span> <span class="muted" data-i18n="metric.intro">指标计算规则：计算规则可编译、可执行、可与参照值比对 ·「已核验」由数据核验得出，「业务已确认」由人工标记</span></h2>
  <div class="row gap-8 items-center mb-8 flex-wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" onchange="metrics()"></select>
-  <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><span id="m_kpi"></span></div>
+  <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><input id="m_find" placeholder="查找指标" data-i18n-placeholder="metric.find" oninput="metricFilter()"><span id="m_kpi"></span></div>
  <div id="m_body"></div></div>
- <div class="page" id="p_ontquality"><h2><span data-i18n="cover.title">元数据覆盖</span> <span class="muted" data-i18n="cover.subtitle">对象有没有定义、反例和上层类别，关系有没有标准映射。只看填没填，不代表内容正确</span></h2>
+ <div class="page" id="p_ontquality"><h2 aria-level="1"><span data-i18n="cover.title">元数据覆盖</span> <span class="muted" data-i18n="cover.subtitle">对象有没有定义、反例和上层类别，关系有没有标准映射。只看填没填，不代表内容正确</span></h2>
   <div class="row oq-bar"><select id="oq_sel" aria-label="图谱" data-i18n-aria-label="cover.graph"></select>
    <button class="ghost" onclick="ontQualityRender()" data-i18n="cover.refresh">刷新</button>
    <button class="ghost" onclick="oqUpgrade(this)" title="提出缺失定义并按官方 IRI、定义域和值域复核关系映射；不会自动宣称符合 IOF 标准" data-i18n-title="cover.fill_tip" data-i18n="cover.fill">补定义并复核映射</button></div>
@@ -311,11 +314,11 @@
   </div></div>
 
  <div class="page" id="p_build">
-  <div class="rb-toolbar"><label><span data-i18n="build.recipe">本体构建配方</span><select id="rb_recipe" aria-label="本体构建配方" data-i18n-aria-label="build.recipe" disabled><option value="data" data-i18n="build.recipe_data">数据 → 数据本体</option></select></label></div>
-  <div id="rb_panel" hidden></div>
-  <div class="bc-hero"><div><h2 data-i18n="build.title">本体构建</h2>
+  <div class="bc-hero"><div><h2 aria-level="1" data-i18n="build.title">本体构建</h2>
     <p data-i18n="build.lead">从库表结构、取值样本和上传的资料提出候选对象与关系，再用数据核对每条关系。核对结果和依据都会留下，拿不准的交给人工评审。</p></div>
    <div class="bc-engine"><span data-i18n="build.runtime">模型运行时</span> <b id="bc_engine" data-i18n="build.reading">读取中…</b></div></div>
+  <div class="rb-toolbar"><label><span data-i18n="build.recipe">从什么建</span><select id="rb_recipe" aria-label="从什么建" data-i18n-aria-label="build.recipe" disabled><option value="data" data-i18n="build.recipe_data">数据 → 数据本体</option></select></label></div>
+  <div id="rb_panel" hidden></div>
   <div class="bc-grid">
    <div>
     <div class="card bc-sec"><h3><span data-i18n="build.src">数据源</span> <span class="muted" id="bc_src_n"></span></h3>
@@ -397,16 +400,16 @@
    </div>
   </div></div>
 
- <div class="page" id="p_claw"><h2><span data-i18n="claw.title">本体对话</span> <span class="muted" data-i18n="claw.subtitle">用对话查询和修改本体，修改可以撤销</span></h2>
+ <div class="page" id="p_claw"><h2 aria-level="1"><span data-i18n="claw.title">本体对话</span> <span class="muted" data-i18n="claw.subtitle">用对话查询和修改本体，修改可以撤销</span></h2>
   <div class="row mb-10 items-center"><label for="claw_graph" class="nowrap" data-i18n="claw.graph">当前本体</label>
-   <select id="claw_graph" aria-label="本体对话当前图谱"></select></div>
-  <div class="row" style="align-items:stretch"><div class="card" style="width:200px;margin-bottom:0">
+   <select id="claw_graph"></select></div>
+  <div class="claw-main"><div class="card mb-0">
    <button class="ghost w-full mb-6" onclick="clawNew()" data-i18n="claw.new">新会话</button>
    <div class="scroll" id="claw_sessions"></div></div>
-   <div class="card grow min-w-0 mb-0"><div id="claw_log"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
+   <div class="card min-w-0 mb-0"><div id="claw_log"><div class="muted" data-i18n="claw.start">可以问本体里有什么，也可以要求修改名称、别名和关系。修改会先列出来，由你确认后执行。</div></div></div></div>
   <div class="row claw-compose mt-10"><input id="claw_q" placeholder="例如：本体里有哪些对象" data-i18n-placeholder="claw.input" aria-label="消息" data-i18n-aria-label="claw.message" onkeydown="if(event.key==='Enter'&&!event.isComposing)clawAsk()">
    <input type="file" id="claw_file" multiple hidden onchange="clawFileLabel()">
-   <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()">选择附件</button>
+   <button type="button" class="ghost" id="claw_file_btn" onclick="$('#claw_file').click()" data-i18n="claw.files">选择附件</button>
    <button onclick="clawAsk()" id="claw_btn" data-i18n="claw.send">发送</button><button class="ghost" onclick="clawUndo()" data-i18n="claw.undo">撤销上次编辑</button><button class="ghost" onclick="clawDel()" data-i18n="claw.delete">删除会话</button></div>
   <div class="card mt-14"><div class="row items-center mb-8">
     <h3 class="m-0 grow" data-i18n="claw.audit.title">变更记录</h3>
@@ -414,63 +417,68 @@
     <button class="ghost" onclick="clawAudit()" data-i18n="claw.audit.refresh">刷新</button></div>
    <div id="claw_audit" class="muted"></div></div></div>
 
- <div class="page" id="p_library"><h2><span data-i18n="lib.title">本体库</span> <span class="muted" data-i18n="lib.subtitle">查看、打开和回收已有的本体</span></h2>
+ <div class="page" id="p_library"><h2 aria-level="1"><span data-i18n="lib.title">本体库</span> <span class="muted" data-i18n="lib.subtitle">查看、打开和回收已有的本体</span></h2>
   <div id="ra_host"></div><div id="lib_legacy" data-empty><h3 data-i18n="lib.legacy_title">原数据本体管理</h3>
   <div class="card scroll" id="lib_list"></div></div></div>
 
- <div class="page" id="p_glossary"><h2><span data-i18n="gloss.title">术语管理</span> <span class="muted" data-i18n="gloss.subtitle">表名、列名和业务说法的中英文对照，提问和显示中文名时使用</span></h2>
+ <div class="page" id="p_glossary"><h2 aria-level="1"><span data-i18n="gloss.title">术语管理</span> <span class="muted" data-i18n="gloss.subtitle">表名、列名和业务说法的中英文对照，提问和显示中文名时使用</span></h2>
   <div class="card"><div class="row gl-bar"><input id="gl_q" placeholder="搜索术语、业务域、编码或责任方…" data-i18n-placeholder="gloss.search" oninput="glRender()">
    <select id="gl_type" aria-label="术语类型" data-i18n-aria-label="gloss.type" onchange="glRender()"><option value="" data-i18n="gloss.all_types">全部类型</option><option value="表名" data-i18n="gloss.type.table">表名</option><option value="列名" data-i18n="gloss.type.column">列名</option><option value="短语" data-i18n="gloss.type.phrase">短语</option><option value="词元" data-i18n="gloss.type.token">词元</option><option value="业务术语" data-i18n="gloss.type.term">业务术语</option></select>
    <span class="muted" id="gl_info"></span></div>
    <div class="scroll" id="gl_list"></div></div></div>
 
- <div class="page" id="p_sqldev"><h2>SQL 工作台 <span class="muted">仅支持只读查询（SELECT、WITH）。上传表使用 up. 前缀。</span></h2>
-  <div class="card"><div class="row mb-8 items-center"><span class="muted fs-12">数据源</span>
-    <select id="sd_src" onchange="starterFill('sd_q',this.value)"><option value="demo">主库(含 up.* 上传表)</option></select></div>
-   <textarea id="sd_q" aria-label="SQL"></textarea>
-   <div class="row mt-8"><button onclick="sqlDevRun()">运行</button><span class="muted" id="sd_info"></span></div>
-   <div class="scroll" id="sd_out"></div></div></div>
+ <div class="page" id="p_sqldev"><h2 aria-level="1"><span data-i18n="sql.title">SQL 工作台</span> <span class="muted" data-i18n="sql.subtitle">只读查询（SELECT、WITH），上传的表加 up. 前缀</span></h2>
+  <div class="grid2 side-main">
+   <div class="card"><label class="muted fs-12" for="sd_src" data-i18n="sql.source">数据源</label>
+    <select id="sd_src" onchange="sdSourceChange()"></select>
+    <input id="sd_find" class="my-8" placeholder="查找表" data-i18n-placeholder="sql.find" oninput="sdFilter()">
+    <div class="scroll" id="sd_tables"></div></div>
+   <div class="card min-w-0"><textarea id="sd_q" aria-label="SQL" onkeydown="sdKey(event)"></textarea>
+    <div class="row mt-8 items-center"><button onclick="sqlDevRun()" data-i18n="sql.run" title="Ctrl/⌘ + Enter">运行</button><button class="ghost" id="sd_csv" onclick="sdCsv()" data-i18n="sql.csv" hidden>导出 CSV</button><span class="muted" id="sd_info"></span></div>
+    <div class="scroll" id="sd_out"><div class="muted" data-i18n="sql.hint">点表名可以预览数据，也可以自己写语句后运行。</div></div></div></div></div>
 
- <div class="page" id="p_quality"><h2><span data-i18n="quality.title">数据质量</span> <span class="muted" data-i18n="quality.sub">检查当前数据，登记字段标准，查看下游影响</span></h2>
+ <div class="page" id="p_quality"><h2 aria-level="1"><span data-i18n="quality.title">数据质量</span> <span class="muted" data-i18n="quality.sub">检查当前数据，登记字段标准，查看下游影响</span></h2>
   <div class="kpis" id="quality_kpis"></div>
   <div class="card scroll" id="quality_list"></div>
   <p id="quality_fields" class="muted" aria-live="polite"></p>
   <div id="gov_workspace" class="card"></div></div>
 
- <div class="page" id="p_jobs"><h2>机器人运行 <span class="muted">本体构建历史与工件</span></h2>
+ <div class="page" id="p_jobs"><h2 aria-level="1"><span data-i18n="nav.jobs">机器人运行</span> <span class="muted" data-i18n="jobs.subtitle">机器人本体的构建记录和产出文件</span></h2>
   <div class="card rb-content" id="ra_jobs" data-testid="robotics-jobs"></div>
  </div>
 
- <div class="page" id="p_sparql"><h2>SPARQL 查询 <span class="muted">对本体 OWL 图谱做语义查询(经典引擎 rdflib)</span></h2>
-  <div class="card"><div class="row mb-8"><label for="sq_example" class="muted" data-i18n="sparql.examples">示例</label><select id="sq_example" onchange="starterSparql(this.value)"><option value="classes" data-i18n="sparql.example.classes">全部对象</option><option value="relations" data-i18n="sparql.example.relations">对象之间的关系</option><option value="attributes" data-i18n="sparql.example.attributes">对象的属性</option><option value="counts" data-i18n="sparql.example.counts">各对象的属性数</option></select></div><textarea id="sq_q" aria-label="SPARQL 查询">SELECT ?cls ?label WHERE { ?cls a <http://www.w3.org/2002/07/owl#Class>. OPTIONAL{?cls <http://www.w3.org/2000/01/rdf-schema#label> ?label} } LIMIT 20</textarea>
-   <div class="row mt-8"><button onclick="sparqlRun()">执行</button><span class="muted" id="sq_info"></span></div>
+ <div class="page" id="p_sparql"><h2 aria-level="1"><span data-i18n="sparql.title">SPARQL 查询</span> <span class="muted" data-i18n="sparql.subtitle">把本体当作 OWL 图谱查询，只读</span></h2>
+  <div class="card"><div class="row mb-8 items-center"><label for="sq_graph" class="muted" data-i18n="sparql.graph">本体</label><select id="sq_graph" onchange="sparqlRun()"></select>
+    <label for="sq_example" class="muted" data-i18n="sparql.examples">示例</label><select id="sq_example" onchange="starterSparql(this.value);sparqlRun()"><option value="classes" data-i18n="sparql.example.classes">全部对象</option><option value="relations" data-i18n="sparql.example.relations">对象之间的关系</option><option value="attributes" data-i18n="sparql.example.attributes">对象的属性</option><option value="counts" data-i18n="sparql.example.counts">各对象的属性数</option></select></div>
+   <textarea id="sq_q" aria-label="SPARQL"></textarea>
+   <div class="row mt-8 items-center"><button onclick="sparqlRun()" data-i18n="sparql.run">执行</button><span class="muted" id="sq_info"></span></div>
    <div class="scroll mt-10" id="sq_out"></div></div></div>
 <div class="page" id="p_robotics-view"><div id="rv_host"></div></div>
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=15"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=16"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=18"></script>
-<script src="/assets/modules/robotics-task-app.js?v=3"></script>
+<script src="/assets/modules/robotics-task-app.js?v=4"></script>
 <script src="/assets/modules/robotics-assets.js?v=19"></script><script src="/assets/modules/ontology-lifecycle.js?v=3"></script>
 <script src="/assets/modules/ontology-detail.js?v=7"></script>
 <script src="/assets/modules/robotics-views.js?v=17"></script>
 <script src="/assets/modules/robotics-design.js?v=17"></script>
-<script src="/assets/modules/robotics-build.js?v=5"></script>
+<script src="/assets/modules/robotics-build.js?v=6"></script>
 <script src="/assets/modules/robotics-review.js?v=2"></script>
 <script src="/assets/modules/robotics-review-page.js?v=1"></script>
-<script src="/assets/modules/catalog.js?v=5"></script>
-<script src="/assets/modules/claw.js?v=2"></script><script src="/assets/modules/query-starters.js?v=2"></script>
+<script src="/assets/modules/catalog.js?v=6"></script>
+<script src="/assets/modules/claw.js?v=3"></script><script src="/assets/modules/query-starters.js?v=2"></script>
 <script src="/assets/modules/database-scope.js?v=7"></script>
 <script src="/assets/modules/build-references.js?v=6"></script>
 <script src="/assets/modules/build-page.js?v=2"></script><script src="/assets/modules/build-skills.js?v=2"></script>
 <script src="/assets/modules/build-stream.js?v=9"></script>
-<script src="/assets/modules/review.js?v=9"></script>
+<script src="/assets/modules/review.js?v=10"></script>
 <script src="/assets/modules/build-prep.js?v=8"></script>
 <!-- 问数作用域模块先于主脚本执行，避免 #chat 首屏初始化竞态；版本号打破旧标签缓存。 -->
-<script src="/assets/modules/qa-ontology.js?v=11"></script>
+<script src="/assets/modules/qa-ontology.js?v=12"></script>
 <script src="/assets/modules/qa-result.js?v=4"></script>
 <script src="/assets/modules/qa-history.js?v=7"></script>
 <script src="/assets/modules/qa-anchor.js?v=15"></script>
@@ -478,30 +486,31 @@
 <script src="/assets/modules/governance-views.js?v=4"></script>
 <script src="/assets/modules/governance-register.js?v=1"></script>
 <script src="/assets/modules/governance.js?v=6"></script>
-<script src="/assets/modules/qa-evaluation.js?v=5"></script>
-<script src="/assets/modules/qa-health.js?v=2"></script>
+<script src="/assets/modules/qa-evaluation.js?v=6"></script>
+<script src="/assets/modules/qa-health.js?v=3"></script>
 <script src="/assets/modules/action-objects.js?v=2"></script>
 <script src="/assets/modules/graph-render.js?v=9"></script>
 <script src="/assets/modules/chart-series.js?v=3"></script>
 <script src="/assets/modules/qa-contract.js?v=3"></script>
-<script src="/assets/modules/agent-studio.js?v=2"></script>
-<script src="/assets/modules/qa-stream.js?v=5"></script>
+<script src="/assets/modules/agent-studio.js?v=3"></script>
+<script src="/assets/modules/qa-stream.js?v=6"></script>
 <script src="/assets/modules/action-log.js?v=3"></script>
-<script src="/assets/modules/metrics.js?v=9"></script>
-<script src="/assets/modules/home.js?v=1"></script>
-<script src="/assets/modules/review-page.js?v=2"></script><script src="/assets/modules/engine-settings.js?v=2"></script><script src="/assets/modules/charts.js?v=2"></script><script src="/assets/modules/ontology-coverage.js?v=1"></script><script src="/assets/modules/glossary.js?v=1"></script>
+<script src="/assets/modules/metrics.js?v=10"></script>
+<script src="/assets/modules/home.js?v=2"></script>
+<script src="/assets/modules/review-page.js?v=3"></script><script src="/assets/modules/engine-settings.js?v=3"></script><script src="/assets/modules/charts.js?v=2"></script><script src="/assets/modules/ontology-coverage.js?v=2"></script><script src="/assets/modules/glossary.js?v=2"></script>
 <!-- 页面脚本:依次加载,app-core 在前,app-start 在最后 -->
-<script src="/assets/modules/app-core.js?v=1"></script>
+<script src="/assets/modules/app-core.js?v=2"></script>
 <script src="/assets/modules/chart-base.js?v=1"></script>
-<script src="/assets/modules/sql-workbench.js?v=1"></script>
-<script src="/assets/modules/graph-page.js?v=3"></script>
-<script src="/assets/modules/action-center.js?v=2"></script>
+<script src="/assets/modules/sql-workbench.js?v=2"></script>
+<script src="/assets/modules/graph-page.js?v=4"></script>
+<script src="/assets/modules/action-center.js?v=3"></script>
 <script src="/assets/modules/engine-status.js?v=1"></script>
-<script src="/assets/modules/qa-page.js?v=2"></script>
-<script src="/assets/modules/qa-card.js?v=2"></script>
+<script src="/assets/modules/ask-examples.js?v=1"></script>
+<script src="/assets/modules/qa-page.js?v=3"></script>
+<script src="/assets/modules/qa-card.js?v=3"></script>
 <script src="/assets/modules/app-version.js?v=1"></script>
-<script src="/assets/modules/connections.js?v=2"></script>
+<script src="/assets/modules/connections.js?v=3"></script>
 <script src="/assets/modules/ontology-library.js?v=2"></script>
-<script src="/assets/modules/sparql-page.js?v=1"></script>
-<script src="/assets/modules/app-start.js?v=1"></script>
+<script src="/assets/modules/sparql-page.js?v=2"></script>
+<script src="/assets/modules/app-start.js?v=2"></script>
 </body></html>

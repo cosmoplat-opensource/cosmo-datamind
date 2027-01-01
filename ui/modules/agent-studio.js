@@ -1,5 +1,7 @@
 /* DR-210 智能体工坊:选本体、勾选开放的工具和知识库、设定护栏,生成可试聊、可导出的业务智能体。
    依赖主应用提供的 J/$/esc/jsAttr/toast 与 i18n.js 的 tx。 */
+// 工具名按界面语言显示;表里没有的工具用服务端给的名称
+const asToolName=t=>{const v=tx('studio.tool.'+t.name);return v.startsWith('studio.tool.')?t.cn:v;};
 let AS_STATE={agents:[],options:{graphs:[],docs:[],tools:[]},cur:null,harness:null},AS_HARNESS_REQ=0;
 const AS_NAME_MAX=60,AS_COPY_SUFFIX='（副本）';
 function asCopyName(name){
@@ -63,7 +65,7 @@ function asOpen(id){const a=AS_STATE.agents.find(x=>x.id===id);if(!a)return;
 
 function asRenderForm(){const a=AS_STATE.cur,o=AS_STATE.options;
  if(!o.graphs.length){$('#as_form').innerHTML=`<div class="muted">${esc(tx('studio.no_graphs'))}</div>`;return;}
- const tools=o.tools.map(t=>`<label class="as-check"><input type="checkbox" name="as_tool" value="${esc(t.name)}"${a.tools.includes(t.name)?' checked':''}${t.kind==='write'||['list_actions','get_action_status'].includes(t.name)?' data-action="1"':''}> ${esc(t.cn)} <code>${esc(t.name)}</code> <span class="muted">${esc(asKindLabel(t.kind))}</span></label>`).join('');
+ const tools=o.tools.map(t=>`<label class="as-check"><input type="checkbox" name="as_tool" value="${esc(t.name)}"${a.tools.includes(t.name)?' checked':''}${t.kind==='write'||['list_actions','get_action_status'].includes(t.name)?' data-action="1"':''}> ${esc(asToolName(t))} <code>${esc(t.name)}</code> <span class="muted">${esc(asKindLabel(t.kind))}</span></label>`).join('');
  const docs=o.docs.length?o.docs.map(n=>`<label class="as-check"><input type="checkbox" name="as_doc" value="${esc(n)}"${a.knowledge.docs.includes(n)?' checked':''}> ${esc(n)}</label>`).join('')
   :`<div class="muted">${esc(tx('studio.no_docs'))}</div>`;
  $('#as_form').innerHTML=`<div class="as-grid">

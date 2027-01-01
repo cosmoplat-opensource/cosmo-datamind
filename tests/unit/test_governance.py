@@ -147,9 +147,12 @@ def test_evaluation_recomputes_gold_distinguishes_filter_and_retrieves_chinese(m
     bp_eval._run_eval_thread("offline")
     out = json.loads((tmp_path / "run.json").read_text())
     c = out["arms"]["C"]
-    assert c["correct"] == 15 and c["strict"] == 8 and c["scope_match"] == 8
+    # 用参考 SQL 作答时,只有两期相减和两项相除的 3 题被本体约束误拦(待 PR #161 修复),其余全部答对
+    blocked = [i["id"] for i in out["items"] if any("本体约束拦截" in (r.get("err") or "") for r in i["arms"]["C"]["runs"])]
+    assert blocked == ["Q12", "Q27", "Q28"] and c["correct"] == len(golds) - len(blocked)
+    assert c["strict"] == 22 and c["scope_match"] == 24
     assert out["items"][1]["arms"]["C"]["scope_match"] is False
-    assert c["coverage"] == 12
+    assert c["coverage"] == 27
 
 
 def test_evaluation_reports_corrupt_input_and_history(tmp_path, monkeypatch):

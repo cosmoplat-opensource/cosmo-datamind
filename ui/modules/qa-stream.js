@@ -129,11 +129,11 @@ async function diagAsk(q, ac) {
               (
                 c,
                 i,
-              ) => `<div class="step" style="border-left:3px solid ${c.confidence === 'verified' ? '#16a34a' : '#d97706'};padding-left:10px;margin-bottom:6px">
+              ) => `<div class="step" style="border-left:3px solid ${c.confidence === 'verified' ? '#15803d' : '#b45309'};padding-left:10px;margin-bottom:6px">
         <b>${'①②③'[i] || i + 1} ${esc(c.cause)}</b> <span class="tag ${(CB[c.confidence] || CB.candidate)[0]}">${(CB[c.confidence] || CB.candidate)[1]}</span>
-        <div class="muted" style="font-size:12px">${tx('qa.diag.path')}${esc(c.path)}${c.in_bounds ? '' : ' <span style="color:#d97706">'+tx('qa.diag.outside')+'</span>'}</div>
+        <div class="muted" style="font-size:12px">${tx('qa.diag.path')}${esc(c.path)}${c.in_bounds ? '' : ' <span style="color:#b45309">'+tx('qa.diag.outside')+'</span>'}</div>
         <div class="muted" style="font-size:12px">${tx('qa.diag.why')}${esc(c.evidence)}</div>
-        <div class="muted" style="font-size:12px">${(c.queries || []).length ? tx('qa.diag.data', {s: c.queries.map(esc).join(tx('qa.bar.sep'))}) : '<span style="color:#d97706">'+tx('qa.diag.no_data')+'</span>'}</div></div>`,
+        <div class="muted" style="font-size:12px">${(c.queries || []).length ? tx('qa.diag.data', {s: c.queries.map(esc).join(tx('qa.bar.sep'))}) : '<span style="color:#b45309">'+tx('qa.diag.no_data')+'</span>'}</div></div>`,
             )
             .join('') +
           agentQueries(d.queries) +
