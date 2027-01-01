@@ -43,6 +43,7 @@ const cases = {
     const metrics = [{name: '入库量', range: ['a', 'b'], scopes: [], dims}, {name: '未定范围', scopes: [{name: 'x'}], dims}, {name: '仓库数', count: true, scopes: [], dims: []}];
     assert.deepEqual([...f.ctx.askExamples(metrics, false)], ['按月统计入库量', '入库量最高的前5个仓库', '仓库数']);
     assert.deepEqual([...f.ctx.askExamples([], false)], []);
+    assert.deepEqual([...f.ctx.askExamples([{name: '金额', range: ['a', 'b'], scopes: [], dims: [{id: 'obj:c', label: 'dim_customer'}]}], false)], ['按月统计金额']);
     assert.equal(f.ctx.askExamples(metrics, true)[0], '入库量 by month');
   },
   async csv_export_quotes_values_and_neutralises_formulas() {

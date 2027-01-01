@@ -4,7 +4,8 @@ function askExamples(metrics, en) {
   const add = text => { if (!out.includes(text)) out.push(text); };
   for (const m of own.filter(m => !m.scopes.length || m.scopes.some(s => s.default)).slice(0, 2)) {
     if (m.range) add(en ? m.name + ' by month' : '按月统计' + m.name);
-    const d = m.dims.find(object) || m.dims.find(d => !d.id.startsWith('time:'));
+    const dims = m.dims.filter(d => !/_/.test(d.label));            // 只有表名、没有业务名称的对象不拿来出题
+    const d = dims.find(object) || dims.find(d => !d.id.startsWith('time:'));
     if (d) add(en ? 'Top 5 ' + d.label + ' by ' + m.name : m.name + '最高的前5个' + (/^[A-Za-z]/.test(d.label) ? ' ' : '') + d.label);
   }
   const named = m => own.some(o => o.dims.some(d => object(d) && (m.name.startsWith(d.label) || m.name.endsWith(d.label))));
