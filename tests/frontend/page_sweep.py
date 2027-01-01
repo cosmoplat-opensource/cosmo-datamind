@@ -2,7 +2,9 @@
 
 每个组合检查:脚本错误、整页横向溢出、元素越界、按钮文字截断、标题挤成竖排、没有名称的控件、
 对比度、过小的字、一直停在加载中、出错不提示,以及英文页面里残留的中文。"""
+import json
 import re
+from urllib.request import urlopen
 
 import pytest
 
@@ -67,11 +69,14 @@ def problems(page, site, key, lang, broken):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_every_page(browser, site, lang, width, broken):
     bad = {}
+    names = [s["name"] for s in json.load(urlopen(site + "/api/build/sources", timeout=30))["sources"]]
     for key in PAGES:
         with browser.new_context(viewport={"width": width, "height": 900}) as context:
             found, text = problems(context.new_page(), site, key, lang, broken)
         # 接口出错时页面上没有业务数据,剩下的中文只能来自界面本身;正常状态的中文示例库会带出中文业务名称
         if lang == "en" and broken:
+            for name in names:                                       # 数据源名称是数据,不是界面文字
+                text = text.replace(name, "")
             left = sorted(set(CJK.findall(text)) - {"中文"})
             if left:
                 found.append("残留中文 " + " ".join(left[:5]))
