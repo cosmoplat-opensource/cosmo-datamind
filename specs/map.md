@@ -551,3 +551,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 答案工具与指标预警
 
 [DR-265 答案工具与指标预警](decisions/DR-265-answer-tools-and-metric-alerts.md)（proposed；implemented） ／ [ANSWER-TOOLS-01 验收映射](acceptance.json)。
+
+## 服务端提示的英文
+
+[DR-266 服务端提示的英文](decisions/DR-266-english-server-messages.md)（proposed；implemented） ／ [SERVER-MESSAGES-01 验收映射](acceptance.json)。

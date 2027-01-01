@@ -5,15 +5,15 @@ let CLICKED=null,CLICKED_AT=0;addEventListener('click',e=>{const b=e.target.clos
 const J=async(u,o)=>{const {timeoutMs,...options}=(o||{});const m=(options.method||'GET').toUpperCase();
  const b=m!=='GET'&&CLICKED&&Date.now()-CLICKED_AT<400&&!CLICKED.disabled?CLICKED:null;
  if(b){b.disabled=true;b.setAttribute('aria-busy','true');}
- const read=async requestOptions=>{const r=await appFetch(u,requestOptions);const t=await r.text();try{return JSON.parse(t)}catch(_){return{error:`请求失败(HTTP ${r.status})`}}};
+ const read=async requestOptions=>{const r=await appFetch(u,requestOptions);const t=await r.text();try{return JSON.parse(t)}catch(_){return{error:tx('net.http',{status:r.status})}}};
  try{return timeoutMs?await appRequestDeadline(signal=>read({...options,signal}),options.signal,timeoutMs):await read(options);}
- catch(e){if(timeoutMs&&e?.name==='TimeoutError')return{error:m==='GET'?'读取超时，请重试。':'请求超时，结果待确认。请先刷新核对。'};
-  return{error:'网络错误:'+(e&&e.message||e)}}
+ catch(e){if(timeoutMs&&e?.name==='TimeoutError')return{error:m==='GET'?tx('net.read_timeout'):tx('net.write_timeout')};
+  return{error:tx('net.failed',{error:e&&e.message||e})}}
  finally{if(b){b.disabled=false;b.removeAttribute('aria-busy');}}};  // 永不抛：后端 404/500 返回 HTML 时降级为 {error}，交由既有 d.error 守卫提示，避免页面半渲染无提示
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // 安全地把值放进 onclick 等内联 JS 字符串:JSON.stringify 产生合法 JS 字面量，esc 再转义引号使其在属性内不越界
 const jsAttr=x=>esc(JSON.stringify(x));
-const JL=async(u,timeoutMs)=>{const d=await J(u,{timeoutMs});if(Array.isArray(d))return d;toast('列表加载失败:'+((d&&d.error)||'返回内容不是列表'));return null;};  // 列表接口:失败时提示并返回 null,调用方按空列表或「加载失败」处理
+const JL=async(u,timeoutMs)=>{const d=await J(u,{timeoutMs});if(Array.isArray(d))return d;toast(tx('net.list',{error:(d&&d.error)||tx('net.not_list')}));return null;};  // 列表接口:失败时提示并返回 null,调用方按空列表或「加载失败」处理
 // 整页提示(DR-261):没有本体或没读到数据时,说明原因和下一步,并收起点了没用的控件;kind 为空时恢复页面
 const PAGE_RETRY={};
 function pageNotice(page,kind,error,retry){const el=$('#p_'+page);if(!el)return;
@@ -29,7 +29,7 @@ async function graphList(page,retry,timeoutMs){const d=await J('/api/graphs',{ti
  pageNotice(page,d.length?'':'no_graph');return d.length?d:null;}
 // 数据格子统一格式化：浮点去 IEEE-754 表示噪声(14.74000000000002→14.74、90.04999…8→90.05)，保留15位有效数字(双精度能保真的位数);
 // 仅作用于显示层(预览/查询结果/看板)，不改后端原始值与导出。非数字/整数原样经 esc 转义。
-const cell=v=>v===null||v===undefined?'<span class="muted" title="空值(NULL)">NULL</span>':(typeof v==='number'&&Number.isFinite(v)&&!Number.isInteger(v))?esc(parseFloat(v.toPrecision(15))):esc(v);   // 15 位有效数字即双精度能保真的位数;NULL 与空串区分显示
+const cell=v=>v===null||v===undefined?`<span class="muted" title="${tx('net.null')}">NULL</span>`:(typeof v==='number'&&Number.isFinite(v)&&!Number.isInteger(v))?esc(parseFloat(v.toPrecision(15))):esc(v);   // 15 位有效数字即双精度能保真的位数;NULL 与空串区分显示
 // 核心助手显式挂 window：内联 onclick 处理器在全局作用域执行，const 顶层绑定跨浏览器可见性不保证，显式暴露杜绝隐患
 Object.assign(window,{$,J,esc,jsAttr,cell});
 function toast(msg,ok){document.getElementById('app_toast')?.remove();const t=document.createElement('div');t.id='app_toast';t.setAttribute('role',ok?'status':'alert');t.textContent=msg;t.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:9999;background:'+(ok?'#15803d':'#1f2740')+';color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;max-width:70vw;box-shadow:0 6px 20px rgba(31,39,64,.22);opacity:0;transition:opacity .2s';document.body.appendChild(t);requestAnimationFrame(()=>t.style.opacity='1');setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),250);},2800);}

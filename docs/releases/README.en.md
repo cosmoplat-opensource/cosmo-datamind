@@ -90,6 +90,7 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- In the English interface, error messages, answer feedback, exported reports and object details in the graph are now in English
 - Metric alerts: set a condition on a metric. It is checked against the latest complete month, and a triggered alert can be split by dimension to show where the change is
 - Answers let you switch the chart type, save the chart to a dashboard, and explore the same metric by other dimensions
 - Ontologies with unconfirmed relationships open in the simple version. Requests with a wrong field type get a 400 reply that names the field
