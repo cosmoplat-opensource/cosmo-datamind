@@ -21,8 +21,8 @@ async function home() {
 }
 
 async function homeSide(current) {
-  const names = ['engine', 'review', 'metrics', 'actions', 'quality', 'week'];
-  const urls = ['/api/ont/runtimes', '/api/ont/review', '/api/metrics', '/api/actions', '/api/quality', '/api/qa/health?days=7'];
+  const names = ['engine', 'review', 'metrics', 'actions', 'quality', 'week', 'watch'];
+  const urls = ['/api/ont/runtimes', '/api/ont/review', '/api/metrics', '/api/actions', '/api/quality', '/api/qa/health?days=7', '/api/watch?graphs=' + encodeURIComponent(((window.APP_DATA?.context || {}).graphs || []).join(','))];
   $('#home_todo').innerHTML = $('#home_week').innerHTML = `<div class="muted">${tx('common.loading')}</div>`;
   // 没有本体时评审和指标都没有内容,不去请求
   const none = window.APP_DATA?.context && !(APP_DATA.context.graphs || []).length, skip = ['/api/ont/review', '/api/metrics'];
@@ -47,6 +47,7 @@ function homeTodo(d) {
     add(d.review, 'review', c.obj_candidate, tx('home.todo.objects', {n: c.obj_candidate}));
     add(d.metrics, 'metrics', open, tx('home.todo.metrics', {n: open}));
   }
+  if (d.watch) add(d.watch, 'watch', d.watch.alerts, tx('home.todo.watch', {n: d.watch.alerts}));
   const errors = (d.quality.levels || {}).error, week = d.week.feedback || {};
   add(d.quality, 'quality', errors, tx('home.todo.quality', {n: errors}));
   add(d.actions, 'actioncenter', d.actions.pending, tx('home.todo.actions', {n: d.actions.pending}));

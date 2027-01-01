@@ -10,7 +10,7 @@
 
 ## 数据治理与取数口径
 
-[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 231，历史版本的计数见下文。
+[字段标准、质量检查和血缘](../docs/guides/field-governance.md)覆盖问数、动作和建模时的适用范围。路由总数为 235，历史版本的计数见下文。
 
 [DR-197 本体术语与关系复核](decisions/DR-197-ontology-terminology.md) ／ [IR-058 验收与复现](iterations/IR-058-ontology-terminology.md)
 
@@ -343,7 +343,7 @@
 - [可选上游引擎的接入方式](../README.md#两种运行方式)说明了如何设置 `DATAMIND_ENGINE_DIR`。
 - `DATAMIND_DB` 指定只读业务库。`examples/demo_metrics.db` 是 108 张表的示例库。按[快速入门](../QUICKSTART.md)执行 `examples/sample_db.sql` 会创建另一份含 6 张表的数据库。
 - [验收映射](acceptance.json)关联业务要求与测试用例。运行 `python scripts/check.py --suite all` 可复核当前版本。
-- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 231 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
+- [文档计数检查](../tests/meta/test_doc_consistency.py)按源码统计 235 个路由声明和 547 个集成检查点。实际执行次数与条件跳过情况以测试报告为准。
 
 ## 应用契约与资产体验优化草案 2026-11-12
 
@@ -547,3 +547,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 逐页矩阵检查
 
 [DR-264 逐页矩阵检查收进界面检查](decisions/DR-264-page-sweep.md)（proposed；implemented） ／ [UI-SWEEP-01 验收映射](acceptance.json)。
+
+## 答案工具与指标预警
+
+[DR-265 答案工具与指标预警](decisions/DR-265-answer-tools-and-metric-alerts.md)（proposed；implemented） ／ [ANSWER-TOOLS-01 验收映射](acceptance.json)。

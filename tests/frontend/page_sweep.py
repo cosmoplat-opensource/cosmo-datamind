@@ -1,4 +1,4 @@
-"""逐页核对:24 个页面 × 中英文 × 宽屏与手机 × 正常与接口出错(DR-264)。
+"""逐页核对:25 个页面 × 中英文 × 宽屏与手机 × 正常与接口出错(DR-264)。
 
 每个组合检查:脚本错误、整页横向溢出、元素越界、按钮文字截断、标题挤成竖排、没有名称的控件、
 对比度、过小的字、一直停在加载中、出错不提示,以及英文页面里残留的中文。"""
@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-PAGES = ("home chat conn catalog viz sqldev build review graph claw library ontquality sparql metrics quality "
+PAGES = ("home chat conn catalog viz sqldev build review graph claw library ontquality sparql metrics watch quality "
          "glossary agentstudio actioncenter robotics-task jobs qaeval qahealth enginecfg simple").split()
 CJK = re.compile(r"[一-鿿]{2,}")
 LOADING = re.compile(r"加载中|读取中|Loading…|Reading")

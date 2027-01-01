@@ -7106,6 +7106,22 @@
         "tests/unit/test_wrong_field_types.py::test_other_malformed_values_are_rejected",
         "tests/unit/test_metric_options.py::test_every_bundled_ontology_can_be_opened_in_the_simple_version"
       ]
+    },
+    {
+      "id": "ANSWER-TOOLS-01",
+      "decision": "DR-265",
+      "status": "implemented",
+      "criterion": "预警只按完整月份判断，数值与直接查询一致；变化拆解各项与明细一致，不可相加的指标不给占比；切换图表和追问只使用答案结果与登记的指标。",
+      "tests": [
+        "tests/unit/test_metric_watch.py::test_a_rule_is_checked_against_the_latest_complete_month",
+        "tests/unit/test_metric_watch.py::test_breakdown_matches_the_detail_rows",
+        "tests/unit/test_metric_watch.py::test_a_ratio_is_split_without_shares",
+        "tests/unit/test_metric_watch.py::test_an_unfinished_month_is_left_out_and_gaps_are_not_compared",
+        "tests/unit/test_metric_watch.py::test_bad_requests_are_explained",
+        "tests/unit/test_metric_watch.py::test_one_failing_rule_does_not_hide_the_others",
+        "tests/unit/test_metric_watch.py::test_the_number_of_rules_is_limited",
+        "tests/unit/test_pages_ui.py::test_page_behaviour"
+      ]
     }
   ],
   "planned_requirements": []
