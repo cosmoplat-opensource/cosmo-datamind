@@ -1,7 +1,14 @@
-/* SPARQL 查询页。 */
-async function sparqlRun(){$('#sq_info').textContent='查询中…';
- const d=await J('/api/sparql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('#sq_q').value})}).catch(e=>({error:''+e}));
- if(d.error){$('#sq_info').textContent=d.error+(d.hint?' — '+d.hint:'');$('#sq_out').innerHTML='';return}
- $('#sq_info').textContent=`${d.type||''} · ${d.total??(d.rows||[]).length} 行`+(d.truncated?`(仅显示前 ${(d.rows||[]).length} 行)`:'');
- const rows=d.rows||[];const cols=d.vars||(rows[0]?Object.keys(rows[0]):[]);
- $('#sq_out').innerHTML='<table><tr>'+cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+cols.map(c=>`<td>${esc(r[c])}</td>`).join('')+'</tr>').join('')+'</table>';}
+/* SPARQL 查询页:选本体和示例,直接查看结果。 */
+let SQ_RESULT=null;
+async function sparqlInit(){const gs=await graphList('sparql',sparqlInit);if(!gs)return;
+ const sel=$('#sq_graph'),keep=sel.value||(APP_DATA.context||{}).default_graph;sel.innerHTML=graphOptions(gs,g=>g.name);
+ if(gs.some(g=>g.id===keep))sel.value=keep;
+ if(!$('#sq_q').value.trim())starterSparql($('#sq_example').value);if(!SQ_RESULT)sparqlRun();}
+async function sparqlRun(){$('#sq_info').textContent=tx('sql.running');
+ const d=await J('/api/sparql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('#sq_q').value,graph:$('#sq_graph').value||undefined})});
+ SQ_RESULT=d;sparqlDraw();}
+function sparqlDraw(){const d=SQ_RESULT;if(!d)return;
+ if(d.error){$('#sq_info').textContent='';$('#sq_out').innerHTML=`<div class="tag warn" role="alert">${esc(d.error+(d.hint?' '+d.hint:''))}</div>`;return}
+ const rows=d.rows||[],cols=d.vars||(rows[0]?Object.keys(rows[0]):[]);
+ $('#sq_info').textContent=tx('sparql.result',{type:d.type||'',n:d.total??rows.length})+(d.truncated?tx('sql.truncated',{n:rows.length}):'');
+ $('#sq_out').innerHTML=!rows.length?`<div class="muted">${tx('sql.no_rows')}</div>`:'<table><tr>'+cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+cols.map(c=>`<td>${esc(r[c])}</td>`).join('')+'</tr>').join('')+'</table>';}

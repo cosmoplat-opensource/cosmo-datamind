@@ -382,19 +382,19 @@ const cases = {
     assert.equal(parts.get('.bc-stepbox').open,true);                 // 失败时保持展开
   },
   async engine_empty_registry() {
-    const f=fixture();f.ctx.showRuntime=()=>{};
+    const f=fixture();f.ctx.showRuntime=()=>{};f.ctx.pageNotice=()=>{};
     f.ctx.J=async()=>({driver:'hermes',runtimes:[],model_options:{},task_models:{},keys:{},llm:{ready:false}});
     vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
-    assert.match(f.$('#eg_runtimes').innerHTML,/没有已注册的运行时/);
+    assert.match(f.$('#eg_runtimes').innerHTML,/还没有接入模型.*内置模板/);
     assert.ok(!f.$('#eg_runtimes').innerHTML.includes('仅 OpenAI 兼容端点一种运行时'));
-    assert.match(f.$('#eg_runtimes').innerHTML,/未注册.*所有大模型环节会退回内置模板/s);
+    assert.ok(!f.$('#eg_runtimes').innerHTML.includes('hermes'));          // 没配过的运行时名不显示
   },
   async engine_shows_effective_driver_and_unused_key_reason() {
     const f=fixture();
     f.ctx.J=async()=>({driver:'hermes',effective_driver:'openai',runtimes:['openai'],models:{},model_options:{},task_models:{},keys:{},
       llm:{ready:true,key_unused_reason:'已保存的 API Key 属于端点 <a.example>',env_locked:[]},llm_presets:[]});
-    f.ctx.showRuntime=()=>{};
+    f.ctx.showRuntime=()=>{};f.ctx.pageNotice=()=>{};
     vm.runInContext(moduleSource('engine-settings.js'),f.ctx);
     await f.ctx.egLoad();
     const runtimes=f.$('#eg_runtimes').innerHTML, llm=f.$('#eg_llm').innerHTML;

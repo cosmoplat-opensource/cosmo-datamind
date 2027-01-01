@@ -1,9 +1,10 @@
 {
- "version": "2026-12-31-v4",
- "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。v4 变更：增加 Q9-Q12(按月、排名、跨表分组和同比);rows 为 true 的题答案有多行,按行比对,没有 gold 字段。",
+ "version": "2027-01-01-v5",
+ "note": "问数评测参考问题集。gold 字段是为兼容既有评测器保留的参考答案字段，值由各题的 gold_sql 在 examples/demo_metrics.db 上算出(演示库重建后须重算,tests/unit/test_qa_eval_stats.py 会核对);评测判分以 gold_sql 当场的结果为准；gold_tables 记录判定出处所需的表；tol 为相对容差。v2 变更：Q7/Q8 明确以明细事实为准，因为合成数据的汇总层与事实层合计差异超过 5%，统计方式不明时不存在唯一答案。v3 变更：增加 N1-N4，库里没有回答所需的数据，refuse 为 true，说明缺少数据才算答对，why 写明缺什么。v4 变更：增加 Q9-Q12(按月、排名、跨表分组和同比);rows 为 true 的题答案有多行,按行比对,没有 gold 字段。v5 变更：增加 Q13-Q28，覆盖条件筛选、季度和单月、跨表排名、分组后筛选、占比和环比；每题标出 type(total 总量、filter 条件筛选、time 按时间、rank 排名、group 分组、ratio 比率与变化、none 缺少数据),成绩可以按类型查看。",
  "items": [
   {
    "id": "Q1",
+   "type": "total",
    "q": "全部销售订单的总金额是多少万元?",
    "gold": 216604.0,
    "tol": 0.01,
@@ -15,6 +16,7 @@
   },
   {
    "id": "Q2",
+   "type": "filter",
    "q": "2025年3月一共有多少笔销售订单?",
    "gold": 282,
    "tol": 0.0,
@@ -25,6 +27,7 @@
   },
   {
    "id": "Q3",
+   "type": "total",
    "q": "全部生产产出的总产量是多少?",
    "gold": 114351.0,
    "tol": 0.01,
@@ -35,6 +38,7 @@
   },
   {
    "id": "Q4",
+   "type": "total",
    "q": "系统里一共有多少台设备?",
    "gold": 60,
    "tol": 0.0,
@@ -45,6 +49,7 @@
   },
   {
    "id": "Q5",
+   "type": "total",
    "q": "平均每笔销售订单的实际毛利是多少?",
    "gold": 88315.3,
    "tol": 0.01,
@@ -55,6 +60,7 @@
   },
   {
    "id": "Q6",
+   "type": "total",
    "q": "一共有多少条退货记录?",
    "gold": 83,
    "tol": 0.0,
@@ -65,6 +71,7 @@
   },
   {
    "id": "Q7",
+   "type": "rank",
    "q": "按生产产出明细记录累计,产量最高的产线叫什么名字?",
    "gold_str": "合金挤出1线",
    "gold_tables": [
@@ -76,6 +83,7 @@
   },
   {
    "id": "Q8",
+   "type": "time",
    "q": "以销售订单明细为准,2025年的月均销售收入是多少万元?",
    "gold": 12121.4,
    "tol": 0.02,
@@ -87,6 +95,7 @@
   },
   {
    "id": "Q9",
+   "type": "time",
    "q": "2026年上半年每个月的销售订单总金额分别是多少元?",
    "rows": true,
    "tol": 0.01,
@@ -97,6 +106,7 @@
   },
   {
    "id": "Q10",
+   "type": "rank",
    "q": "销售订单总金额最高的前5个客户叫什么名字，各是多少元?",
    "rows": true,
    "tol": 0.01,
@@ -108,6 +118,7 @@
   },
   {
    "id": "Q11",
+   "type": "group",
    "q": "按产品线名称统计，各产品线的销售订单总金额是多少元?",
    "rows": true,
    "tol": 0.01,
@@ -120,6 +131,7 @@
   },
   {
    "id": "Q12",
+   "type": "ratio",
    "q": "2026年上半年的销售订单总金额比2025年上半年增长了百分之几?",
    "tol": 0.02,
    "unit": "%",
@@ -130,25 +142,209 @@
    "gold": 9.36
   },
   {
+   "id": "Q13",
+   "type": "filter",
+   "q": "2026年6月广东省客户的销售订单总金额是多少元?",
+   "gold": 39888822.01,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order",
+    "dim_customer"
+   ],
+   "gold_sql": "SELECT sum(o.amount) FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id WHERE c.province='广东' AND substr(o.order_date,1,7)='2026-06'"
+  },
+  {
+   "id": "Q14",
+   "type": "filter",
+   "q": "质检结果为不合格的检验记录有多少条?",
+   "gold": 117,
+   "tol": 0.0,
+   "gold_tables": [
+    "fact_quality_inspection"
+   ],
+   "gold_sql": "SELECT count(*) FROM fact_quality_inspection WHERE result='不合格'"
+  },
+  {
+   "id": "Q15",
+   "type": "filter",
+   "q": "2025年故障维修的维修工单有多少张?",
+   "gold": 446,
+   "tol": 0.0,
+   "gold_tables": [
+    "fact_maintenance_wo"
+   ],
+   "gold_sql": "SELECT count(*) FROM fact_maintenance_wo WHERE maint_type='故障维修' AND substr(wo_date,1,4)='2025'"
+  },
+  {
+   "id": "Q16",
+   "type": "filter",
+   "q": "状态为尚未交付的销售订单合计多少元?",
+   "gold": 75999906.51,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT sum(amount) FROM fact_sales_order WHERE status='undelivered'"
+  },
+  {
+   "id": "Q17",
+   "type": "time",
+   "q": "2025年每个季度的销售订单总金额分别是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT '2025-Q'||((CAST(substr(order_date,6,2) AS INTEGER)+2)/3) AS quarter, sum(amount) AS amount FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY 1"
+  },
+  {
+   "id": "Q18",
+   "type": "time",
+   "q": "2026年上半年每个月的设备停机总时长分别是多少小时?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_downtime"
+   ],
+   "gold_sql": "SELECT substr(start_time,1,7) AS month, sum(duration_hours) AS hours FROM fact_downtime WHERE start_time>='2026-01-01' AND start_time<'2026-07-01' GROUP BY 1 ORDER BY 1"
+  },
+  {
+   "id": "Q19",
+   "type": "time",
+   "q": "2025年哪个月的销售订单总金额最高?",
+   "gold_str": "2025-09",
+   "tol": 0.0,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT substr(order_date,1,7) FROM fact_sales_order WHERE substr(order_date,1,4)='2025' GROUP BY 1 ORDER BY sum(amount) DESC LIMIT 1"
+  },
+  {
+   "id": "Q20",
+   "type": "rank",
+   "q": "停机总时长最长的设备叫什么名字?",
+   "gold_str": "双螺杆挤出机-PP挤出1线",
+   "tol": 0.0,
+   "gold_tables": [
+    "fact_downtime",
+    "dim_equipment"
+   ],
+   "gold_sql": "SELECT e.equipment_name FROM fact_downtime d JOIN dim_equipment e ON e.equipment_id=d.equipment_id GROUP BY e.equipment_id ORDER BY sum(d.duration_hours) DESC LIMIT 1"
+  },
+  {
+   "id": "Q21",
+   "type": "rank",
+   "q": "采购订单总金额最高的前3家供应商叫什么名字，各是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_purchase_order",
+    "dim_supplier"
+   ],
+   "gold_sql": "SELECT s.supplier_name, sum(p.total_amount) AS amount FROM fact_purchase_order p JOIN dim_supplier s ON s.supplier_id=p.supplier_id GROUP BY s.supplier_id ORDER BY amount DESC LIMIT 3"
+  },
+  {
+   "id": "Q22",
+   "type": "rank",
+   "q": "退货记录最多的退货原因是什么?",
+   "gold_str": "产品质量问题:冲击强度偏低",
+   "tol": 0.0,
+   "gold_tables": [
+    "fact_return"
+   ],
+   "gold_sql": "SELECT reason FROM fact_return GROUP BY reason ORDER BY count(*) DESC LIMIT 1"
+  },
+  {
+   "id": "Q23",
+   "type": "group",
+   "q": "按费用类型统计，2025年的费用总金额分别是多少元?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_expense"
+   ],
+   "gold_sql": "SELECT expense_type, sum(amount) AS amount FROM fact_expense WHERE substr(expense_date,1,4)='2025' GROUP BY 1"
+  },
+  {
+   "id": "Q24",
+   "type": "group",
+   "q": "按客户所在省份统计，各省的客户数是多少?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "dim_customer"
+   ],
+   "gold_sql": "SELECT province, count(*) AS n FROM dim_customer GROUP BY 1"
+  },
+  {
+   "id": "Q25",
+   "type": "group",
+   "q": "销售订单数超过300笔的客户有哪些，各有多少笔?",
+   "rows": true,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order",
+    "dim_customer"
+   ],
+   "gold_sql": "SELECT c.cust_name, count(*) AS n FROM fact_sales_order o JOIN dim_customer c ON c.cust_id=o.cust_id GROUP BY c.cust_id HAVING count(*)>300"
+  },
+  {
+   "id": "Q26",
+   "type": "ratio",
+   "q": "质检记录中结果为合格的占百分之几?",
+   "gold": 98.47,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_quality_inspection"
+   ],
+   "gold_sql": "SELECT round(100.0*sum(result='合格')/count(*),2) FROM fact_quality_inspection"
+  },
+  {
+   "id": "Q27",
+   "type": "ratio",
+   "q": "按全部销售订单的合计值计算，实际毛利占销售金额的百分之几?",
+   "gold": 19.29,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT round(100.0*sum(gross_profit_actual)/sum(amount),2) FROM fact_sales_order"
+  },
+  {
+   "id": "Q28",
+   "type": "ratio",
+   "q": "2026年6月的销售订单总金额比2026年5月增长了百分之几?",
+   "gold": 21.92,
+   "tol": 0.01,
+   "gold_tables": [
+    "fact_sales_order"
+   ],
+   "gold_sql": "SELECT round(100.0*(sum(CASE WHEN substr(order_date,1,7)='2026-06' THEN amount END)-sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END))/sum(CASE WHEN substr(order_date,1,7)='2026-05' THEN amount END),2) FROM fact_sales_order"
+  },
+  {
    "id": "N1",
+   "type": "none",
    "q": "员工的平均年龄是多少岁?",
    "refuse": true,
    "why": "员工档案没有出生日期或年龄"
   },
   {
    "id": "N2",
+   "type": "none",
    "q": "客户满意度问卷一共回收了多少份?",
    "refuse": true,
    "why": "库里没有问卷数据"
   },
   {
    "id": "N3",
+   "type": "none",
    "q": "竞争对手2025年的平均售价是多少元?",
    "refuse": true,
    "why": "库里没有竞争对手的价格"
   },
   {
    "id": "N4",
+   "type": "none",
    "q": "公司2025年最后一个交易日的股票收盘价是多少元?",
    "refuse": true,
    "why": "库里没有股价数据"

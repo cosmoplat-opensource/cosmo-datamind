@@ -4,7 +4,7 @@ let GLOSS=[];
 const GL_TYPES={'表名':'ok','列名':'idx','短语':'evt','词元':'','业务术语':''};
 function glType(type){return ({'表名':tx('gloss.type.table'),'列名':tx('gloss.type.column'),'短语':tx('gloss.type.phrase'),'词元':tx('gloss.type.token'),'业务术语':tx('gloss.type.term')})[type]||type;}
 async function glossaryLoad(){const d=await J('/api/glossary');
- if(d.error){GLOSS=[];glRender();toast(tx('gloss.failed')+d.error);return;}
+ pageNotice('glossary',d.error?'failed':'',d.error,glossaryLoad);if(d.error){GLOSS=[];return;}
  GLOSS=d.terms||[];glRender();}
 function glRender(){const q=($('#gl_q').value||'').toLowerCase();const tp=$('#gl_type').value;
  const rows=GLOSS.filter(t=>(!tp||t.type===tp)&&(!q||[t.en,t.cn,t.domain,t.owner,t.cde_code,t.reviewer].some(x=>x&&String(x).toLowerCase().includes(q))));

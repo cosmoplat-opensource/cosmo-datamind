@@ -82,18 +82,18 @@
 .rb-section-title {display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:15px 18px;}
 .rb-section-title h3 {font-size:14px;margin:0;}
 .rb-section-title h3::before {content:'';display:inline-block;width:3px;height:13px;background:var(--acc);border-radius:2px;margin-right:8px;vertical-align:-1px;}
-.rb-soft-tag {display:inline-flex;background:#eef2ff;color:var(--acc);font-size:12px;font-weight:500;padding:4px 10px;border-radius:999px;white-space:nowrap;}
+.rb-soft-tag {display:inline-flex;background:#eef2ff;color:var(--acc-ink);font-size:12px;font-weight:500;padding:4px 10px;border-radius:999px;white-space:nowrap;}
 .rb-source-panel .rb-form {display:flex;flex-direction:column;padding:18px;gap:18px;}
 .rb-source-panel label {font-size:13px;display:block;margin:0 0 8px;}
 .rb-source-panel input,.rb-source-panel select {font-size:13px;border-radius:6px;}
 .rb-upload {border:1px dashed #cbd3ec;border-radius:8px;padding:12px;background:#fafbff;transition:border-color .15s;}
 .rb-upload:focus-within,.rb-upload:hover {border-color:var(--acc);}
 .rb-upload-title {display:flex;align-items:center;gap:8px;}
-.rb-upload-title span {color:var(--acc);font-size:12px;font-weight:700;background:#eef2ff;border-radius:5px;padding:4px;}
+.rb-upload-title span {color:var(--acc-ink);font-size:12px;font-weight:700;background:#eef2ff;border-radius:5px;padding:4px;}
 .rb-upload-title label {margin:0;}
 .rb-upload p {font-size:12px;color:var(--sub);margin:8px 0;line-height:1.6;}
 .rb-source-panel input[type=file] {padding:5px 0;background:transparent;border:0;font-size:12px;}
-.rb-source-panel input[type=file]::file-selector-button {border:1px solid #dbe2f5;border-radius:5px;padding:6px 8px;margin-right:7px;background:#eef2ff;color:var(--acc);cursor:pointer;font:inherit;}
+.rb-source-panel input[type=file]::file-selector-button {border:1px solid #dbe2f5;border-radius:5px;padding:6px 8px;margin-right:7px;background:#eef2ff;color:var(--acc-ink);cursor:pointer;font:inherit;}
 #rb_limits {font-size:12px;color:var(--sub);line-height:1.6;}
 .rb-submit {width:100%;}
 .rb-history-link {text-align:center;font-size:12px;}
@@ -225,7 +225,7 @@
 .ra-toolbar>select {width:170px;max-width:100%;font-size:13px;border-radius:7px;}
 .ra-import-host {margin-left:auto;min-width:0;max-width:100%;}
 .ra-import-host .rt-import {margin:0;}
-.ra-import-host button {border-radius:999px;font-size:12px;padding:8px 16px;background:#eef2ff;color:var(--acc);border:1px solid #dbe2f5;}
+.ra-import-host button {border-radius:999px;font-size:12px;padding:8px 16px;background:#eef2ff;color:var(--acc-ink);border:1px solid #dbe2f5;}
 .ra-import-host form {padding:16px 0 2px;max-width:400px;font-size:13px;}
 .ra-import-host form>button {margin-top:12px;}
 .ra-import-host input {font-size:13px;}
@@ -399,7 +399,7 @@ aside.rv-sidebar {display:block;width:auto;border:1px solid var(--line);border-r
 .od-summary span {font-size:14px;color:var(--sub);}
 .od-tabs {display:flex;gap:6px;max-width:100%;min-width:0;overflow:auto;padding:4px 2px 12px;}
 .od-tabs button {flex:none;background:transparent;color:var(--sub);border:1px solid transparent;border-radius:8px;}
-.od-tabs button[aria-selected=true] {color:var(--acc);background:#eef2ff;border-color:#dbe1ff;}
+.od-tabs button[aria-selected=true] {color:var(--acc-ink);background:#eef2ff;border-color:#dbe1ff;}
 .od-panel {min-width:0;max-width:100%;overflow-wrap:anywhere;}
 .od-panel .rd-table {max-width:100%;min-width:0;}
 .od-panel td,.od-panel th {overflow-wrap:anywhere;}

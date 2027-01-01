@@ -22,7 +22,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 GOVERNANCE_MODULES = ("bp_governance.py,data_governance.py,governance_worker.py,governance_model.py,"
                       "governance_reports.py,query_evidence.py,metric_choice.py")
-ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_qa_health.py,bp_eval_set.py,bp_skills.py,bp_eval.py,bp_connections.py,srv_connections.py,srv_fetch.py,srv_state.py,srv_build.py,"
+ROUTE_LAYER = ("server.py,bp_actions.py,bp_governance.py,bp_engine.py,bp_metrics.py,bp_semantic.py,bp_qa_health.py,bp_eval_set.py,bp_skills.py,bp_eval.py,bp_connections.py,srv_connections.py,srv_fetch.py,srv_state.py,srv_static.py,srv_build.py,"
                "bp_build.py,bp_build_inputs.py,bp_catalog.py,bp_metric_view.py,bp_ontology_annotate.py,bp_ontology_chat.py,bp_ontology_check.py,bp_ontology_edit.py,bp_ontology_forge.py,bp_ontology_view.py,bp_pages.py,bp_release.py,bp_sparql.py,bp_system.py,bp_viz.py,srv_build_jobs.py,srv_build_proposals.py,srv_graph_edits.py,srv_graph_store.py,bp_decision.py,srv_actions.py,srv_engine.py,"
                "asset_lifecycle.py,bp_robotics.py,bp_robotics_application.py,bp_robotics_review.py,"
                "bp_robotics_task.py,bp_application_contracts.py")

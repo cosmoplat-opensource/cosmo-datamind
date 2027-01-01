@@ -531,3 +531,15 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 构建流程拆分
 
 [DR-260 本体构建与关系裁决按步骤拆分](decisions/DR-260-build-run-steps.md)（proposed；implemented） ／ [BUILD-SPLIT-01 验收映射](acceptance.json)。
+
+## 页面状态与查询页
+
+[DR-261 页面在没有本体、没读到数据时说明下一步](decisions/DR-261-page-states-and-query-pages.md)（proposed；implemented） ／ [UI-STATE-01 验收映射](acceptance.json)。
+
+## 静态文件压缩
+
+[DR-262 静态文件压缩并协商缓存](decisions/DR-262-static-compression.md)（proposed；implemented） ／ [UI-LOAD-01 验收映射](acceptance.json)。
+
+## 评测题类型
+
+[DR-263 自带评测题标出类型，成绩按类型查看](decisions/DR-263-evaluation-question-types.md)（proposed；implemented） ／ [QA-EVAL-TYPE-01 验收映射](acceptance.json)。

@@ -16,3 +16,5 @@
 .qe-add input:not([type=checkbox]),.qe-add textarea{margin-bottom:8px} .qe-add .row{flex-wrap:wrap}
 .qe-set-head{justify-content:space-between;margin-bottom:8px} .qe-counts{display:flex;gap:16px;margin:6px 0}
 @media (max-width:820px){.qe-kpis{grid-template-columns:minmax(0,1fr)!important} .qe-table{min-width:560px}}
+/* 按类型统计:文字给出比例,色条只作辅助 */
+.qe-types td:not(:first-child){white-space:nowrap} .qe-bar{display:inline-block;width:90px;height:8px;border-radius:4px;background:#e8ecf8;overflow:hidden;vertical-align:middle;margin-right:6px} .qe-bar i{display:block;height:100%;background:var(--acc)}

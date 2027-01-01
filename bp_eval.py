@@ -379,7 +379,7 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
             v = _eval_value({"rows": ref["rows"]})
             if v is not None:
                 it = {**{k: x for k, x in it.items() if k not in ("gold", "gold_str")}, **({"gold_str": v} if isinstance(v, str) else {"gold": v})}
-        row = {"id": it["id"], "q": it["q"], "gold": it.get("gold", it.get("gold_str")), "arms": {},
+        row = {"id": it["id"], "q": it["q"], **({"type": it["type"]} if it.get("type") else {}), "gold": it.get("gold", it.get("gold_str")), "arms": {},
                **({"gold_rows": {"columns": ref["columns"], "rows": ref["rows"][:20], "total": len(ref["rows"])}} if by_rows and ref else {}),
                **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:

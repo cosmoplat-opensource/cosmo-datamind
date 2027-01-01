@@ -72,10 +72,34 @@
 #bc_conv_n{font-weight:400}
 #bc_workload,#bc_cq{min-height:46px;margin-bottom:6px}
 #claw_graph{width:360px}
-#claw_sessions{max-height:calc(100vh - 320px)}
-#claw_log{min-height:160px;max-height:calc(100vh - 320px);overflow:auto}
+.claw-main{display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px}
+#claw_sessions{max-height:calc(100vh - 430px);min-height:220px}
+#claw_log{height:calc(100vh - 400px);min-height:260px;overflow:auto}
 #claw_who{width:190px}
-#sd_src{width:240px}
+#sd_src{width:100%;margin-top:4px}
+#sd_tables{max-height:calc(100vh - 260px)}
+.sd-table{display:flex;justify-content:space-between;gap:8px;width:100%;background:transparent;color:var(--txt);padding:6px 8px;text-align:left;font-size:13px;font-weight:400}
+.sd-table span{overflow-wrap:anywhere} .sd-table:hover{background:#F2F4FF;filter:none} .sd-table[hidden]{display:none}
 #sd_q,#sq_q{height:120px;font-family:monospace}
-#sd_out{margin-top:10px;max-height:52vh}
-#sq_example{width:260px}
+#sd_out{margin-top:10px;max-height:calc(100vh - 330px)}
+#sq_example{width:220px} #sq_graph{width:300px}
+#sq_out{max-height:calc(100vh - 340px)}
+/* 左侧列表、右侧内容的两栏页面 */
+.side-main{grid-template-columns:320px minmax(0,1fr);align-items:start}
+/* 整页提示:只留标题、说明和下一步 */
+.page.noticed>:not(h2):not(.page-notice){display:none!important}
+.page-notice{max-width:520px;margin:48px auto 0;text-align:center;padding:28px} .page-notice b{font-size:16px} .page-notice p{margin:8px 0 16px;line-height:1.7}
+#m_find{width:180px} .m-pick{cursor:pointer;margin-right:6px} .m-pick[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px}
+.m-table{max-height:44vh}
+#qh_reasons[hidden]{display:none}
+.cn-row button.x{background:transparent;padding:2px 6px}
+#p_build .rb-toolbar{margin:12px 0} #p_build .rb-toolbar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+/* 窄屏:这份样式最后加载,对应的窄屏规则也写在这里 */
+@media (max-width:820px){
+ .claw-main{grid-template-columns:minmax(0,1fr)} #claw_sessions{min-height:0;max-height:140px} #claw_log{height:auto;max-height:60vh}
+ .claw-compose #claw_q{flex-basis:100%;min-width:0} #claw_who{flex:1 1 140px;width:auto}
+ /* 评审表列多,保持正常列宽,在卡片内横向滚动;每列挤成竖排的字没法读 */
+ #rv_body .rv-table,#rv_objs table,#rv_fb table{min-width:760px} .rv-head #rv_sel{width:100%} .rv-head label{flex-wrap:wrap}
+ #sd_tables{max-height:200px} #m_find{width:100%}
+ #p_claw h3{white-space:nowrap}
+}

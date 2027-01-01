@@ -1,7 +1,7 @@
 /* 本体评审页:选择本体、对象与业务语义复核、问数反馈回放、评审表单(DR-256 从主页面移出)。关系表在 review.js。 */
 // ── 本体评审(人机协同)：机器提议 → 人逐条裁决；通过→asserted / 否决→剔除；白名单op可撤销 ──
 let RV_KEY=null;
-async function reviewInit(){const gs=await JL('/api/graphs')||[];
+async function reviewInit(){const gs=await graphList('review',reviewInit);if(!gs)return;
  $('#rv_sel').innerHTML=gs.map(g=>`<option value="${esc(g.id)}">${esc(tx('claw.graph_option',{name:g.name,n:g.nodes,e:g.edges}))}</option>`).join('');
  if(RV_KEY&&gs.some(g=>g.id===RV_KEY))$('#rv_sel').value=RV_KEY;
  rvLoad();}

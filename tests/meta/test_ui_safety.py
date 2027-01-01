@@ -42,12 +42,14 @@ def test_server_strings_are_escaped_before_reaching_innerhtml():
 
 def test_failed_requests_are_not_rendered_as_empty_success():
     assert re.search(r"async function qualityLoad\(loadCards=true\)\{const d=await J\('/api/quality'\);\s*if\(d\.error\)", MODULES["governance.js"])
-    assert re.search(r"async function glossaryLoad\(\)\{const d=await J\('/api/glossary'\);\s*if\(d\.error\)", MODULES["glossary.js"])
+    assert re.search(r"async function glossaryLoad\(\)\{const d=await J\('/api/glossary'\);\s*pageNotice\('glossary',d\.error", MODULES["glossary.js"])
     upload = INDEX[INDEX.index("async function dqUpload"):][:1200]
     assert "if(d.error)" in upload and "catch(e)" not in upload
     assert "const JL=" in INDEX                      # 列表接口失败时给出提示并按空列表处理
-    for call in ("J('/api/graphs')", "J('/api/tables')"):
-        assert not any(call in source for source in (INDEX, MODULES["catalog.js"], MODULES["metrics.js"]))
+    # 直接用 J 读列表时,紧接着要按读取结果给出整页提示(DR-261)
+    for source in (INDEX, MODULES["catalog.js"], MODULES["metrics.js"]):
+        for call in re.finditer(r"(?<![\w])J\('/api/(?:graphs|tables)'", source):
+            assert "pageNotice(" in source[call.end():call.end() + 420]
 
 
 def test_unknown_confidence_does_not_break_the_diagnosis_card():

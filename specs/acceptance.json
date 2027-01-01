@@ -7059,6 +7059,39 @@
         "tests/unit/test_build_steps.py::test_diagnosis_names_unbound_objects",
         "tests/unit/test_build_steps.py::test_columns_without_values_are_reported_as_no_data"
       ]
+    },
+    {
+      "id": "UI-STATE-01",
+      "decision": "DR-261",
+      "status": "implemented",
+      "criterion": "没有本体、没有表或读取失败时，页面说明原因并给出下一步；示例问题取自当前本体的指标；连接、SQL 和 SPARQL 页提供英文；导出的 CSV 不含可执行公式。",
+      "tests": [
+        "tests/unit/test_pages_ui.py::test_page_behaviour",
+        "tests/unit/test_pages_ui.py::test_static_text_of_the_page_has_an_entry_in_the_dictionary",
+        "tests/meta/test_ui_safety.py::test_failed_requests_are_not_rendered_as_empty_success"
+      ]
+    },
+    {
+      "id": "UI-LOAD-01",
+      "decision": "DR-262",
+      "status": "implemented",
+      "criterion": "脚本和样式支持 gzip 与 304；文件改变后立即返回新内容；只压缩较大的成功 JSON 响应。",
+      "tests": [
+        "tests/unit/test_static_files.py::test_script_is_compressed_and_revalidated",
+        "tests/unit/test_static_files.py::test_changed_file_is_sent_again",
+        "tests/unit/test_static_files.py::test_small_and_binary_files_are_sent_as_they_are",
+        "tests/unit/test_static_files.py::test_only_large_successful_json_is_compressed"
+      ]
+    },
+    {
+      "id": "QA-EVAL-TYPE-01",
+      "decision": "DR-263",
+      "status": "implemented",
+      "criterion": "自带评测题都有类型，参考值与参考 SQL 的结果一致；成绩按类型列出正确率。",
+      "tests": [
+        "tests/unit/test_qa_eval_stats.py::test_the_reference_values_in_the_question_set_match_the_bundled_database",
+        "tests/unit/test_uifix_behavior.py::test_ui_fix_behavior"
+      ]
     }
   ],
   "planned_requirements": []

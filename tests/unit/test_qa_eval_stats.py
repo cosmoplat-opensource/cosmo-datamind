@@ -133,6 +133,8 @@ def test_the_reference_values_in_the_question_set_match_the_bundled_database():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
     items = json.load(open(root / "benchmark/qa_set.json"))["items"]
+    assert {i["type"] for i in items} == {"total", "filter", "time", "rank", "group", "ratio", "none"}
+    assert all((i["type"] == "none") == bool(i.get("refuse")) for i in items) and len({i["id"] for i in items}) == len(items)
     con = sqlite3.connect(f"file:{root / 'examples/demo_metrics.db'}?mode=ro", uri=True)
     for it in (i for i in items if not i.get("refuse")):
         rows = con.execute(it["gold_sql"]).fetchall()

@@ -90,7 +90,7 @@ function dqGroup(gh) {
   try { localStorage.setItem(NAV_FOLDED, JSON.stringify(folded)); } catch (_) {}
 }
 (() => {
-  let folded = [];
-  try { folded = JSON.parse(localStorage.getItem(NAV_FOLDED) || '[]'); } catch (_) {}
+  let folded = ['robotics'];                    // 没有保存过时只收起机器人一组
+  try { folded = JSON.parse(localStorage.getItem(NAV_FOLDED) || '["robotics"]'); } catch (_) {}
   if (Array.isArray(folded)) document.querySelectorAll('.nav-group').forEach(g => g.classList.toggle('collapsed', folded.includes(g.dataset.g)));
 })();

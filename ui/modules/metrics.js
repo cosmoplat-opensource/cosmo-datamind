@@ -29,6 +29,8 @@ async function metrics({keepDetails=false}={}){
   const graphs=await (M_GRAPHS_LOADING??=JL('/api/graphs',METRIC_REQUEST_TIMEOUT).finally(()=>{M_GRAPHS_LOADING=null;}));
   if(request!==M_METRICS_REQUEST)return false;
   if(!graphs)return fail(tx('metric.graphs_failed'));
+  if(!graphs.length){pageNotice('metrics','no_graph');return false;}
+  pageNotice('metrics');
   M_GRAPHS=graphs;
   const sel=$('#m_sel');
   sel.innerHTML=graphOptions(M_GRAPHS,g=>g.name);
@@ -41,12 +43,19 @@ async function metrics({keepDetails=false}={}){
  M_DATA=m;metricTables();
  return true;
 }
+// 按名称、表和说明查找,点状态标签只看该状态;能直接计算的排在前面
+let M_STATUS='';
+const M_ORDER=['certified','verified','candidate','heuristic','deprecated'];
+function metricFilter(){if(M_DATA)metricTables();}
+function metricPick(status){M_STATUS=M_STATUS===status?'':status;metricTables();}
+function metricShown(list){const q=($('#m_find')?.value||'').trim().toLowerCase(),rank=x=>{const i=M_ORDER.indexOf(mStatus(x));return i<0?9:i;};
+ return list.filter(x=>(!M_STATUS||mStatus(x)===M_STATUS)&&(!q||[x.name,x.table,x.value_col,x.desc].some(v=>String(v||'').toLowerCase().includes(q)))).sort((a,b)=>rank(a)-rank(b));}
 function metricTables(){
  const m=M_DATA, cnt={};Object.values(m).forEach(a=>(a||[]).forEach(x=>{const st=mStatus(x);cnt[st]=(cnt[st]||0)+1;}));
- $('#m_kpi').innerHTML=['certified','verified','candidate','deprecated','heuristic'].filter(k=>cnt[k]).map(k=>`${mstTag(k)}<span class="muted mr-8">${cnt[k]}</span>`).join('');
+ $('#m_kpi').innerHTML=['certified','verified','candidate','deprecated','heuristic'].filter(k=>cnt[k]).map(k=>`<button type="button" class="tag m-pick ${MST[k]||''}" aria-pressed="${M_STATUS===k}" onclick="metricPick(${jsAttr(k)})">${esc(mstLabel(k))} ${cnt[k]}</button>`).join('')+(cnt.heuristic?`<div class="muted fs-12 mt-6">${tx('metric.heuristic_note',{n:cnt.heuristic})}</div>`:'');
  $('#m_tables').innerHTML=
-  Object.entries(m).map(([k,arr])=>`<div class="card"><h3>${esc(mLayer(k))}(${arr.length})<span class="muted">${tx('metric.table_hint')}</span></h3>
-  <div class="scroll" style="max-height:26vh"><table><tr>${['name','status','rule','table','value','unit','desc'].map(c=>`<th>${tx('metric.col.'+c)}</th>`).join('')}</tr>`+
+  Object.entries(m).map(([k,all])=>[k,all,metricShown(all)]).filter(([,all,arr])=>arr.length||!all.length).map(([k,all,arr])=>`<div class="card"><h3>${esc(mLayer(k))} <span class="muted">${arr.length===all.length?all.length:arr.length+' / '+all.length} ${tx('metric.table_hint')}</span></h3>
+  <div class="scroll m-table"><table><tr>${['name','status','rule','table','value','unit','desc'].map(c=>`<th>${tx('metric.col.'+c)}</th>`).join('')}</tr>`+
   arr.map(x=>`<tr class="cursor-hand" onclick="lineage(${jsAttr(x.id||x.name)})"><td><b>${esc(x.name)}</b></td><td>${mstTag(mStatus(x))}${x.suspension?'<div class="muted">'+esc(x.suspension)+'</div>':''}</td><td><code class="fs-12">${esc(mCaliber(x))||`<span class=muted>${tx('metric.undeclared')}</span>`}</code></td><td>${esc(x.table)}</td><td>${esc(x.value_col)}</td><td>${esc(x.unit)}</td><td>${esc(x.desc||x.formula)}</td></tr>`).join('')+'</table></div></div>').join('');
 }
 // 切换语言:用已取得的数据重画;只有计算规则一行由服务端按语言生成,要再读一次。正在读取时按新语言重新读取。

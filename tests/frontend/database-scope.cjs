@@ -31,7 +31,7 @@ const cases={
  async explicit_graph_link_never_falls_back_to_another_source(){
   const f=fixture(),drawn=[],scopes=[];let destroyed=0;
   const ui=require('./ui-page.cjs').pageSource();
-  f.c.JL=async()=>[{id:'demo',name:'current source'}];
+  f.c.J=async()=>[{id:'demo',name:'current source'}];f.c.pageNotice=()=>{};
   f.c.graphOptions=()=>'<option value="demo">current source</option>';
   f.c.gQaSync=k=>scopes.push(k);f.c.drawGraph=k=>drawn.push(k);
   f.c.gChart={destroy(){destroyed++;}};
@@ -46,9 +46,9 @@ const cases={
   assert.match(f.$('#g_info').textContent,/数据库/);assert.equal(scopes.at(-1),null);
   await f.c.graphs('demo');assert.deepEqual(drawn,['demo']);
   let respond;
-  f.c.JL=()=>new Promise(resolve=>{respond=resolve;});
+  f.c.J=()=>new Promise(resolve=>{respond=resolve;});
   const previous=f.c.graphs('previous');
-  f.c.JL=async()=>[{id:'demo',name:'current source'}];
+  f.c.J=async()=>[{id:'demo',name:'current source'}];f.c.pageNotice=()=>{};
   await f.c.graphs('demo');
   respond([{id:'previous',name:'previous source'}]);
   await previous;

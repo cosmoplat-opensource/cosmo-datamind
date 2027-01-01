@@ -4,7 +4,7 @@ let CAT=[],CAT_DOM='',CAT_CUR='',CAT_DATA=null,CAT_ERR=null;
 const catPrefix=n=>{const i=String(n).indexOf('_');return i>0?String(n).slice(0,i).toLowerCase():'';};
 function catPrefixes(){const count={};for(const t of CAT){const p=catPrefix(t.name);if(p)count[p]=(count[p]||0)+1;}
  return Object.entries(count).filter(([,n])=>n>2&&n<CAT.length).sort((a,b)=>b[1]-a[1]).slice(0,8);}
-async function catalog(){CAT=await JL('/api/tables')||[];const list=catPrefixes();if(!list.some(([p])=>p===CAT_DOM))CAT_DOM='';catTags();catRender();if(CAT.length&&!CAT.some(t=>t.name===CAT_CUR))tbl(CAT[0].name);}
+async function catalog(){const got=await J('/api/tables'),ok=Array.isArray(got);pageNotice('catalog',!ok?'failed':got.length?'':'no_table',got&&got.error,catalog);if(!ok||!got.length)return;CAT=got;const list=catPrefixes();if(!list.some(([p])=>p===CAT_DOM))CAT_DOM='';catTags();catRender();if(CAT.length&&!CAT.some(t=>t.name===CAT_CUR))tbl(CAT[0].name);}
 function catTags(){const list=catPrefixes();$('#cat_tags').innerHTML=(list.length?[['',CAT.length],...list]:[]).map(([p,n])=>`<button type="button" class="cat-tag" aria-pressed="${p===CAT_DOM}" onclick="CAT_DOM=${jsAttr(p)};catTags();catRender()">${esc(p||tx('catalog.dom.all'))} <span class="muted">${n}</span></button>`).join('');}
 function catRender(){const q=($('#cat_q').value||'').toLowerCase();
  const rows=CAT.filter(t=>(!CAT_DOM||catPrefix(t.name)===CAT_DOM)&&(!q||(t.name+' '+(t.cn||'')).toLowerCase().includes(q)));

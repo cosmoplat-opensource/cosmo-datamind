@@ -1,5 +1,5 @@
 /* 元数据覆盖页(DR-256 从主页面移出)。 */
-async function ontQualityLoad(){const gs=await JL('/api/graphs')||[];const cur=$('#oq_sel').value;
+async function ontQualityLoad(){const gs=await graphList('ontquality',ontQualityLoad);if(!gs)return;const cur=$('#oq_sel').value;
  $('#oq_sel').innerHTML=graphOptions(gs,g=>g.name);if(cur&&gs.some(g=>g.id===cur))$('#oq_sel').value=cur;
  $('#oq_sel').onchange=ontQualityRender;ontQualityRender();}
 // DR-187: only the latest read for the selected graph may update coverage.
@@ -13,7 +13,7 @@ async function ontQualityRender(){
  const d=await J('/api/ont/completeness/'+encodeURIComponent(k),{timeoutMs:30000});
  if(request!==OQ_REQUEST||select.value!==k)return;
  if(!d||d.error){kpis.innerHTML='<div class="muted" role="alert">'+tx('cover.failed')+'</div>';return;}
- const o=d.objects,r=d.relations,sc=d.score,scol=sc>=70?'#16a34a':sc>=40?'#d97706':'#b91c1c';
+ const o=d.objects,r=d.relations,sc=d.score,scol=sc>=70?'#15803d':sc>=40?'#b45309':'#b91c1c';
  kpis.innerHTML=[[tx('cover.score'),sc+'%',scol],[tx('cover.definition'),o.withDefinition+'/'+o.total,'#4A5FF3'],[tx('cover.counter'),o.withCounterExample+'/'+o.total,'#4A5FF3'],[tx('cover.maturity'),o.withMaturity+'/'+o.total,'#4A5FF3'],[tx('cover.mapped'),r.grounded+'/'+r.total,'#4A5FF3']].map(([l,n,c])=>`<div class="kpi"><div class="n" style="color:${c}">${esc(''+n)}</div><div class="l">${esc(l)}</div></div>`).join('');
  const bar=(obj)=>{const ent=Object.entries(obj||{});const tot=ent.reduce((a,b)=>a+b[1],0)||1;return ent.sort((a,b)=>b[1]-a[1]).map(([kk,v])=>`<div class="step"><b>${esc(kk)}</b> ${v} <span class="muted">(${Math.round(100*v/tot)}%)</span><div style="height:6px;background:#eef2ff;border-radius:3px;margin-top:3px"><div style="height:6px;width:${Math.round(100*v/tot)}%;background:#4A5FF3;border-radius:3px"></div></div></div>`).join('')||'<div class="muted">—</div>';};
  $('#oq_bfo').innerHTML=bar(o.byBFO);$('#oq_mat').innerHTML=bar(o.byMaturity);

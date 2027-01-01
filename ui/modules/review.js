@@ -45,7 +45,7 @@ function rvRelationDetail(rd, nodes) {
       <div class="step">${esc(tx('graph.rel.target'))}　${esc(target?.name||rd.target)}（${esc(rd.target)}）</div>
       <div class="step">${esc(tx('graph.rel.basis'))}　${esc(tx('graph.rel.registry'))}</div>`;
   }
-  const ov=rd.overlap_pct, ovc=ov>=90?'#16a34a':ov>=60?'#d97706':'#b91c1c';
+  const ov=rd.overlap_pct, ovc=ov>=90?'#15803d':ov>=60?'#b45309':'#b91c1c';
   return `<h3 style="padding-right:28px">${esc(rd.source)} —[${esc(rd.verb)}${rd.role?" · "+esc(rd.role):""}]→ ${esc(rd.target)}</h3>
     <div class="step">${status}${esc(tx('graph.rel.card'))} ${esc(rd.card||tx('graph.rel.unset'))}</div>
     <h3 class="mt-8">${esc(tx('graph.rel.evidence'))}</h3>

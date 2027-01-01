@@ -21,7 +21,7 @@ async function qhLoad(){
 function qhRender(d){
  const note=$('#qh_note'),chart=$('#qh_chart');
  const old=typeof echarts!=='undefined'&&echarts.getInstanceByDom(chart);if(old)old.dispose();
- $('#qh_kpis').innerHTML=$('#qh_reasons').innerHTML='';chart.hidden=true;
+ $('#qh_kpis').innerHTML=$('#qh_reasons').innerHTML='';chart.hidden=true;$('#qh_reasons').hidden=!d.total;
  if(d.error){note.textContent=d.error;return;}
  if(!d.total){note.textContent=tx('qa.health.empty');return;}
  const s=d.states,known=d.total-s.unrecorded-s.aborted;

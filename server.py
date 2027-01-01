@@ -15,6 +15,7 @@ from typing import Any
 import dao_core   # DR-035/044:命名校验/词根等裁决原语的集中定义
 import metric_contract
 import ir_shape
+from srv_static import compress_json
 import bp_system
 import bp_catalog
 from bp_catalog import graphs
@@ -393,6 +394,9 @@ def _json_object_guard():
         for field in ("graph", "key", "id", "base_graph"):
             if field in body and not isinstance(body[field], (str, int, type(None))) or isinstance(body.get(field), bool):
                 return jsonify({"error": f"字段 {field} 须为字符串", "field": field}), 400
+
+
+app.after_request(compress_json)
 
 
 @app.after_request

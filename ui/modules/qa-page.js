@@ -14,7 +14,12 @@ async function instantQ(){const n=$('#iq_sel').value;if(!n)return;
  const el=$('#iq_chart');el.style.display='block';
  appMetricChart(el,d);}
 let DQ_CONV=null, DQ_UID=0, DQ_ATTS=[];
-const egHTML=()=>`<div class="egs">${[1,2,3].map(i=>`<span class="eg" data-i18n="qa.eg.${i}" onclick="dqAskEg(this.textContent)">${esc(tx('qa.eg.'+i))}</span>`).join('')}</div>`;
+// 示例问题取自所选本体里能直接计算的指标;没有这样的指标时不显示
+const egHTML=()=>'<div class="egs"></div>';
+async function dqExamples(){const box=$('#dq_stream .egs');if(!box)return;
+ const graph=(DQ_DS&&DQ_DS.graphs||[])[0]||(APP_DATA.context||{}).default_graph;if(!graph)return;
+ const d=await J('/api/metric/options?graph='+encodeURIComponent(graph));if(!box.isConnected||!Array.isArray(d.metrics))return;
+ box.innerHTML=askExamples(d.metrics,I18N.lang==='en').slice(0,4).map(q=>`<button type="button" class="eg" onclick="dqAskEg(this.textContent)">${esc(q)}</button>`).join('');}
 async function dqUpload(input){const fs=[...(input.files||[])];if(!fs.length)return;
  const fd=new FormData();fs.forEach(f=>fd.append('files',f));input.value='';
  toast&&toast('上传中…');

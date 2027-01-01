@@ -14,12 +14,25 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 // 安全地把值放进 onclick 等内联 JS 字符串:JSON.stringify 产生合法 JS 字面量，esc 再转义引号使其在属性内不越界
 const jsAttr=x=>esc(JSON.stringify(x));
 const JL=async(u,timeoutMs)=>{const d=await J(u,{timeoutMs});if(Array.isArray(d))return d;toast('列表加载失败:'+((d&&d.error)||'返回内容不是列表'));return null;};  // 列表接口:失败时提示并返回 null,调用方按空列表或「加载失败」处理
+// 整页提示(DR-261):没有本体或没读到数据时,说明原因和下一步,并收起点了没用的控件;kind 为空时恢复页面
+const PAGE_RETRY={};
+function pageNotice(page,kind,error,retry){const el=$('#p_'+page);if(!el)return;
+ let box=[...el.children].find(x=>x.classList.contains('page-notice'));el.classList.toggle('noticed',!!kind);
+ if(!kind){box?.remove();return;}
+ if(!box){box=document.createElement('div');el.append(box);}
+ box.className='card page-notice';box.setAttribute('role',kind==='failed'?'alert':'status');PAGE_RETRY[page]=retry;
+ const go=kind==='failed'?`PAGE_RETRY[${jsAttr(page)}]()`:`goPage(${jsAttr(kind==='no_table'?'conn':'build')})`;
+ box.innerHTML=`<b>${tx('page.'+kind+'.title')}</b><p class="muted">${kind==='failed'?esc(error||tx('page.failed.hint')):tx('page.'+kind+'.hint')}</p><button type="button" onclick="${go}">${tx('page.'+kind+'.action')}</button>`;}
+// 依赖本体的页面先读图谱列表:没读到或一个都没有时给出整页提示并返回 null
+async function graphList(page,retry,timeoutMs){const d=await J('/api/graphs',{timeoutMs});
+ if(!Array.isArray(d)){pageNotice(page,'failed',d&&d.error,retry);return null;}
+ pageNotice(page,d.length?'':'no_graph');return d.length?d:null;}
 // 数据格子统一格式化：浮点去 IEEE-754 表示噪声(14.74000000000002→14.74、90.04999…8→90.05)，保留15位有效数字(双精度能保真的位数);
 // 仅作用于显示层(预览/查询结果/看板)，不改后端原始值与导出。非数字/整数原样经 esc 转义。
 const cell=v=>v===null||v===undefined?'<span class="muted" title="空值(NULL)">NULL</span>':(typeof v==='number'&&Number.isFinite(v)&&!Number.isInteger(v))?esc(parseFloat(v.toPrecision(15))):esc(v);   // 15 位有效数字即双精度能保真的位数;NULL 与空串区分显示
 // 核心助手显式挂 window：内联 onclick 处理器在全局作用域执行，const 顶层绑定跨浏览器可见性不保证，显式暴露杜绝隐患
 Object.assign(window,{$,J,esc,jsAttr,cell});
-function toast(msg,ok){document.getElementById('app_toast')?.remove();const t=document.createElement('div');t.id='app_toast';t.setAttribute('role',ok?'status':'alert');t.textContent=msg;t.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:9999;background:'+(ok?'#16a34a':'#1f2740')+';color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;max-width:70vw;box-shadow:0 6px 20px rgba(31,39,64,.22);opacity:0;transition:opacity .2s';document.body.appendChild(t);requestAnimationFrame(()=>t.style.opacity='1');setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),250);},2800);}
+function toast(msg,ok){document.getElementById('app_toast')?.remove();const t=document.createElement('div');t.id='app_toast';t.setAttribute('role',ok?'status':'alert');t.textContent=msg;t.style.cssText='position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:9999;background:'+(ok?'#15803d':'#1f2740')+';color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;max-width:70vw;box-shadow:0 6px 20px rgba(31,39,64,.22);opacity:0;transition:opacity .2s';document.body.appendChild(t);requestAnimationFrame(()=>t.style.opacity='1');setTimeout(()=>{t.style.opacity='0';setTimeout(()=>t.remove(),250);},2800);}
 // 六类业务节点的名称和颜色由目录、图例与图谱节点共用。
 const KIND={object:{c:'#314ac1',n:'对象'},event:{c:'#a5470e',n:'事件'},action:{c:'#007061',n:'动作'},asset:{c:'#993379',n:'资产'},role:{c:'#006780',n:'角色'},ice:{c:'#6738a6',n:'信息内容实体'}};
 const KCOL=k=>(KIND[k]||{c:'#5b9dff'}).c, KNM=k=>({object:tx('graph.kind.object'),event:tx('graph.kind.event'),action:tx('graph.kind.action'),asset:tx('graph.kind.asset'),role:tx('graph.kind.role'),ice:tx('graph.kind.ice')})[k]||k;
@@ -45,6 +58,8 @@ function goPage(p){const nav=document.querySelector('[data-p="'+p+'"]');if(!nav)
   if(p==='home')home();
   if(p==='graph')graphs($('#g_sel').value);
   if(p==='review')reviewInit();
+  if(p==='claw'&&$('#p_claw').classList.contains('noticed'))clawStart();
+  if(p==='metrics'&&$('#p_metrics').classList.contains('noticed')){M_GRAPHS=null;metrics();}
   if(p==='actioncenter')acLogLoad();
   if(p==='ontquality')ontQualityLoad();
   if(p==='qaeval')qeLoad();
@@ -57,10 +72,10 @@ const loaded={};
 async function load(p){if(loaded[p])return;loaded[p]=1;
  if(p==='home')home();if(p==='catalog')catalog();if(p==='graph')graphs();if(p==='chat')chatInit();
  if(p==='metrics')metrics();if(p==='library')library();
- if(p==='claw'){await clawGraphs();clawSessions();clawFileLabel();clawAudit();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
+ if(p==='claw'){clawStart();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
  if(p==='build')bcInit();if(p==='conn')cnInit();if(p==='viz')vzInit();if(p==='review')reviewInit();if(p==='actioncenter')acCenter();if(p==='enginecfg')egLoad();
  if(p==='qaeval')qeLoad();if(p==='qahealth')qhLoad();if(p==='sqldev')sdInit();if(p==='agentstudio')asInit();
- if(p==='glossary')glossaryLoad();
+ if(p==='glossary')glossaryLoad();if(p==='sparql')sparqlInit();
  if(p==='quality')qualityLoad();
  if(p==='ontquality')ontQualityLoad();}
 function goReview(key){RV_KEY=key;document.querySelector('[data-p=review]').click();

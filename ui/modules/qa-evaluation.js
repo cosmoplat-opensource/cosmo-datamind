@@ -150,6 +150,22 @@ function qeCell(r,refuse){
  return `<td title="${esc(r.value??'')}"><strong class="${!mismatch&&ok===n?'qe-ok':'qe-bad'}">${label}</strong>${n>1?'':`<div>${esc(value)}</div>`}<small>${flags.join(' · ')}</small></td>`;
 }
 // 一题是否需要查看:任一组有答错、误拒、范围不一致或未执行
+// 题目类型:自带题集标了类型;使用者自己的题没有时归入“其他”
+const QE_TYPES=['total','filter','time','rank','group','ratio','none'];
+const qeType=t=>QE_TYPES.includes(t)?tx('qa.eval.type.'+t):t||tx('qa.eval.type.other');
+// 一道题一组的得分:未运行的次数不计入
+function qeScore(it,k,scoped){const list=qeRuns(it.arms?.[k]||{}).filter(x=>!qeMissing(x));
+ return list.length?list.filter(x=>x.correct&&(!scoped||x.scope_match===true||qeRefused(x))).length/list.length:null;}
+// 按类型列出各组答对多少,看出哪类问题答得不好
+function qeByType(items,groups){
+ const kinds=[...new Set(items.map(it=>it.type||''))];if(kinds.length<2)return '';
+ kinds.sort((a,b)=>(QE_TYPES.indexOf(a)+1||99)-(QE_TYPES.indexOf(b)+1||99));
+ const scoped=Object.fromEntries(groups.map(k=>[k,items.some(it=>qeRuns(it.arms?.[k]||{}).some(x=>x.reference||x.scope_match!=null))]));
+ return `<h4 class="mt-12">${tx('qa.eval.by_type')}</h4><table class="qe-table qe-types"><tr><th>${tx('qa.eval.type')}</th>${groups.map(k=>`<th>${qeName(k)}</th>`).join('')}</tr>`
+  +kinds.map(t=>{const own=items.filter(it=>(it.type||'')===t);
+   return `<tr><td>${esc(qeType(t))} <small class="muted">${own.length}</small></td>`+groups.map(k=>{const v=own.map(it=>qeScore(it,k,scoped[k])).filter(x=>x!=null);
+    if(!v.length)return '<td>—</td>';const share=v.reduce((a,b)=>a+b,0)/v.length;
+    return `<td><span class="qe-bar" aria-hidden="true"><i style="width:${Math.round(100*share)}%"></i></span> ${Math.round(100*share)}%</td>`;}).join('')+'</tr>';}).join('')+'</table>';}
 function qeProblem(it,groups){
  return groups.some(k=>qeRuns(it.arms?.[k]||{}).some(x=>qeMissing(x)||(it.refuse?!qeRefused(x):x.correct!==true||x.scope_match===false)));
 }
@@ -200,6 +216,7 @@ function qeRender(d){
   +(d.incomplete?`<p role="status">${tx('qa.eval.unfinished_note')}</p>`:'')
   +(note?`<p role="status"><b>${esc(note)}</b></p>`:'')
   +(pairText?`<div class="qe-pairs"><b>${tx('qa.eval.pairs')}</b>${pairText}${changed?`<div class="muted">${tx('qa.eval.pairs_note')}</div>`:''}</div>`:'')
+  +(d.incomplete?'':qeByType(d.items,groups))
   +`<label class="qe-filter"><input type="checkbox" ${QE_ONLY_PROBLEMS?'checked':''} onchange="qeOnly(this.checked)">${tx('qa.eval.only_problems')}</label>`
   +(shown.length?`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th>${groups.map(k=>`<th>${groups.length>1?k+' ':''}${qeName(k)}</th>`).join('')}</tr>`
   +shown.map(([it,i])=>`<tr><td>${it.id==null?'':`<small class="muted">${esc(it.id)}</small> `}${esc(it.q)}<div><button type="button" class="qe-more" aria-expanded="false" aria-controls="qe_d${i}" onclick="qeToggle(${i},this)">${tx('qa.eval.detail')}</button></div></td>
@@ -227,8 +244,8 @@ function qeSetDraw(){
  if(d.error){out.innerHTML=`<div role="alert">${esc(d.error)}</div>`;return;}
  const items=d.items||[];
  $('#qe_set_n').textContent=tx('qa.eval.n_questions',{n:items.length});
- out.innerHTML=(d.origin==='tables'?`<p>${tx('qa.eval.set_tables')}</p>`:'')+`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.reference')}</th><th></th></tr>`
-  +items.map(it=>`<tr><td>${esc(it.q)}</td><td>${it.refuse?`${tx('qa.eval.should_refuse')}<div class="muted">${esc(it.why||'')}</div>`:it.gold_sql?`<code>${esc(it.gold_sql)}</code>`:esc(qeNum(it.gold??it.gold_str??'—'))}</td>
+ out.innerHTML=(d.origin==='tables'?`<p>${tx('qa.eval.set_tables')}</p>`:'')+`<table class="qe-table"><tr><th>${tx('qa.eval.question')}</th><th>${tx('qa.eval.type')}</th><th>${tx('qa.eval.reference')}</th><th></th></tr>`
+  +items.map(it=>`<tr><td>${esc(it.q)}</td><td class="nowrap">${esc(qeType(it.type))}</td><td>${it.refuse?`${tx('qa.eval.should_refuse')}<div class="muted">${esc(it.why||'')}</div>`:it.gold_sql?`<code>${esc(it.gold_sql)}</code>`:esc(qeNum(it.gold??it.gold_str??'—'))}</td>
    <td>${it.own?`<button type="button" class="ghost" onclick="qeRemove(${jsAttr(it.id)})">${tx('qa.eval.remove')}</button>`:''}</td></tr>`).join('')+'</table>';
 }
 function qeRefuseToggle(){const on=$('#qe_add_refuse').checked;$('#qe_add_sql').hidden=on;$('#qe_add_why').hidden=!on;}

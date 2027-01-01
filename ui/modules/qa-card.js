@@ -115,7 +115,7 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
   if(el&&rel.length)el.innerHTML='<span class="muted fs-12">'+tx('qa.anc.actions')+'</span> '
    +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?tx('qa.anc.approval'):''}</button>`).join(' ');
  }catch(_){}})();}
-function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,'洞察'):toast('这条回答没有可复制的结论。',false);}
+function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,tx('qa.card.copy_what')):toast(tx('qa.card.copy_none'),false);}
 async function dqSaveSkill(a,q){const card=a.closest('.dq-card');const d=card&&card._d;if(!d||!(d.results||[]).length){toast&&toast('没有可保存的结果');return;}
  a.textContent='保存中…';try{const r=await J('/api/chat/save_skill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,results:d.results})});
   a.textContent=r.ok?`✓ 已保存(${r.count} 条SQL)`:'保存失败';}catch(e){a.textContent='保存失败';}}
