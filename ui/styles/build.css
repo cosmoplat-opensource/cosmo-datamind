@@ -34,7 +34,7 @@
 .bc-chip .x{cursor:pointer;color:#c0c6d0;font-size:12px;padding:0 1px}.bc-chip .x:hover{color:#b91c1c}
 .bc-mod-文档 b{background:#FCF1DE;color:#F4B13D}.bc-mod-图像 b{background:#E8F7EE;color:#22a058}.bc-mod-代码 b{background:#F0EBFB;color:#7c50e6}.bc-mod-音频 b{background:#FDEBEF;color:#e05377}
 .bc-skcard{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:.15s}
-.bc-skcard:hover{border-color:var(--acc)} .bc-skcard.on{border-color:var(--acc);background:#EEF2FF}
+.bc-skcard:hover{border-color:var(--acc)} .bc-skcard.on{border-color:var(--acc);background:#EEF2FF} .bc-skcard.on a{color:var(--acc-ink)}
 .bc-skcard input{margin-top:2px}.bc-skcard .nm{font-weight:600;font-size:12.5px}.bc-skcard .nm .tg{font-size:12px;font-weight:400}
 .bc-skcard .ds{font-size:12px;color:var(--muted);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 /* 对话面板动态高度：起始为原始高度(min)，随对话增长，最多长到与左栏总高一致(max 由 JS 设为左栏高度) */
