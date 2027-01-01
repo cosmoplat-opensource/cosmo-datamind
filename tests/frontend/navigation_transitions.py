@@ -70,6 +70,11 @@ def test_navigation_survives_back_forward_and_reload(device, site, key):
         else:
             if width < 820:
                 page.get_by_role("button", name="菜单", exact=True).click()
+            group = page.locator(".nav-group", has=page.locator(f'[data-p="{key}"]')).locator(".gh")
+            if group.count() and group.get_attribute("aria-expanded") == "false":      # 默认收起的分组先用键盘展开
+                group.focus()
+                page.keyboard.press("Enter")
+                expect(group).to_have_attribute("aria-expanded", "true")
             nav.focus()
             expect(nav).to_be_focused()
             page.keyboard.press("Enter")
