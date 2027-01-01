@@ -7137,6 +7137,18 @@
         "tests/unit/test_server_messages.py::test_data_is_never_changed",
         "tests/unit/test_server_messages.py::test_nested_error_object_keeps_its_code"
       ]
+    },
+    {
+      "id": "STALE-RESULTS-01",
+      "decision": "DR-267",
+      "status": "implemented",
+      "criterion": "题集在评测之后有改动时，成绩页说明当时和现在的题数；题集读不到时仍显示成绩；预警示例只填写表单，不保存。",
+      "tests": [
+        "tests/unit/test_eval_set_changed.py::test_results_of_an_earlier_question_set_are_marked",
+        "tests/unit/test_eval_set_changed.py::test_results_without_a_recorded_digest_compare_question_numbers",
+        "tests/unit/test_eval_set_changed.py::test_an_unreadable_question_set_does_not_hide_the_results",
+        "tests/unit/test_pages_ui.py::test_page_behaviour"
+      ]
     }
   ],
   "planned_requirements": []

@@ -212,7 +212,8 @@ function qeRender(d){
  const used=[...new Set(Object.values(d.ledger?.models||{}))].join('、');
  const method=d.model==='offline'?tx('qa.eval.offline'):used||d.model||tx('qa.eval.unrecorded');
  const shown=d.items.map((it,i)=>[it,i]).filter(([it])=>!QE_ONLY_PROBLEMS||qeProblem(it,groups));
- body.innerHTML=`<div class="qe-meta muted">${tx('qa.eval.meta',{n,model:esc(method),r:esc(repeats),ts:esc(d.ts||'')})}${d.dataset_type==='source_count_smoke'?' · '+tx('qa.eval.count_only'):''}</div>`
+ const old=d.set_now?.changed?`<div class="qe-old" role="status">${tx('qa.eval.old_set',{n,now:esc(d.set_now.n)})}</div>`:'';
+ body.innerHTML=old+`<div class="qe-meta muted">${tx('qa.eval.meta',{n,model:esc(method),r:esc(repeats),ts:esc(d.ts||'')})}${d.dataset_type==='source_count_smoke'?' · '+tx('qa.eval.count_only'):''}</div>`
   +(d.incomplete?`<p role="status">${tx('qa.eval.unfinished_note')}</p>`:'')
   +(note?`<p role="status"><b>${esc(note)}</b></p>`:'')
   +(pairText?`<div class="qe-pairs"><b>${tx('qa.eval.pairs')}</b>${pairText}${changed?`<div class="muted">${tx('qa.eval.pairs_note')}</div>`:''}</div>`:'')

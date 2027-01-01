@@ -1,6 +1,6 @@
 /* 指标预警页(DR-265):设定条件,按最近一个完整月份检查;触发后按维度拆开看变化来自哪里。 */
 let MW = {items: null, metrics: []}, MW_SEQ = 0;
-const MW_KINDS = ['drop', 'rise', 'below', 'above'];
+const MW_START = 10;             // 示例里的起始百分比
 const mwNum = v => v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits: 2});
 const mwPct = v => v == null ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
 const mwLang = () => I18N.lang === 'en' ? '&lang=en' : '';
@@ -11,7 +11,8 @@ async function watchInit() {
   const pick = $('#mw_graph'), keep = pick.value || (APP_DATA.context || {}).default_graph;
   pick.innerHTML = graphOptions(graphs.filter(g => g.queryable !== false), g => g.name);
   if (graphs.some(g => g.id === keep)) pick.value = keep;
-  await Promise.all([mwMetrics(), mwLoad()]);
+  await mwMetrics();             // 没有预警时要用指标名给出示例,先取指标
+  await mwLoad();
 }
 async function mwMetrics() {
   const d = await J('/api/metric/options?graph=' + encodeURIComponent($('#mw_graph').value) + mwLang());
@@ -35,7 +36,10 @@ async function mwLoad() {
 }
 function mwDraw() {
   const items = MW.items || [], order = {alert: 0, unknown: 1, ok: 2};
-  if (!items.length) { $('#mw_list').innerHTML = `<div class="muted">${tx('watch.none')}</div>`; return; }
+  if (!items.length) {
+    const chips = MW.metrics.slice(0, 3).map(m => `<button type="button" class="eg" onclick="mwFill(${jsAttr(m.id)})">${esc(m.name)} ${tx('watch.rule.drop', {n: MW_START})}</button>`).join('');
+    $('#mw_list').innerHTML = `<div class="card mw-empty"><p>${tx('watch.none')}</p>${chips ? `<div class="at-next"><span class="muted fs-12">${tx('watch.try')}</span>${chips}</div>` : ''}</div>`; return;
+  }
   items.sort((a, b) => order[a.state] - order[b.state]);
   $('#mw_list').innerHTML = items.map(r => `<div class="mw-item" data-state="${r.state}"><div class="mw-head"><span class="tag ${{alert: 'warn', ok: 'ok'}[r.state] || ''}">${tx('watch.state.' + r.state)}</span>
     <b>${esc(r.name || r.metric)}</b><span class="muted">${mwRule(r)}${r.scope ? ' · ' + esc(r.scope) : ''}</span><span class="grow"></span>
@@ -60,6 +64,11 @@ function mwWhyHTML(d) {
   if (!top.length) return `<div class="muted">${tx('watch.why_none')}</div>`;
   return `<div class="muted fs-12">${tx('watch.why_note', {a: esc(d.previous), b: esc(d.month)})}${d.additive ? '' : ' ' + tx('watch.why_ratio')}</div><div class="mw-dims">` + top.map(dim => `<div><h4>${esc(dim.label)}</h4><table><tr><th>${tx('watch.th.value')}</th><th>${esc(d.previous)}</th><th>${esc(d.month)}</th><th>${tx('watch.th.delta')}</th>${d.additive ? `<th>${tx('watch.th.share')}</th>` : ''}</tr>`
     + dim.moves.map(m => `<tr><td>${m.value === '' ? `<span class="muted">${tx('watch.blank')}</span>` : esc(m.value)}</td><td>${mwNum(m.before)}</td><td>${mwNum(m.now)}</td><td>${m.delta > 0 ? '+' : ''}${mwNum(m.delta)}</td>${d.additive ? `<td>${m.share == null ? '—' : m.share.toFixed(1) + '%'}</td>` : ''}</tr>`).join('') + `</table>${dim.values > dim.moves.length ? `<div class="muted fs-12">${tx('watch.more', {n: dim.values - dim.moves.length})}</div>` : ''}</div>`).join('') + '</div>';
+}
+// 示例只填表单,由用户改好后自己添加
+function mwFill(id) {
+  $('#mw_metric').value = id; mwScopes(); $('#mw_kind').value = 'drop'; mwUnit();
+  const value = $('#mw_value'); value.value = MW_START; value.focus(); value.select?.();
 }
 async function mwAdd() {
   const text = $('#mw_value').value.trim();

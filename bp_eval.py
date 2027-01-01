@@ -558,10 +558,24 @@ def eval_status():
     return jsonify(dict(EVAL_JOB, ready=ready))
 
 
+def _eval_set_now(doc):
+    """成绩对应的题集与现在的题集是否相同(DR-267)。→ {"n": 现有题数, "changed": 是否已变};读不到题集时为 None。"""
+    try:
+        now = _eval_items()
+        digest = _eval_set_sha256()
+    except (_ReadProblem, OSError, ValueError, sqlite3.Error):
+        return None
+    used = (doc.get("ledger") or {}).get("question_set_sha256")
+    same = used == digest if used else [i.get("id") for i in doc.get("items") or []] == [i["id"] for i in now]
+    return {"n": len(now), "changed": not same}
+
+
 @bp_eval.get("/api/eval/results")
 def eval_results():
     path = _eval_result_file()
     if request.args.get("attempt") == "incomplete":
         path += ".incomplete"
     doc = _read_record(path, "评测记录")
-    return jsonify(doc if doc is not None else {"empty": True, "note": "暂无评测记录"})
+    if doc is None:
+        return jsonify({"empty": True, "note": "暂无评测记录"})
+    return jsonify({**doc, "set_now": _eval_set_now(doc)})
