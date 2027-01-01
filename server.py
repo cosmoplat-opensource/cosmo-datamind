@@ -4205,9 +4205,9 @@ def _builtin_plan(question, ir=None, focus_tables=None):
         return {"analyses": [], "note": note, "unavailable": _say(question, *_SPAN_REVERSED)}
     if remaining or not named:
         return {"analyses": [], "note": note, "uncovered": True,
-                "unavailable": _say(question, "当前内置查询未覆盖所问指标、时间范围或分组条件。可按月查询本体中登记了计算口径的指标。",
+                "unavailable": _say(question, "当前内置查询未覆盖所问指标、时间范围或分组条件。没有接入模型时，可以按时间、关联对象或取值查询已登记的指标；其他问题请在引擎设置里接入模型。",
                                     "The built-in queries do not cover this metric, period or grouping. "
-                                    "You can ask for a registered metric by month or by a related object.")}
+                                    "Without a model you can ask for registered metrics by time, by a related object or for one value. For other questions, connect a model under Engine settings.")}
     # 同时问到组合指标和它的输入(「收入和毛利率」):输入随组合指标一并列出,不另起一条查询
     folded = {n for c in named if c["measure"]["agg"] == "formula" for n in c["measure"]["parts"]}
     for c in named:

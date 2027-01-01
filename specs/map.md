@@ -559,3 +559,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 过期成绩的说明与第一条预警
 
 [DR-267 过期成绩的说明与第一条预警](decisions/DR-267-stale-results-and-first-alert.md)（proposed；implemented） ／ [STALE-RESULTS-01 验收映射](acceptance.json)。
+
+## 没有接入模型时的本地回答
+
+[DR-268 没有接入模型时的本地回答](decisions/DR-268-local-answers.md)（proposed；implemented） ／ [LOCAL-ANSWERS-01 验收映射](acceptance.json)。

@@ -7149,6 +7149,19 @@
         "tests/unit/test_eval_set_changed.py::test_an_unreadable_question_set_does_not_hide_the_results",
         "tests/unit/test_pages_ui.py::test_page_behaviour"
       ]
+    },
+    {
+      "id": "LOCAL-ANSWERS-01",
+      "decision": "DR-268",
+      "status": "implemented",
+      "criterion": "没有接入模型时，时间、分组、排名和按关联对象取值筛选的问题按登记指标计算，结果与明细一致；有任何一部分对不上时不回答。",
+      "tests": [
+        "tests/unit/test_local_answers.py::test_answers_match_the_detail_rows",
+        "tests/unit/test_local_answers.py::test_a_question_with_an_unmatched_part_is_not_answered",
+        "tests/unit/test_local_answers.py::test_half_years_and_quarters",
+        "tests/unit/test_local_answers.py::test_a_linked_value_must_exist_and_be_reachable",
+        "tests/unit/test_local_answers.py::test_sql_is_unchanged_without_a_linked_filter"
+      ]
     }
   ],
   "planned_requirements": []
