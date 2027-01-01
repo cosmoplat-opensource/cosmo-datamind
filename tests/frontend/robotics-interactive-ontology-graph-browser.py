@@ -67,7 +67,8 @@ def test_reopening_fixed_graph_revalidates_with_etag(live):
     from urllib.error import HTTPError
     with pytest.raises(HTTPError) as replied:
         urlopen(Request(second.value.url, headers={'If-None-Match': first.value.headers['etag']}), timeout=10)
-    assert replied.value.code == 304 and replied.value.headers['ETag'] == first.value.headers['etag']
+    # 浏览器收到的是压缩版,标识前带 W/;这里没有请求压缩,按弱比较核对是同一份内容(DR-262)
+    assert replied.value.code == 304 and replied.value.headers['ETag'] == first.value.headers['etag'].removeprefix('W/')
     expect(interactive_graph_panel(page)).to_have_attribute('data-kind', 'version')
     assert (support.db_rows(site.root), support.blob_bytes(site.root)) == before
     assert calls == []
