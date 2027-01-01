@@ -3,7 +3,9 @@ let SQ_RESULT=null,SQ_SEQ=0;
 async function sparqlInit(){const gs=await graphList('sparql',sparqlInit);if(!gs)return;
  const sel=$('#sq_graph'),keep=sel.value||(APP_DATA.context||{}).default_graph;sel.innerHTML=graphOptions(gs,g=>g.name);
  if(gs.some(g=>g.id===keep))sel.value=keep;
- if(!$('#sq_q').value.trim())starterSparql($('#sq_example').value);if(!SQ_SEQ)sparqlRun();}                     // 使用者已经执行过就不再自动查询
+ // 光标已在输入框里、写过内容或已经执行过,都不再填示例和自动查询,避免和正在输入的内容拼在一起
+ if(document.activeElement===$('#sq_q')||$('#sq_q').value.trim()||SQ_SEQ)return;
+ starterSparql($('#sq_example').value);sparqlRun();}
 async function sparqlRun(){const seq=++SQ_SEQ;$('#sq_info').textContent=tx('sql.running');
  const d=await J('/api/sparql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:$('#sq_q').value,graph:$('#sq_graph').value||undefined})});
  if(seq!==SQ_SEQ)return;

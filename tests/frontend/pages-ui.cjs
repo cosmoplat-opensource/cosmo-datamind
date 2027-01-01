@@ -59,6 +59,12 @@ const cases = {
     f.$('#m_find').value = ''; f.ctx.metricPick('candidate'); html = f.$('#m_tables').innerHTML; assert.match(html, /1 \/ 2/); assert.doesNotMatch(html, /plain/);
     f.ctx.metricPick('candidate'); assert.match(f.$('#m_tables').innerHTML, /plain/); assert.doesNotMatch(f.$('#m_kpi').innerHTML, CJK);
   },
+  async sparql_page_never_fills_over_what_the_user_is_typing() {
+    const make = () => { const f = fixture(['query-starters.js', 'sparql-page.js'], {'/api/sparql': {type: 'SELECT', vars: [], rows: []}}); f.$('#sq_example').value = 'classes'; f.$('#sq_q').value = ''; f.runs = () => f.calls.filter(c => c[0] === '/api/sparql').length; return f; };
+    let f = make(); await f.ctx.sparqlInit(); assert.match(f.$('#sq_q').value, /owl:Class/); assert.equal(f.runs(), 1);
+    f = make(); f.ctx.document.activeElement = f.$('#sq_q'); await f.ctx.sparqlInit(); assert.equal(f.$('#sq_q').value, ''); assert.equal(f.runs(), 0);
+    f = make(); f.$('#sq_q').value = 'ASK {}'; await f.ctx.sparqlInit(); assert.equal(f.$('#sq_q').value, 'ASK {}'); assert.equal(f.runs(), 0);
+  },
   async query_pages_are_english() {
     const f = fixture(['query-starters.js', 'sql-workbench.js', 'sparql-page.js', 'connections.js'], {
       '/api/build/sources': {sources: [{id: 'demo', name: 'D', kind: 'sqlite', ready: true, tables: 2, builtin: true}, {id: 'a', name: 'A', kind: 'api'}, {id: 'm', name: 'M', kind: 'mysql', live_status: 'failed'}]},
