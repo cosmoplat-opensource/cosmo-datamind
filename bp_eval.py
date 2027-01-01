@@ -340,9 +340,10 @@ def eval_coverage():
     """核对每题的参考表列是否出现在检索结果中，无需调用模型或执行参考 SQL。"""
     groups = _eval_groups()
     items = [item for item in _eval_items() if not item.get("refuse")]
+    naive = _ctx_naive()                 # A 组只列表名和字段名,与题目无关,整页只取一次
     rows = [
         {"id": item["id"], "q": item["q"],
-         "covered": {key: _eval_covered(item, context(item)) for key, _, context, _ in groups}}
+         "covered": {key: _eval_covered(item, naive if key == "A" else context(item)) for key, _, context, _ in groups}}
         for item in items
     ]
     counts = {key: sum(row["covered"][key] for row in rows) for key, *_ in groups}

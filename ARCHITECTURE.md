@@ -7,7 +7,7 @@
 | 层次 | 实现 | 职责 |
 | --- | --- | --- |
 | 工作台 | `ui/index.html`、`ui/modules/`、`ui/styles/` | 页面导航、数据源选择、图谱交互和图表展示。业务对象图使用 G6，机器人交互图使用 SVG，问数图表使用 ECharts。 |
-| HTTP 服务 | `server.py`、`bp_*.py`、`asset_lifecycle.py` | Flask 应用和蓝图提供 231 个路由声明。开发环境默认使用 8092 端口，生产入口为 `wsgi.py`。 |
+| HTTP 服务 | `server.py`、`bp_*.py`、`asset_lifecycle.py` | Flask 应用和蓝图提供 235 个路由声明。开发环境默认使用 8092 端口，生产入口为 `wsgi.py`。 |
 | 共享服务 | `runtime_settings.py`、`srv_context.py`、`srv_engine.py`、`srv_actions.py` | 管理工作目录、只读连接、运行时、模型配置和动作参数。 |
 | 业务模块 | 本体构建、问数、数据治理、应用契约及领域模块 | 分别处理关系验证、取数范围、指标口径、字段检查、版本兼容与动作执行条件。 |
 | 存储 | SQLite、工作目录中的版本文件和运行记录 | 源数据通过只读连接访问。治理记录、本体编辑、应用运行状态分别保存，按数据源和版本关联。 |
@@ -119,6 +119,8 @@
 | `bp_connections.py` | 数据源的登记、抽样、移除、表清单与预览，以及 API 数据的读取 | DR-259 |
 | `srv_connections.py` | 连接清单、SQLite 登记位置、连接凭据和外部库只读查询，供接口层共用 | DR-259 |
 | `srv_fetch.py` | 请求 API 数据源前后核对目标地址，拒绝链路本地等特殊地址 | DR-259 |
+| `metric_watch.py` | 指标预警的判断与变化拆解，按登记的计算规则取数 | DR-265 |
+| `bp_watch.py` | 指标预警接口 | DR-265 |
 | `srv_static.py` | 静态文件与较大 JSON 的压缩和协商缓存 | DR-262 |
 | `srv_state.py` | 状态文件读写、对外错误文字和 SQL 标识符等底层函数 | DR-259 |
 | `bp_build.py` | 本体构建接口：已建图谱、范围预览、发起构建、作业查询与取消、验收检查 | DR-259 |

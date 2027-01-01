@@ -80,6 +80,9 @@ ROUTES = {
         ("/api/viz/run", "POST"), ("/api/viz/boards", "GET"), ("/api/viz/delete", "POST"),
         ("/api/viz/save", "POST"),
     },
+    "bp_watch": {
+        ("/api/watch", "GET"), ("/api/watch", "POST"), ("/api/watch/delete", "POST"), ("/api/watch/breakdown", "GET"),
+    },
     "bp_connections": {
         ("/api/build/sources", "GET"), ("/api/build/connect", "POST"), ("/api/build/connect/sample", "POST"),
         ("/api/build/connect/full_table", "POST"), ("/api/build/connect/delete", "POST"),

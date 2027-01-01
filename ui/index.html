@@ -4,7 +4,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234A5FF3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-size='18' font-weight='700' fill='white'%3ED%3C/text%3E%3C/svg%3E">
 <script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/g6.min.js"></script>
-<link rel="stylesheet" href="/assets/styles/base.css?v=3"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=5"><link rel="stylesheet" href="/assets/styles/robotics.css?v=20"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=4"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=2"><link rel="stylesheet" href="/assets/styles/layout.css?v=3"></head><body>
+<link rel="stylesheet" href="/assets/styles/base.css?v=3"><link rel="stylesheet" href="/assets/styles/pages.css?v=1"><link rel="stylesheet" href="/assets/styles/governance.css?v=4"><link rel="stylesheet" href="/assets/styles/responsive.css?v=7"><link rel="stylesheet" href="/assets/styles/database-scope.css?v=2"><link rel="stylesheet" href="/assets/styles/review.css?v=4"><link rel="stylesheet" href="/assets/styles/qa-anchor.css?v=5"><link rel="stylesheet" href="/assets/styles/robotics.css?v=20"><link rel="stylesheet" href="/assets/styles/interactive-ontology-graph.css?v=2"><link rel="stylesheet" href="/assets/styles/build.css?v=4"><link rel="stylesheet" href="/assets/styles/agent-studio.css?v=1"><link rel="stylesheet" href="/assets/styles/home.css?v=1"><link rel="stylesheet" href="/assets/styles/evaluation.css?v=2"><link rel="stylesheet" href="/assets/styles/layout.css?v=4"></head><body>
 <header class="topbar">
  <div class="wm">◈ COSMO DataMind <small data-i18n="app.tagline">本体建模与问数工作台</small></div>
  <div class="tools">
@@ -34,6 +34,7 @@
   <div class="nav" data-p="sparql" data-i18n="nav.sparql">SPARQL 查询</div></div>
 <div class="nav-group" data-g="governance"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.governance">指标与治理</span> <span class="ar">▾</span></div>
   <div class="nav" data-p="metrics" data-i18n="nav.metrics">指标中心</div>
+  <div class="nav" data-p="watch" data-i18n="nav.watch">指标预警</div>
   <div class="nav" data-p="quality" data-i18n="nav.quality">数据质量</div>
   <div class="nav" data-p="glossary" data-i18n="nav.glossary">术语管理</div></div>
 <div class="nav-group" data-g="apps"><div class="gh" onclick="dqGroup(this)"><span data-i18n="nav.group.apps">应用</span> <span class="ar">▾</span></div>
@@ -244,6 +245,15 @@
  <div class="row gap-8 items-center mb-8 flex-wrap"><span data-i18n="metric.graph">图谱</span> <select id="m_sel" aria-label="图谱" data-i18n-aria-label="metric.graph" onchange="metrics()"></select>
   <button class="ghost" onclick="metricReadjudicate()" data-i18n="metric.recheck" data-i18n-title="metric.recheck_title" title="按计算规则重新编译、只读执行并与已存参照比对；不新增候选">重跑核验</button><input id="m_find" placeholder="查找指标" data-i18n-placeholder="metric.find" oninput="metricFilter()"><span id="m_kpi"></span></div>
  <div id="m_body"></div></div>
+ <div class="page" id="p_watch"><h2 aria-level="1"><span data-i18n="nav.watch">指标预警</span> <span class="muted" data-i18n="watch.sub">按最近一个完整月份检查，触发后在这里和首页提示，不向外发消息</span></h2>
+  <div class="card mw-form"><label><span data-i18n="watch.graph">本体</span><select id="mw_graph" onchange="mwMetrics()"></select></label>
+   <label><span data-i18n="watch.metric">指标</span><select id="mw_metric" onchange="mwScopes()"></select></label>
+   <label id="mw_scope_box" hidden><span data-i18n="watch.scope">统计范围</span><select id="mw_scope"></select></label>
+   <label><span data-i18n="watch.when">条件</span><select id="mw_kind" onchange="mwUnit()"><option value="drop" data-i18n="watch.kind.drop">比上月下降超过</option><option value="rise" data-i18n="watch.kind.rise">比上月上升超过</option><option value="below" data-i18n="watch.kind.below">低于</option><option value="above" data-i18n="watch.kind.above">高于</option></select></label>
+   <label><span data-i18n="watch.value">数值</span><span class="row gap-6 items-center"><input id="mw_value" inputmode="decimal"><span id="mw_unit">%</span></span></label>
+   <label class="grow"><span data-i18n="watch.note">备注</span><input id="mw_note_text" maxlength="200"></label>
+   <button onclick="mwAdd()" id="mw_add" data-i18n="watch.add">添加预警</button><div class="muted w-full" id="mw_note" role="status"></div></div>
+  <div id="mw_list"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
  <div class="page" id="p_ontquality"><h2 aria-level="1"><span data-i18n="cover.title">元数据覆盖</span> <span class="muted" data-i18n="cover.subtitle">对象有没有定义、反例和上层类别，关系有没有标准映射。只看填没填，不代表内容正确</span></h2>
   <div class="row oq-bar"><select id="oq_sel" aria-label="图谱" data-i18n-aria-label="cover.graph"></select>
    <button class="ghost" onclick="ontQualityRender()" data-i18n="cover.refresh">刷新</button>
@@ -499,15 +509,17 @@
 <script src="/assets/modules/home.js?v=3"></script>
 <script src="/assets/modules/review-page.js?v=3"></script><script src="/assets/modules/engine-settings.js?v=3"></script><script src="/assets/modules/charts.js?v=3"></script><script src="/assets/modules/ontology-coverage.js?v=2"></script><script src="/assets/modules/glossary.js?v=2"></script>
 <!-- 页面脚本:依次加载,app-core 在前,app-start 在最后 -->
-<script src="/assets/modules/app-core.js?v=2"></script>
+<script src="/assets/modules/app-core.js?v=3"></script>
 <script src="/assets/modules/chart-base.js?v=1"></script>
 <script src="/assets/modules/sql-workbench.js?v=2"></script>
 <script src="/assets/modules/graph-page.js?v=4"></script>
 <script src="/assets/modules/action-center.js?v=3"></script>
 <script src="/assets/modules/engine-status.js?v=1"></script>
 <script src="/assets/modules/ask-examples.js?v=1"></script>
+<script src="/assets/modules/answer-tools.js?v=1"></script>
+<script src="/assets/modules/metric-watch.js?v=1"></script>
 <script src="/assets/modules/qa-page.js?v=4"></script>
-<script src="/assets/modules/qa-card.js?v=3"></script>
+<script src="/assets/modules/qa-card.js?v=4"></script>
 <script src="/assets/modules/app-version.js?v=1"></script>
 <script src="/assets/modules/connections.js?v=3"></script>
 <script src="/assets/modules/ontology-library.js?v=2"></script>

@@ -90,6 +90,8 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- Metric alerts: set a condition on a metric. It is checked against the latest complete month, and a triggered alert can be split by dimension to show where the change is
+- Answers let you switch the chart type, save the chart to a dashboard, and explore the same metric by other dimensions
 - Ontologies with unconfirmed relationships open in the simple version. Requests with a wrong field type get a 400 reply that names the field
 - Pages explain what is missing and what to do next when there is no ontology, no table, or a read fails. Example questions come from the metrics of the current ontology
 - The SQL workbench lists the tables of the data source, previews a table on click and exports results to CSV. The SPARQL page lets you pick an ontology. Metrics can be searched and filtered by status. Connections, the SQL workbench and SPARQL are available in English

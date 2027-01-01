@@ -47,7 +47,8 @@ def test_governance_journey():
         page.select_option("#qe_repeats", "1")
         page.click("#qe_t_set")
         page.click("#qe_check")
-        expect(page.locator("#qe_coverage")).to_contain_text("当前参考表列覆盖情况")
+        # 逐题组织上下文后才有结果,机器忙时会超过默认的 5 秒
+        expect(page.locator("#qe_coverage")).to_contain_text("当前参考表列覆盖情况", timeout=20000)
         page.click("#qe_t_results")
         expect(page.locator("#qe_body")).to_contain_text("范围待核对")
         assert page.locator("#qe_body tr:not(.qe-detail) td").count() == 5

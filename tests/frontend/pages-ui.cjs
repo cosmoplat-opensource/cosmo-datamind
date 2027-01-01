@@ -24,6 +24,29 @@ function fixture(files, replies = {}, lang = 'en') {
   return {ctx, $, calls, notices, run: code => vm.runInContext(code, ctx)};
 }
 const cases = {
+  async answer_tools_offer_only_charts_that_fit_and_questions_not_asked_yet() {
+    const f = fixture(['answer-tools.js'], {}); f.ctx.dqData = r => r.data;
+    const r = (columns, rows, chart) => ({data: {columns, rows}, chart});
+    const two = [{m: 'a', n: 1}, {m: 'b', n: 2}];
+    assert.deepEqual([...f.ctx.atTypes(r(['m', 'n'], two))], ['line', 'bar', 'pie']);
+    assert.deepEqual([...f.ctx.atTypes(r(['m', 'n'], [{m: 'a', n: -1}, {m: 'b', n: 2}]))], ['line', 'bar']);      // 负数不画饼图
+    assert.deepEqual([...f.ctx.atTypes(r(['m', 'x_pct'], [{m: 'a', x_pct: 1}, {m: 'b', x_pct: 2}]))], ['line', 'bar']);
+    assert.deepEqual([...f.ctx.atTypes(r(['m', 'v_元', 'x_pct'], [{m: 'a', v_元: 1, x_pct: 1}, {m: 'b', v_元: 1, x_pct: 1}]))], []);   // 双轴图不切换
+    assert.deepEqual([...f.ctx.atTypes(r(['m', 'n'], [{m: 'a', n: 'x'}, {m: 'b', n: 'y'}]))], []);
+    assert.deepEqual([...f.ctx.atTypes(r(['n'], [{n: 1}]))], []);
+    const dims = [{id: 'time:month', label: '月份'}, {id: 'col:s', label: '状态'}, {id: 'obj:a', label: '仓库'}, {id: 'obj:a:k', label: '仓库的类型'}, {id: 'obj:b', label: 'dim_x'}];
+    const metrics = [{name: '入库量', range: ['a', 'b'], dims}];
+    assert.deepEqual([...f.ctx.atNextQuestions(metrics, ['入库量'], '按月统计 入库量', false)], ['入库量最高的前5个仓库', '按状态统计入库量']);
+    assert.deepEqual([...f.ctx.atNextQuestions(metrics, ['别的'], '', false)], []);
+  },
+  async metric_alerts_show_the_threshold_and_the_current_value_separately() {
+    const f = fixture(['metric-watch.js'], {});
+    f.run("MW.items=[{id:'w1',name:'Sales',kind:'rise',value:10,current:1234.5,before:1000,change:23.45,month:'2026-06',state:'alert',series:[]},{id:'w2',name:'<b>',kind:'below',value:5,state:'unknown',reason:'no_data'}]");
+    f.ctx.mwDraw(); const html = f.$('#mw_list').innerHTML;
+    assert.match(html, /rises by more than 10%.*1,234\.5.*\+23\.[45]% from last month \(1,000\)/s); assert.match(html, /&lt;b&gt;/); assert.match(html, /no complete month/); assert.doesNotMatch(html, CJK);
+    const why = f.ctx.mwWhyHTML({month: '2026-06', previous: '2026-05', additive: false, dimensions: [{label: 'Region', values: 9, moves: [{value: '', before: 1, now: 2, delta: 1}]}]});
+    assert.doesNotMatch(why, CJK); assert.doesNotMatch(why, /Share of change/); assert.match(why, /8 more values/);
+  },
   async pages_explain_missing_ontology_and_failed_reads() {
     const f = fixture([], {}), pages = {};
     const page = id => pages[id] ||= {children: [], classes: new Set(), classList: {toggle(c, on) { on ? pages[id].classes.add(c) : pages[id].classes.delete(c); }},

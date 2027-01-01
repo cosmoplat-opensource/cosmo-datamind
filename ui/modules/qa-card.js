@@ -91,20 +91,20 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
     <div class="muted mt-3">${tx('qa.anc.source')}${m.table?`<code>${esc(dqMetricSource(m))}</code>`:tx('qa.anc.derived_source')}${m.unit?`${tx('qa.anc.unit')}${esc(m.unit)}`:''}
      <a href="#" onclick="event.preventDefault();document.querySelector('[data-p=metrics]').click()" class="fs-12">${tx('qa.anc.lineage')}</a></div></div>`).join('')+`</div>`;
  (d.results||[]).forEach((r,i)=>{const data=dqData(r),cols=data.columns,rows=data.rows;
-  html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}
+  html+=`<div class="dq-res"><h4>${esc(r.title)}</h4>${cols.length>1?`<div class="chart" id="dqc_${uid}_${i}"></div>`:''}${atBar(r,uid,i)}
    <div class="dq-overview"><div class="ov-hd">${tx('qa.card.overview')}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.rows')}</span>${esc(dqRowSummary(data))}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.cols')}</span>${cols.length}</div>
     <div class="ov-row"><span class="ov-l">${tx('qa.card.colnames')}</span>${cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))||'-'}</div></div>
    <details ${cols.length===1?'open':''}><summary class="muted">${tx('qa.card.preview')}${rows.length>12&&(cols.length!==1||rows.length>50)?tx('qa.card.preview_ends'):''}</summary>${dqTable(data,cols.length===1&&rows.length<=50)}</details>
    ${govCheckSummary(r)}<details><summary class="muted">${tx('qa.card.view_sql')}</summary>${dqCopySqlButton(i)}<pre>${esc(r.sql)}</pre></details>${dqCsvButton(data,i)}</div>`;});
- html+=`<div id="dqact_${uid}" class="mt-8"></div>`;
+ html+=`<div class="at-next" id="dqnext_${uid}"></div><div id="dqact_${uid}" class="mt-8"></div>`;
  html+=`<div class="dq-foot"><span>${tx(d.cached?'qa.card.hit_cache':'qa.card.local')}</span>
    ${d.elapsed!=null?`<span>${tx('qa.card.elapsed',{s:d.elapsed})}</span>`:''}${d.session?`<span>${tx('qa.card.session',{id:esc(d.session)})}</span>`:''}
    <span class="grow"></span>
    ${nres?`<a href="#" onclick="dqSaveSkill(this,${esc(JSON.stringify(q))});return false">${tx('qa.card.save_skill')}</a><a href="#" onclick="qeFromAnswer(this,${esc(JSON.stringify(q))});return false">${tx('qa.eval.from_answer')}</a>`:''}
    <span class="dq-react"><button type="button" title="${tx('qa.card.copy_title')}" onclick="dqCopyInsight(this)">${tx('qa.card.copy')}</button><span title="${tx('qa.card.useful_title')}" onclick="dqFb(this,${jsAttr(q)},'useful','chat')">${tx('qa.card.useful')}</span><span title="${tx('qa.card.needs_work')}" onclick="dqFb(this,${jsAttr(q)},'needs_work','chat')">${tx('qa.card.needs_work')}</span></span></div>`;
- card.innerHTML=html;card._d=d;aoAttach(card,d.results);
+ card.innerHTML=html;card._d=d;aoAttach(card,d.results);atFollow(card.querySelector('#dqnext_'+uid),d,q);
  (d.results||[]).forEach((r,i)=>{const el=card.querySelector('#dqc_'+uid+'_'+i);if(el)dqChart(el,r);});
  // DR-020 问数→动作：若答案使用的表关联动作类型，则提供发起入口。
  (async()=>{try{await acTypes();const tset=new Set();

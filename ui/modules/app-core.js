@@ -58,6 +58,7 @@ function goPage(p){const nav=document.querySelector('[data-p="'+p+'"]');if(!nav)
   if(p==='home')home();
   if(p==='graph')graphs($('#g_sel').value);
   if(p==='review')reviewInit();
+  if(p==='watch')watchInit();
   if(p==='claw'&&$('#p_claw').classList.contains('noticed'))clawStart();
   if(p==='metrics'&&$('#p_metrics').classList.contains('noticed')){M_GRAPHS=null;metrics();}
   if(p==='actioncenter')acLogLoad();
@@ -71,7 +72,7 @@ document.querySelectorAll('.nav').forEach(n=>n.onclick=()=>{const p=n.dataset.p;
 const loaded={};
 async function load(p){if(loaded[p])return;loaded[p]=1;
  if(p==='home')home();if(p==='catalog')catalog();if(p==='graph')graphs();if(p==='chat')chatInit();
- if(p==='metrics')metrics();if(p==='library')library();
+ if(p==='metrics')metrics();if(p==='watch')watchInit();if(p==='library')library();
  if(p==='claw'){clawStart();try{$('#claw_who').value=localStorage.getItem('claw_who')||''}catch(_){}}
  if(p==='build')bcInit();if(p==='conn')cnInit();if(p==='viz')vzInit();if(p==='review')reviewInit();if(p==='actioncenter')acCenter();if(p==='enginecfg')egLoad();
  if(p==='qaeval')qeLoad();if(p==='qahealth')qhLoad();if(p==='sqldev')sdInit();if(p==='agentstudio')asInit();
