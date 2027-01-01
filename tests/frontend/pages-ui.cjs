@@ -16,7 +16,7 @@ function fixture(files, replies = {}, lang = 'en') {
     localStorage: {getItem: () => null, setItem() {}}, setTimeout, toast: m => notices.push(m), cell: String, mk() {}, AX: {axisLabel: {}},
     echarts: {getInstanceByDom: () => null}, APP_DATA: {sources: []}, sourceLabel: s => s.name, appSourceId: () => 'demo', KNM: k => k, graphOptions: () => '',
     document: {activeElement: null, documentElement: {}, querySelectorAll: () => [], createElement: () => ({style: {}}), getElementById: id => $('#' + id)},
-    showRuntime() {}, pageNotice() {}, JL: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}], graphList: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}]});
+    addEventListener() {}, KIND: {}, KCOL: () => '', showRuntime() {}, pageNotice() {}, JL: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}], graphList: async () => [{id: 'g', name: 'G', nodes: 2, edges: 1}]});
   ctx.J = async (url, options) => { calls.push([url, options]); const key = Object.keys(replies).find(k => url.startsWith(k)); const r = replies[key]; return typeof r === 'function' ? r(url, options) : r || {}; };
   ctx.window = ctx;
   for (const f of ['i18n.js', ...files]) vm.runInContext(read(f), ctx);
@@ -24,6 +24,14 @@ function fixture(files, replies = {}, lang = 'en') {
   return {ctx, $, calls, notices, run: code => vm.runInContext(code, ctx)};
 }
 const cases = {
+  async object_record_opens_in_the_page_and_escapes_data() {
+    const f = fixture(['graph-page.js'], {'/api/ont/object/g/o': {name: '<i>', kind: 'object', attrs: [{col: 'a', sources: ['db']}], evidence: {}}, '/api/ont/object/g/x': {error: 'gone'}});
+    const opened = [], close = {}; f.ctx.document.body = {append() {}};
+    f.ctx.document.createElement = () => { const el = {innerHTML: '', setAttribute() {}, addEventListener() {}, querySelector: () => close, showModal() { opened.push(el); }, close() {}}; return el; };
+    await f.ctx.objDetail('g', 'x'); assert.equal(opened.length, 0); assert.deepEqual(f.notices, ['gone']);
+    await f.ctx.objDetail('g', 'o'); const html = opened[0].innerHTML;
+    assert.match(html, /&lt;i&gt;/); assert.doesNotMatch(html, CJK); assert.match(html, /Attributes \(1\)/); assert.equal(typeof close.onclick, 'function');
+  },
   async answer_tools_offer_only_charts_that_fit_and_questions_not_asked_yet() {
     const f = fixture(['answer-tools.js'], {}); f.ctx.dqData = r => r.data;
     const r = (columns, rows, chart) => ({data: {columns, rows}, chart});

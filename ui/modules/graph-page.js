@@ -1,8 +1,18 @@
 /* 本体图谱页:列表、绘图、节点与关系详情。 */
-async function objDetail(k,oid){const d=await J('/api/ont/object/'+encodeURIComponent(k)+'/'+encodeURIComponent(oid));
- const w=window.open('','_blank');w.document.write(`<style>body{font-family:sans-serif;padding:20px;background:#f5f7fb}table{border-collapse:collapse}td,th{border:1px solid #dbe4fb;padding:4px 8px}</style>
- <h2>${esc(d.cn||d.name)} <small>${esc(KNM(d.kind))} · ${esc((d.tables||[]).join('、')||d.table||'未绑定表')}</small></h2>`+((d.bfo||d.definition)?`<div style="background:#eef2fb;padding:9px 12px;border-radius:6px;margin:8px 0;line-height:1.7"><b>BFO 范畴</b>: ${esc(d.bfo||'-')} &nbsp;·&nbsp; <b>成熟度</b>: ${esc(d.maturity||'-')}${d.isPrimitive?' &nbsp;·&nbsp; <b>原始概念</b>':''}${d.definition?`<br><b>定义</b>  ${esc(d.definition)}`:''}${d.example?`<br><b>正例</b>: ${esc(d.example)}`:''}${d.counterExample?`<br><b>反例</b>: ${esc(d.counterExample)}`:''}${(d.provenance&&d.provenance.directSource)?`<br><b>来源</b>(directSource): ${esc(d.provenance.directSource)}`:''}</div>`:'')+`<h3>属性(${(d.attrs||[]).length})</h3>
- <table><tr><th>列</th><th>中文</th><th>类型</th><th>来源</th></tr>`+(d.attrs||[]).map(a=>`<tr><td>${esc(a.col)}</td><td>${esc(a.cn||'')}</td><td>${esc(a.type||'')}</td><td>${esc((a.sources||[]).join('/'))}</td></tr>`).join('')+`</table>`+(d.reused_from?`<h3>ISA-95 对齐(候选，待人工审核)</h3><div>${esc(JSON.stringify(d.reused_from))}</div>`:'')+(d.foundational_kind?`<h3>UFO 基础类型(候选)</h3><div>${esc(JSON.stringify(d.foundational_kind))}</div>`:'')+`<h3>证据来源</h3><pre>${esc(JSON.stringify(d.evidence,null,1))}</pre>`);}
+// 对象的完整记录:定义、属性及来源、证据。在页面内的对话框里显示,Esc 或关闭按钮收起
+async function objDetail(k,oid){
+ const d=await J('/api/ont/object/'+encodeURIComponent(k)+'/'+encodeURIComponent(oid));
+ if(d.error){toast(d.error,false);return;}
+ const line=(key,value)=>value?`<div><b>${tx('graph.rec.'+key)}</b> ${esc(value)}</div>`:'';
+ const box=document.createElement('dialog');box.className='g-record';box.setAttribute('aria-labelledby','g_record_title');
+ box.innerHTML=`<div class="row items-center"><h3 id="g_record_title">${esc(d.cn||d.name)}</h3><span class="muted">${esc(KNM(d.kind))} · ${esc((d.tables||[]).join(tx('qa.bar.sep'))||d.table||tx('graph.rec.no_table'))}</span><span class="grow"></span><button type="button" class="ghost" data-close>${tx('common.close')}</button></div>
+  ${line('bfo',d.bfo)}${line('maturity',d.maturity)}${line('definition',d.definition)}${line('example',d.example)}${line('counter',d.counterExample)}${line('source',(d.provenance||{}).directSource)}
+  <h4>${tx('graph.rec.attrs',{n:(d.attrs||[]).length})}</h4><div class="scroll"><table><tr><th>${tx('graph.rec.col')}</th><th>${tx('graph.rec.cn')}</th><th>${tx('graph.rec.type')}</th><th>${tx('graph.rec.from')}</th></tr>${(d.attrs||[]).map(a=>`<tr><td>${esc(a.col)}</td><td>${esc(a.cn||'')}</td><td>${esc(a.type||'')}</td><td>${esc((a.sources||[]).join('/'))}</td></tr>`).join('')}</table></div>
+  ${d.reused_from?`<h4>${tx('graph.rec.isa95')}</h4><pre>${esc(JSON.stringify(d.reused_from,null,1))}</pre>`:''}${d.foundational_kind?`<h4>${tx('graph.rec.ufo')}</h4><pre>${esc(JSON.stringify(d.foundational_kind,null,1))}</pre>`:''}
+  <h4>${tx('graph.rec.evidence')}</h4><pre>${esc(JSON.stringify(d.evidence,null,1))}</pre>`;
+ box.querySelector('[data-close]').onclick=()=>box.close();
+ box.addEventListener('close',()=>box.remove());
+ document.body.append(box);box.showModal();}
 let gChart;
 function expOnt(fmt){location='/api/graph/'+encodeURIComponent($('#g_sel').value)+'/export.'+fmt;}
 // 「可读」「全图」是仅有的两个会重置视图的入口;窗口尺寸变化不会覆盖用户自己平移、缩放后的位置(见 graph-render.js)。
@@ -81,7 +91,7 @@ const GKIND=Object.fromEntries(Object.keys(KIND).map(k=>[k,{fill:KCOL(k)+'12',st
 // path(两跳可达)是锚定特有的「推导所得」概念，故与 inferred 同族(紫点线)，不占用 verified 的灰。
 const EST={verified:{c:'#8394ab',w:1.7,d:null},asserted:{c:'#4a5ff3',w:1.5,d:[2,2]},
            inferred:{c:'#a855f7',w:1.3,d:[1,3]},candidate:{c:'#d56600',w:1.5,d:[5,4]},
-           gap:{c:'#ff7d00',w:1.2,d:[4,3],n:'证据不足'},path:{c:'#a855f7',w:1.2,d:[1,3],n:'两跳可达'}};
+           gap:{c:'#ff7d00',w:1.2,d:[4,3],get n(){return tx('graph.est.gap')}},path:{c:'#a855f7',w:1.2,d:[1,3],get n(){return tx('graph.est.path')}}};
 const estDash=st=>(st&&st.d?st.d.join(' '):'');
 const GEST=EST;   // 兼容既有引用名
 let GRAPH_CUR={key:'demo',nodes:[],edges:[]};

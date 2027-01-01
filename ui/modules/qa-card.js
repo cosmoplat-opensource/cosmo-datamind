@@ -1,13 +1,13 @@
 /* 问数结果卡片:表格、图表、保存和反馈。 */
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
- return String(name).replace(/_pct$/,"（%）").replace(/_万元?$/,"（万元）").replace(/_元$/,"（元）").replace(/_(CNY|USD|EUR|GBP|JPY)$/," ($1)");
+ return String(name).replace(/_pct$/,tx('qa.unit.pct')).replace(/_万元?$/,tx('qa.unit.wan')).replace(/_元$/,tx('qa.unit.yuan')).replace(/_(CNY|USD|EUR|GBP|JPY)$/," ($1)");
 }
 function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.rows||[];
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。
  const rows=showAll||all.length<=12?all.map(r=>({r})):[...all.slice(0,5).map(r=>({r})),{gap:all.length-10},...all.slice(-5).map(r=>({r}))];
  return `<div class="dq-prev"><table><tr>${cols.map(c=>`<th>${esc(dqColumn(c))}</th>`).join('')}</tr>`+
-  rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted ta-center">中间 ${x.gap} 行省略</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
+  rows.map(x=>x.gap?`<tr><td colspan="${cols.length}" class="muted ta-center">${tx('qa.card.gap',{n:x.gap})}</td></tr>`:`<tr>${cols.map(c=>`<td>${cell(x.r[c])}</td>`).join('')}</tr>`).join('')+`</table></div>`;}
 function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(r)};const ch=r.chart||{};const x=ch.x||r.data.columns[0];const ys=(ch.y&&ch.y.length?ch.y:r.data.columns.slice(1));r={...r,chart:ch};
  if((r.chart.type||'line')==='pie'){mk(el,{tooltip:{},series:[{type:'pie',radius:['35%','65%'],data:r.data.rows.map(row=>({name:String(row[x]),value:row[ys[0]]})),label:{color:'#334155'}}]});}
  else if(ys.some(y=>/_pct$/.test(y))&&ys.some(y=>/_元$|_万元?$|_(CNY|USD|EUR|GBP|JPY)$/.test(y))){
@@ -18,7 +18,7 @@ function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(
   mk(el,{baseOption:{animation:false,grid:{top:70,left:14,right:16,bottom:12,containLabel:true},
    legend:{type:'scroll',textStyle:{color:"#425570",fontSize:13}},tooltip:{trigger:"axis",confine:true},
    xAxis:{type:"category",data:cs.cats,...AX,axisLabel:{...AX.axisLabel,hideOverlap:true}},
-   yAxis:[{...axis,name:code?'Amount ('+code+')':'金额（'+moneyUnit+'）',nameTextStyle:{...axis.nameTextStyle,align:'left'}},
+   yAxis:[{...axis,name:tx('qa.card.amount')+(code?' ('+code+')':(moneyUnit==='万元'?tx('qa.unit.wan'):tx('qa.unit.yuan'))),nameTextStyle:{...axis.nameTextStyle,align:'left'}},
           {...axis,name:dqColumn(ys.find(y=>/_pct$/.test(y))),nameTextStyle:{...axis.nameTextStyle,align:'right'},splitLine:{show:false}}],
    series:cs.series.map(z=>{const rate=/_pct$/.test(z.name);
     return {...z,name:dqColumn(z.name),type:rate?"line":"bar",yAxisIndex:rate?1:0,
@@ -38,7 +38,7 @@ function dqChart(el,r){if(!r||!dqData(r).rows.length)return;r={...r,data:dqData(
   const cs=chartSeries(r.data,ch);
   const labels=cs.series.length===1 && cs.cats.length<=Math.floor(el.clientWidth/100);
   mk(el,{animation:false,grid:{top:62,left:12,right:16,bottom:10,containLabel:true},
-   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',confine:true,valueFormatter:v=>v==null?'无结果':v+'%'},
+   legend:{type:'scroll',textStyle:{color:'#334155',fontSize:14}},tooltip:{trigger:'axis',confine:true,valueFormatter:v=>v==null?tx('qa.card.no_value'):v+'%'},
    xAxis:{type:'category',data:cs.cats,...AX,axisLabel:{...AX.axisLabel,fontSize:13,hideOverlap:true}},
    yAxis:{type:'value',...AX,axisLabel:{...AX.axisLabel,fontSize:13,formatter:'{value}%'}},
    series:cs.series.map(z=>({...z,name:dqColumn(z.name),type:ch.type==='bar'?'bar':'line',
@@ -116,9 +116,9 @@ function dqRenderCard(card,q,d,origin='live'){const uid=DQ_UID++;const steps=d.s
    +rel.slice(0,4).map(t=>`<button class="ghost" style="font-size:12px;padding:2px 10px" onclick="acOpen(${jsAttr(t.id)})">${esc(t.cn)}${t.risk==='high'?tx('qa.anc.approval'):''}</button>`).join(' ');
  }catch(_){}})();}
 function dqCopyInsight(el){const t=el.closest('.dq-card').querySelector('.dq-insight');return t?copyText(t.innerText,tx('qa.card.copy_what')):toast(tx('qa.card.copy_none'),false);}
-async function dqSaveSkill(a,q){const card=a.closest('.dq-card');const d=card&&card._d;if(!d||!(d.results||[]).length){toast&&toast('没有可保存的结果');return;}
- a.textContent='保存中…';try{const r=await J('/api/chat/save_skill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,results:d.results})});
-  a.textContent=r.ok?`✓ 已保存(${r.count} 条SQL)`:'保存失败';}catch(e){a.textContent='保存失败';}}
+async function dqSaveSkill(a,q){const card=a.closest('.dq-card');const d=card&&card._d;if(!d||!(d.results||[]).length){toast(tx('qa.card.skill_none'),false);return;}
+ a.textContent=tx('qa.card.skill_saving');try{const r=await J('/api/chat/save_skill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,results:d.results})});
+  a.textContent=r.ok?tx('qa.card.skill_saved',{n:r.count}):tx('qa.card.skill_failed');}catch(e){a.textContent=tx('qa.card.skill_failed');}}
 // ── 反馈落库：有用直接上报；待改进附意见 → 评审页的问数反馈待处理列表──
 // DR-137 反馈时带上所用的本体和答案的数据,之后可按当前本体回放比对
 function dqFbAnswer(el){const d=(el.closest('.dq-card')||{})._d||{};
@@ -130,12 +130,12 @@ async function dqFb(el,q,verdict,mode){const on=!el.classList.contains('on');
  if(!on)return;
  if(verdict==='needs_work'){const card=el.closest('.dq-card');let box=card.querySelector('.dq-fbbox');
   if(!box){box=document.createElement('div');box.className='dq-fbbox';box.style.cssText='margin-top:8px;display:flex;gap:6px;align-items:center';
-   box.innerHTML='<input placeholder="哪里待改进?(将进入评审页的问数反馈待处理列表)" class="grow"><button class="ghost">提交反馈</button>';
+   box.innerHTML=`<input placeholder="${tx('qa.fb.placeholder')}" aria-label="${tx('qa.fb.placeholder')}" class="grow"><button class="ghost">${tx('qa.fb.send')}</button>`;
    card.appendChild(box);
    box.querySelector('button').onclick=async()=>{const c=box.querySelector('input').value.trim();
     const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'needs_work',comment:c,mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
     if(r.error){toast(r.error,false);return;}
-    box.innerHTML='<span class="muted fs-12">已提交 · 已进入评审页的问数反馈待处理列表 ✓</span>';toast('反馈已进入问数反馈待处理列表',true);};}
+    box.innerHTML=`<span class="muted fs-12">${tx('qa.fb.sent')}</span>`;toast(tx('qa.fb.sent'),true);};}
   return;}
  const r=await J('/api/chat/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict:'useful',mode:mode||'chat',...dqFbAnswer(el)})}).catch(e=>({error:''+e}));
- if(r.error){toast(r.error,false);return;}toast('已记录：有帮助',true);}
+ if(r.error){toast(r.error,false);return;}toast(tx('qa.fb.useful'),true);}

@@ -24,13 +24,13 @@ async function dqExamples(){const box=$('#dq_stream .egs');if(!box)return;
  box.innerHTML=askExamples(d.metrics,I18N.lang==='en').slice(0,4).map(q=>`<button type="button" class="eg" onclick="dqAskEg(this.textContent)">${esc(q)}</button>`).join('');}
 async function dqUpload(input){const fs=[...(input.files||[])];if(!fs.length)return;
  const fd=new FormData();fs.forEach(f=>fd.append('files',f));input.value='';
- toast&&toast('上传中…');
+ toast(tx('qa.att.uploading'));
  const d=await J('/api/build/upload',{method:'POST',body:fd});
- if(d.error){toast&&toast('上传失败:'+d.error);return;}
-  (d.tables||[]).forEach(t=>{if(t.table&&!t.error)DQ_ATTS.push({name:t.table,rows:t.rows});if(t.long_table)DQ_ATTS.push({name:t.long_table,rows:'按期间展开的长表'});});
-  (d.saved||[]).filter(n=>!/\.(csv|tsv)$/i.test(n)).forEach(n=>DQ_ATTS.push({name:n,rows:'附件'}));
-  dqRenderAtts();toast&&toast('已上传，表格文件已导入为 up. 开头的数据表',true);}
-function dqRenderAtts(){$('#dq_atts').innerHTML=DQ_ATTS.map((a,i)=>`<span class="dq-att"><b>${esc(a.name)}</b> <span class="muted">${typeof a.rows==='number'?a.rows+' 行':esc(''+a.rows)}</span> <span class="x" onclick="DQ_ATTS.splice(${i},1);dqRenderAtts()">✕</span></span>`).join('');}
+ if(d.error){toast(tx('qa.att.failed',{error:d.error}),false);return;}
+  (d.tables||[]).forEach(t=>{if(t.table&&!t.error)DQ_ATTS.push({name:t.table,rows:t.rows});if(t.long_table)DQ_ATTS.push({name:t.long_table,rows:tx('qa.att.long')});});
+  (d.saved||[]).filter(n=>!/\.(csv|tsv)$/i.test(n)).forEach(n=>DQ_ATTS.push({name:n,rows:tx('qa.att.file')}));
+  dqRenderAtts();toast(tx('qa.att.done'),true);}
+function dqRenderAtts(){$('#dq_atts').innerHTML=DQ_ATTS.map((a,i)=>`<span class="dq-att"><b>${esc(a.name)}</b> <span class="muted">${typeof a.rows==='number'?tx('qa.att.rows',{n:a.rows}):esc(''+a.rows)}</span> <span class="x" onclick="DQ_ATTS.splice(${i},1);dqRenderAtts()">✕</span></span>`).join('');}
 // ── 数据源 / 技能 弹窗(仿平台)──
 let DQ_DS={graphs:[],tables:[],allTables:true}, DQ_SKILL='demo-deep-qa', DQ_GRAPHS=null, DQ_TABLES=null;
 async function dqOpenDs(){dqDsBegin();$('#dq_dsmodal').style.display='flex';dqDsTab('graph');}
@@ -80,15 +80,15 @@ function dqMode(m){DQ_MODE=m;['deep','instant','report','diag'].forEach(x=>{cons
  if(m==='report')dqReport();}
 function dqReport(){const el=$('#dq_report');const conv=DQ_CONV||dqAllConv()[0];disposeCharts(el);
  if(!conv||!(conv.turns||[]).length){el.innerHTML=`<div class="dq-hero" style="height:auto;padding:70px 20px"><h1>${tx('qa.mode.report')}</h1><p>${tx('qa.report.empty')}</p></div>`;return;}
- let html=`<div class="dq-report"><div class="rp-hd"><h1>${esc(conv.title||'数据分析报告')}</h1>
-   <div class="rp-meta">COSMO DataMind · 深度问数报告 · 共 ${conv.turns.length} 轮分析 · ${new Date().toLocaleString('zh-CN')}</div></div>`;
+ let html=`<div class="dq-report"><div class="rp-hd"><h1>${esc(conv.title||tx('qa.report.title'))}</h1>
+   <div class="rp-meta">COSMO DataMind · ${tx('qa.report.meta',{n:conv.turns.length})} · ${new Date().toLocaleString(I18N.lang==='en'?'en-US':'zh-CN')}</div></div>`;
  conv.turns.forEach((t,i)=>{const d=t.d||{};html+=`<div class="rp-sec"><h2>${i+1}. ${esc(t.q)}</h2>`;
   if(d.narrative)html+=`<div class="rp-insight">${dqMD(d.narrative)}</div>`;
   (d.results||[]).forEach((r,j)=>{const data=dqData(r),cols=data.columns;
-   html+=`<h3>${esc(r.title)}</h3>${cols.length>1?`<div class="chart" id="rpc_${i}_${j}"></div>`:''}<div class="muted fs-12 mt-4">数据行数：${esc(dqRowSummary(data))} · ${cols.length} 列 · ${cols.map(c=>esc(dqColumn(c))).join('、')}</div>${govCheckSummary(r)}`;});
+   html+=`<h3>${esc(r.title)}</h3>${cols.length>1?`<div class="chart" id="rpc_${i}_${j}"></div>`:''}<div class="muted fs-12 mt-4">${tx('qa.report.data',{rows:esc(dqRowSummary(data)),n:cols.length,names:cols.map(c=>esc(dqColumn(c))).join(tx('qa.bar.sep'))})}</div>${govCheckSummary(r)}`;});
   html+=`</div>`;});
- html+=`<div class="rp-foot">本报告由 COSMO DataMind 基于 ${esc(dqScopeReportName(conv.scope))} 的历史问数结果生成。</div>
-  <div class="mt-14"><button class="ghost" onclick="window.print()">打印 / 导出 PDF</button></div></div>`;
+ html+=`<div class="rp-foot">${tx('qa.report.foot',{name:esc(dqScopeReportName(conv.scope))})}</div>
+  <div class="mt-14"><button class="ghost" onclick="window.print()">${tx('qa.report.print')}</button></div></div>`;
  el.innerHTML=html;
  conv.turns.forEach((t,i)=>{((t.d&&t.d.results)||[]).forEach((r,j)=>{const c=el.querySelector('#rpc_'+i+'_'+j);if(c)dqChart(c,r);});});}
 function dqNew(){dqAbort();DQ_CONV=null;window.DQ_VIEW_MODE='new';CHAT_HIST=[];DQ_ANC_LAST=null;dqAncBar(null);$('#dq_save_warning').hidden=true;disposeCharts($('#dq_stream'));$('#dq_stream').innerHTML=dqHero();dqRenderHist();$('#dqv_deep').classList.add('dqv-empty');dqMode('deep');if(typeof a11yScan==='function')a11yScan();}

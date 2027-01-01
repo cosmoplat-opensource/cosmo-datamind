@@ -15,6 +15,7 @@ from typing import Any
 import dao_core   # DR-035/044:命名校验/词根等裁决原语的集中定义
 import metric_contract
 import ir_shape
+from srv_messages import translate_errors
 from srv_static import compress_json
 import bp_system
 import bp_catalog
@@ -406,6 +407,7 @@ def _json_object_guard():
 
 
 app.after_request(compress_json)
+app.after_request(translate_errors)      # 后登记的先执行:先换语言,再压缩
 
 
 @app.after_request

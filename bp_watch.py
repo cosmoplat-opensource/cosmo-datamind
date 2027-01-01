@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 
 import metric_options
 import metric_watch
+import srv_messages
 from srv_context import WORK, _WRITE_LOCK
 from srv_state import _for_write, _load_json
 
@@ -50,7 +51,7 @@ def _checked(rule, english):
         ir, db = _graph(rule.get("graph"))
         result = metric_watch.monthly(_host.q, db, ir, rule.get("metric"), rule.get("scope"), english)
     except metric_options.Refused as exc:
-        return {**rule, "state": "unknown", "reason": "refused", "message": exc.message}
+        return {**rule, "state": "unknown", "reason": "refused", "message": srv_messages.english(exc.message) if english else exc.message}
     except Exception as exc:                                    # noqa: BLE001 —— 一条规则查不了不影响其余规则
         return {**rule, "state": "unknown", "reason": "failed", "message": _host.public_error(exc, "指标没有算出来")}
     return {**rule, **metric_watch.check(rule, result), "name": result["name"], "unit": result["unit"],
