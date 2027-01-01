@@ -6631,6 +6631,32 @@
       ]
     },
     {
+      "id": "MET-RATIO-01",
+      "decision": "DR-251",
+      "status": "implemented",
+      "criterion": "历史 SQL 里由聚合、数字和四则运算组成的列登记为组合指标，数值与原语句一致才算已核验；同一公式的不同写法是同一项指标",
+      "tests": [
+        "tests/unit/test_mined_ratios.py::test_a_ratio_or_difference_becomes_a_metric_with_the_value_of_its_statement",
+        "tests/unit/test_mined_ratios.py::test_one_formula_is_one_metric_and_filters_keep_metrics_apart",
+        "tests/unit/test_mined_ratios.py::test_a_ratio_is_checked_per_group_next_to_other_measures",
+        "tests/unit/test_mined_ratios.py::test_a_calibrated_value_is_compared_with_the_ratio"
+      ]
+    },
+    {
+      "id": "MET-RATIO-02",
+      "decision": "DR-251",
+      "status": "implemented",
+      "criterion": "原语句按整数相除、来源列有缺失值或分母为 0 时，组合指标不算已核验；读不懂的表达式，以及分子、分母过滤条件不同的比率，只列入跳过项",
+      "tests": [
+        "tests/unit/test_mined_ratios.py::test_a_statement_that_divides_whole_numbers_does_not_verify_the_ratio",
+        "tests/unit/test_mined_ratios.py::test_missing_values_do_not_verify_the_ratio",
+        "tests/unit/test_mined_ratios.py::test_a_zero_denominator_gives_no_value",
+        "tests/unit/test_mined_ratios.py::test_parts_with_different_filters_are_only_listed",
+        "tests/unit/test_mined_ratios.py::test_a_share_that_is_only_listed_does_not_stop_the_measure_next_to_it",
+        "tests/unit/test_mined_ratios.py::test_an_expression_that_is_not_understood_is_only_listed"
+      ]
+    },
+    {
       "id": "TRIAL-01",
       "decision": "DR-234",
       "status": "implemented",

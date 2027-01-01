@@ -22,9 +22,14 @@ _AGG_RE = re.compile(
     r"(?:\s+AS\s+(\"[^\"]+\"|`[^`]+`|[A-Za-z_一-鿿][A-Za-z0-9_一-鿿]*))?",
     re.I)
 # SELECT 列表里含有聚合或窗口函数的列是指标,其余是分组列;上面的规则读不懂的写法(如 SUM(a * b))也算
-_MEASURE_RE = re.compile(r"\b(?:SUM|COUNT|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(|\bOVER\b", re.I)
+_CALL_RE = re.compile(r"\b(?:SUM|COUNT|AVG|MIN|MAX|TOTAL|GROUP_CONCAT)\s*\(", re.I)
+_MEASURE_RE = re.compile(_CALL_RE.pattern + r"|\bOVER\b", re.I)
 # 别名只在这一列就是聚合本身(或乘以 1、1.0)时才是该聚合的名称;100 * SUM(a) AS x 里的 x 不是 SUM(a)
 _BARE_RE = re.compile(r"(?:,|\bSELECT(?:\s+(?:DISTINCT|ALL))?)\s*(?:1(?:\.0*)?\s*\*\s*)?$", re.I)
+_ALIAS_RE = re.compile(r"\s+AS\s+(\"[^\"]+\"|`[^`]+`|[A-Za-z_一-鿿][A-Za-z0-9_一-鿿]*)\s*$", re.I)
+_ROUND_RE = re.compile(r"\s*ROUND\s*\((.*),\s*([0-6])\s*\)\s*$", re.I | re.S)
+_CAST_RE = re.compile(r"\bCAST\s*\(\s*(\w+\s*\([^()]*\))\s+AS\s+(?:REAL|FLOAT|DOUBLE(?:\s+PRECISION)?)\s*\)", re.I)
+_DIVISOR_RE = re.compile(r"/\s*NULLIF\s*\(([^(),]+),\s*0(?:\.0*)?\s*\)", re.I)
 _FROM_RE = re.compile(r"\bFROM\s+(`?\"?[A-Za-z_][A-Za-z0-9_.]*\"?`?)(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?", re.I)
 _JOIN_RE = re.compile(r"\bJOIN\b", re.I)
 _GROUP_RE = re.compile(r"\bGROUP\s+BY\s+(.+?)(?:\bORDER\b|\bHAVING\b|\bLIMIT\b|;|$)", re.I | re.S)
@@ -136,6 +141,37 @@ def _own_columns(st, items, own):
     return [i for i in range(len(items)) if i not in measures] + [own]
 
 
+def _combined(text, table):
+    """由多个聚合算出的列 → 组合指标的公式和输入(DR-251);读不懂时返回空。
+
+    只读聚合、数字、四则运算和括号,外加三种不改变含义的写法:最外层的 ROUND、除数上的 NULLIF(…, 0)
+    (组合指标的除数为零时本来就为空)、把聚合转成小数的 CAST。"""
+    named = _ALIAS_RE.search(text)
+    body = text[:named.start()] if named else text
+    rounded = _ROUND_RE.match(body)
+    if rounded:
+        body = rounded[1]
+    parts: dict = {}
+
+    def part(m):
+        fn, distinct, col = m[1].lower(), bool(m[2]), "" if m[3] == "*" else _strip(m[3])
+        name = f"{col}_{fn}{'_distinct' if distinct else ''}" if col else f"{table}_rows"
+        if not (fn == "count" or not distinct and col):
+            return '"'                                # 读不懂的聚合留下引号,公式解析时会拒绝
+        parts[name] = {"col": col, "agg": "count_distinct" if distinct else fn}
+        return name
+
+    body = _DIVISOR_RE.sub(r"/ (\1)", _AGG_RE.sub(part, _CAST_RE.sub(r"\1", body)))
+    try:
+        MC.formula_sql(body, lambda name: str(parts[name]["agg"]))
+    except (ValueError, KeyError):
+        return None
+    formula = " ".join(token for _kind, token in MC._formula_tokens(body))
+    return {"name": _strip(named[1]) if named else formula, "formula": formula,
+            "measure": {"col": "", "agg": "formula", "parts": parts},
+            **({"decimals": int(rounded[2])} if rounded else {})}
+
+
 def _where_key(where):
     """条件的比较形式:忽略空白和引号外的大小写,引号内的取值原样保留。"""
     return " ".join(t if t[0] in "'\"`" else t.lower() for t in _TOKEN_RE.findall(where or ""))
@@ -160,7 +196,10 @@ def parse_sql(text, source, tab_cols=None):
         if known:
             table = known[table.lower()]
         aggs = list(_AGG_RE.finditer(st))
-        if not aggs:
+        items = _select_items(st)
+        # 用到几个聚合的列,含读不懂的聚合,如 SUM(CASE WHEN … END) / SUM(a)
+        mixed = {i for i, (a, b) in enumerate(items) if len(_CALL_RE.findall(st, a, b)) > 1}
+        if not aggs and not mixed:
             continue
         gm = _GROUP_RE.search(st)
         dims, grain, tcol = [], None, ""
@@ -182,13 +221,15 @@ def parse_sql(text, source, tab_cols=None):
         if wm and _in_brackets(st[:wm.start()]):      # 条件写在子查询里,外层还有别的计算,不猜
             filters, unparsed = [], True
         unread = where if unparsed else ""
-        items = _select_items(st)
         owner = {am: next((i for i, (a, b) in enumerate(items) if a <= am.start() < b), None) for am in aggs}
-        inside = list(owner.values())
-        mixed = {i for i in inside if i is not None and inside.count(i) > 1}
+        found: list[tuple] = []                       # (名称, 计算规则, id 片段, 结果中的列)
         for i in sorted(mixed):
-            skipped.append({"source": stmt_src, "reason": "由多个聚合算出的列,尚不能自动登记为指标,留待人工登记:"
-                                                          + st[slice(*items[i])].strip()[:120]})
+            text = st[slice(*items[i])].strip()
+            made = _combined(text, table)
+            if made:
+                found.append((made.pop("name"), {"layer": "composite", **made}, "formula." + _short(made["formula"]), i))
+            else:
+                skipped.append({"source": stmt_src, "reason": "由多个聚合算出的列,尚不能自动登记为指标,留待人工登记:" + text[:120]})
         for am in aggs:
             own = owner[am]
             if own in mixed:                          # 比率等的一部分,不单独成为指标,也不占用这一列的名称
@@ -206,12 +247,13 @@ def parse_sql(text, source, tab_cols=None):
             name = _strip(alias) if alias else (f"{col}_{agg}" if col else f"{table}_count")
             if name.lower() in _SQL_KW:
                 name = f"{col}_{agg}"
+            found.append((name, {"layer": "atomic", "measure": {"col": col, "agg": agg}}, f"{col or 'rows'}.{agg}", own))
+        for name, rule, key, own in found:
             if not tcol:
                 tcol = _guess_time_col(table, tab_cols)
             cand = {
-                "id": f"mine.{table}.{col or 'rows'}.{agg}" + _filter_suffix(filters, unread),
-                "name": name, "layer": "atomic", "table": table,
-                "measure": {"col": col, "agg": agg},
+                "id": f"mine.{table}.{key}" + _filter_suffix(filters, unread),
+                "name": name, "table": table, **rule,
                 "filters": filters, "dimensions": dims,
                 "time": {"col": tcol, "grain": [grain] if grain else (["month"] if tcol else [])},
                 "status": "candidate",
@@ -227,6 +269,11 @@ def parse_sql(text, source, tab_cols=None):
                 cand["unread_where"] = unread     # DR-233 人工确认前不参与问数,见 metric_contract.unread_filter
             cands.append(cand)
     return cands, skipped
+
+
+def _short(text):
+    import hashlib
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
 
 
 def _filter_suffix(filters, unread=""):
@@ -325,7 +372,7 @@ def from_gold_set(items, tab_cols=None):
 
 def _key(c):
     m = c.get("measure") or {}
-    return (str(c.get("table") or "").lower(), str(m.get("col") or "").lower(), m.get("agg") or "",
+    return (str(c.get("table") or "").lower(), str(m.get("col") or "").lower(), m.get("agg") or "", c.get("formula") or "",
             tuple(sorted((f["col"], f["op"], str(f["value"])) for f in (c.get("filters") or []))),
             _where_key(c.get("unread_where")))
 

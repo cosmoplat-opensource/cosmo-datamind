@@ -78,8 +78,8 @@ def test_unusable_positions_are_a_mismatch_and_not_an_error(db, columns):
     assert out["evidence"]["match"] is False and out["status"] == "candidate"
 
 
-@pytest.mark.parametrize("expression", ["SUM(profit) / SUM(revenue)", "100.0 * SUM(profit) / SUM(revenue)",
-                                        "ROUND(SUM(profit) / NULLIF(SUM(revenue), 0), 4)", "SUM(profit) - SUM(revenue)"])
+@pytest.mark.parametrize("expression", ["COALESCE(SUM(profit), 0) / SUM(revenue)", "SUM(profit) / SUM(revenue) > 0.1",
+                                        "ROUND(NULLIF(SUM(profit), 0) / SUM(revenue), 4)", "SUM(DISTINCT profit) - SUM(revenue)"])
 @pytest.mark.parametrize("order", ["{0} AS margin, SUM(revenue) AS revenue", "SUM(revenue) AS revenue, {0} AS margin"])
 def test_the_name_of_a_ratio_never_goes_to_one_of_its_parts(db, expression, order):
     metrics, skipped = _run(db, f"SELECT region, {order.format(expression)} FROM orders GROUP BY region")
