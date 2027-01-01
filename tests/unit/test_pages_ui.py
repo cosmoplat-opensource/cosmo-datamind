@@ -62,3 +62,8 @@ def test_robotics_entry_pages_take_their_text_from_the_dictionary(name):
     words = (ROOT / "ui/modules/i18n.js").read_text(encoding="utf-8")
     keys = set(re.findall(r"tx\('([\w.]+)'", code)) | set(re.findall(r'data-i18n(?:-[\w-]+)?="([\w.]+)"', code))
     assert keys and not [key for key in keys if words.count(f"'{key}':") != 2]
+
+
+def test_ontology_detail_and_graph_views_are_english():
+    result = subprocess.run([shutil.which("node") or "node", str(ROOT / "tests/frontend/robotics-english.cjs")], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

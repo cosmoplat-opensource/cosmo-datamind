@@ -7129,6 +7129,7 @@
       "status": "implemented",
       "criterion": "界面语言为英文时，各接口返回的错误原因为英文，名称和数据不变；没有语言标记的调用方得到的内容与原来相同；每条中文提示都有对应英文。",
       "tests": [
+        "tests/unit/test_pages_ui.py::test_ontology_detail_and_graph_views_are_english",
         "tests/unit/test_server_messages.py::test_every_message_has_english",
         "tests/unit/test_server_messages.py::test_catalog_is_plain_english_with_the_same_slots",
         "tests/unit/test_server_messages.py::test_names_are_kept_and_nested_messages_are_translated",

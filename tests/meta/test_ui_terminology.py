@@ -119,10 +119,14 @@ def test_ontology_summary_and_review_use_distinct_terms():
     detail = (modules / "ontology-detail.js").read_text(encoding="utf-8")
     graph = (modules / "interactive-ontology-graph" / "panel.js").read_text(encoding="utf-8")
     review = (modules / "review.js").read_text(encoding="utf-8")
+    # 详情页的文字在词典里(DR-266):页面引用的键对应的中文须是规定的名称
+    strings = (modules / "i18n.js").read_text(encoding="utf-8")
+    shown = {line.split("': '")[1].rstrip("',") for line in strings[:strings.index("'common.close': 'Close'")].splitlines()
+             if line.strip().startswith("'od.") and line.strip().split("'")[1] in detail}
     for term in ("类", "对象属性", "数据属性", "命名个体"):
-        assert f"'{term}'" in detail and f"'{term}'" in graph
+        assert term in shown and f"'{term}'" in graph
     for term in ("术语层", "断言层", "类断言", "对象属性断言", "数据属性断言", "定义域"):
-        assert f"'{term}'" in detail
+        assert term in shown
     for value in ("asserted", "verified", "candidate"):
         assert f"{value}: tx('graph.st.{value}')" in review
         assert f"'graph.st.{value}': '{MUST_TRANSLATE[value]}'" in (modules / "i18n.js").read_text(encoding="utf-8")
