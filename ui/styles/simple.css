@@ -1,12 +1,12 @@
 /* 简易版(DR-249)。配色与专业版一致。 */
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#F7F8FC;--line:#E0E4EE;--txt:#1f2d3d;--sub:#5b6676;--acc:#4A5FF3;--soft:#EEF2FF;--warn:#92400e}
+:root{--bg:#F7F8FC;--line:#E0E4EE;--txt:#1f2d3d;--sub:#5b6676;--acc:#4A5FF3;--soft:#EEF2FF;--acc-ink:#3D50D9;--warn:#92400e}
 body{font-family:"Helvetica Neue",Helvetica,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);font-size:16px;line-height:1.6}
 [hidden]{display:none!important}
 button,input,select{font:inherit;color:inherit}
 header{background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 24px;flex-wrap:wrap}
 .brand{font-weight:700;font-size:17px}
-.tag{font-size:13px;font-weight:600;color:var(--acc);background:var(--soft);border-radius:4px;padding:2px 8px;margin-left:6px}
+.tag{font-size:13px;font-weight:600;color:var(--acc-ink);background:var(--soft);border-radius:4px;padding:2px 8px;margin-left:6px}
 .tools{display:flex;gap:10px}
 .plain{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 12px;font-size:14px;color:var(--sub);cursor:pointer;text-decoration:none}
 .plain:hover{border-color:var(--acc);color:var(--acc)}
@@ -18,7 +18,7 @@ section{margin-bottom:18px}
 .seg{display:flex;gap:8px;flex-wrap:wrap}
 .seg button,.chips button,.upload{border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 16px;cursor:pointer;font-size:15px}
 .seg button:hover,.chips button:hover{border-color:var(--acc);color:var(--acc)}
-.seg button[aria-pressed=true]{background:var(--soft);border-color:var(--acc);color:var(--acc);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--soft);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
 .upload{border-style:dashed;border-color:var(--acc);color:var(--acc)}
 .upload input{position:absolute;opacity:0;width:1px;height:1px}
 .upload:focus-within{outline:2px solid var(--acc);outline-offset:2px}
@@ -36,7 +36,7 @@ form#s_form{display:flex;gap:10px}
 button:disabled{opacity:.55;cursor:default}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .chips button{font-size:14px;padding:5px 14px}
-.chips button.strong{background:var(--soft);border-color:var(--acc);color:var(--acc)}
+.chips button.strong{background:var(--soft);border-color:var(--acc);color:var(--acc-ink)}
 .pick{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 #s_pick,.fill{display:flex;gap:8px 10px;flex-wrap:wrap;align-items:center;margin-top:8px}
 select,.fill input[type=text]{border:1px solid #c4cbdb;border-radius:6px;padding:7px 10px;background:#fff;max-width:260px}

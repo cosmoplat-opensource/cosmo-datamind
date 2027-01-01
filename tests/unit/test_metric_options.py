@@ -407,3 +407,15 @@ def test_a_whole_year_works_on_date_columns(shop):
     db, ir = shop
     plan = metric_options.query(db, ir, {"metric": "m.fee", "period": ["2026", "2026"]})
     assert rows(db, plan) == direct(db, "SELECT SUM(fee) FROM crm_bill")
+
+
+def test_every_bundled_ontology_can_be_opened_in_the_simple_version():
+    """没有连接列的候选关系曾让整个接口报 500,简易版随之打不开。"""
+    import server
+    client = server.app.test_client()
+    ids = [g["id"] for g in client.get("/api/graphs").json if g["queryable"]]
+    assert "app" in ids and len(ids) >= 3
+    for graph in ids:
+        response = client.get("/api/metric/options?graph=" + graph)
+        assert response.status_code == 200, graph
+        assert all(link["child"] and link["parent"] for link in response.json["links"]), graph

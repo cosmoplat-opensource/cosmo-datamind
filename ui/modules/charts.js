@@ -16,7 +16,7 @@ async function vzQuickOpts(){
  ++VZ_PICK_SEQ;VZ_QUICK={};$('#vz_quick').innerHTML='';
  let opts='<option value="">'+tx('viz.quick')+'</option>';
  // 使用所选数据源的指标规则，不跨库复用。
- {try{const m=await J('/api/metrics',{headers:{'X-DataMind-Source':src}});const flat=[];Object.values(m||{}).forEach(a=>a.forEach(x=>{if(x.table&&(x.value_col||x.measure))flat.push(x)}));
+ {try{const m=src===appSourceId()&&APP_DATA.context&&!APP_DATA.context.has_ontology?{}:await J('/api/metrics',{headers:{'X-DataMind-Source':src}});const flat=[];Object.values(m||{}).forEach(a=>a.forEach(x=>{if(x.table&&(x.value_col||x.measure))flat.push(x)}));
   if(flat.length){opts+='<optgroup label="'+tx('viz.g_metrics')+'">'+flat.slice(0,60).map((x,i)=>{const kk='m'+i;items[kk]={type:'metric',m:x};return `<option value="${kk}">${esc(x.name)}</option>`}).join('')+'</optgroup>';}}catch(_){}}
  // 表(取前若干含数值列的表)
  try{const t=await J('/api/conn/tables?src='+encodeURIComponent(src));(t.tables||[]).forEach((tb,i)=>{const kk='t'+i;items[kk]={type:'table',name:tb.name};});

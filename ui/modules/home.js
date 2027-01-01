@@ -24,7 +24,9 @@ async function homeSide(current) {
   const names = ['engine', 'review', 'metrics', 'actions', 'quality', 'week'];
   const urls = ['/api/ont/runtimes', '/api/ont/review', '/api/metrics', '/api/actions', '/api/quality', '/api/qa/health?days=7'];
   $('#home_todo').innerHTML = $('#home_week').innerHTML = `<div class="muted">${tx('common.loading')}</div>`;
-  const values = await Promise.all(urls.map(url => J(url).catch(() => ({error: tx('home.unread')}))));
+  // 没有本体时评审和指标都没有内容,不去请求
+  const none = window.APP_DATA?.context && !(APP_DATA.context.graphs || []).length, skip = ['/api/ont/review', '/api/metrics'];
+  const values = await Promise.all(urls.map(url => none && skip.includes(url) ? {} : J(url).catch(() => ({error: tx('home.unread')}))));
   if (!current()) return;
   const d = Object.fromEntries(names.map((name, i) => [name, values[i] || {error: tx('home.unread')}]));
   const names_ = (window.APP_DATA?.context || {}).graph_names || {};
