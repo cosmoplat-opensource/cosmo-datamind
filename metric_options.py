@@ -309,8 +309,21 @@ def _month_back(day, n):
     return f"{y}-{m + 1:02d}"
 
 
+_PART = re.compile(r"(\d{4}|今|本|去|上)年度?的?(?:(上|下)半年|第?([一二三四1-4])季度)(?!至|到|~|～|比)|\b(?:(first|second) half|Q([1-4])) (?:of )?(\d{4})\b", re.I)
+
+
 def _period(text, today):
     """写明的或相对今天的期间 → ([起, 止], 剩下的文字)。起晚于止时为 False。"""
+    part, rest = _take(_PART, text)
+    if part:                                                    # 「2026年上半年」「去年第三季度」
+        year = part[1] or part[6]
+        year = year if year.isdigit() else str(today.year - (year in "去上"))
+        if part[2] or part[4]:
+            first, size = (1 if part[2] == "上" or (part[4] or "").lower() == "first" else 7), 6
+        else:
+            n = part[3] or part[5]
+            first, size = 3 * ("一二三四".find(n) + 1 or int(n)) - 2, 3
+        return [f"{year}-{first:02d}", f"{year}-{first + size - 1:02d}"], rest
     for pattern, span in ((r"上个?月|\blast month\b", [_month_back(today, 1)] * 2), (r"这个月|本月|当月|\bthis month\b", [_month_back(today, 0)] * 2),
                           (r"今年|本年度?|\bthis year\b", [str(today.year)] * 2), (r"去年|上一?年度?|\blast year\b", [str(today.year - 1)] * 2)):
         hit, rest = _take(pattern, text)
@@ -333,10 +346,64 @@ def _find(words, text):
     return None
 
 
+def _linked(con, dims, text, rest, named):
+    """关联对象的取值(「广东客户的」「合金线的」)→ ([{"dim","value"}], 剩下的文字)。
+    取值到关联表里查,不限个数。同一个词在几个对象里都有时,取问题里点了名的那个;仍不唯一就不认,留给使用者说明。"""
+    found: dict[str, list] = {}
+    for d in dims:
+        table, col = _q(d["entry"]["table"]), _q(d["col"])
+        for (v,) in con.execute(f"SELECT DISTINCT {col} FROM {table} WHERE typeof({col}) = 'text' AND length({col}) >= 2 AND instr(lower(?), lower({col})) > 0 LIMIT 20", (rest,)):
+            if not re.fullmatch(r"[\d.:\-/ ]+", v):
+                found.setdefault(v, []).append(d)
+    out = []
+    for v in sorted(found, key=len, reverse=True):
+        hit = question_text.term(v).search(rest)
+        if not hit:
+            continue
+        owners = found[v]
+        if len(owners) > 1:
+            owners = [d for d in owners if any(w in text for w in named(d["entry"]["table"]))]
+        if len(owners) != 1:
+            continue
+        tail = rest[hit.end():]
+        cut = next((n for n in (2, 1) if len(tail) >= n and "\0" not in tail[:n] and any(tail[:n] in w for w in owners[0]["words"])), 0)    # 「广东省」的「省」是「所在省份」的一部分
+        tail = tail[cut:]
+        owner = max((w for w in named(owners[0]["entry"]["table"]) if tail.startswith(w)), key=len, default="")     # 「广东客户按月的销售额」:客户说明取值属于谁
+        rest = rest[:hit.start()] + "\0" + tail[len(owner):]
+        out.append({"dim": owners[0]["id"], "value": v})
+    return out, rest
+
+
+def _covered(rest, raw, contract, names, said, dim, by):
+    """去掉已经由所选指标和分组表达了的文字:指标所在对象的名称、分组的重复说法、与指标一致的单位、表示全部的词。
+    只去掉意思没有变化的部分;可能是条件的词原样留下,由调用方说明没有对上。"""
+    own = sorted(names.table_words(contract["table"]), key=len, reverse=True)
+    for w in own:                                               # 「销售订单总金额」认出「订单总金额」后剩下「销售」
+        for k in range(len(w) - 1, 0, -1):
+            if any(s.startswith(w[k:]) for s in said):
+                rest = rest.replace(w[:k] + "\0", "\0")
+        rest = re.sub(rf"以?{question_text.term(w).pattern}(?:明细)?(?:记录|数据)?(?:为准)?", "\0", rest, flags=re.I)
+    rest = re.sub(r"(?<=\0)(?:明细)?(?:记录|数据)", "\0", rest)
+    for w in sorted((dim or {}).get("words") or [], key=len, reverse=True):
+        rest = question_text.term(w).sub("\0", rest)
+    if dim:
+        label = "\n".join(dim["words"])
+        rest = re.sub(r"(?<=\0)的?(?:名称|名字)", "\0", rest)
+        rest = re.sub(r"(各个?|每个?)([^\0的]{1,8})(?=的|\0)", lambda m: "\0" if m[2] in label else m[0], rest)
+    if contract.get("unit"):
+        rest = re.sub(rf"(?:多少|几){re.escape(contract['unit'])}(?![\u4e00-\u9fffA-Za-z])", "\0", rest)
+    default = next((s for s in metric_choice._scopes(raw) if s.get("default")), None)
+    if not metric_choice._scopes(raw) or default and not default.get("filters"):
+        rest = re.sub(r"全部|所有", "\0", rest)
+    if not str(by or "").startswith("time:"):                   # 按时间分时「累计」是逐期累加,不能去掉
+        rest = re.sub(r"累计", "\0", rest)
+    return re.sub(r"(?:系统|数据库|库)(?:里|中)|叫什么(?:名字)?|什么名字|各(?:是|有|为)|目前|现在", "\0", rest)
+
+
 def understand(db, ir, text, english=False, today=None):
     """一句话 → {"metric","by","period","rank","top","where","choices","unknown"}。没有认出的部分写在 unknown,不丢掉。"""
     names, keys = Names(ir, english), _keys(ir)
-    rest = question_text.squeeze(question_text.canonical(text or ""))
+    rest = whole = question_text.squeeze(question_text.canonical(text or ""))
     out: dict[str, Any] = {"metric": None, "by": None, "period": None, "rank": None, "top": None, "where": [], "scope": None, "choices": [], "unknown": []}
     pairs = contracts(db, ir, names)
     named = [(raw, c) for raw, c in pairs if not c["id"].startswith("count:")]
@@ -346,12 +413,18 @@ def understand(db, ir, text, english=False, today=None):
         for w in metric_choice._family(raw):
             families.setdefault(w, []).append(c["id"])
     hits: list[str] = []
-    for word in sorted({w for w, _i in terms} | set(families), key=len, reverse=True):
-        hit = question_text.term(word).search(rest)
-        if hit:
-            rest = rest[:hit.start()] + "\0" + rest[hit.end():]
-            exact = [c["id"] for _raw, c in pairs if c["name"] == word]
-            hits += exact or [i for w, i in terms if w == word] or families[word]
+    said: list[str] = []
+    for tried in (rest, rest.replace("的", "")):                # 「订单的总金额」与「订单总金额」是同一个说法
+        for word in sorted({w for w, _i in terms} | set(families), key=len, reverse=True):
+            hit = question_text.term(word).search(tried)
+            if hit:
+                tried = tried[:hit.start()] + "\0" + tried[hit.end():]
+                said.append(word)
+                exact = [c["id"] for _raw, c in pairs if c["name"] == word]
+                hits += exact or [i for w, i in terms if w == word] or families[word]
+        if hits:
+            rest = tried
+            break
     hits = list(dict.fromkeys(hits))
     out["period"], rest = _period(rest, today or datetime.date.today())
     top, rest = _take(_TOP, rest)
@@ -407,6 +480,19 @@ def understand(db, ir, text, english=False, today=None):
                         out["where"].append({"col": d["col"], "value": v})
                         rest = rest[:hit.start()] + "\0" + rest[hit.end():]
                         break
+    if out["metric"]:
+        raw, contract = next((raw, c) for raw, c in pairs if c["id"] == out["metric"])
+        rest = _covered(rest, raw, contract, names, said, dims.get(out["by"] or ""), out["by"])
+        linked = [d for d in dims.values() if d["id"].startswith("obj:")]
+        with closing(ro_connect(db)) as con:
+            values, rest = _linked(con, linked, whole, rest, names.table_words)
+        out["where"] += values
+        # 「广东客户的销售额」里的客户只说明取值属于谁;写了「各客户」「按客户」或排名时才是分组
+        if values and str(out["by"] or "").startswith("obj:") and not out["rank"]:
+            d = dims[out["by"]]
+            grouped = any(re.search(rf"(?:各个?|每个?|按照?|哪些|哪个?|\b(?:by|per|each)\s){question_text.term(w).pattern}", whole, re.I) for w in d["words"])
+            if not grouped and any(dims[v["dim"]]["entry"]["table"] == d["entry"]["table"] for v in values):
+                out["by"] = None
     left = _FILL.sub("\0", rest)
     out["unknown"] = [w for w in left.split("\0") if w.strip()]
     return out
@@ -462,20 +548,25 @@ def query(db, ir, pick, english=False):
     if pick.get("scope") and (not chosen or chosen["name"] != pick["scope"]):
         raise Refused(say("没有这个统计范围。", "That scope is not available."))
     filters = [*(contract.get("filters") or []), *((chosen or {}).get("filters") or [])]
-    where = _where(db, contract, names, keys, pick.get("where") or [])
+    asked = [w if isinstance(w, dict) else {} for w in pick.get("where") or []]
+    where = _where(db, contract, names, keys, [w for w in asked if "dim" not in w])
+    linked = [w for w in asked if "dim" in w]
     if where is None:
         raise Refused(say("条件不能用于计算，请重新选择。", "That condition cannot be used. Please choose again."))
     filters += where
     shown = {**contract, "filters": filters}
     span, time_col = pick.get("period"), (contract.get("time") or {}).get("col")
-    title = [contract["name"]]
+    title, between = [contract["name"]], None
     if span:
         span = [_month(p) for p in span] if isinstance(span, list) and len(span) == 2 else [None]
         if None in span or span[0] > span[1]:
             raise Refused(say("起止时间写反了或格式不对，请重新选择。", "The dates are reversed or not valid. Please choose again."))
         if not time_col:
             raise Refused(say(f"“{contract['name']}”没有对应的日期列，不能限定时间。", f"“{contract['name']}” has no date column, so it cannot be limited by date."))
-        filters = [*filters, {"col": time_col, "op": ">=", "value": span[0] if len(span[0]) > 4 else span[0] + "-01"}, {"col": time_col, "op": "<", "value": _next(span[1])}]
+        if pick.get("by", "") and str(pick["by"]).startswith("time:") or len(span[0]) != len(span[1]):
+            filters = [*filters, {"col": time_col, "op": ">=", "value": span[0] if len(span[0]) > 4 else span[0] + "-01"}, {"col": time_col, "op": "<", "value": _next(span[1])}]
+        else:                                                # 不按时间分时与内置查询写法一致,取数核对才认得出期间
+            between = span
     ready = metric_contract.normalize({**contract, "filters": filters})      # 组合指标的输入已经解析好,条件对各项输入同样生效
     by, grain, dims, limit, label = pick.get("by") or "", None, [], pick.get("top"), ""
     rank = {"asc": "asc", "desc": "desc"}.get(str(pick.get("rank")))
@@ -496,6 +587,13 @@ def query(db, ir, pick, english=False):
                 problems = metric_contract.dimension_problems(db, contract, dims, connection=con)
                 if problems:
                     raise Refused(say("不能这样分：", "Cannot split that way: ") + "；".join(problems[:2]))
+        only = []
+        for w in linked:                                 # 关联对象的取值:维度要在可用的范围里,取值要真实存在
+            d = next((d for d in _dimensions(con, db, contract, ir, names, keys) if d["id"] == w.get("dim") and d["id"].startswith("obj:")), None)
+            value = w.get("value")
+            if not d or not isinstance(value, str) or not con.execute(f"SELECT 1 FROM {_q(d['entry']['table'])} WHERE {_q(d['col'])} = ? LIMIT 1", (value,)).fetchone():
+                raise Refused(say("条件不能用于计算，请重新选择。", "That condition cannot be used. Please choose again."))
+            only.append((metric_contract.joined_dimension(d["entry"], d["col"], d["label"]), value))
         covered = _span(con, contract)
     if contract["measure"]["agg"] == "period_end" and not grain:
         grain, label = "month", say("月份", "Month")
@@ -504,19 +602,19 @@ def query(db, ir, pick, english=False):
     elif dims and not rank:
         rank = "desc"                                    # 分类默认从大到小,时间默认按先后
     try:
-        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit, units=True, period=label if grain else "期间")
+        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit, units=True, period=label if grain else "期间", only=only, between=between)
     except ValueError as exc:
         raise Refused(say("这样选不能计算，请换一种。", "That choice cannot be calculated. Please try another.")) from exc
     period = "" if not span else span[0] if span[0] == span[1] else say("至", " to ").join(span)
     if label:
         title.append(say(f"按{' ' if label[:1].isascii() else ''}{label}", f"by {label}"))
-    title += [str(w["value"]) for w in where] + ([period] if period else [])
+    title += [str(w["value"]) for w in [*where, *linked]] + ([period] if period else [])
     if limit:
         title.append(say(f"{'后' if rank == 'asc' else '前'} {limit} 个", f"{'bottom' if rank == 'asc' else 'top'} {limit}"))
     column = metric_contract.labelled(contract["name"], contract.get("unit"))
     scope = (chosen or {}).get("name") or ""
     picked = {"metric": contract["id"], "by": by or None, "period": span, "rank": rank if limit or pick.get("rank") else None, "top": limit,
-              "where": [{"col": w["col"], "value": w["value"]} for w in where], "scope": scope or None}
+              "where": [*({"col": w["col"], "value": w["value"]} for w in where), *({"dim": w["dim"], "value": w["value"]} for w in linked)], "scope": scope or None}
     return {"needs_scope": bool(scopes) and not chosen, "scopes": [s["name"] for s in scopes], "pick": picked, "contract": raw,
             "analysis": {"title": " · ".join(title), "sql": sql, "measures": {contract["name"]: column}, "scope": scope,
                          "contracts": [] if contract["id"].startswith("count:") else [contract["id"]],

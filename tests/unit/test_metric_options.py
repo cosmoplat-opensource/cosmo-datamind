@@ -71,6 +71,7 @@ def test_catalog_lists_metrics_then_counts_with_their_dimensions(shop):
     ("今年2月的收入", "SELECT SUM(fee) FROM crm_bill WHERE billed_on LIKE '2026-02%'"),
     ("今年收入", "SELECT SUM(fee) FROM crm_bill"),
     ("open的收入", "SELECT SUM(fee) FROM crm_bill WHERE state='open'"),
+    ("Firm 3的收入", "SELECT SUM(fee) FROM crm_bill JOIN crm_client USING(client_id) WHERE client_name='Firm 3'"),
     ("按月统计收入", "SELECT substr(billed_on,1,7) m, SUM(fee) FROM crm_bill GROUP BY m ORDER BY m"),
     ("各客户的收入最高的前3个", "SELECT client_name, SUM(fee) s FROM crm_bill JOIN crm_client USING(client_id) GROUP BY client_id ORDER BY s DESC LIMIT 3"),
     ("按region统计收入", "SELECT region, SUM(fee) s FROM crm_bill JOIN crm_client USING(client_id) GROUP BY region ORDER BY s DESC"),
@@ -91,7 +92,7 @@ def test_english_questions(shop):
     assert plan["analysis"]["explain"]["how"] == "Adds up “fee” in “bill”"
 
 
-@pytest.mark.parametrize("text,word", [("各城市的收入", "城市"), ("除了open的收入", "除"), ("平均收入", "平均"), ("Firm 3的收入", "firm"), ("收入环比", "环比")])
+@pytest.mark.parametrize("text,word", [("各城市的收入", "城市"), ("除了open的收入", "除"), ("平均收入", "平均"), ("Firm 99的收入", "firm"), ("收入环比", "环比")])
 def test_words_that_do_not_match_are_reported(shop, text, word):
     assert any(word in w.casefold().replace(" ", "") for w in ask(shop, text)["unknown"]), ask(shop, text)
 

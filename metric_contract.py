@@ -719,8 +719,16 @@ def _period_grain(values):
     return grains.pop() if len(grains) == 1 else None
 
 
+def _member_sql(dim, value):
+    """「关联对象的某列等于某取值」写成对外键的条件,逐级取父键,不联接,所以不会放大行数。"""
+    sql = f"{_q(dim['col'])} = {_lit(value)}"
+    for step in reversed(dim["path"]):
+        sql = f"{_q(step['child_key'])} IN (SELECT {_q(step['parent_key'])} FROM {_q(step['table'])} WHERE {sql})"
+    return sql
+
+
 def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
-                rank=None, limit=None, also=(), period="期间"):
+                rank=None, limit=None, also=(), period="期间", only=()):
     """由契约确定性生成 SQLite SQL。
 
     - 无 grain、无 dimensions:标量总量(用于与参照比对);
@@ -733,6 +741,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     - rank="desc"/"asc":按指标值排序(多个指标时按第一个);limit:只取前若干行(1-1000);
     - also:同表、同过滤条件、同时间列的其他指标,作为附加列放进同一条查询;
     - period:时间分桶列的列名;
+    - only=[(跨表维度, 取值)]:只算关联对象的这一列等于该取值的记录;
     - 不按时间分桶时,between 按期间写法(年、季度、月或日)只取这段期间。
     """
     c = normalize(contract)
@@ -742,6 +751,8 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     if agg not in AGGS:
         raise ValueError("指标缺少合法聚合方式,无法编译")
     if agg == "period_end":
+        if only:
+            raise ValueError("期末值不能按关联对象筛选")
         return _closing_sql(c, grain, dimensions or [], order)
     values = []
     others = [normalize(o) for o in also or ()]
@@ -786,7 +797,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
         group.append(str(len(select)))
     lead = len(select) + len(_value_sql(c, inputs, units))          # 主指标所在列,排名按它
     select.extend(f"{expr} AS {_alias(label)}" for label, expr in values)
-    conditions = [_filter_sql(f) for f in (c.get("filters") or [])]
+    conditions = [*(_filter_sql(f) for f in (c.get("filters") or [])), *(_member_sql(d, value) for d, value in only)]
     if between is not None:
         span = grain or _period_grain(between if isinstance(between, (list, tuple)) else ())
         if not span or not isinstance(between, (list, tuple)) or len(between) != 2 or not all(
@@ -802,6 +813,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     if joins:
         # 子查询只带出用到的列:写成 t0.* 会让字段质量检查把没参与计算的列也算作读取
         used = list(dict.fromkeys(x for x in (_columns_of(one) for one in [c, *others]) for x in x))
+        used += [k for k in dict.fromkeys(d["path"][0]["child_key"] for d, _v in only) if k not in used]
         own = ", ".join(f"t0.{_q(x)}" for x in used)
         source = f"(SELECT {own + ', ' if own else ''}{', '.join(carried)} FROM {_q(table)} AS t0 {' '.join(joins)}) AS src"
     sql = f"SELECT {', '.join(select)} FROM {source}"
