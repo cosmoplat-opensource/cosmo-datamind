@@ -24,6 +24,13 @@ function fixture(files, replies = {}, lang = 'en') {
   return {ctx, $, calls, notices, run: code => vm.runInContext(code, ctx)};
 }
 const cases = {
+  async empty_alert_page_offers_examples_that_only_fill_the_form() {
+    const f = fixture(['metric-watch.js'], {});
+    f.run("MW.items=[];MW.metrics=[{id:'m<1>',name:'Output',range:['a','b']}]"); f.ctx.mwDraw();
+    const html = f.$('#mw_list').innerHTML; assert.match(html, /Output falls by more than 10% from last month/); assert.doesNotMatch(html, CJK); assert.doesNotMatch(html, /m<1>/);
+    f.ctx.mwFill('m<1>'); assert.equal(f.$('#mw_value').value, 10); assert.equal(f.$('#mw_kind').value, 'drop'); assert.equal(f.calls.length, 0);
+    f.run('MW.items=[];MW.metrics=[]'); f.ctx.mwDraw(); assert.doesNotMatch(f.$('#mw_list').innerHTML, /Try:/);
+  },
   async object_record_opens_in_the_page_and_escapes_data() {
     const f = fixture(['graph-page.js'], {'/api/ont/object/g/o': {name: '<i>', kind: 'object', attrs: [{col: 'a', sources: ['db']}], evidence: {}}, '/api/ont/object/g/x': {error: 'gone'}});
     const opened = [], close = {}; f.ctx.document.body = {append() {}};

@@ -555,3 +555,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 服务端提示的英文
 
 [DR-266 服务端提示的英文](decisions/DR-266-english-server-messages.md)（proposed；implemented） ／ [SERVER-MESSAGES-01 验收映射](acceptance.json)。
+
+## 过期成绩的说明与第一条预警
+
+[DR-267 过期成绩的说明与第一条预警](decisions/DR-267-stale-results-and-first-alert.md)（proposed；implemented） ／ [STALE-RESULTS-01 验收映射](acceptance.json)。

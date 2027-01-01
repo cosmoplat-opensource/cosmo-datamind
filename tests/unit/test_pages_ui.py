@@ -19,7 +19,7 @@ PAGES = ("review", "enginecfg", "viz", "ontquality", "library", "glossary", "qua
     "first_chart_is_drawn_without_interrupting_the_user", "glossary_types_follow_the_language", "quality_page_is_english",
     "pages_explain_missing_ontology_and_failed_reads", "example_questions_come_from_the_metrics_of_the_ontology",
     "csv_export_quotes_values_and_neutralises_formulas", "metrics_can_be_searched_and_filtered_by_status", "query_pages_are_english",
-    "object_record_opens_in_the_page_and_escapes_data", "answer_tools_offer_only_charts_that_fit_and_questions_not_asked_yet", "metric_alerts_show_the_threshold_and_the_current_value_separately",
+    "empty_alert_page_offers_examples_that_only_fill_the_form", "object_record_opens_in_the_page_and_escapes_data", "answer_tools_offer_only_charts_that_fit_and_questions_not_asked_yet", "metric_alerts_show_the_threshold_and_the_current_value_separately",
     "sparql_page_never_fills_over_what_the_user_is_typing"])
 def test_page_behaviour(case):
     node = shutil.which("node")

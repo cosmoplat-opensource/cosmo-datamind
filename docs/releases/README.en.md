@@ -90,6 +90,7 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- The evaluation page says when its results come from an earlier question set, and the alert page offers examples to start from
 - Details and graph views of robotics ontologies are now in English
 - In the English interface, error messages, answer feedback, exported reports and object details in the graph are now in English
 - Metric alerts: set a condition on a metric. It is checked against the latest complete month, and a triggered alert can be split by dimension to show where the change is

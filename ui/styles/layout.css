@@ -97,7 +97,8 @@
 /* 答案工具与指标预警(DR-265) */
 .at-bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .at-bar button{font-size:12px;padding:4px 10px} .at-bar [aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--acc-ink);font-weight:600}
 .at-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px} .at-next:empty{display:none} .at-next .eg{background:#fff;color:var(--txt);border:1px solid var(--line);border-radius:9999px;padding:5px 12px;font-size:13px}
-.mw-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px} .mw-form label{display:grid;gap:4px;font-size:13px} .mw-form label[hidden]{display:none} .mw-form select{width:220px} .mw-form #mw_value{width:130px} .mw-form .w-full:empty{display:none}
+.mw-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px} .mw-form label{display:grid;gap:4px;font-size:13px} .mw-form label[hidden]{display:none} .mw-form select{width:200px} .mw-form #mw_value{width:130px} .mw-form .w-full:empty{display:none} .mw-form label.grow{min-width:180px;flex:1 1 180px} .mw-form label.grow input{width:100%}
+.qe-old{background:#fff7e6;border:1px solid #e0a63a;border-radius:var(--r);padding:9px 12px;margin-bottom:10px}
 .mw-item{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px} .mw-item[data-state=alert]{border-color:#e0a63a}
 .mw-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px} .mw-body{display:grid;grid-template-columns:230px minmax(0,1fr);align-items:center;gap:16px;margin-top:8px} .mw-value{font-size:24px;font-weight:700} .mw-value small{font-size:13px;font-weight:400} .mw-spark{height:110px;min-width:0}
 .mw-why{border-top:1px solid var(--line);margin-top:10px;padding-top:10px} .mw-dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-top:8px} .mw-dims>div{overflow-x:auto;min-width:0} .mw-dims h4{margin-bottom:4px}
