@@ -7177,6 +7177,18 @@
         "tests/unit/test_local_answers.py::test_every_label_shown_for_a_metric_can_be_asked",
         "tests/unit/test_local_answers.py::test_a_column_name_shared_by_two_objects_is_not_guessed"
       ]
+    },
+    {
+      "id": "FREE-EVAL-01",
+      "decision": "DR-270",
+      "status": "implemented",
+      "criterion": "没有模型时可以评测本地规则，过程不调用模型；写法不同但取同一批记录的查询判为范围相同，写死数字和范围不同的不会；数据库不被修改。",
+      "tests": [
+        "tests/unit/test_free_eval.py::test_scope_is_judged_on_the_rows",
+        "tests/unit/test_free_eval.py::test_an_uninformative_reference_proves_nothing",
+        "tests/unit/test_free_eval.py::test_the_database_is_not_modified",
+        "tests/unit/test_free_eval.py::test_local_rules_run_without_a_model"
+      ]
     }
   ],
   "planned_requirements": []

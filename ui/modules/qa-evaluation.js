@@ -50,12 +50,16 @@ async function qePoll(version=qeVersion, refresh=false, failures=0){
   QE_TIMER=setTimeout(()=>qePoll(version,refresh,failures+1),wait);
   return;
  }
- $('#qe_run').disabled=!!st.running||st.ready===false;
+ // 没有模型时只能做本地规则的评测;使用者还没有自己选过时直接切到这一项
+ QE_READY=st.ready!==false;
+ if(!QE_READY&&!$('#qe_groups').dataset.chosen)$('#qe_groups').value='L';
+ qeMode();
+ $('#qe_run').disabled=!!st.running||!qeCanRun();
  const toggle=$('#qe_attempt');
  toggle.hidden=!st.incomplete;
  if(!st.incomplete)toggle.dataset.open='';
  qeAttemptLabel();
- $('#qe_status').textContent=st.notice||(st.ready===false?tx('qa.eval.no_model'):st.running
+ $('#qe_status').textContent=st.notice||(!st.running&&!qeCanRun()?tx('qa.eval.no_model'):st.running
   ?tx('qa.eval.running',{done:st.done,total:st.total,at:st.progress})
   :st.progress==='完成'?tx('qa.eval.started',{ts:st.started||''}):st.progress||'');
  if(refresh&&!st.running){
@@ -81,7 +85,7 @@ async function qeAttempt(){
  qeRender(data);
 }
 async function qeRun(){
- const groups=[...($('#qe_groups').value||'D')],model=groups.some(k=>k!=='D')?$('#qe_model').value.trim():'';
+ const groups=[...($('#qe_groups').value||'D')],model=groups.some(k=>!'DL'.includes(k))?$('#qe_model').value.trim():'';
  const repeats=+$('#qe_repeats').value||1;
  const version=++qeVersion;
  ++qeViewVersion;
@@ -112,15 +116,17 @@ function qeMissing(x){
 }
 // 拒答包括模型说明缺少数据,以及本体约束拦下的查询。应当拒答的题没有参考表,只看有没有给出结果。
 function qeRefused(x){return x.refused||x.gate_block;}
-const QE_GROUPS=['D','A','B','C'];
-const qeName=k=>({A:tx('qa.eval.arm_a'),B:tx('qa.eval.arm_b'),C:tx('qa.eval.arm_c'),D:tx('qa.eval.arm_d')}[k]||k);
+const QE_GROUPS=['D','L','A','B','C'];
+let QE_READY=true;
+const qeCanRun=()=>QE_READY||$('#qe_groups').value==='L';
+const qeName=k=>({A:tx('qa.eval.arm_a'),B:tx('qa.eval.arm_b'),C:tx('qa.eval.arm_c'),D:tx('qa.eval.arm_d'),L:tx('qa.eval.arm_l')}[k]||k);
 // 数值保留两位小数并加千分位,完整数值放在悬停提示里
 function qeNum(v){
  const n=typeof v==='number'?v:/^-?\d+(\.\d+)?$/.test(String(v??''))?Number(v):NaN;
  return Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2}):String(v??'');
 }
 // 选「实际问数」时用引擎设置里的模型,不能另行指定
-function qeMode(){const own=($('#qe_groups').value||'D')==='D';$('#qe_model').hidden=own;$('#qe_model_label').hidden=own;}
+function qeMode(){const own='DL'.includes($('#qe_groups').value||'D');$('#qe_model').hidden=own;$('#qe_model_label').hidden=own;}
 
 function qeRefuseCell(runs,missing){
  const n=runs.length,ok=runs.filter(qeRefused).length,wrong=runs.filter(x=>x.exec).length;
@@ -210,7 +216,7 @@ function qeRender(d){
  const pairText=pairs.map(([k,v])=>{const [x,y]=k.split('-');
   return `<div>${tx('qa.eval.pair',{x:esc(x),y:esc(y),d:pp(v.diff),lo:pp(v.lo),hi:pp(v.hi),n:esc(v.n)})}${v.fixed&&v.broke?` · ${tx('qa.eval.better')} ${named(v.fixed)} · ${tx('qa.eval.worse')} ${named(v.broke)}`:''}</div>`;}).join('');
  const used=[...new Set(Object.values(d.ledger?.models||{}))].join('、');
- const method=d.model==='offline'?tx('qa.eval.offline'):used||d.model||tx('qa.eval.unrecorded');
+ const method=d.model==='offline'?tx('qa.eval.offline'):used.split('、').map(m=>m==='local-rules'?tx('qa.eval.local_model'):m).join('、')||d.model||tx('qa.eval.unrecorded');
  const shown=d.items.map((it,i)=>[it,i]).filter(([it])=>!QE_ONLY_PROBLEMS||qeProblem(it,groups));
  const old=d.set_now?.changed?`<div class="qe-old" role="status">${tx('qa.eval.old_set',{n,now:esc(d.set_now.n)})}</div>`:'';
  body.innerHTML=old+`<div class="qe-meta muted">${tx('qa.eval.meta',{n,model:esc(method),r:esc(repeats),ts:esc(d.ts||'')})}${d.dataset_type==='source_count_smoke'?' · '+tx('qa.eval.count_only'):''}</div>`

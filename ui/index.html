@@ -153,12 +153,12 @@
 
  <div class="page" id="p_qaeval"><h2 aria-level="1"><span data-i18n="qa.eval.title">问数评测</span> <span class="muted" data-i18n="qa.eval.subtitle">用有参考答案的问题检查回答是否正确</span></h2>
   <div class="card"><div class="row qe-run">
-    <label><span data-i18n="qa.eval.what">评测内容</span> <select id="qe_groups" onchange="qeMode()"><option value="D" data-i18n="qa.eval.opt_d">实际问数</option><option value="ABC" data-i18n="qa.eval.opt_abc">三种做法对照</option><option value="DABC" data-i18n="qa.eval.opt_all">实际问数和三种做法</option></select></label>
+    <label><span data-i18n="qa.eval.what">评测内容</span> <select id="qe_groups" onchange="this.dataset.chosen=1;qeMode();qePoll()"><option value="D" data-i18n="qa.eval.opt_d">实际问数</option><option value="ABC" data-i18n="qa.eval.opt_abc">三种做法对照</option><option value="DABC" data-i18n="qa.eval.opt_all">实际问数和三种做法</option><option value="L" data-i18n="qa.eval.opt_l">本地规则（不用模型，不产生费用）</option></select></label>
     <label><span data-i18n="qa.eval.repeats">每题次数</span> <select id="qe_repeats"><option selected>1</option><option>3</option><option>5</option></select></label>
     <label id="qe_model_label" for="qe_model" hidden data-i18n="qa.eval.model">模型</label><input id="qe_model" hidden placeholder="留空使用默认配置" data-i18n-placeholder="qa.eval.model_hint">
     <button id="qe_run" disabled onclick="qeRun()" data-i18n="qa.eval.run">开始评测</button>
     <span class="muted" role="status" id="qe_status"></span><button class="ghost" id="qe_attempt" hidden onclick="qeAttempt()">查看未完成的评测</button></div>
-   <details class="qe-help"><summary data-i18n="qa.eval.help">怎么评测</summary><p class="muted" data-i18n="qa.eval.help_text">“实际问数”把每道题按提问页的完整流程作答，使用引擎设置里的模型。“三种做法对照”只比较生成 SQL 时给模型的资料：A 只有表名和列名，B 加上中文说明和关系，C 再加上指标、术语和本体约束。每道题都会调用模型。</p></details></div>
+   <details class="qe-help"><summary data-i18n="qa.eval.help">怎么评测</summary><p class="muted" data-i18n="qa.eval.help_text">“实际问数”把每道题按提问页的完整流程作答，使用引擎设置里的模型。“三种做法对照”只比较生成 SQL 时给模型的资料：A 只有表名和列名，B 加上中文说明和关系，C 再加上指标、术语和本体约束。这两种每道题都会调用模型。“本地规则”检查没有接入模型时能答对多少，不调用模型。</p></details></div>
   <div class="kpis qe-kpis" id="qe_kpis"></div>
   <div class="qe-tabs" role="tablist"><button type="button" role="tab" id="qe_t_results" aria-controls="qe_p_results" aria-selected="true" onclick="qeTab('results')" data-i18n="qa.eval.t_results">逐题结果</button><button type="button" role="tab" id="qe_t_set" aria-controls="qe_p_set" aria-selected="false" onclick="qeTab('set')" data-i18n="qa.eval.t_set">题集</button><button type="button" role="tab" id="qe_t_history" aria-controls="qe_p_history" aria-selected="false" onclick="qeTab('history')" data-i18n="qa.eval.t_history">历次成绩</button></div>
   <div class="card" id="qe_p_results" role="tabpanel" aria-labelledby="qe_t_results"><div id="qe_body"><div class="muted" data-i18n="common.loading">加载中…</div></div></div>
@@ -467,7 +467,7 @@
 <div class="page" id="p_robotics-task"><div id="rt_application"></div></div>
 </main>
 </div>
-<script src="/assets/modules/i18n.js?v=18"></script><script>I18N.apply()</script>
+<script src="/assets/modules/i18n.js?v=19"></script><script>I18N.apply()</script>
 <script src="/assets/modules/request-id.js?v=1"></script>
 <script src="/assets/modules/robotics-application.js?v=6"></script>
 <script src="/assets/modules/robotics-task.js?v=18"></script>
@@ -496,7 +496,7 @@
 <script src="/assets/modules/governance-views.js?v=4"></script>
 <script src="/assets/modules/governance-register.js?v=1"></script>
 <script src="/assets/modules/governance.js?v=6"></script>
-<script src="/assets/modules/qa-evaluation.js?v=7"></script>
+<script src="/assets/modules/qa-evaluation.js?v=8"></script>
 <script src="/assets/modules/qa-health.js?v=3"></script>
 <script src="/assets/modules/action-objects.js?v=2"></script>
 <script src="/assets/modules/graph-render.js?v=9"></script>

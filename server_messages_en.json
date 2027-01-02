@@ -53,7 +53,7 @@
  "enabled 须为 true 或 false": "enabled must be true or false",
  "evidence 每项须为含 source 的对象": "Each evidence item must be an object with source",
  "filters 元素须为对象": "Each item in filters must be an object",
- "groups 须为 A、B、C、D 中的一项或几项": "groups must be one or more of A, B, C and D",
+ "groups 须为 A、B、C、D、L 中的一项或几项": "groups must be one or more of A, B, C, D and L",
  "hardness 须为 hard(不可违反)或 soft(可权衡)": "hardness must be hard (cannot be violated) or soft (can be traded off)",
  "id 须以字母开头,1–48 位字母数字下划线连字符": "id must start with a letter and have 1 to 48 letters, digits, underscores or hyphens",
  "ids 须为 1~10 个外部连接 id": "ids must contain 1 to 10 external connection ids",

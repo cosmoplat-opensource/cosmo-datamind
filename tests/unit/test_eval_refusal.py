@@ -36,7 +36,7 @@ def test_refusing_everything_shows_up_as_refused_answerable_questions(run):
     s = out["summary"]["arms"]["A"]
     assert (s["wrong_rate"], s["over_refusal"], s["refusal_hit"], s["accuracy"]) == (0, 1, 1, 0.5)
     assert out["items"][0]["arms"]["A"]["refused"] and out["items"][0]["arms"]["A"]["correct"] is False
-    assert out["unexecuted"] == 0 and out["scoring_version"] == bp_eval.EVAL_SCORING_VERSION == 4
+    assert out["unexecuted"] == 0 and out["scoring_version"] == bp_eval.EVAL_SCORING_VERSION == 5
 
 
 def test_answering_without_data_counts_as_wrong(run):

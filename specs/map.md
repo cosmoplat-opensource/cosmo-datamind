@@ -567,3 +567,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 同比、环比和两期比较
 
 [DR-269 同比、环比和两期比较](decisions/DR-269-period-change.md)（proposed；implemented） ／ [PERIOD-CHANGE-01 验收映射](acceptance.json)。
+
+## 不用模型的评测
+
+[DR-270 不用模型的评测与取数范围核对](decisions/DR-270-free-evaluation.md)（proposed；implemented） ／ [FREE-EVAL-01 验收映射](acceptance.json)。

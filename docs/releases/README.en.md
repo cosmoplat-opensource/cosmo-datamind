@@ -90,6 +90,7 @@ The earlier `V1.0` (2026-09-28) is a source tag only, with no image or MCP packa
 
 These are on the main branch and will ship in 1.2.8. To use them now, [run from source](../../README.en.md#from-source):
 
+- The evaluation has a "Local rules" option that needs no model and costs nothing. Scope is now checked against the data, so queries written differently that read the same rows are no longer flagged
 - Comparisons with the previous period, the same period last year, or another period are answered without a model
 - Without a model, more everyday questions are answered directly: half years, quarters, rankings, and questions about one value of a related object, such as the sales of customers in one province
 - The evaluation page says when its results come from an earlier question set, and the alert page offers examples to start from
