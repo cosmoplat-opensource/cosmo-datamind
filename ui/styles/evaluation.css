@@ -1,6 +1,6 @@
 /* 问数评测页(DR-254) */
-.qe-run{flex-wrap:wrap;gap:12px} .qe-run label{display:inline-flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
-.qe-run select{width:auto} .qe-run label[hidden],.qe-run input[hidden]{display:none} #qe_model{width:200px}
+.qe-run{flex-wrap:wrap;gap:12px} .qe-run label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;white-space:nowrap;max-width:100%;min-width:0}
+.qe-run select{width:auto;max-width:100%;min-width:0} .qe-run label[hidden],.qe-run input[hidden]{display:none} #qe_model{width:200px}
 .qe-help{margin-top:10px;font-size:13px} .qe-help summary{cursor:pointer;color:var(--acc)} .qe-help p{margin-top:6px;line-height:1.7;font-size:13px}
 .qe-kpis:empty{display:none} .qe-kpis .kpi dl{margin-top:10px;border-top:1px solid #eef1f6;padding-top:6px}
 .qe-kpis dl>div{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0} .qe-kpis dt{color:var(--sub)}
