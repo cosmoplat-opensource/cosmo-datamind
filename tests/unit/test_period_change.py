@@ -45,6 +45,13 @@ def test_unclear_comparisons_are_not_answered(question):
     assert state != "answered" and not results
 
 
+def test_a_change_can_be_asked_in_another_unit():
+    _state, said, results = ask("2026年6月销售额比2026年5月增长了多少万元")
+    a, b = total("order_date LIKE '2026-06%'"), total("order_date LIKE '2026-05%'")
+    assert results[0]["data"]["rows"][0]["销售额_万元"] == pytest.approx(a / 10000, abs=1e-3)
+    assert f"{(a - b) / 10000:,.2f}" in said.splitlines()[-1] and "万元" in said.splitlines()[-1]
+
+
 def test_a_period_without_data_gives_no_percentage():
     _state, said, _results = ask("2025年销售额同比增长多少")
     assert said.splitlines()[-1] == "2024 没有数据，不能计算变化。" and "%" not in said

@@ -25,6 +25,7 @@ import llm_json
 import metric_contract
 import qa_eval_stats
 import query_evidence
+import scope_data_check
 import store
 from srv_context import DB, HERE, WORK, ro_connect, sql_is_readonly
 from srv_state import _SQL_IDENT, _public_error, _read_record, _ReadProblem, _strip_paths
@@ -54,7 +55,7 @@ def _eval_generated():
 
 
 _EVAL_RES_F = os.path.join(WORK, "eval_results.json")
-EVAL_SCORING_VERSION = 4          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);4:可评测实际问数、多行答案按行比对(DR-254);结果文件据此区分不可直接比较的旧成绩
+EVAL_SCORING_VERSION = 5          # 2:未运行的题不进分母、容许少量未运行仍出分;3:题集含应当拒答的题,拒答单独计数(DR-241);4:可评测实际问数、多行答案按行比对(DR-254);5:写法不同时用数据判断取数范围(DR-270);结果文件据此区分不可直接比较的旧成绩
 EVAL_NOT_RUN_TOLERANCE = qa_eval_stats.NOT_RUN_LIMIT     # 未拿到 SQL 的运行次数占比不超过此值时照常出分
 MAX_EVAL_ITEMS = 300
 EVAL_JOB: dict = {"running": False, "progress": "", "done": 0, "total": 0, "started": ""}
@@ -326,8 +327,20 @@ def _eval_groups():
 EVAL_PRODUCT = ("D", "实际问数", lambda it: _deps["build_context"](it["q"]), False)
 
 
+# L 组是没有接入模型时的回答(DR-270):按规则和登记的指标编译查询,不调用模型,不产生费用
+LOCAL_MODEL = "local-rules"
+EVAL_LOCAL = ("L", "本地规则(不用模型)", lambda it: None, True)
+
+
+def _eval_local(question, ir):
+    """没有模型时的回答 → (sql, err),含义同 _eval_sql_gen。规则没有覆盖时按没有作答处理。"""
+    plan = _deps["fallback_plan"](question, ir=ir)
+    analyses = plan.get("analyses") or []
+    return (analyses[0]["sql"], "") if analyses else ("", str(plan.get("unavailable") or "未给出查询")[:200])
+
+
 def _eval_arms(keys=None):
-    groups = [*_eval_groups(), EVAL_PRODUCT]
+    groups = [*_eval_groups(), EVAL_PRODUCT, EVAL_LOCAL]
     return [g for g in groups if g[0] in keys] if keys else groups[:3]
 
 
@@ -372,7 +385,7 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
     # 输入台账(DR-232):只记标识和摘要,不记密钥、问题原文或 SQL
     answered: dict = {k: set() for k, *_r in arms}
     ledger = out["ledger"] = {
-        "started_at": out["ts"], "finished_at": None, "models": {k: out["model"] for k in answered},
+        "started_at": out["ts"], "finished_at": None, "models": {k: LOCAL_MODEL if k == "L" else out["model"] for k in answered},
         "graph": {"key": _deps["active_graph_key"]() or None, "model_version": metric_contract.model_version(ir) if ir else None},
         "question_set_sha256": _eval_set_sha256(), "repeats": repeats}
     refs: dict = {}
@@ -390,11 +403,12 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
                **({"refuse": True, "why": str(it.get("why") or "")} if it.get("refuse") else {})}
         for key, _nm, ctx_fn, gated in arms:
             ctx = ctx_fn(it)
-            arm: dict = {"ceiling": None if it.get("refuse") else _eval_covered(it, ctx), "runs": []}
+            arm: dict = {"ceiling": None if it.get("refuse") or ctx is None else _eval_covered(it, ctx), "runs": []}
             _EVAL_ANSWERED.clear()
             for rep in range(repeats):
                 EVAL_JOB["progress"] = " · ".join([str(it["id"]), *([key] if len(arms) > 1 else []), *([f"{rep + 1}/{repeats}"] if repeats > 1 else [])])
                 ask: Callable = ((lambda q=it["q"]: _eval_ask(q)) if key == "D"
+                                 else (lambda q=it["q"]: _eval_local(q, ir)) if key == "L"
                                  else (lambda q=it["q"], c=ctx: _eval_sql_gen(q, c, model=model)))  # type: ignore[misc]
                 sql, err = ask()
                 if sql is None:             # 超时或回复里没有 SQL 多为偶发:重试一次再记为未运行
@@ -425,6 +439,10 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
                                 rec["correct"] = qa_eval_stats.rows_match((ref["columns"], ref["rows"]), (data["columns"], data["rows"]),
                                                                           float(it.get("tol") or 0))
                                 rec["rows"] = {"columns": data["columns"][:12], "rows": data["rows"][:20], "total": len(data["rows"])}
+                            if rec["correct"] and rec["scope_match"] is not True and ref and gold_sql:     # 写法不同:用数据判断是不是同一批记录
+                                found = scope_data_check.same_rows(_deps["active_db"](), sql, gold_sql)
+                                if found:
+                                    rec["scope_match"], rec["scope_by"] = True, "data"
                         except Exception as e:
                             rec["err"] = _strip_paths(e)[:120]
                     sql_l = (sql or "").lower()
@@ -441,7 +459,7 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
                 arm["runs"].append(rec)
                 EVAL_JOB["done"] += 1
             answered[key] |= _EVAL_ANSWERED
-            ledger["models"][key] = "、".join(sorted(answered[key])) or out["model"]     # 多于一个:中途换过引擎
+            ledger["models"][key] = LOCAL_MODEL if key == "L" else "、".join(sorted(answered[key])) or out["model"]     # 多于一个:中途换过引擎
             first = arm["runs"][0]
             row["arms"][key] = {**first, **arm}            # 首次运行的字段保留在原位置,界面与旧结果照旧可读
         out["items"].append(row)
@@ -529,9 +547,9 @@ def eval_run():
     if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 5:
         return jsonify({"error": "repeats 须为 1 到 5 的整数", "field": "repeats"}), 400
     groups = body.get("groups")
-    if groups is not None and (not isinstance(groups, list) or not groups or not set(map(str, groups)) <= set("ABCD")):
-        return jsonify({"error": "groups 须为 A、B、C、D 中的一项或几项", "field": "groups"}), 400
-    if not _eval_drivers(model):
+    if groups is not None and (not isinstance(groups, list) or not groups or not set(map(str, groups)) <= set("ABCDL")):
+        return jsonify({"error": "groups 须为 A、B、C、D、L 中的一项或几项", "field": "groups"}), 400
+    if groups != ["L"] and not _eval_drivers(model):
         return jsonify(error="没有可用的评测模型。请检查引擎设置和模型标识，原有成绩已保留。",
                        code="evaluation_unavailable"), 503
     total = len(items[: (limit or MAX_EVAL_ITEMS)]) * len(_eval_arms(groups)) * repeats

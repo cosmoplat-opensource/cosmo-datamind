@@ -31,6 +31,7 @@ MAX_SPLIT = 12             # 登记指标时,取值不超过这么多的列才�
 ROW_LIMIT = 1000
 CACHE_SIZE = 4000
 PREFIX = "custom."
+SCALES = {"万": 1e4, "亿": 1e8}
 _KEY = re.compile(r"(?:^|_)(?:id|code|no|key|sn|uuid)$|(?:[a-z])Id$|(?:编号|编码|代码|序号|单号|号)$", re.I)
 _DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2}(?:[ T].*)?)?\Z")
 _NOTE = re.compile(r"\s*[（(][^（）()]*[）)]$")          # 字段说明末尾括号里的取值列表,不放进叫法
@@ -289,6 +290,7 @@ _GRAIN_WORDS = (("day", r"(?:按|每|逐|各)(?:天|日)|\bdaily\b|\b(?:by|per|e
                 ("month", r"(?:按|每个?|逐|各个?)月份?|月度|哪个月|" + question_text.MONTHLY_EN + r"|\bwhich month\b"),
                 ("quarter", r"(?:按|每个?|逐|各个?)季度?|哪个季度|\bquarterly\b|\b(?:by|per|each|which)\s+quarter\b"),
                 ("year", r"(?:按|每|逐|各)年份?|年度|哪一?年|\b(?:yearly|annual(?:ly)?)\b|\b(?:by|per|each|which)\s+year\b"))
+_SINGLE = re.compile(r"(?:哪|那)一?(?:个|家|位|条|台|种|款)(?!些)|(?:是|叫)(?:谁|什么名字)|\bwhich (?!\w+s\b)", re.I)
 _LOW = re.compile(r"最(?:低|少|差|小)的?|倒数|\b(?:lowest|least|smallest|worst|fewest|bottom)\b", re.I)
 _HIGH = re.compile(r"排名|排行榜?|名次|最(?:高|多|大|好)的?|" + question_text.RANK_EN, re.I)
 _TOP = re.compile(r"(?:前|后|top|bottom)\s*(\d{1,3})(?:名|位|个|条)?|(?:前|后)([一二三四五六七八九十])(?:名|位|个)?", re.I)
@@ -384,7 +386,7 @@ def _linked(con, dims, text, rest, named):
     return out, rest
 
 
-def _covered(rest, raw, contract, names, said, dim, by):
+def _covered(rest, raw, contract, names, said, dim, by, out):
     """去掉已经由所选指标和分组表达了的文字:指标所在对象的名称、分组的重复说法、与指标一致的单位、表示全部的词。
     只去掉意思没有变化的部分;可能是条件的词原样留下,由调用方说明没有对上。"""
     own = sorted(names.table_words(contract["table"]), key=len, reverse=True)
@@ -401,12 +403,18 @@ def _covered(rest, raw, contract, names, said, dim, by):
         rest = re.sub(r"(?<=\0)的?(?:名称|名字)", "\0", rest)
         rest = re.sub(r"(各个?|每个?)([^\0的]{1,8})(?=的|\0)", lambda m: "\0" if m[2] in label else m[0], rest)
     if contract.get("unit"):
+        scaled = re.search(rf"(?:多少|几|单位是?为?|以|按)({'|'.join(SCALES)}){re.escape(contract['unit'])}(?![\u4e00-\u9fffA-Za-z])", rest)
+        if scaled and contract["unit"] != "%" and contract["measure"]["agg"] != "period_end":
+            out["scale"] = scaled[1]                            # 「多少万元」:按登记单位换算
+            rest = rest[:scaled.start()] + "\0" + rest[scaled.end():]
         rest = re.sub(rf"(?:多少|几){re.escape(contract['unit'])}(?![\u4e00-\u9fffA-Za-z])", "\0", rest)
     default = next((s for s in metric_choice._scopes(raw) if s.get("default")), None)
     if not metric_choice._scopes(raw) or default and not default.get("filters"):
         rest = re.sub(r"全部|所有", "\0", rest)
     if not str(by or "").startswith("time:"):                   # 按时间分时「累计」是逐期累加,不能去掉
         rest = re.sub(r"累计", "\0", rest)
+    if out["top"] == 1:
+        rest = re.sub(r"是?谁", "\0", rest)
     return re.sub(r"(?:系统|数据库|库)(?:里|中)|叫什么(?:名字)?|什么名字|各(?:是|有|为)|目前|现在", "\0", rest)
 
 
@@ -441,6 +449,7 @@ def understand(db, ir, text, english=False, today=None):
     if top:
         out["top"] = int(top[1]) if top[1] else _CN_DIGIT[top[2]]
         out["rank"] = "asc" if re.match(r"后|bottom", top[0], re.I) else "desc"
+    single = _SINGLE.search(rest) is not None
     for pattern, order in ((_LOW, "asc"), (_HIGH, "desc")):
         hit, rest = _take(pattern, rest)
         if hit:
@@ -494,9 +503,11 @@ def understand(db, ir, text, english=False, today=None):
                         out["where"].append({"col": d["col"], "value": v})
                         rest = rest[:hit.start()] + "\0" + rest[hit.end():]
                         break
+    if single and out["rank"] and out["by"] and not out["top"]:       # 「哪个月最高」只问一个
+        out["top"] = 1
     if out["metric"]:
         raw, contract = next((raw, c) for raw, c in pairs if c["id"] == out["metric"])
-        rest = _covered(rest, raw, contract, names, said, dims.get(out["by"] or ""), out["by"])
+        rest = _covered(rest, raw, contract, names, said, dims.get(out["by"] or ""), out["by"], out)
         linked = [d for d in dims.values() if d["id"].startswith("obj:")]
         with closing(ro_connect(db)) as con:
             values, rest = _linked(con, linked, whole, rest, names.table_words)
@@ -586,6 +597,10 @@ def query(db, ir, pick, english=False):
     rank = {"asc": "asc", "desc": "desc"}.get(str(pick.get("rank")))
     if pick.get("rank") and not rank or limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= ROW_LIMIT):
         raise Refused(say(f"最多看前 {ROW_LIMIT} 个。", f"You can list at most {ROW_LIMIT}."))
+    times = SCALES.get(str(pick.get("scale") or ""))
+    if pick.get("scale") and (not times or not contract.get("unit") or contract["unit"] == "%"):
+        raise Refused(say("这个数不能换算成所选的单位。", "This number cannot be converted to that unit."))
+    scale = (times, f"{contract['name']}_{pick['scale']}{contract['unit']}") if times else None
     with closing(ro_connect(db)) as con:
         if by:
             d = next((d for d in _dimensions(con, db, contract, ir, names, keys) if d["id"] == by), None)
@@ -616,7 +631,7 @@ def query(db, ir, pick, english=False):
     elif dims and not rank:
         rank = "desc"                                    # 分类默认从大到小,时间默认按先后
     try:
-        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit, units=True, period=label if grain else "期间", only=only, between=between)
+        sql = metric_contract.compile_sql(ready, grain=grain, dimensions=dims or None, rank=rank, limit=limit, units=True, period=label if grain else "期间", only=only, between=between, scale=scale)
     except ValueError as exc:
         raise Refused(say("这样选不能计算，请换一种。", "That choice cannot be calculated. Please try another.")) from exc
     period = "" if not span else span[0] if span[0] == span[1] else say("至", " to ").join(span)
@@ -625,10 +640,10 @@ def query(db, ir, pick, english=False):
     title += [str(w["value"]) for w in [*where, *linked]] + ([period] if period else [])
     if limit:
         title.append(say(f"{'后' if rank == 'asc' else '前'} {limit} 个", f"{'bottom' if rank == 'asc' else 'top'} {limit}"))
-    column = metric_contract.labelled(contract["name"], contract.get("unit"))
+    column = scale[1] if scale else metric_contract.labelled(contract["name"], contract.get("unit"))
     scope = (chosen or {}).get("name") or ""
     picked = {"metric": contract["id"], "by": by or None, "period": span, "rank": rank if limit or pick.get("rank") else None, "top": limit,
-              "where": [*({"col": w["col"], "value": w["value"]} for w in where), *({"dim": w["dim"], "value": w["value"]} for w in linked)], "scope": scope or None}
+              "where": [*({"col": w["col"], "value": w["value"]} for w in where), *({"dim": w["dim"], "value": w["value"]} for w in linked)], "scope": scope or None, **({"scale": pick["scale"]} if scale else {})}
     return {"needs_scope": bool(scopes) and not chosen, "scopes": [s["name"] for s in scopes], "pick": picked, "contract": raw,
             "analysis": {"title": " · ".join(title), "sql": sql, "measures": {contract["name"]: column}, "scope": scope,
                          "contracts": [] if contract["id"].startswith("count:") else [contract["id"]],

@@ -7177,6 +7177,29 @@
         "tests/unit/test_local_answers.py::test_every_label_shown_for_a_metric_can_be_asked",
         "tests/unit/test_local_answers.py::test_a_column_name_shared_by_two_objects_is_not_guessed"
       ]
+    },
+    {
+      "id": "FREE-EVAL-01",
+      "decision": "DR-270",
+      "status": "implemented",
+      "criterion": "没有模型时可以评测本地规则，过程不调用模型；写法不同但取同一批记录的查询判为范围相同，写死数字和范围不同的不会；数据库不被修改。",
+      "tests": [
+        "tests/unit/test_free_eval.py::test_scope_is_judged_on_the_rows",
+        "tests/unit/test_free_eval.py::test_an_uninformative_reference_proves_nothing",
+        "tests/unit/test_free_eval.py::test_the_database_is_not_modified",
+        "tests/unit/test_free_eval.py::test_local_rules_run_without_a_model"
+      ]
+    },
+    {
+      "id": "UNITS-01",
+      "decision": "DR-271",
+      "status": "implemented",
+      "criterion": "按所问单位换算后的数值与明细一致，单位不能对应时不回答；只问一个时返回一行。",
+      "tests": [
+        "tests/unit/test_local_answers.py::test_answers_match_the_detail_rows",
+        "tests/unit/test_local_answers.py::test_a_question_with_an_unmatched_part_is_not_answered",
+        "tests/unit/test_period_change.py::test_a_change_can_be_asked_in_another_unit"
+      ]
     }
   ],
   "planned_requirements": []

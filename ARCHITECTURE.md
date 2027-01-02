@@ -119,6 +119,7 @@
 | `bp_connections.py` | 数据源的登记、抽样、移除、表清单与预览，以及 API 数据的读取 | DR-259 |
 | `srv_connections.py` | 连接清单、SQLite 登记位置、连接凭据和外部库只读查询，供接口层共用 | DR-259 |
 | `srv_fetch.py` | 请求 API 数据源前后核对目标地址，拒绝链路本地等特殊地址 | DR-259 |
+| `scope_data_check.py` | 用数据判断两条查询是否取同一批记录，供评测使用 | DR-270 |
 | `period_change.py` | 同比、环比和两期比较的识别与计算 | DR-269 |
 | `metric_watch.py` | 指标预警的判断与变化拆解，按登记的计算规则取数 | DR-265 |
 | `bp_watch.py` | 指标预警接口 | DR-265 |

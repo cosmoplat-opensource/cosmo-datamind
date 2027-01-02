@@ -1,7 +1,7 @@
 /* 问数结果卡片:表格、图表、保存和反馈。 */
 function dqMD(t){return esc(t||'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 function dqColumn(name){
- return String(name).replace(/_pct$/,tx('qa.unit.pct')).replace(/_万元?$/,tx('qa.unit.wan')).replace(/_元$/,tx('qa.unit.yuan')).replace(/_(CNY|USD|EUR|GBP|JPY)$/," ($1)");
+ return String(name).replace(/_pct$/,tx('qa.unit.pct')).replace(/_万元?$/,tx('qa.unit.wan')).replace(/_亿元$/,tx('qa.unit.yi')).replace(/_元$/,tx('qa.unit.yuan')).replace(/_(CNY|USD|EUR|GBP|JPY)$/," ($1)");
 }
 function dqTable(data,showAll=false){const cols=data.columns||[];const all=data.rows||[];
  // 保留查询顺序。超过 12 行时只预览首尾各 5 行。

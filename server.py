@@ -6803,7 +6803,7 @@ _eval.configure_eval(app=app, **_late("_active_source", "_active_db", "_model_fi
                                      "table_list", "_qa_table_inventory", "_schema_lines", "_active_ir", "_join_hints",
                                      "_task_model", "_llm_turn", "_with_qa_source", "_requested_chat", "_reset_qa_source",
                                      "_qa_scope", "build_context", "_atomic_json", "_active_graph_key", "_validate_sql_ontology",
-                                     "_measure_problem", "_source_record_matches"))
+                                     "_measure_problem", "_source_record_matches", "fallback_plan"))
 app.register_blueprint(_eval.bp_eval)
 srv_build.configure_build(
     known_skill_count=lambda names: sum(1 for n in names if n in _skills.builtin_skill_names() or n in _SKILL_METHOD

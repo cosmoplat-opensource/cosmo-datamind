@@ -9,7 +9,7 @@ import question_text
 
 PERCENT = ("%", "pct")
 _DIRECTION = r"(?:增长|增加|上涨|上升|提高|下降|减少|降低|下滑|变化|变动|多|少|高|低)"
-_ASKED = r"(?:了|率|幅度|情况)?(?:是)?(?:多少|百分之几|百分之多少|几个百分点|几个点|怎么样|如何)?"
+_ASKED = r"(?:了|率|幅度|情况)?(?:是)?(?:多少(?![万亿])|百分之几|百分之多少|几个百分点|几个点|怎么样|如何)?"
 _VERSUS = re.compile(rf"(?:(?<![同环占])比|较|相比|相较于?|对比)(?P<other>[^比较，,。？?]{{2,16}}?)(?:的)?(?:相比)?{_DIRECTION}{_ASKED}|\bcompared (?:with|to) (?P<other_en>[\w ]{{4,24}})", re.I)
 _SAME = re.compile(rf"(?:的)?(?P<kind>同比|环比){_DIRECTION}?{_ASKED}|\b(?P<kind_en>year over year|month over month|yoy|mom)\b", re.I)
 

@@ -39,6 +39,10 @@ def same(got, want):
     ("全部生产产出的总产量是多少?", "SELECT sum(quantity) FROM fact_production_output"),
     ("全部销售订单的总金额是多少元?", "SELECT sum(amount) FROM fact_sales_order"),
     ("2026年上半年每个月的销售订单总金额分别是多少元?", "SELECT substr(order_date,1,7), sum(amount) FROM fact_sales_order WHERE order_date >= '2026-01' AND order_date < '2026-07' GROUP BY 1 ORDER BY 1"),
+    ("全部销售订单的总金额是多少万元?", "SELECT round(sum(amount) / 10000.0, 4) FROM fact_sales_order"),
+    ("2026年6月广东客户的销售额是多少亿元", f"SELECT round(sum(amount) / 100000000.0, 4) {ORDERS} WHERE province='广东' AND order_date LIKE '2026-06%'"),
+    ("2025年哪个月的销售额最高?", "SELECT substr(order_date,1,7), sum(amount) FROM fact_sales_order WHERE order_date LIKE '2025%' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"),
+    ("2025年销售额最高的客户是谁", f"SELECT cust_name, sum(amount) {ORDERS} WHERE order_date LIKE '2025%' GROUP BY cust_id ORDER BY 2 DESC LIMIT 1"),
     ("2025年第三季度的销售额", "SELECT sum(amount) FROM fact_sales_order WHERE order_date >= '2025-07' AND order_date < '2025-10'"),
     ("销售订单总金额最高的前5个客户叫什么名字，各是多少元?", f"SELECT cust_name, sum(amount) {ORDERS} GROUP BY cust_id ORDER BY 2 DESC LIMIT 5"),
     ("2026年6月广东省客户的销售订单总金额是多少元?", f"SELECT sum(amount) {ORDERS} WHERE province='广东' AND order_date LIKE '2026-06%'"),
@@ -55,7 +59,7 @@ def test_answers_match_the_detail_rows(question, sql):
 
 
 @pytest.mark.parametrize("question", [
-    "全部销售订单的总金额是多少万元?",                     # 单位与登记的不同,不能把元当成万元
+    "全部销售订单的总金额是多少美元?", "2026年6月的产量是多少万元?",      # 币种不同或不是金额,不能换算
     "平均每笔销售订单的实际毛利是多少?",
     "采购订单总金额最高的前3家供应商叫什么名字，各是多少元?",    # 采购不是销售
     "销售订单数超过300笔的客户有哪些，各有多少笔?",

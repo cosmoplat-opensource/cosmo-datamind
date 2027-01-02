@@ -668,7 +668,7 @@ def _rounded(expr, decimals):
     return f"ROUND({expr}, {decimals})" if isinstance(decimals, int) and not isinstance(decimals, bool) else expr
 
 
-UNIT_SUFFIXES = {"%": "_pct", "万元": "_万元", "元": "_元", **{c: "_" + c for c in ("CNY", "USD", "EUR", "GBP", "JPY")}}
+UNIT_SUFFIXES = {"%": "_pct", "万元": "_万元", "亿元": "_亿元", "元": "_元", **{c: "_" + c for c in ("CNY", "USD", "EUR", "GBP", "JPY")}}
 
 
 def labelled(name, unit):
@@ -728,7 +728,7 @@ def _member_sql(dim, value):
 
 
 def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=None, inputs=False, units=False,
-                rank=None, limit=None, also=(), period="期间", only=()):
+                rank=None, limit=None, also=(), period="期间", only=(), scale=None):
     """由契约确定性生成 SQLite SQL。
 
     - 无 grain、无 dimensions:标量总量(用于与参照比对);
@@ -741,6 +741,7 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     - rank="desc"/"asc":按指标值排序(多个指标时按第一个);limit:只取前若干行(1-1000);
     - also:同表、同过滤条件、同时间列的其他指标,作为附加列放进同一条查询;
     - period:时间分桶列的列名;
+    - scale=(倍数, 列名):数值除以倍数后输出,用于「多少万元」;排序不受影响;
     - only=[(跨表维度, 取值)]:只算关联对象的这一列等于该取值的记录;
     - 不按时间分桶时,between 按期间写法(年、季度、月或日)只取这段期间。
     """
@@ -751,8 +752,8 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
     if agg not in AGGS:
         raise ValueError("指标缺少合法聚合方式,无法编译")
     if agg == "period_end":
-        if only:
-            raise ValueError("期末值不能按关联对象筛选")
+        if only or scale:
+            raise ValueError("期末值不能按关联对象筛选或换算单位")
         return _closing_sql(c, grain, dimensions or [], order)
     values = []
     others = [normalize(o) for o in also or ()]
@@ -763,6 +764,8 @@ def compile_sql(contract, grain=None, dimensions=None, order=True, *, between=No
             raise ValueError(f"指标「{o.get('name')}」与「{c.get('name')}」的来源表、过滤条件或时间列不同,不能合并查询")
     for one in [c, *others]:
         values += [v for v in _value_sql(one, inputs, units) if v[0] not in {n for n, _e in values}]
+    if scale:
+        values = [(scale[1], f"ROUND(({values[0][1]}) / {float(scale[0])!r}, 4)")]
     select, group = [], []
     if grain:
         if grain not in GRAINS:
