@@ -331,8 +331,10 @@ const cases = {
     await f.fire();
     assert.equal(f.$('#qe_run').disabled, false); assert.equal(f.live().length, 0);
     f.state.replies['/api/eval/status'] = {running: false, ready: false};
-    await f.ctx.qePoll();
-    assert.equal(f.$('#qe_run').disabled, true); assert.match(f.$('#qe_status').textContent, /没有可用模型/);
+    await f.ctx.qePoll();                                       // 没有模型:默认切到本地规则,可以运行
+    assert.equal(f.$('#qe_groups').value, 'L'); assert.equal(f.$('#qe_run').disabled, false);
+    f.$('#qe_groups').dataset.chosen = '1'; f.$('#qe_groups').value = 'D'; await f.ctx.qePoll();
+    assert.equal(f.$('#qe_groups').value, 'D'); assert.equal(f.$('#qe_run').disabled, true); assert.match(f.$('#qe_status').textContent, /没有可用模型/);
   },
   async a_rejected_run_reports_the_reason() {
     const f = fixture(['ui/modules/qa-evaluation.js']);

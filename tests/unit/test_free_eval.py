@@ -19,6 +19,10 @@ JUNE = "SELECT sum(amount) FROM fact_sales_order WHERE order_date LIKE '2026-06%
     ("SELECT sum(amount) FROM fact_sales_order JOIN dim_customer USING(cust_id) WHERE order_date >= '2026-06-01'", True),
     ("SELECT sum(amount) FROM fact_sales_order WHERE order_date >= '2026-05'", False),
     ("SELECT sum(amount) FROM fact_sales_order WHERE order_date LIKE '2026-06%' AND amount > 1000000", False),
+    ("SELECT sum(amount) FROM fact_sales_order WHERE order_date LIKE '2026-06%' AND status <> 'returned'", False),      # 多一个条件,即使数据上差别很小
+    ("SELECT sum(amount) FROM fact_sales_order WHERE order_date LIKE '2026-06%' AND amount > -1", False),               # 现有数据上没有差别也不行
+    ("SELECT sum(amount) FROM fact_sales_order WHERE order_date LIKE '2026-06%' AND cust_id IN (SELECT cust_id FROM dim_customer)", True),
+    ("SELECT sum(CASE WHEN order_date LIKE '2026-06%' THEN amount END) FROM fact_sales_order", True),                   # 条件写在 CASE 里
     ("SELECT 135217535.17", None),                                        # 写死的数字没有读同一张表
     ("SELECT 135217535.17 FROM fact_sales_order LIMIT 1", False),         # 读了表但数字是写死的
     ("SELECT sum(amount) FROM no_such_table", None), ("DROP TABLE fact_sales_order", None), ("not sql", None),

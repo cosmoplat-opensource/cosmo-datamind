@@ -440,7 +440,7 @@ def _run_eval(model=None, limit=None, repeats=1, groups=None):
                                                                           float(it.get("tol") or 0))
                                 rec["rows"] = {"columns": data["columns"][:12], "rows": data["rows"][:20], "total": len(data["rows"])}
                             if rec["correct"] and rec["scope_match"] is not True and ref and gold_sql:     # 写法不同:用数据判断是不是同一批记录
-                                found = scope_data_check.same_rows(_deps["active_db"](), sql, gold_sql, float(it.get("tol") or 0))
+                                found = scope_data_check.same_rows(_deps["active_db"](), sql, gold_sql)
                                 if found:
                                     rec["scope_match"], rec["scope_by"] = True, "data"
                         except Exception as e:
