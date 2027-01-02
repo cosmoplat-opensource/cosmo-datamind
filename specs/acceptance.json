@@ -7162,6 +7162,21 @@
         "tests/unit/test_local_answers.py::test_a_linked_value_must_exist_and_be_reachable",
         "tests/unit/test_local_answers.py::test_sql_is_unchanged_without_a_linked_filter"
       ]
+    },
+    {
+      "id": "PERIOD-CHANGE-01",
+      "decision": "DR-269",
+      "status": "implemented",
+      "criterion": "同比、环比和两期比较的差额与百分比同明细一致；缺数据、基数不为正、指标为百分比时不给误导的百分比；界面显示的分组名可以直接提问。",
+      "tests": [
+        "tests/unit/test_period_change.py::test_changes_match_the_detail_rows",
+        "tests/unit/test_period_change.py::test_unclear_comparisons_are_not_answered",
+        "tests/unit/test_period_change.py::test_a_period_without_data_gives_no_percentage",
+        "tests/unit/test_period_change.py::test_ratios_and_odd_bases",
+        "tests/unit/test_period_change.py::test_periods_are_shifted_by_their_own_length",
+        "tests/unit/test_local_answers.py::test_every_label_shown_for_a_metric_can_be_asked",
+        "tests/unit/test_local_answers.py::test_a_column_name_shared_by_two_objects_is_not_guessed"
+      ]
     }
   ],
   "planned_requirements": []

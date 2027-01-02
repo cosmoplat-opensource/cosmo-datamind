@@ -189,7 +189,8 @@ def _dimensions(con, db, contract, ir, names, keys) -> list[dict[str, Any]]:
             if col != shown:
                 out.append({"id": f"obj:{key}:{col}", "label": f"{names.table(parent)} {names.col(parent, col)}" if en else
                             f"{names.table(parent)}{' ' if names.table(parent)[-1:].isascii() else ''}的{' ' if names.col(parent, col)[:1].isascii() else ''}{names.col(parent, col)}",
-                            "words": names.col_words(parent, col), "entry": entry, "col": col, "merge": True})
+                            "words": _words([*(f"{t}{link}{w}" for t in names.table_words(parent) for w in names.col_words(parent, col) for link in ("的", "", " ")), *names.col_words(parent, col)]),
+                            "entry": entry, "col": col, "merge": True})
     return out
 
 
@@ -469,6 +470,10 @@ def understand(db, ir, text, english=False, today=None):
                 dims.setdefault(d["id"], {**d, "table": c["table"]})
         found_dims = sorted(((hit, d) for d in dims.values() if d["words"] and (hit := _find(d["words"], rest))),
                             key=lambda x: (-len(x[0][0]), x[1].get("merge", False)))
+        if found_dims and not found_dims[0][1]["id"].startswith("col:"):       # 客户和供应商都有「所在省份」、问题又没点名时,不替使用者挑
+            best = found_dims[0][0]
+            if len({d["entry"]["table"] for hit, d in found_dims if hit.span() == best.span() and "entry" in d}) > 1:
+                found_dims = []
         if found_dims and not out["by"]:
             hit, d = found_dims[0]
             out["by"] = d["id"]
