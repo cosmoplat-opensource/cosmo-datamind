@@ -563,3 +563,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 没有接入模型时的本地回答
 
 [DR-268 没有接入模型时的本地回答](decisions/DR-268-local-answers.md)（proposed；implemented） ／ [LOCAL-ANSWERS-01 验收映射](acceptance.json)。
+
+## 同比、环比和两期比较
+
+[DR-269 同比、环比和两期比较](decisions/DR-269-period-change.md)（proposed；implemented） ／ [PERIOD-CHANGE-01 验收映射](acceptance.json)。

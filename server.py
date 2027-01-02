@@ -7,7 +7,7 @@ COSMO DataMind · 数据智脑 — 数据治理、本体与深度问数原型
 启动:python3 server.py  → http://127.0.0.1:8092
 """
 import collections, json, math, os, re, sqlite3, threading, time, uuid, sys, glob, hashlib, functools
-import dataclasses
+import dataclasses, datetime
 from pathlib import Path
 import logging
 import ipaddress
@@ -35,6 +35,7 @@ import data_governance
 import query_evidence
 import metric_choice
 import metric_options
+import period_change
 import qa_measure
 import question_text
 import step_text
@@ -4080,9 +4081,41 @@ def _picked_plan(pick, ir, english=False):
             else "按登记指标与本体关系编译"}
 
 
+def _change_plan(question, ir, english):
+    """同比、环比和两期比较(DR-269):两个期间各编译一条查询,比较由程序算。有一处对不上就返回 None,按普通问题处理。"""
+    asked = period_change.parse(question, datetime.date.today())
+    if not asked:
+        return None
+    found = metric_options.understand(_qa_db(), ir or {}, asked["rest"], english)
+    if not found["metric"] or found["unknown"] or found["by"] or found["rank"] or not found["period"]:
+        return None
+    spans = [found["period"], period_change.other_period(asked, found["period"])]
+    if not spans[1]:
+        return None
+    made = [_picked_plan({**found, "period": span}, ir, english) for span in spans]
+    for one in made:
+        if not one["analyses"]:
+            return one
+    now, before = (one["analyses"][0] for one in made)
+    name, column = next(iter(now["measures"].items()))
+    unit = column[len(name):].strip("（）() _") if column.startswith(name) else ""
+    sql, columns = period_change.combine([now["sql"], before["sql"]], column, unit, english)
+    title = " · ".join([*now["title"].split(" · ")[:-1], now["title"].split(" · ")[-1] + (" vs " if english else " 比 ") + before["title"].split(" · ")[-1]])
+    return {"analyses": [{**now, "title": title, "sql": sql, "chart": {}}], "note": made[0]["note"],
+            "change": {"spans": spans, "columns": columns, "name": " · ".join(now["title"].split(" · ")[:-1]) or name, "unit": unit}}
+
+
+def _change_text(plan, results, question):
+    change = plan.get("change")
+    return "\n" + period_change.text(change, results, question_text.is_english(question)) if change and results else ""
+
+
 def _option_plan(question, ir, plan):
     """内置查询没有覆盖的问题:每个词都能对上本体或数据时直接计算;否则写明哪些词没有对上,并给出可以点选的内容。"""
     english = question_text.is_english(question)
+    changed = _change_plan(question, ir, english)
+    if changed:
+        return changed
     found = metric_options.understand(_qa_db(), ir or {}, question, english)
     if not (found["metric"] or found["choices"] or found["by"]):
         return {**plan, "clarify": {"why": "metric", "pick": found}}
@@ -4530,7 +4563,7 @@ _LISTED_ROWS = 6        # 规则摘要逐行写出的行数上限,更多的行�
 def _metric_row_sentence(row, english=False):
     """首列是维度取值、其余列都带单位后缀且是数值时写成一句；不是这种形状返回 None。"""
     names = list(row)
-    if len(names) < 2 or not row[names[0]] or not all(
+    if len(names) < 2 or not row[names[0]] or _unit_suffix(names[0]) or not all(      # 首列带单位时是数值,不是分组名
             _unit_suffix(n) and isinstance(row[n], (int, float)) and not isinstance(row[n], bool) for n in names[1:]):
         return None
     said = []
@@ -4575,6 +4608,8 @@ def _rule_summary(results, question=""):
             suffix, unit = _unit_suffix(name) or ("", "")
             label = name[:-len(suffix)] if suffix else name
             unit = unit if unit == "%" or not unit else " " + unit
+            if isinstance(value, float) and unit:
+                value = f"{value:.2f}" if unit == "%" else f"{value:,.2f}"
             shown = ("no result" if english else "无结果") if value is None else f"{value}{unit}"
             values.append(f"{label} {shown}")
         if english:
@@ -5503,7 +5538,7 @@ def _chat_impl():
         text += _shortened_caveat(widened)
         text += _replaced_caveat(swapped)
         text += _other_names_caveat(others)
-        text += _assumption_caveat(plan)
+        text += _assumption_caveat(plan) + _change_text(plan, results, question)
     elif review.unresolved or review.blocked:
         text = _clarify_text(question, ir_gate, review.unresolved, review.blocked)          # DR-073 不给不可靠的答案,请使用者指明
         steps.append({"step": "clarify", "ok": False, "info": "需要使用者指明要统计的表"})
@@ -5749,7 +5784,7 @@ def chat_stream():
                 else:
                     text = event[1] or _rule_summary(results, question)
             _cv = (_dimension_caveat(review.dimensions) + _requirement_caveat(review.requirements, [r["sql"] for r in results])
-                   + _assumption_caveat(plan))
+                   + _assumption_caveat(plan) + _change_text(plan, results, question))
             if _cv:
                 text += _cv
                 yield {"type": "narrative_delta", "text": _cv}
