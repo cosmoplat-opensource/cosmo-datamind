@@ -501,7 +501,7 @@
  "服务端没有安装 openpyxl，读不了 Excel，请另存为 CSV 上传": "openpyxl is not installed on the server, so Excel cannot be read. Save the file as CSV and upload it",
  "服务返回的模型列表格式无效，请手动填写模型名。": "The model list returned by the service has a wrong format. Enter the model name by hand.",
  "服务重启,构建中断;已写入的图谱文件不受影响,可重新发起": "The service restarted and the build was interrupted. Graph files already written are not affected. You can start again",
- "期末值不能按关联对象筛选": "A closing value cannot be filtered by a related object",
+ "期末值不能按关联对象筛选或换算单位": "A closing value cannot be filtered by a related object or converted to another unit",
  "期末值目前仅支持已登记日期列的自然月末快照": "Closing values currently support only calendar month-end snapshots on a registered date column",
  "期末值须登记对象键，并指定缺测时返回空值": "A closing value needs an object key and must return blank when a reading is missing",
  "期末库存只支持按月和已登记的对象键汇总": "Closing stock can only be grouped by month and the registered object key",

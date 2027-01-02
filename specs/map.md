@@ -571,3 +571,7 @@ IR-029 于 2026-11-17 按用户反馈精简删除／恢复弹窗及回收站卡�
 ## 不用模型的评测
 
 [DR-270 不用模型的评测与取数范围核对](decisions/DR-270-free-evaluation.md)（proposed；implemented） ／ [FREE-EVAL-01 验收映射](acceptance.json)。
+
+## 按所问单位回答
+
+[DR-271 按所问单位回答与只问一个](decisions/DR-271-units-and-single-answers.md)（proposed；implemented） ／ [UNITS-01 验收映射](acceptance.json)。

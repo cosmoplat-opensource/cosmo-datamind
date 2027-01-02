@@ -7189,6 +7189,17 @@
         "tests/unit/test_free_eval.py::test_the_database_is_not_modified",
         "tests/unit/test_free_eval.py::test_local_rules_run_without_a_model"
       ]
+    },
+    {
+      "id": "UNITS-01",
+      "decision": "DR-271",
+      "status": "implemented",
+      "criterion": "按所问单位换算后的数值与明细一致，单位不能对应时不回答；只问一个时返回一行。",
+      "tests": [
+        "tests/unit/test_local_answers.py::test_answers_match_the_detail_rows",
+        "tests/unit/test_local_answers.py::test_a_question_with_an_unmatched_part_is_not_answered",
+        "tests/unit/test_period_change.py::test_a_change_can_be_asked_in_another_unit"
+      ]
     }
   ],
   "planned_requirements": []
