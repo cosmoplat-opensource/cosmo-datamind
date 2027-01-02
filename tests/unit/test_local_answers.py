@@ -44,6 +44,8 @@ def same(got, want):
     ("2026年6月广东省客户的销售订单总金额是多少元?", f"SELECT sum(amount) {ORDERS} WHERE province='广东' AND order_date LIKE '2026-06%'"),
     ("2026年上半年广东客户按月销售额", f"SELECT substr(order_date,1,7), sum(amount) {ORDERS} WHERE province='广东' AND order_date >= '2026-01' AND order_date < '2026-07' GROUP BY 1 ORDER BY 1"),
     ("上海客户2025年销售额", f"SELECT sum(amount) {ORDERS} WHERE city='上海' AND order_date LIKE '2025%'"),      # 省份和城市同名,记录相同
+    ("按客户的所属行业统计销售额", f"SELECT industry, sum(amount) {ORDERS} GROUP BY 1 ORDER BY 2 DESC"),
+    ("2025年销售额最高的前3个客户的所在省份", f"SELECT province, sum(amount) {ORDERS} WHERE order_date LIKE '2025%' GROUP BY 1 ORDER BY 2 DESC LIMIT 3"),
     ("广东省各客户的销售额", f"SELECT cust_name, sum(amount) {ORDERS} WHERE province='广东' GROUP BY cust_id ORDER BY 2 DESC"),
 ])
 def test_answers_match_the_detail_rows(question, sql):
@@ -118,3 +120,37 @@ def test_a_value_in_two_columns_is_used_only_when_both_mean_the_same_rows(tmp_pa
         assert metric_options._linked(con, dims, "甲地的收入", "甲地的\0", lambda t: ["客户"])[0] == []       # 两列筛出的记录不同
         con.execute("UPDATE c SET b = '乙地' WHERE id = '2'")
         assert metric_options._linked(con, dims, "甲地客户的收入", "甲地客户的\0", lambda t: ["客户"])[0] == [{"dim": "obj:c:a", "value": "甲地"}]
+
+
+def test_every_label_shown_for_a_metric_can_be_asked(demo):
+    """选项、预警拆解和推荐问题里显示的分组名,照原样问必须对应到同一个指标和分组。"""
+    checked = 0
+    for metric in metric_options.catalog(*demo):
+        if metric["count"]:
+            continue
+        for dim in metric["dims"]:
+            if dim["id"].startswith("time:") or "_" in dim["label"]:
+                continue
+            found = metric_options.understand(*demo, f"按{dim['label']}统计{metric['name']}")
+            assert (found["metric"], found["by"], found["unknown"]) == (metric["id"], dim["id"], []), (metric["name"], dim["label"])
+            checked += 1
+    assert checked > 20
+
+
+def test_a_column_name_shared_by_two_objects_is_not_guessed(demo):
+    """两个关联对象有同名的列:没有点名时不挑,点了名就用那一个。"""
+    cases = 0
+    for metric in metric_options.catalog(*demo):
+        owners: dict = {}
+        for dim in metric["dims"]:
+            if dim["id"].startswith("obj:") and "的" in dim["label"] and "_" not in dim["label"]:
+                owners.setdefault(dim["label"].split("的", 1)[1], []).append(dim)
+        own = "".join(d["label"] for d in metric["dims"] if not d["id"].startswith("obj:"))
+        for column, dims in owners.items():
+            if len({d["id"].split(":")[1] for d in dims}) < 2 or column in own:
+                continue
+            cases += 1
+            assert metric_options.understand(*demo, f"按{column}统计{metric['name']}")["by"] is None, (metric["name"], column)
+            for dim in dims:
+                assert metric_options.understand(*demo, f"按{dim['label']}统计{metric['name']}")["by"] == dim["id"]
+    assert cases
