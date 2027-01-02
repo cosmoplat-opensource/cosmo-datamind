@@ -158,3 +158,9 @@ def test_a_column_name_shared_by_two_objects_is_not_guessed(demo):
             for dim in dims:
                 assert metric_options.understand(*demo, f"按{dim['label']}统计{metric['name']}")["by"] == dim["id"]
     assert cases
+
+
+def test_the_local_plan_uses_functions_replaced_after_startup(monkeypatch, demo):
+    seen = []
+    monkeypatch.setattr(server, "_qa_db", lambda: seen.append(1) or DB)
+    assert server.fallback_plan("按客户的所属行业统计销售额", demo[1])["analyses"] and seen
